@@ -10,7 +10,14 @@ import {
   type TriggerDiagnosticUpdate,
   type TriggerStatus,
 } from '../types/shot';
-import type { DebugReading, RadarConfig, DebugShotLog, SimShotInfo, SimStatus } from '../types/socket';
+import type {
+  BallProfileState,
+  DebugReading,
+  RadarConfig,
+  DebugShotLog,
+  SimShotInfo,
+  SimStatus,
+} from '../types/socket';
 import type { PowerStatus } from '../types/power';
 import { getServerOrigin } from '../utils/serverOrigin';
 import { handleShotMessage, handleShotUpdate, type ShotMessage, type ShotUpdateMessage } from './handleShotMessage';
@@ -53,6 +60,7 @@ class SocketService {
       this.socket?.emit('get_radar_config');
       this.socket?.emit('get_camera_capture_settings');
       this.socket?.emit('get_profiles');
+      this.socket?.emit('get_ball_profile');
     });
 
     this.socket.on('disconnect', () => {
@@ -110,6 +118,14 @@ class SocketService {
 
     this.socket.on('profiles', (data: ProfilesSnapshot) => {
       useProfileStore.getState().applySnapshot(data);
+    });
+
+    this.socket.on('ball_profile', (data: BallProfileState) => {
+      useSystemStore.getState().setBallProfile(data);
+    });
+
+    this.socket.on('ball_profile_error', (data: { error: string }) => {
+      console.warn(`Ball change refused: ${data.error}`);
     });
 
     this.socket.on('session_state', (data: SessionState & { mock_mode?: boolean; debug_mode?: boolean }) => {
@@ -225,6 +241,10 @@ class SocketService {
 
   setTrainingImplement(implement: string) {
     this.socket?.emit('set_training_implement', { implement });
+  }
+
+  setBallProfile(ball: string) {
+    this.socket?.emit('set_ball_profile', { ball });
   }
 
   simulateShot() {

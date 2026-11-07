@@ -11,6 +11,7 @@ from dataclasses import dataclass, field
 from enum import Enum
 from typing import Dict, Optional, Union
 
+from openflight.ball_profiles import DEFAULT_BALL_PROFILE
 from openflight.clubs import ClubType
 
 # GSPro parses ShotNumber as a signed 32-bit int; a larger value overflows it and
@@ -128,6 +129,8 @@ class ResolvedShot:
     # or medium (resolver.SENDABLE_ATTACK_TIERS); None => not sent.
     attack_angle_deg: Optional[float] = None
     provenance: Dict[str, str] = field(default_factory=dict)
+    # ball_profiles key; sent only by codecs configured to (send_ball_profile)
+    ball_profile: str = DEFAULT_BALL_PROFILE
 
     def as_values(self) -> Dict[str, Optional[float]]:
         """Logical field -> value map (keys match ``provenance``) for the UI."""

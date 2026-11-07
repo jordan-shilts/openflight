@@ -40,6 +40,15 @@ export interface SwingSpeedEvent {
   mode: 'swing-speed';
 }
 
+/** The ball in play and the balls the server can detect and fly (`ball_profile` event). */
+export interface BallProfileState {
+  key: string;
+  name: string;
+  mass_g: number | null;
+  diameter_mm: number | null;
+  profiles: { key: string; name: string }[];
+}
+
 export interface RadarConfig {
   min_speed: number;
   max_speed: number;

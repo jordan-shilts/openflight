@@ -16,12 +16,17 @@ Sp = r*omega / v. Fits are consistent with Bearman & Harvey (1976) and
 Kensrud & Smith (2018) measurements for dimpled golf balls in the
 post-drag-crisis regime (Re ~ 5e4 to 2e5). Spin decay follows
 Kiratidis & Leinweber (2018) at ~4%/s.
+
+A foam, perforated or toy plastic ball (``ball_profiles.BallPhysics``) flies on
+Open-Birdie's lib/physics.js airAccel with opts.ball: its own mass and radius,
+a constant Cd, and the golf lift curve scaled by ``cl_scale``.
 """
 
 import math
 from dataclasses import dataclass
 from typing import Literal, Optional
 
+from .ball_profiles import BallPhysics
 from .clubs import ClubType
 from .clubs.physics import CLUB_PHYSICS
 from .launch_monitor import SPIN_CONFIDENCE_HIGH, Shot
@@ -239,6 +244,7 @@ def _derivatives(
     omega: float,
     axis: tuple,
     air_density: float,
+    ball: Optional[BallPhysics] = None,
 ) -> tuple:
     """d/dt of (x, y, z, vx, vy, vz) under gravity + drag + Magnus."""
     _, _, _, vx, vy, vz = state
@@ -252,13 +258,18 @@ def _derivatives(
     # Spin parameter Sp drives both Cd and Cl. Note ω is tracked separately
     # (not in the state tuple) because its decay is exponential, not an ODE
     # we want to couple into RK4.
-    sp = BALL_RADIUS_M * omega / v
-    cd = _cd(sp)
-    cl = _cl(sp)
-
     # q: dynamic-pressure × reference-area / mass = acceleration per unit C.
     # Pre-dividing by mass here lets us return accelerations directly.
-    q = 0.5 * air_density * v * v * BALL_AREA_M2 / BALL_MASS_KG
+    if ball is None:
+        sp = BALL_RADIUS_M * omega / v
+        cd = _cd(sp)
+        cl = _cl(sp)
+        q = 0.5 * air_density * v * v * BALL_AREA_M2 / BALL_MASS_KG
+    else:
+        sp = ball.radius_m * omega / v
+        cd = ball.cd
+        cl = _cl(sp) * ball.cl_scale
+        q = 0.5 * air_density * v * v * ball.area_m2 / ball.mass_kg
     drag_a = cd * q
     lift_a = cl * q
 
@@ -291,14 +302,15 @@ def _rk4_step(
     axis: tuple,
     air_density: float,
     dt: float,
+    ball: Optional[BallPhysics] = None,
 ) -> tuple:
-    k1 = _derivatives(state, omega, axis, air_density)
+    k1 = _derivatives(state, omega, axis, air_density, ball)
     s2 = tuple(state[i] + 0.5 * dt * k1[i] for i in range(6))
-    k2 = _derivatives(s2, omega, axis, air_density)
+    k2 = _derivatives(s2, omega, axis, air_density, ball)
     s3 = tuple(state[i] + 0.5 * dt * k2[i] for i in range(6))
-    k3 = _derivatives(s3, omega, axis, air_density)
+    k3 = _derivatives(s3, omega, axis, air_density, ball)
     s4 = tuple(state[i] + dt * k3[i] for i in range(6))
-    k4 = _derivatives(s4, omega, axis, air_density)
+    k4 = _derivatives(s4, omega, axis, air_density, ball)
     return tuple(
         state[i] + (dt / 6.0) * (k1[i] + 2 * k2[i] + 2 * k3[i] + k4[i])
         for i in range(6)
@@ -309,9 +321,12 @@ def simulate(
     conditions: LaunchConditions,
     air_density: float = AIR_DENSITY_STD,
     dt: float = DT_SECONDS,
+    ball: Optional[BallPhysics] = None,
 ) -> Trajectory:
     """
     Integrate flight from launch to first ground contact (z = 0).
+
+    ``ball`` flies a non-golf ball on its own physics; None is the golf ball.
     """
     v0 = conditions.ball_speed_mph * MPH_TO_MPS
     la_v = math.radians(conditions.launch_angle_v)
@@ -346,7 +361,7 @@ def simulate(
     last_sample_t = 0.0
 
     while t < MAX_FLIGHT_SECONDS:
-        new_state = _rk4_step(state, omega, axis, air_density, dt)
+        new_state = _rk4_step(state, omega, axis, air_density, dt, ball)
         t += dt
         omega *= math.exp(-SPIN_DECAY_RATE * dt)
 

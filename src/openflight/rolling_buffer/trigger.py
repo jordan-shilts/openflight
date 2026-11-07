@@ -12,6 +12,7 @@ from abc import ABC, abstractmethod
 from datetime import datetime, timezone
 from typing import TYPE_CHECKING, Callable, List, Optional
 
+from ..ball_profiles import GOLF_BALL
 from .processor import RollingBufferProcessor
 from .types import IQCapture
 
@@ -31,11 +32,28 @@ class TriggerStrategy(ABC):
     Different strategies trade off between simplicity, reliability, and efficiency.
     """
 
-    MIN_VALID_OUTBOUND_MPH = 15.0
+    MIN_VALID_OUTBOUND_MPH = 15.0  # golf; the live floor is the ball profile's
+
+    # Explicit ball floor of the speed and hardware triggers; None uses the
+    # ball profile's trigger_min_ball_speed_mph.
+    min_ball_speed_mph: Optional[float] = None
 
     def __init__(self, pre_trigger_segments: int = 12):
         self._diagnostics: List[dict] = []
         self.pre_trigger_segments = pre_trigger_segments
+        self.ball_profile = GOLF_BALL
+
+    @property
+    def min_valid_outbound_mph(self) -> float:
+        """Slowest outbound speed that counts as swing activity in a capture."""
+        return self.ball_profile.detection.min_ball_speed_mph
+
+    @property
+    def ball_speed_floor_mph(self) -> float:
+        """Slowest ball speed the speed and hardware triggers accept."""
+        if self.min_ball_speed_mph is not None:
+            return self.min_ball_speed_mph
+        return self.ball_profile.detection.trigger_min_ball_speed_mph
 
     def drain_diagnostics(self) -> List[dict]:
         """Return and clear accumulated diagnostic entries.
@@ -95,7 +113,7 @@ class TriggerStrategy(ABC):
         all_inbound = [r for r in all_readings if not r.is_outbound]
         outbound_speeds = [r.speed_mph for r in all_outbound]
         inbound_speeds = [r.speed_mph for r in all_inbound]
-        valid_outbound = [r for r in all_outbound if r.speed_mph >= self.MIN_VALID_OUTBOUND_MPH]
+        valid_outbound = [r for r in all_outbound if r.speed_mph >= self.min_valid_outbound_mph]
 
         return {
             "total_readings": len(all_readings),
@@ -190,7 +208,7 @@ class SpeedTriggeredCapture(TriggerStrategy):
     def __init__(
         self,
         min_trigger_speed_mph: float = 20.0,
-        min_ball_speed_mph: float = 35.0,
+        min_ball_speed_mph: Optional[float] = None,
         trigger_to_capture_delay_ms: float = 15.0,
         pre_trigger_segments: int = 0,  # Speed trigger defaults to 0 (no pre-trigger)
     ):
@@ -199,7 +217,8 @@ class SpeedTriggeredCapture(TriggerStrategy):
 
         Args:
             min_trigger_speed_mph: Minimum speed to trigger capture (default 20mph)
-            min_ball_speed_mph: Minimum ball speed to consider valid shot (default 35mph)
+            min_ball_speed_mph: Minimum ball speed to consider valid shot
+                (default: the ball profile's, 35 mph for a golf ball)
             trigger_to_capture_delay_ms: Delay after trigger before capture (default 15ms)
                 This allows ball impact to happen before we dump the buffer.
             pre_trigger_segments: Pre-trigger segments (default 0 for speed trigger)
@@ -282,7 +301,7 @@ class SpeedTriggeredCapture(TriggerStrategy):
                     outbound = [
                         r
                         for r in timeline.readings
-                        if r.is_outbound and r.speed_mph >= self.min_ball_speed_mph
+                        if r.is_outbound and r.speed_mph >= self.ball_speed_floor_mph
                     ]
 
                     if outbound:
@@ -294,7 +313,7 @@ class SpeedTriggeredCapture(TriggerStrategy):
                         return capture
                     else:
                         logger.info(
-                            "[TRIGGER] No speed >= %.1f mph in capture", self.min_ball_speed_mph
+                            "[TRIGGER] No speed >= %.1f mph in capture", self.ball_speed_floor_mph
                         )
 
                 # Reconfigure for speed mode and continue
@@ -636,7 +655,7 @@ class SoundTrigger(TriggerStrategy):
             logger.info(
                 "[TRIGGER] Sound trigger rejected — no outbound speed >= %.0f mph "
                 "(peak=%.1f mph, %d readings)",
-                self.MIN_VALID_OUTBOUND_MPH,
+                self.min_valid_outbound_mph,
                 summary["peak_outbound_mph"],
                 summary["total_readings"],
             )
@@ -691,7 +710,7 @@ class HardwareTriggeredCapture(TriggerStrategy):
     def __init__(
         self,
         trigger_threshold_mph: float = 25.0,
-        min_ball_speed_mph: float = 35.0,
+        min_ball_speed_mph: Optional[float] = None,
         pre_trigger_segments: int = 6,
         trigger_magnitude: int = 25,
         sample_rate_ksps: int = 30,
@@ -709,7 +728,7 @@ class HardwareTriggeredCapture(TriggerStrategy):
             raise ValueError("Internal speed trigger requires a 30 ksps sample rate")
 
         self.trigger_threshold_mph = threshold
-        self.min_ball_speed_mph = float(min_ball_speed_mph)
+        self.min_ball_speed_mph = None if min_ball_speed_mph is None else float(min_ball_speed_mph)
         self.trigger_magnitude = trigger_magnitude
         self.sample_rate_ksps = sample_rate_ksps
 
@@ -779,7 +798,7 @@ class HardwareTriggeredCapture(TriggerStrategy):
 
         summary = self._summarize_capture_activity(processor, capture)
         valid_outbound = [
-            speed for speed in summary["all_outbound_speeds"] if speed >= self.min_ball_speed_mph
+            speed for speed in summary["all_outbound_speeds"] if speed >= self.ball_speed_floor_mph
         ]
         if not valid_outbound:
             self._append_activity_diagnostic(
@@ -791,7 +810,7 @@ class HardwareTriggeredCapture(TriggerStrategy):
             )
             logger.info(
                 "[TRIGGER] OPS hardware capture rejected — no outbound speed >= %.1f mph",
-                self.min_ball_speed_mph,
+                self.ball_speed_floor_mph,
             )
             return None
 

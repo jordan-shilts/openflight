@@ -1,6 +1,6 @@
 import { create } from 'zustand';
 import type { PowerStatus } from '../types/power';
-import type { SimShotInfo, SimStatus } from '../types/socket';
+import type { BallProfileState, SimShotInfo, SimStatus } from '../types/socket';
 
 interface SystemState {
   connected: boolean;
@@ -12,6 +12,7 @@ interface SystemState {
   latestSimShots: Record<string, SimShotInfo>;
   serverClub: string | null;
   powerStatus: PowerStatus | null;
+  ballProfile: BallProfileState | null;
   setConnected: (connected: boolean) => void;
   setMockMode: (mockMode: boolean) => void;
   setDebugMode: (debugMode: boolean) => void;
@@ -20,6 +21,7 @@ interface SystemState {
   setLatestSimShot: (shot: SimShotInfo) => void;
   setServerClub: (club: string | null) => void;
   setPowerStatus: (status: PowerStatus) => void;
+  setBallProfile: (ballProfile: BallProfileState) => void;
 }
 
 export const useSystemStore = create<SystemState>((set) => ({
@@ -32,6 +34,7 @@ export const useSystemStore = create<SystemState>((set) => ({
   latestSimShots: {},
   serverClub: null,
   powerStatus: null,
+  ballProfile: null,
   setConnected: (connected) => set({ connected }),
   setMockMode: (mockMode) => set({ mockMode }),
   setDebugMode: (debugMode) => set({ debugMode }),
@@ -46,4 +49,5 @@ export const useSystemStore = create<SystemState>((set) => ({
     })),
   setServerClub: (serverClub) => set({ serverClub }),
   setPowerStatus: (status) => set({ powerStatus: status }),
+  setBallProfile: (ballProfile) => set({ ballProfile }),
 }));

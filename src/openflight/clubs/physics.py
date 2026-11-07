@@ -94,6 +94,22 @@ class PuttSimulationDefaults:
     angle_of_attack_std_dev_deg: float = 1.0
 
 
+@dataclass(frozen=True)
+class ToyBallSimulationDefaults:
+    """Development shots with a foam, perforated or toy plastic ball.
+
+    A child's slow swing: club speed is drawn first, and the light ball leaves
+    the face at ``smash_range`` times it, kept inside the ball-speed bounds.
+    The radar measures no spin on these balls, so mock shots carry none.
+    """
+
+    min_club_speed_mph: float = 25.0
+    max_club_speed_mph: float = 50.0
+    min_ball_speed_mph: float = 20.0
+    max_ball_speed_mph: float = 70.0
+    smash_range: tuple[float, float] = (1.2, 1.6)
+
+
 CLUB_PHYSICS: Mapping[ClubType, ClubPhysics] = MappingProxyType(
     {
         ClubType.DRIVER: ClubPhysics(10.5, 11.0, 143, 0.15, 2700, 1.48, 1.0, 1.48),
@@ -151,6 +167,7 @@ CLUB_SIMULATION_PROFILES: Mapping[ClubType, ClubSimulationProfile] = MappingProx
 
 SHOT_SIMULATION_DEFAULTS = ShotSimulationDefaults()
 PUTT_SIMULATION_DEFAULTS = PuttSimulationDefaults()
+TOY_BALL_SIMULATION_DEFAULTS = ToyBallSimulationDefaults()
 
 
 def get_club_physics(club_type: ClubType) -> ClubPhysics:

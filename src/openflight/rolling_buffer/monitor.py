@@ -11,6 +11,7 @@ import time
 from datetime import datetime
 from typing import Callable, List, Optional
 
+from ..ball_profiles import GOLF_BALL, BallProfile
 from ..clubs import ClubType
 from ..clubs.physics import get_club_physics
 from ..launch_monitor import Shot, estimate_carry_distance, summarize_shots
@@ -186,6 +187,7 @@ class RollingBufferMonitor:
         trigger_type: str = "sound",
         sample_rate_ksps: int = 30,
         ops_baud: Optional[int] = None,
+        ball_profile: BallProfile = GOLF_BALL,
         **trigger_kwargs,
     ):
         """
@@ -201,6 +203,7 @@ class RollingBufferMonitor:
             trigger_type: Trigger strategy:
                 - "sound" (default): Persistent hardware-triggered buffer
                 - "speed": Fast speed trigger fallback per manufacturer
+            ball_profile: Ball whose detection thresholds apply (default golf)
             **trigger_kwargs: Arguments for trigger strategy
         """
         radar_kwargs = {} if ops_baud is None else {"uart_baud": ops_baud}
@@ -220,6 +223,13 @@ class RollingBufferMonitor:
         self._shots: List[Shot] = []
         self._shot_sequence_number = 0
         self._current_club: ClubType = ClubType.DRIVER
+        self.set_ball_profile(ball_profile)
+
+    def set_ball_profile(self, profile: BallProfile) -> None:
+        """Detect and mark future shots as this ball (processor and trigger thresholds)."""
+        self.ball_profile = profile
+        self.processor.ball_profile = profile
+        self.trigger.ball_profile = profile
 
     def connect(self) -> bool:
         """
@@ -735,8 +745,9 @@ class RollingBufferMonitor:
                 else:
                     self._notify_processing("failed")
                     logger.info(
-                        "[MONITOR] Shot validation failed: ball=%.1f mph (min 15 mph)",
+                        "[MONITOR] Shot validation failed: ball=%.1f mph (min %.0f mph)",
                         processed.ball_speed_mph if processed else 0,
+                        self.ball_profile.detection.min_ball_speed_mph,
                     )
                     self._record_trigger_event(
                         trigger_diagnostic,
@@ -782,7 +793,7 @@ class RollingBufferMonitor:
             Shot object or None if invalid
         """
         # Validate ball speed
-        if processed.ball_speed_mph < 15:
+        if processed.ball_speed_mph < self.ball_profile.detection.min_ball_speed_mph:
             logger.debug("[MONITOR] Ball speed too low: %.1f mph", processed.ball_speed_mph)
             return None
 
@@ -880,6 +891,7 @@ class RollingBufferMonitor:
             spin_phase_confirmed=spin.phase_confirmed if spin else False,
             spin_rejection_reason=spin_rejection_reason,
             mode="rolling-buffer",
+            ball_profile=self.ball_profile.key,
         )
 
         return shot

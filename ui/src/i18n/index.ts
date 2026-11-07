@@ -71,5 +71,11 @@ export function clubGroupLabel(name: string): string {
   return key in catalogs.en ? t(key) : name;
 }
 
+/** A ball profile's name in the active locale; the server's name for one the UI does not know. */
+export function ballLabel(ballKey: string, fallback: string): string {
+  const key = `ball.${ballKey}` as MessageKey;
+  return key in catalogs.en ? t(key) : fallback;
+}
+
 export type { MessageKey, Messages };
 export { en };

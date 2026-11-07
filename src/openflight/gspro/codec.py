@@ -50,11 +50,16 @@ class GSProCodec:
     """
 
     def __init__(
-        self, device_id: str = "OpenFlight", units: str = "Yards", name: str = "gspro"
+        self,
+        device_id: str = "OpenFlight",
+        units: str = "Yards",
+        name: str = "gspro",
+        send_ball_profile: bool = False,
     ):
         self.name = name
         self.device_id = device_id
         self.units = units
+        self.send_ball_profile = send_ball_profile
 
     def build_shot(self, resolved: ResolvedShot) -> bytes:
         has_club_speed = resolved.club_speed_mph is not None
@@ -87,7 +92,8 @@ class GSProCodec:
                 IsHeartBeat=False,
             ),
         )
-        return serialize_payload(payload)
+        extra = {"BallProfile": resolved.ball_profile} if self.send_ball_profile else None
+        return serialize_payload(payload, extra=extra)
 
     def parse_inbound(self, frame: bytes) -> List[InboundEvent]:
         resp = parse_response(frame)  # raises ValueError on malformed JSON

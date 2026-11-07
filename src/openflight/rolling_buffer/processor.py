@@ -13,6 +13,7 @@ from typing import Callable, List, Optional, Tuple
 import numpy as np
 from scipy.signal import butter, find_peaks, sosfiltfilt
 
+from ..ball_profiles import GOLF_BALL, BallProfile
 from ..clubs import ClubType
 from ..launch_monitor import SPIN_CONFIDENCE_HIGH
 from .multitaper import estimate_multitaper_spin, repair_clipped_iq
@@ -60,6 +61,9 @@ class RollingBufferProcessor:
     # Signal processing
     ADC_RANGE = 4096  # 12-bit ADC
     VOLTAGE_REF = 3.3  # Reference voltage
+
+    # Detection thresholds below are the golf ball's. The live values come
+    # from the processor's ball_profile (ball_profiles.GOLF_DETECTION matches).
 
     # Magnitude threshold for valid peaks. Low threshold lets weak signals
     # through; they get filtered later by the 15 mph speed check.
@@ -163,15 +167,17 @@ class RollingBufferProcessor:
 
     ENABLE_CLUB_SPEED_SHADOW = False  # experimental; default OFF
 
-    def __init__(self, sample_rate: int = 30000):
+    def __init__(self, sample_rate: int = 30000, ball_profile: BallProfile = GOLF_BALL):
         """Initialize processor with pre-computed window function.
 
         Args:
             sample_rate: Sample rate in Hz (default 30000). Lower rates
                 extend the buffer duration at the cost of max detectable speed.
+            ball_profile: Ball whose detection thresholds apply (default golf).
         """
         self.SAMPLE_RATE = sample_rate
         self.hanning_window = np.hanning(self.WINDOW_SIZE)
+        self.ball_profile = ball_profile
 
     def parse_capture(
         self,
@@ -305,11 +311,13 @@ class RollingBufferProcessor:
         # Convert to absolute bin indices
         peak_indices = np.where(local_max)[0] + start + 1
 
+        detection = self.ball_profile.detection
+
         # Filter by magnitude threshold
         candidates = [
             (int(idx), float(magnitude[idx]))
             for idx in peak_indices
-            if magnitude[idx] >= self.MAGNITUDE_THRESHOLD
+            if magnitude[idx] >= detection.magnitude_threshold
         ]
 
         # Sort by magnitude descending
@@ -321,7 +329,8 @@ class RollingBufferProcessor:
             if len(selected) >= self.MAX_PEAKS_PER_DIRECTION:
                 break
             too_close = any(
-                abs(bin_idx - sel_bin) < self.MIN_PEAK_SEPARATION_BINS for sel_bin, _ in selected
+                abs(bin_idx - sel_bin) < detection.min_peak_separation_bins
+                for sel_bin, _ in selected
             )
             if not too_close:
                 selected.append((bin_idx, mag))
@@ -373,7 +382,7 @@ class RollingBufferProcessor:
         magnitude = np.abs(fft_result)
 
         half = self.FFT_SIZE // 2
-        dc_mask = self.DC_MASK_BINS
+        dc_mask = self.ball_profile.detection.dc_mask_bins
 
         results: List[Tuple[float, float, str]] = []
 
@@ -1569,7 +1578,8 @@ class RollingBufferProcessor:
         if plateau_pick is None:
             return legacy_speed, legacy_timestamp
 
-        if plateau_pick.speed_mph > ball_speed_mph * self.CLUB_BALL_CONTAMINATION_RATIO:
+        contamination_ratio = self.ball_profile.detection.club_contamination_ratio
+        if plateau_pick.speed_mph > ball_speed_mph * contamination_ratio:
             return legacy_speed, legacy_timestamp
 
         return plateau_pick.speed_mph, plateau_pick.timestamp_ms
@@ -1588,16 +1598,17 @@ class RollingBufferProcessor:
             ),
         )
 
-    @staticmethod
     def _find_club_speed_by_magnitude(
+        self,
         timeline: SpeedTimeline,
         ball_speed_mph: float,
         ball_timestamp_ms: float,
         max_window_ms: float,
     ) -> Tuple[Optional[float], Optional[float]]:
         """Provide a conservative fallback when no usable branch exists."""
-        min_club = ball_speed_mph * 0.67
-        max_club = ball_speed_mph * 0.85
+        min_ratio, max_ratio = self.ball_profile.detection.club_window_ratio
+        min_club = ball_speed_mph * min_ratio
+        max_club = ball_speed_mph * max_ratio
 
         # Get readings at or before ball timestamp (covers software trigger
         # latency where club and ball appear in the same FFT block)
@@ -1686,8 +1697,9 @@ class RollingBufferProcessor:
 
         first_ball = ball_candidates[0]
         first_ball_center_ms = self._reading_center_ms(first_ball)
-        min_club_speed = ball_speed_mph * 0.67
-        max_club_speed = ball_speed_mph * 0.85
+        min_ratio, max_ratio = self.ball_profile.detection.club_window_ratio
+        min_club_speed = ball_speed_mph * min_ratio
+        max_club_speed = ball_speed_mph * max_ratio
 
         transition_candidates = []
         for reading in outbound:
@@ -1944,12 +1956,19 @@ class RollingBufferProcessor:
             expected_spin_rpm = expected_spin_for_ball_speed(ball_speed_mph)
 
         # Spin detection via amplitude envelope demodulation on raw I/Q
-        spin = self.detect_spin_multitaper(
-            capture,
-            ball_speed_mph,
-            ball_timestamp_ms,
-            expected_spin_rpm=expected_spin_rpm,
-        )
+        if self.ball_profile.detection.detect_spin:
+            spin = self.detect_spin_multitaper(
+                capture,
+                ball_speed_mph,
+                ball_timestamp_ms,
+                expected_spin_rpm=expected_spin_rpm,
+            )
+        else:
+            spin = SpinResult.no_spin_detected(
+                f"Spin not measured: nothing on a {self.ball_profile.name.lower()} "
+                "modulates the radar return",
+                method="skipped",
+            )
 
         logger.info(
             "[PROCESSOR] Spin result: %.0f RPM, SNR=%.2f, quality=%s",
@@ -1967,4 +1986,5 @@ class RollingBufferProcessor:
             spin=spin,
             capture=capture,
             impact=impact,
+            ball_profile=self.ball_profile.key,
         )

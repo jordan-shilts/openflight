@@ -431,6 +431,7 @@ function AppContent() {
       {menuOpen ? (
         <MenuSheet
           onClose={() => setMenuOpen(false)}
+          onSelectBall={(ballKey) => socketService.setBallProfile(ballKey)}
           onShutdown={() => {
             setMenuOpen(false);
             setShutdownState('confirm');

@@ -95,7 +95,10 @@ Carry model and spin handling.
 | Flag | Type / default | Description |
 | --- | --- | --- |
 | `--ballistics` | flag | Use the physics-based carry simulator (drag + Magnus, RK4). This is the default; shots without a vertical launch angle fall back to the legacy table estimator. |
-| `--no-ballistics` | flag | Disable the physics simulator and use the legacy carry table for all shots. |
+| `--no-ballistics` | flag | Disable the physics simulator and use the legacy carry table for all shots. A non-golf `--ball` still flies on its own physics. |
+| `--ball` | `golf` | Ball being hit: `golf`, `foam`, `wiffle` (perforated) or `plastic` (hard toy ball). A non-golf ball loosens radar detection, skips spin on smooth balls and flies on its own physics. Also settable from the Menu. |
+| `--ball-mass-g` | float | Measured weight of a non-golf ball in grams, 1-100 (default: the kind's typical weight) |
+| `--ball-diameter-mm` | float | Measured diameter of a non-golf ball in mm, 20-120 (default: the kind's typical size) |
 | `--calculated-spin` | flag | Replace radar-measured spin with the kinematic estimate (170*v*sin(LA)^1.2) when the launch angle was measured. The 24 GHz OPS return carries no usable spin line (see src/openflight/spin_estimate.py); the measured value is kept in spin_rpm_measured for offline scoring |
 
 ## Swing speed

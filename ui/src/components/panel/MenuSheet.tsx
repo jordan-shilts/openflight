@@ -1,4 +1,4 @@
-import { LOCALES, type LocaleId } from '../../i18n';
+import { ballLabel, LOCALES, type LocaleId } from '../../i18n';
 import { useI18n } from '../../i18n/useI18n';
 import { useSystemStore } from '../../stores/useSystemStore';
 import { useThemeStore } from '../../stores/useThemeStore';
@@ -6,10 +6,12 @@ import { useLocaleStore } from '../../stores/useLocaleStore';
 import { useUnitPreference } from '../../state/useUnitPreference';
 import { SegmentedControl } from '../ui/SegmentedControl';
 import { SimStatus } from '../SimStatus';
+import type { BallProfileState } from '../../types/socket';
 
 interface MenuSheetProps {
   onClose: () => void;
   onShutdown: () => void;
+  onSelectBall?: (ballKey: string) => void;
 }
 
 /**
@@ -19,9 +21,11 @@ interface MenuSheetProps {
  * block is an addition: the mockup replaced the old top header, and simulator
  * state had nowhere else to go. Battery lives in the footer.
  * Socket connection lives on the panel header LED.
+ * Ball appears once the server reports the ball in play.
  */
-export function MenuSheet({ onClose, onShutdown }: MenuSheetProps) {
+export function MenuSheet({ onClose, onShutdown, onSelectBall }: MenuSheetProps) {
   const simStatuses = useSystemStore((state) => state.simStatuses);
+  const ballProfile = useSystemStore((state) => state.ballProfile);
   const { t } = useI18n();
   const { unitSystem, setUnitSystem } = useUnitPreference();
   const { theme, setTheme } = useThemeStore();
@@ -73,6 +77,8 @@ export function MenuSheet({ onClose, onShutdown }: MenuSheetProps) {
           </select>
         </section>
 
+        <BallSection ballProfile={ballProfile} onSelectBall={onSelectBall} />
+
         <section className="menu-sheet__section">
           <span className="menu-sheet__section-title">{t('menu.system')}</span>
           {Object.keys(simStatuses).length > 0 ? (
@@ -88,5 +94,35 @@ export function MenuSheet({ onClose, onShutdown }: MenuSheetProps) {
         </button>
       </div>
     </>
+  );
+}
+
+interface BallSectionProps {
+  ballProfile: BallProfileState | null;
+  onSelectBall?: (ballKey: string) => void;
+}
+
+/** The ball in play: golf, or a foam, perforated or toy plastic ball. Hidden until the server reports it. */
+export function BallSection({ ballProfile, onSelectBall }: BallSectionProps) {
+  const { t } = useI18n();
+  if (!ballProfile || ballProfile.profiles.length === 0) {
+    return null;
+  }
+  return (
+    <section className="menu-sheet__section">
+      <span className="menu-sheet__section-title">{t('menu.ball')}</span>
+      <select
+        className="menu-sheet__select"
+        aria-label={t('menu.ball')}
+        value={ballProfile.key}
+        onChange={(event) => onSelectBall?.(event.target.value)}
+      >
+        {ballProfile.profiles.map((option) => (
+          <option key={option.key} value={option.key}>
+            {ballLabel(option.key, option.name)}
+          </option>
+        ))}
+      </select>
+    </section>
   );
 }

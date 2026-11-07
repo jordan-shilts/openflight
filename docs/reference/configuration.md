@@ -45,6 +45,7 @@ cp config/sim.example.json config/sim.json
 | `device_id` | Identifier the simulator displays |
 | `units` | `Yards` or `Meters` (GSPro) |
 | `heartbeat_interval_s` | Keepalive cadence (GSPro) |
+| `send_ball_profile` | Add a non-spec `BallProfile` key (`golf`, `foam`, `wiffle`, `plastic`) to each shot, for a simulator such as Open-Birdie that reads it. Default `false` sends spec-only messages |
 
 Enable connectors at runtime with `--sim`. See
 [simulator connectors](../using/simulator/index.md).

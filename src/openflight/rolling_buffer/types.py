@@ -9,6 +9,7 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from typing import List, Optional
 
+from ..ball_profiles import DEFAULT_BALL_PROFILE, max_smash_factor
 from ..launch_monitor import SPIN_CONFIDENCE_RELIABLE, compute_smash_factor
 
 
@@ -347,6 +348,7 @@ class ProcessedCapture:
         spin: Spin detection result (may indicate failure)
         capture: Original raw I/Q data
         impact: Best capture-relative impact estimate for K-LD7 correlation
+        ball_profile: Ball the capture was processed for (ball_profiles key)
     """
 
     timeline: SpeedTimeline
@@ -357,6 +359,7 @@ class ProcessedCapture:
     spin: Optional[SpinResult] = None
     capture: Optional[IQCapture] = None
     impact: Optional[ImpactEstimate] = None
+    ball_profile: str = DEFAULT_BALL_PROFILE
 
     @property
     def impact_timestamp_ms(self) -> Optional[float]:
@@ -370,8 +373,12 @@ class ProcessedCapture:
 
     @property
     def smash_factor(self) -> Optional[float]:
-        """Ball speed / club speed ratio; None if above MAX_SMASH_FACTOR."""
-        return compute_smash_factor(self.ball_speed_mph, self.club_speed_mph)
+        """Ball speed / club speed ratio; None above the ball's maximum smash."""
+        return compute_smash_factor(
+            self.ball_speed_mph,
+            self.club_speed_mph,
+            max_smash_factor(self.ball_profile),
+        )
 
     @property
     def has_spin(self) -> bool:

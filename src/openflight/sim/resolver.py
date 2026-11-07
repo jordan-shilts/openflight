@@ -164,4 +164,5 @@ def resolve_shot(shot: Shot, player_state: PlayerState) -> ResolvedShot:
         club_speed_mph=club_speed,
         attack_angle_deg=attack_angle,
         provenance=provenance,
+        ball_profile=shot.ball_profile,
     )

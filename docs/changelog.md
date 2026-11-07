@@ -8,6 +8,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **Ball profiles for practice and toy balls.** `--ball` picks the ball in
+  play: `golf` (default, every threshold and the golf flight unchanged),
+  `foam`, `wiffle` (perforated) or `plastic` (a hard toy ball), and the Menu
+  has a Ball picker (`set_ball_profile` socket event). A non-golf ball lowers
+  the radar floors so a child's slow, faint shot is still found (12 mph ball
+  floor, DC mask 118 bins, magnitude 1.5, peak separation 25 bins, club window
+  0.5-1.0x ball, smash shown up to 2.2, speed/hardware trigger ball floor
+  18 mph), skips spin on smooth balls, and flies on the ball's own mass, size,
+  constant Cd and scaled lift, the same model as Open-Birdie's toy balls, even
+  with `--no-ballistics`. `--ball-mass-g` and `--ball-diameter-mm` take the
+  ball's measured weight and size. Shots carry `ball_profile`; a simulator
+  connector with `"send_ball_profile": true` in `config/sim.json` adds a
+  non-spec `BallProfile` key to Open Connect shots (off by default, so the
+  default message is unchanged). The toy-ball thresholds and physics are
+  estimates still to be checked on hardware.
 - **Attack angle to the simulator.** A shot sent over GSPro Open Connect now
   carries the camera's experimental attack angle (`ClubData.AngleOfAttack`)
   when its confidence tier is high or medium; low and withheld estimates stay

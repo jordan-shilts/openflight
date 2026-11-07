@@ -31,6 +31,8 @@ export interface Shot {
   club: string;
   profile_id?: string;
   profile_name?: string;
+  /** Ball the shot was detected and flown as: golf, foam, wiffle or plastic. */
+  ball_profile?: string;
   timestamp: string;
   impact_timestamp?: number | null;
   peak_magnitude: number | null;

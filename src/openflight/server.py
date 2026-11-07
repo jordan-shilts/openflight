@@ -24,6 +24,13 @@ from flask import Flask, Response, jsonify, request, send_file, send_from_direct
 from flask_cors import CORS
 from flask_socketio import SocketIO
 
+from .ball_profiles import (
+    BALL_PROFILES,
+    DEFAULT_BALL_PROFILE,
+    GOLF_BALL,
+    BallProfile,
+    get_ball_profile,
+)
 from .ballistics import (
     display_trajectory,
     is_putt,
@@ -46,6 +53,7 @@ from .clubs import ClubType
 from .clubs.physics import (
     PUTT_SIMULATION_DEFAULTS,
     SHOT_SIMULATION_DEFAULTS,
+    TOY_BALL_SIMULATION_DEFAULTS,
     get_club_physics,
     get_club_simulation_profile,
 )
@@ -174,6 +182,11 @@ inclinometer_runtime_config: dict = {"enabled": False}
 # a vertical launch angle is available. Operators can explicitly disable it;
 # missing launch inputs always fall back to the legacy table estimator.
 ballistics_enabled: bool = True
+
+# The ball in play (--ball, or set_ball_profile from the UI), and the weight and
+# size measured for each kind of ball. See ball_profiles.
+active_ball_profile: BallProfile = GOLF_BALL
+ball_measurements: dict[str, tuple[Optional[float], Optional[float]]] = {}
 
 # Simulator connectors (optional). Populated in main() from config/sim.json +
 # CLI flags; shots fan out to every connected connector. Player/club state is
@@ -960,6 +973,7 @@ def _session_start_config() -> dict:
     config["iwr6843"] = dict(iwr6843_runtime_config)
     config["camera_capture"] = dict(camera_capture_config)
     config["inclinometer"] = dict(inclinometer_runtime_config)
+    config["ball_profile"] = active_ball_profile.to_dict()
     config["power"] = {
         "enabled": battery_provider is not None,
         "provider": battery_provider,
@@ -2299,6 +2313,65 @@ def handle_set_training_implement(data):
         "training_implement_changed",
         {"implement": implement, "label": label},
     )
+
+
+def _measured_ball_profile(key: str) -> BallProfile:
+    """The built-in ball with any weight and size measured for it."""
+    profile = get_ball_profile(key)
+    mass_g, diameter_mm = ball_measurements.get(profile.key, (None, None))
+    return profile.with_measurements(mass_g, diameter_mm)
+
+
+def apply_ball_profile(key, mass_g=None, diameter_mm=None) -> BallProfile:
+    """Make ``key`` the ball in play for detection, shot marking and flight.
+
+    A weight or size given here replaces the ones remembered for that kind of
+    ball; with neither, earlier measurements stay. Raises ValueError for an
+    unknown ball or an implausible measurement, before anything changes.
+    """
+    global active_ball_profile  # pylint: disable=global-statement
+    profile = get_ball_profile(key)
+    if mass_g is not None or diameter_mm is not None:
+        profile.with_measurements(mass_g, diameter_mm)  # raises before anything is stored
+        ball_measurements[profile.key] = (mass_g, diameter_mm)
+    active_ball_profile = _measured_ball_profile(profile.key)
+    if monitor is not None and hasattr(monitor, "set_ball_profile"):
+        monitor.set_ball_profile(active_ball_profile)
+    return active_ball_profile
+
+
+def _ball_profile_payload() -> dict:
+    """The ball in play and the balls to choose from."""
+    return {
+        **active_ball_profile.to_dict(),
+        "profiles": [{"key": ball.key, "name": ball.name} for ball in BALL_PROFILES.values()],
+    }
+
+
+@socketio.on("get_ball_profile")
+def handle_get_ball_profile():
+    """Send the ball in play and the choices."""
+    socketio.emit("ball_profile", _ball_profile_payload())
+
+
+@socketio.on("set_ball_profile")
+def handle_set_ball_profile(data):
+    """Change the ball in play: ``{"ball": key, "mass_g"?: g, "diameter_mm"?: mm}``."""
+    payload = _payload_dict(data)
+    try:
+        profile = apply_ball_profile(
+            payload.get("ball"),
+            mass_g=payload.get("mass_g"),
+            diameter_mm=payload.get("diameter_mm"),
+        )
+    except ValueError as error:
+        socketio.emit("ball_profile_error", {"error": str(error)})
+        return
+    logger.info("[SERVER] Ball in play: %s", profile.name)
+    session_logger = get_session_logger()
+    if session_logger:
+        session_logger.log_config_change({"ball_profile": profile.to_dict()}, source="user")
+    socketio.emit("ball_profile", _ball_profile_payload())
 
 
 def _profile_has_session_rows(profile_id: str) -> bool:
@@ -3723,14 +3796,17 @@ def _finalize_shot_detected(
     # that writes carry_spin_adjusted for a live shot. Mock shots simulate too;
     # the UI trajectory comes from the same run, so it lands at the carry.
     # A putt never flies: it gets Open-Birdie's roll distance and no carry.
+    # A non-golf ball always flies on its own physics: the carry table is golf's.
     putt = is_putt(shot)
-    conditions = resolve_launch(shot) if ballistics_enabled and not putt else None
+    ball = _measured_ball_profile(shot.ball_profile)
+    use_ballistics = ballistics_enabled or ball.physics is not None
+    conditions = resolve_launch(shot) if use_ballistics and not putt else None
     if putt:
         shot.roll_distance_ft = putt_roll_distance_ft(shot.ball_speed_mph)
         shot.carry_spin_adjusted = 0.0
         logger.info("[SERVER] Putt roll: %.1f ft", shot.roll_distance_ft)
     elif conditions is not None:
-        trajectory = simulate(conditions)
+        trajectory = simulate(conditions, ball=ball.physics)
         shot.carry_spin_adjusted = trajectory.carry_yards
         shot.trajectory = display_trajectory(trajectory)
         logger.info(
@@ -3739,6 +3815,8 @@ def _finalize_shot_detected(
             conditions.spin_rpm,
             conditions.spin_source,
         )
+        if ball.physics is not None:
+            logger.info("[SERVER] Flown as a %s (%s)", ball.name.lower(), ball.to_dict())
     elif shot.mode != "mock":
         has_reliable_spin = (
             shot.spin_rpm
@@ -4398,6 +4476,8 @@ def start_monitor(
             f"(trigger: {trigger_type}, sample_rate: {sample_rate_ksps}ksps)"
         )
 
+    if hasattr(monitor, "set_ball_profile"):
+        monitor.set_ball_profile(active_ball_profile)
     monitor.connect()
     _reset_shot_sequence()
 
@@ -4622,6 +4702,7 @@ class MockLaunchMonitor:
         self._shot_callback = None
         self._processing_callback = None
         self._current_club = ClubType.DRIVER
+        self._ball_profile = GOLF_BALL
 
     def connect(self):
         """Connect to mock radar (no-op)."""
@@ -4745,6 +4826,17 @@ class MockLaunchMonitor:
         )
         return ball_speed, spin_rpm, launch_v, club_aoa
 
+    @staticmethod
+    def _simulated_toy_ball_speeds(ball_speed: Optional[float]) -> tuple[float, float]:
+        """A child's club speed and the light ball's speed off it (ball, club)."""
+        toy = TOY_BALL_SIMULATION_DEFAULTS
+        smash = random.uniform(*toy.smash_range)
+        if ball_speed is not None:
+            return ball_speed, ball_speed / smash
+        club_speed = random.uniform(toy.min_club_speed_mph, toy.max_club_speed_mph)
+        ball_speed = min(toy.max_ball_speed_mph, max(toy.min_ball_speed_mph, club_speed * smash))
+        return ball_speed, club_speed
+
     def simulate_shot(self, ball_speed: float = None, *, fail: bool = False):
         """Simulate a shot for testing using realistic TrackMan-based values.
 
@@ -4762,12 +4854,17 @@ class MockLaunchMonitor:
         simulate_launch = (
             self._simulated_putt if self._current_club is ClubType.PUTTER else self._simulated_swing
         )
+        toy_ball = self._ball_profile.physics is not None
+        club_speed = None
+        if toy_ball and self._current_club is not ClubType.PUTTER:
+            ball_speed, club_speed = self._simulated_toy_ball_speeds(ball_speed)
         ball_speed, spin_rpm, launch_v, club_aoa = simulate_launch(ball_speed)
 
-        smash_factor = profile.average_smash + random.uniform(
-            -defaults.smash_variation, defaults.smash_variation
-        )
-        club_speed = ball_speed / smash_factor
+        if club_speed is None:
+            smash_factor = profile.average_smash + random.uniform(
+                -defaults.smash_variation, defaults.smash_variation
+            )
+            club_speed = ball_speed / smash_factor
 
         launch_confidence = round(
             random.uniform(defaults.confidence_min, defaults.confidence_max), 2
@@ -4784,8 +4881,8 @@ class MockLaunchMonitor:
             club_speed_mph=club_speed,
             timestamp=datetime.now(),
             club=self._current_club,
-            spin_rpm=spin_rpm,
-            spin_confidence=random.choice(defaults.spin_confidence_choices),
+            spin_rpm=None if toy_ball else spin_rpm,
+            spin_confidence=None if toy_ball else random.choice(defaults.spin_confidence_choices),
             launch_angle_vertical=round(launch_v, 1),
             launch_angle_confidence=launch_confidence,
             launch_angle_vertical_confidence=launch_confidence,
@@ -4793,6 +4890,7 @@ class MockLaunchMonitor:
             angle_source="mock",
             club_angle_deg=round(club_aoa, 1),
             mode="mock",
+            ball_profile=self._ball_profile.key,
             **direction,
         )
 
@@ -4818,6 +4916,10 @@ class MockLaunchMonitor:
     def set_club(self, club: ClubType):
         """Set the current club for future shots."""
         self._current_club = club
+
+    def set_ball_profile(self, profile: BallProfile):
+        """Simulate and mark future shots as this ball."""
+        self._ball_profile = profile
 
 
 class _MockSwingRadar:
@@ -4980,6 +5082,32 @@ def _add_ballistics_arguments(parser):
         help="Disable the physics simulator and use the legacy carry table for all shots.",
     )
     parser.set_defaults(ballistics=True)
+
+
+def _add_ball_arguments(parser):
+    """Add the ball in play and the golfer's own measurements of it."""
+    parser.add_argument(
+        "--ball",
+        choices=list(BALL_PROFILES),
+        default=DEFAULT_BALL_PROFILE,
+        help=(
+            "Ball being hit: golf (default), foam, wiffle (perforated) or plastic "
+            "(hard toy ball). A non-golf ball loosens radar detection and flies on "
+            "its own physics."
+        ),
+    )
+    parser.add_argument(
+        "--ball-mass-g",
+        type=float,
+        default=None,
+        help="Measured weight of a non-golf ball in grams (default: the kind's typical weight)",
+    )
+    parser.add_argument(
+        "--ball-diameter-mm",
+        type=float,
+        default=None,
+        help="Measured diameter of a non-golf ball in mm (default: the kind's typical size)",
+    )
 
 
 def _add_battery_arguments(parser):
@@ -5162,6 +5290,7 @@ def main():
         "Off by default.",
     )
     _add_ballistics_arguments(parser)
+    _add_ball_arguments(parser)
     parser.add_argument(
         "--ble",
         action="store_true",
@@ -5479,6 +5608,10 @@ def main():
         parser.error("--trigger hardware requires --sample-rate 30")
     if args.trigger == "hardware" and not 0 <= args.pre_trigger_segments <= 32:
         parser.error("--pre-trigger-segments must be between 0 and 32")
+    try:
+        apply_ball_profile(args.ball, args.ball_mass_g, args.ball_diameter_mm)
+    except ValueError as exc:
+        parser.error(f"--ball: {exc}")
 
     # Mount tilt cannot be defaulted safely (a wrong value silently biases the
     # launch angle), so require it whenever the K-LD7 radars are enabled.
@@ -5597,6 +5730,12 @@ def main():
         print("Ballistic carry model: ENABLED (simulator + drag/Magnus)")
     else:
         print("Ballistic carry model: DISABLED (table fallback for all shots)")
+    if active_ball_profile.physics is not None:
+        ball_info = active_ball_profile.to_dict()
+        print(
+            f"Ball: {ball_info['name']} ({ball_info['mass_g']:g} g, "
+            f"{ball_info['diameter_mm']:g} mm); toy-ball radar thresholds and flight"
+        )
 
     # Configure radar logging if requested
     if args.radar_log:

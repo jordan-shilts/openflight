@@ -10,6 +10,7 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from typing import List, Optional
 
+from .ball_profiles import DEFAULT_BALL_PROFILE, max_smash_factor
 from .clubs import ClubType
 from .clubs.physics import get_club_physics
 from .ops243 import SpeedReading
@@ -28,12 +29,16 @@ SPIN_CONFIDENCE_RELIABLE = 0.6
 MAX_SMASH_FACTOR = 1.5
 
 
-def compute_smash_factor(ball_speed_mph: float, club_speed_mph: Optional[float]) -> Optional[float]:
-    """Ball speed / club speed; None without a club speed or above MAX_SMASH_FACTOR."""
+def compute_smash_factor(
+    ball_speed_mph: float,
+    club_speed_mph: Optional[float],
+    max_smash: float = MAX_SMASH_FACTOR,
+) -> Optional[float]:
+    """Ball speed / club speed; None without a club speed or above ``max_smash``."""
     if club_speed_mph is None or club_speed_mph <= 0:
         return None
     smash = ball_speed_mph / club_speed_mph
-    if smash > MAX_SMASH_FACTOR:
+    if smash > max_smash:
         return None
     return smash
 
@@ -214,6 +219,7 @@ class Shot:
         mode: Shot source — "streaming", "rolling-buffer", or "mock"
         readings_data: Serialized readings for session logging
         camera_replay: Public replay metadata for a matched high-speed capture
+        ball_profile: Ball the shot was detected and flown as (ball_profiles key)
     """
 
     ball_speed_mph: float
@@ -262,6 +268,7 @@ class Shot:
     mode: str = "rolling-buffer"
     profile_id: str = ""
     profile_name: str = ""
+    ball_profile: str = DEFAULT_BALL_PROFILE
     readings_data: Optional[list] = None
     camera_replay: Optional[dict] = None
     angle_source: Optional[str] = None  # "radar", "camera", "estimated", or None
@@ -331,14 +338,24 @@ class Shot:
 
         Returns:
             Smash factor, or None if club speed is unavailable or the ratio
-            exceeds MAX_SMASH_FACTOR (physically impossible, so club speed
-            was mis-measured)
+            exceeds the ball's maximum (MAX_SMASH_FACTOR for a golf ball;
+            physically impossible, so club speed was mis-measured)
         """
-        return compute_smash_factor(self.ball_speed_mph, self.club_speed_mph)
+        return compute_smash_factor(
+            self.ball_speed_mph,
+            self.club_speed_mph,
+            max_smash_factor(self.ball_profile),
+        )
 
     @property
     def estimated_carry_yards(self) -> float:
-        """Estimated carry distance based on ball speed, club type, and launch angle."""
+        """Estimated carry distance based on ball speed, club type, and launch angle.
+
+        The table is a golf ball's: a non-golf ball reports its own simulated
+        flight (``carry_spin_adjusted``) once the server has computed it.
+        """
+        if self.ball_profile != DEFAULT_BALL_PROFILE and self.carry_spin_adjusted is not None:
+            return self.carry_spin_adjusted
         base = estimate_carry_distance(self.ball_speed_mph, self.club)
         if self.launch_angle_vertical is not None:
             return adjust_carry_for_launch_angle(
@@ -405,6 +422,7 @@ class Shot:
             "club": self.club.value,
             "profile_id": self.profile_id,
             "profile_name": self.profile_name,
+            "ball_profile": self.ball_profile,
             "timestamp": self.timestamp.isoformat(),
             "impact_timestamp": self.impact_timestamp,
             "peak_magnitude": self.peak_magnitude,

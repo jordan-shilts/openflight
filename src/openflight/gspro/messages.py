@@ -62,8 +62,12 @@ class GSProResponse:
     Simulator: Optional[str] = None
 
 
-def serialize_payload(payload: ShotPayload) -> bytes:
-    return json.dumps(asdict(payload), separators=(",", ":")).encode("utf-8")
+def serialize_payload(payload: ShotPayload, extra: Optional[dict] = None) -> bytes:
+    """Compact JSON; ``extra`` appends keys outside the OpenConnect spec."""
+    body = asdict(payload)
+    if extra:
+        body.update(extra)
+    return json.dumps(body, separators=(",", ":")).encode("utf-8")
 
 
 def build_heartbeat(device_id: str, units: str, shot_number: int) -> bytes:

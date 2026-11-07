@@ -55,6 +55,9 @@ class ConnectorConfig:
     units: str = "Yards"
     device_id: str = "OpenFlight"
     heartbeat_interval_s: float = 5.0
+    # Adds a non-spec "BallProfile" key (golf, foam, wiffle, plastic) to each
+    # shot so a sim like Open-Birdie can fly the right ball. Off: spec bytes only.
+    send_ball_profile: bool = False
 
 
 def _with_defaults(connector_type: str, data: dict) -> ConnectorConfig:
@@ -68,6 +71,7 @@ def _with_defaults(connector_type: str, data: dict) -> ConnectorConfig:
         units=str(base.get("units", "Yards")),
         device_id=str(base.get("device_id", "OpenFlight")),
         heartbeat_interval_s=float(base.get("heartbeat_interval_s", 5.0)),
+        send_ball_profile=bool(base.get("send_ball_profile", False)),
     )
 
 
