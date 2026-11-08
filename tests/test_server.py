@@ -1691,6 +1691,122 @@ class TestShotToDict:
         assert shot.experimental_fused_attack_angle_deg is None
         assert shot.experimental_fused_club_path_deg is None
 
+    @staticmethod
+    def _dim_archive(*, ball, noise_sd):
+        """A 48-frame clip of a dark mat whose teed ball leaves at frame 24."""
+        rng = np.random.default_rng(3)
+        frames = np.full((48, 100, 140), 4.0)
+        yy, xx = np.indices(frames.shape[1:])
+        frames[:24, (xx - 78) ** 2 + (yy - 78) ** 2 <= 6**2] = ball
+        frames += rng.normal(0.0, noise_sd, size=frames.shape)
+        return {
+            "frames": np.clip(np.rint(frames), 0, 255).astype(np.uint8),
+            "pre_trigger_count": np.int32(27),
+        }
+
+    @staticmethod
+    def _too_dark_capture(observation_status="too_dark"):
+        return SimpleNamespace(
+            valid=True,
+            metadata={
+                "auto_exposure": {
+                    "status": "lighting_required",
+                    "analysis_eligible": False,
+                    "observation": {"status": observation_status},
+                }
+            },
+        )
+
+    def _capture_estimators(self, monkeypatch):
+        archives = []
+        for name in ("_fuse_camera_ball_flight", "_fuse_camera_club_delivery"):
+            monkeypatch.setattr(
+                server_module,
+                name,
+                lambda _shot, _capture, archive, *, reference_ball: archives.append(archive),
+            )
+        return archives
+
+    def test_dark_capture_with_a_visible_ball_is_brightened_and_analyzed(self, monkeypatch):
+        monkeypatch.setattr(server_module, "camera_capture_config", {})
+        archive = self._dim_archive(ball=18, noise_sd=0.6)
+        raw_frames = archive["frames"]
+        monkeypatch.setattr(server_module, "_load_camera_capture_archive", lambda _c: archive)
+        analyzed = self._capture_estimators(monkeypatch)
+        shot = Shot(ball_speed_mph=110.0, timestamp=datetime.now())
+
+        server_module._fuse_camera_measurements(shot, self._too_dark_capture())
+
+        assert len(analyzed) == 2 and analyzed[0] is archive
+        assert archive["frames"] is not raw_frames
+        assert archive["frames"].max() > raw_frames.max() * 2
+        assert shot.experimental_camera_lighting["status"] == "boosted"
+        assert shot.experimental_camera_lighting["digital_gain"] > 1.25
+        assert shot.experimental_fused_status != "rejected_lighting_quality"
+        assert shot.to_dict()["experimental_camera_lighting"]["status"] == "boosted"
+
+    def test_dark_capture_lost_in_noise_is_still_withheld(self, monkeypatch):
+        monkeypatch.setattr(server_module, "camera_capture_config", {})
+        archive = self._dim_archive(ball=7, noise_sd=1.5)
+        monkeypatch.setattr(server_module, "_load_camera_capture_archive", lambda _c: archive)
+        analyzed = self._capture_estimators(monkeypatch)
+        shot = Shot(ball_speed_mph=110.0, timestamp=datetime.now())
+
+        server_module._fuse_camera_measurements(shot, self._too_dark_capture())
+
+        assert analyzed == []
+        assert shot.experimental_camera_lighting["status"] == "too_dark"
+        assert shot.experimental_fused_status == "rejected_lighting_quality"
+        assert shot.experimental_camera_horizontal_status == "rejected_lighting_quality"
+
+    def test_overexposed_capture_is_withheld_without_decoding(self, monkeypatch):
+        monkeypatch.setattr(
+            server_module,
+            "_load_camera_capture_archive",
+            lambda _c: pytest.fail("an overexposed clip should not be decoded"),
+        )
+        shot = Shot(ball_speed_mph=110.0, timestamp=datetime.now())
+
+        server_module._fuse_camera_measurements(shot, self._too_dark_capture("too_bright"))
+
+        assert shot.experimental_fused_status == "rejected_lighting_quality"
+        assert shot.experimental_camera_lighting is None
+
+    def test_eligible_but_dim_capture_is_brightened_too(self, monkeypatch):
+        monkeypatch.setattr(server_module, "camera_capture_config", {})
+        archive = self._dim_archive(ball=18, noise_sd=0.6)
+        monkeypatch.setattr(server_module, "_load_camera_capture_archive", lambda _c: archive)
+        analyzed = self._capture_estimators(monkeypatch)
+        shot = Shot(ball_speed_mph=110.0, timestamp=datetime.now())
+        capture = SimpleNamespace(
+            valid=True, metadata={"auto_exposure": {"analysis_eligible": True}}
+        )
+
+        server_module._fuse_camera_measurements(shot, capture)
+
+        assert len(analyzed) == 2
+        assert shot.experimental_camera_lighting["status"] == "boosted"
+
+    def test_low_light_failure_falls_back_to_the_raw_clip(self, monkeypatch):
+        monkeypatch.setattr(server_module, "camera_capture_config", {})
+        archive = self._dim_archive(ball=18, noise_sd=0.6)
+        raw_frames = archive["frames"]
+        monkeypatch.setattr(server_module, "_load_camera_capture_archive", lambda _c: archive)
+        monkeypatch.setattr(
+            "openflight.camera.low_light.brighten_dim_archive",
+            lambda _archive: (_ for _ in ()).throw(RuntimeError("boom")),
+        )
+        analyzed = self._capture_estimators(monkeypatch)
+        shot = Shot(ball_speed_mph=110.0, timestamp=datetime.now())
+        capture = SimpleNamespace(
+            valid=True, metadata={"auto_exposure": {"analysis_eligible": True}}
+        )
+
+        server_module._fuse_camera_measurements(shot, capture)
+
+        assert len(analyzed) == 2 and archive["frames"] is raw_frames
+        assert shot.experimental_camera_lighting is None
+
     def test_camera_fusion_uses_capture_time_exposure_state(self, monkeypatch):
         runtime = SimpleNamespace(camera_analysis_eligible=True)
         monkeypatch.setattr(server_module, "camera_capture_runtime", runtime)
@@ -5297,7 +5413,9 @@ class TestFlightTrajectoryPayload:
     def test_putter_shot_that_launches_flies_like_any_other(self, monkeypatch):
         """Open-Birdie flies a 2 degree or faster-than-40 shot, so OpenFlight does too."""
         monkeypatch.setattr(server_module, "ballistics_enabled", True)
-        shot = self._driver_shot(club=ClubType.PUTTER, ball_speed_mph=45.0, launch_angle_vertical=6.0)
+        shot = self._driver_shot(
+            club=ClubType.PUTTER, ball_speed_mph=45.0, launch_angle_vertical=6.0
+        )
 
         server_module._finalize_shot_detected(shot, emit_event="shot")
 

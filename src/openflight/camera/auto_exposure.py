@@ -42,6 +42,11 @@ class ExposureStep:
         return asdict(self)
 
 
+# The OV9281 reports AnalogueGain 1.0-16.0. The raw stream gets no ISP digital
+# gain, so a higher request is silently clamped to 16x; dim clips are instead
+# brightened in software before analysis (see camera/low_light.py).
+SENSOR_MAX_GAIN = 16.0
+
 EXPOSURE_STEPS = (
     ExposureStep(100, 2.0),
     ExposureStep(150, 3.0),
@@ -54,9 +59,9 @@ EXPOSURE_STEPS = (
     ExposureStep(500, 12.0, "Indoor bright"),
     ExposureStep(500, 15.0),
     ExposureStep(650, 15.0, "Indoor dark"),
-    ExposureStep(800, 18.0),
-    ExposureStep(1000, 20.0, "Night"),
-    ExposureStep(1250, 16.0, "Facility dark"),
+    ExposureStep(800, SENSOR_MAX_GAIN),
+    ExposureStep(1000, SENSOR_MAX_GAIN, "Night"),
+    ExposureStep(1250, SENSOR_MAX_GAIN, "Facility dark"),
 )
 
 

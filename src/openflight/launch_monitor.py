@@ -290,6 +290,8 @@ class Shot:
     experimental_camera_horizontal_confidence: Optional[float] = None
     experimental_camera_horizontal_status: Optional[str] = None
     experimental_camera_iwr_delta_deg: Optional[float] = None
+    # Low-light assessment of the camera clip, and any software brightening.
+    experimental_camera_lighting: Optional[dict] = None
     # Transient fitted IWR range trajectory consumed by live camera fusion.
     # Deliberately excluded from websocket/session serializers.
     iwr6843_club_range_evidence: object | None = field(
@@ -444,6 +446,11 @@ class Shot:
             ),
             "experimental_camera_horizontal_status": self.experimental_camera_horizontal_status,
             "experimental_camera_iwr_delta_deg": self.experimental_camera_iwr_delta_deg,
+            "experimental_camera_lighting": (
+                dict(self.experimental_camera_lighting)
+                if self.experimental_camera_lighting
+                else None
+            ),
             "camera_replay": dict(self.camera_replay) if self.camera_replay else None,
             "spin_axis_deg": self.spin_axis_deg,
             "inclinometer": self.inclinometer,

@@ -3313,6 +3313,46 @@ def _fuse_camera_ball_flight(
         )
 
 
+def _withhold_camera_analysis(shot: Shot) -> None:
+    """Clear camera-derived angles for a clip whose lighting can't be trusted."""
+    shot.experimental_camera_horizontal_status = "rejected_lighting_quality"
+    shot.experimental_camera_horizontal_deg = None
+    shot.experimental_camera_horizontal_confidence = None
+    shot.experimental_camera_iwr_delta_deg = None
+    shot.experimental_fused_attack_angle_deg = None
+    shot.experimental_fused_club_path_deg = None
+    shot.experimental_fused_status = "rejected_lighting_quality"
+    shot.experimental_fused_attack_angle_confidence = "withheld"
+    shot.experimental_fused_club_path_confidence = "withheld"
+    logger.warning("[SERVER] Camera analysis withheld for lighting quality; using radar fallback")
+
+
+def _captured_too_dark(auto_exposure) -> bool:
+    """Whether startup exposure ran out of ladder because the scene was too dark."""
+    if not isinstance(auto_exposure, dict) or auto_exposure.get("status") != "lighting_required":
+        return False
+    observation = auto_exposure.get("observation")
+    return isinstance(observation, dict) and observation.get("status") == "too_dark"
+
+
+def _brighten_dim_camera_archive(camera_archive):
+    """Brighten a dim clip in place for analysis; None when it can't be judged."""
+    if camera_archive is None:
+        return None
+    try:
+        from openflight.camera.low_light import brighten_dim_archive  # noqa: PLC0415
+
+        lighting = brighten_dim_archive(camera_archive)
+    except Exception as error:  # pylint: disable=broad-exception-caught
+        logger.warning("[SERVER] Camera low-light assessment failed: %s", error)
+        return None
+    if lighting.boosted:
+        logger.info("[SERVER] %s", lighting.message)
+    elif lighting.status == "too_dark":
+        logger.warning("[SERVER] %s", lighting.message)
+    return lighting
+
+
 def _fuse_camera_measurements(shot: Shot, camera_capture) -> float:
     """Decode one camera clip and share it across all live estimators."""
     analysis_started = time.perf_counter()
@@ -3331,21 +3371,17 @@ def _fuse_camera_measurements(shot: Shot, camera_capture) -> float:
             else True
         )
     )
-    if not analysis_eligible:
-        shot.experimental_camera_horizontal_status = "rejected_lighting_quality"
-        shot.experimental_camera_horizontal_deg = None
-        shot.experimental_camera_horizontal_confidence = None
-        shot.experimental_camera_iwr_delta_deg = None
-        shot.experimental_fused_attack_angle_deg = None
-        shot.experimental_fused_club_path_deg = None
-        shot.experimental_fused_status = "rejected_lighting_quality"
-        shot.experimental_fused_attack_angle_confidence = "withheld"
-        shot.experimental_fused_club_path_confidence = "withheld"
-        logger.warning(
-            "[SERVER] Camera analysis withheld for lighting quality; using radar fallback"
-        )
+    # A too-bright scene is withheld outright. A too-dark one still gets its clip
+    # decoded, because software brightening can rescue it when the ball shows.
+    if not analysis_eligible and not _captured_too_dark(captured_auto_exposure):
+        _withhold_camera_analysis(shot)
         return (time.perf_counter() - analysis_started) * 1000.0
     camera_archive = _load_camera_capture_archive(camera_capture)
+    lighting = _brighten_dim_camera_archive(camera_archive)
+    shot.experimental_camera_lighting = lighting.to_dict() if lighting is not None else None
+    if not analysis_eligible and (lighting is None or not lighting.boosted):
+        _withhold_camera_analysis(shot)
+        return (time.perf_counter() - analysis_started) * 1000.0
     reference_ball = None
     if camera_capture_config.get("shot_analysis_enabled", False) and camera_archive is not None:
         try:

@@ -17,6 +17,7 @@ from typing import Callable, Literal
 import numpy as np
 
 from openflight.camera.auto_exposure import (
+    SENSOR_MAX_GAIN,
     AutoExposureDecision,
     AutoExposurePolicy,
     ExposureObservation,
@@ -346,6 +347,8 @@ class CameraCaptureRuntime:
             )
         if gain <= 0:
             raise ValueError("camera gain must be positive")
+        if gain > SENSOR_MAX_GAIN:
+            raise ValueError(f"camera gain tops out at {SENSOR_MAX_GAIN:g}x on the OV9281")
         if not self._running or self._camera is None:
             raise RuntimeError("camera capture is not running")
 
@@ -628,7 +631,8 @@ class CameraCaptureRuntime:
                 and math.isclose(float(saved["fps"]), self.settings.fps, rel_tol=0.001)
             )
             exposure_us = int(saved["exposure_us"])
-            gain = float(saved["gain"])
+            # Older ladders saved 18x/20x, which the sensor clamped to its maximum.
+            gain = min(float(saved["gain"]), SENSOR_MAX_GAIN)
             frame_period_us = round(1_000_000 / self.settings.fps)
             if same_mode and 0 < exposure_us < frame_period_us and gain > 0:
                 self.settings = replace(

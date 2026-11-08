@@ -5,6 +5,7 @@ import pytest
 
 from openflight.camera.auto_exposure import (
     EXPOSURE_STEPS,
+    SENSOR_MAX_GAIN,
     AutoExposurePolicy,
     ExposureObservation,
     exposure_steps_for_fps,
@@ -37,6 +38,14 @@ def test_exposure_ladder_is_monotonic_and_respects_frame_period():
     assert max(step.exposure_us for step in exposure_steps_for_fps(1000.0)) < 1000
     with pytest.raises(ValueError, match="positive"):
         exposure_steps_for_fps(0)
+
+
+def test_every_ladder_step_is_a_gain_the_sensor_can_deliver():
+    # The OV9281 reports AnalogueGain 1-16; the raw stream gets no digital gain,
+    # so a higher request would be silently clamped and overstate the signal.
+    assert SENSOR_MAX_GAIN == 16.0
+    assert all(1.0 <= step.gain <= SENSOR_MAX_GAIN for step in EXPOSURE_STEPS)
+    assert EXPOSURE_STEPS[-1].gain == SENSOR_MAX_GAIN
 
 
 @pytest.mark.parametrize(

@@ -517,6 +517,38 @@ def test_auto_exposure_restores_last_good_controls_for_same_camera_mode(tmp_path
     assert runtime.settings.gain == 15.0
 
 
+def test_restored_controls_clamp_an_old_ladder_gain_to_the_sensor_maximum(tmp_path):
+    state_path = tmp_path / "camera-exposure.json"
+    state_path.write_text(
+        json.dumps(
+            {
+                "version": 1,
+                "width": 320,
+                "height": 200,
+                "fps": 488.0,
+                "exposure_us": 1000,
+                "gain": 20.0,
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    runtime = CameraCaptureRuntime(
+        output_dir=tmp_path,
+        settings=CameraCaptureSettings(
+            width=320,
+            height=200,
+            fps=488.0,
+            exposure_us=250,
+            gain=4.0,
+            auto_exposure_state_path=state_path,
+        ),
+    )
+
+    assert runtime.settings.exposure_us == 1000
+    assert runtime.settings.gain == 16.0
+
+
 def test_auto_exposure_ignores_saved_controls_from_different_mode(tmp_path):
     state_path = tmp_path / "camera-exposure.json"
     state_path.write_text(
@@ -651,6 +683,7 @@ def test_exposure_quality_rates_impact_zone(tmp_path, value, expected):
         (0, 2.0, "exposure"),
         (1000, 0.0, "gain"),
         (4000, 2.0, "frame period"),
+        (1000, 20.0, "tops out at 16x"),
     ],
 )
 def test_live_image_controls_reject_invalid_values(tmp_path, exposure_us, gain, message):

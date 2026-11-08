@@ -101,6 +101,21 @@ uv sync --extra camera
 
 OpenCV is intentionally not installed for radar-only OpenFlight systems.
 
+Raspberry Pi OS does not auto-detect the OV9281: `camera_auto_detect=1` only
+covers Raspberry Pi's own camera modules. Add the sensor's overlay under `[all]`
+in `/boot/firmware/config.txt`, naming the Pi 5 connector the ribbon is in:
+
+```text
+# CAM/DISP 0
+dtoverlay=ov9281,cam0
+# or CAM/DISP 1 (the Pi 5 default when no port is named)
+dtoverlay=ov9281
+```
+
+If you are not sure which connector it is, add both lines, reboot, and keep the
+one that works. The empty port logs `ov9282 ...: probe ... failed with error -5`
+and is otherwise harmless.
+
 Reboot after enabling or changing camera hardware:
 
 ```bash
@@ -250,12 +265,42 @@ The last good setting is stored at:
 ```
 
 If the available lighting cannot produce a usable image, OpenFlight does not
-stop the camera. Preview and raw frame capture continue, but camera-assisted
-horizontal launch, Club Path, and Attack Angle are withheld for that shot.
-Horizontal launch falls back to the IWR6843 path. The Camera tab reports
-**Lighting needed** and **Radar fallback active** so the operator can add or
-redirect light. Restart OpenFlight after changing the lighting so startup
-calibration can select and lock a new setting.
+stop the camera. Preview and raw frame capture continue. The Camera tab reports
+**Lighting needed** so the operator can add or redirect light. Restart
+OpenFlight after changing the lighting so startup calibration can select and
+lock a new setting.
+
+### Low Light
+
+The OV9281's analogue gain tops out at `16x`, and the raw stream gets no digital
+gain, so the brightest step is `1250 us` at `16x`. In a dim room that still
+leaves the hitting area only a few counts above black, below the brightness the
+ball and club detectors look for. So each shot's clip is also judged on its own
+before analysis:
+
+- The still frames before impact give the sensor's black level and noise, the
+  median of the hitting area, and its brightest object (the 99.5th percentile,
+  which a teed ball reaches).
+- If the brightest object stands at least six noise SDs above the median, the
+  clip is brightened in software: black subtracted, then up to `8x` gain so the
+  ball lands near white. The gain is lowered so amplified noise stays under six
+  counts.
+- If not, gain would only brighten noise. Camera-assisted horizontal launch,
+  Club Path and Attack Angle are withheld for that shot, and horizontal launch
+  falls back to the IWR6843 path (**Radar fallback active**).
+- A scene that was too bright is withheld without this step.
+
+Each shot records the result as `experimental_camera_lighting`: status
+(`normal`, `boosted`, `too_dark` or `unavailable`), the gain applied, black
+level, noise, and contrast-to-noise. The saved `frames.npz` stays as captured.
+
+Software gain cannot recover detail the sensor never caught, and longer
+exposures blur the clubhead. Bench numbers from a dim room (about 5 lux): the
+hitting area's contrast-to-noise was about `2` at `500 us` and `16x`, `5` at
+`2 ms`, and `9` at `3.5 ms`. For reliable capture in a dark room, light the
+hitting area. An `850 nm` infrared floodlight lights the ball for the camera
+without lighting the room for the golfer, and is what the detectors were
+originally tuned for.
 
 The standalone calibration sweep remains useful when diagnosing an unusual
 lighting installation:
@@ -395,8 +440,15 @@ restored the stock driver. Re-run the high-speed driver installer and reboot.
 
 Verify that the lens cap is removed and that light reaches the clubhead path,
 not just the stationary ball. If the Camera tab remains on **Lighting needed**
-at the brightest validated setting, add or redirect light. Preview and raw
-capture continue while radar-only measurements remain active.
+at the brightest validated setting, check each shot's
+`experimental_camera_lighting`. `boosted` means software brightening made the
+clip usable. `too_dark` means the ball was lost in sensor noise, so add or
+redirect light (see [Low Light](#low-light)). Preview and raw capture continue
+while radar-only measurements remain active.
+
+A quick still from `rpicam-still` can come out solid black in a dim room
+because its auto exposure has not settled. Give it longer (`-t 3000`) before
+concluding the camera is dark.
 
 ### Highlights are solid white
 
