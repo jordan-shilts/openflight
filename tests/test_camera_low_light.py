@@ -92,6 +92,33 @@ def test_faint_ball_in_noise_is_too_dark_and_untouched():
     assert archive["frames"] is frames
 
 
+def test_featureless_dark_gradient_is_not_mistaken_for_a_ball():
+    # What the bench camera saw in a ~5 lux room at 1.25 ms x16: black level 16,
+    # a smooth brightness falloff across the view, noise ~1 count, no ball.
+    rng = np.random.default_rng(11)
+    ramp = np.linspace(16.0, 30.0, SHAPE[2])[None, None, :]
+    frames = np.broadcast_to(ramp, SHAPE) + rng.normal(0.0, 1.0, size=SHAPE)
+    frames = np.clip(np.rint(frames), 0, 255).astype(np.uint8)
+
+    result = assess_low_light(frames)
+
+    assert result.status == "too_dark"
+    assert result.contrast_to_noise < MIN_CONTRAST_TO_NOISE
+
+
+def test_dim_ball_on_a_dim_gradient_is_still_brightened():
+    rng = np.random.default_rng(12)
+    ramp = np.linspace(16.0, 30.0, SHAPE[2])[None, None, :]
+    frames = np.broadcast_to(ramp, SHAPE).copy()
+    yy, xx = np.indices(SHAPE[1:])
+    frames[:24, (xx - BALL_CENTER[0]) ** 2 + (yy - BALL_CENTER[1]) ** 2 <= 6**2] += 18
+    frames = np.clip(np.rint(frames + rng.normal(0.0, 1.0, size=SHAPE)), 0, 255).astype(np.uint8)
+
+    result = assess_low_light(frames)
+
+    assert result.status == "boosted"
+
+
 def test_black_clip_is_too_dark():
     result = assess_low_light(np.zeros(SHAPE, dtype=np.uint8))
 

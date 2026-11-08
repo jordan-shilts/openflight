@@ -31,7 +31,9 @@ TARGET_HIGHLIGHT = 230.0
 MAX_DIGITAL_GAIN = 8.0
 # Amplified noise (counts SD) beyond which a boost would mostly brighten noise.
 MAX_BOOSTED_NOISE = 6.0
-# Highlight-over-median contrast, in noise SDs, needed for a usable boost.
+# How far the brightest compact object stands above its own surroundings, in
+# noise SDs, for a usable boost. Measured locally so a smooth gradient or lens
+# vignetting across a featureless dark view doesn't pass for a ball.
 MIN_CONTRAST_TO_NOISE = 6.0
 # Smallest gain worth applying. A dim scene whose highlight already needs less
 # (a bright ball on a dark mat, the IR-lit case the detectors were built for)
@@ -77,6 +79,27 @@ def _impact_region(image: np.ndarray) -> np.ndarray:
     ]
 
 
+def _box_mean(image: np.ndarray, size: int) -> np.ndarray:
+    """Mean over a size x size window (edge-padded), via an integral image."""
+    pad = size // 2
+    padded = np.pad(image, pad, mode="edge")
+    integral = np.pad(padded.cumsum(axis=0).cumsum(axis=1), ((1, 0), (1, 0)))
+    height, width = image.shape
+    window = (
+        integral[size : size + height, size : size + width]
+        - integral[:height, size : size + width]
+        - integral[size : size + height, :width]
+        + integral[:height, :width]
+    )
+    return window / float(size * size)
+
+
+def _local_contrast(background: np.ndarray) -> np.ndarray:
+    """Brightness over each pixel's surroundings: a ball stands out, a gradient doesn't."""
+    size = max(9, round(min(background.shape) * 0.12)) | 1
+    return background - _box_mean(background, size)
+
+
 def _noise_sd(still: np.ndarray) -> float:
     """Temporal noise from consecutive still frames, robust to a moving golfer."""
     differences = np.diff(still, axis=0)
@@ -105,7 +128,8 @@ def assess_low_light(frames: np.ndarray, *, still_frames: int | None = None) -> 
         float(value) for value in np.percentile(region, (50, 90, HIGHLIGHT_PERCENTILE))
     )
     noise = _noise_sd(_impact_region(still))
-    contrast_to_noise = (highlight - median) / noise
+    local = _impact_region(_local_contrast(background))
+    contrast_to_noise = float(np.percentile(local, HIGHLIGHT_PERCENTILE)) / noise
     measured = {
         "black_level": round(black, 2),
         "noise_sd": round(noise, 3),

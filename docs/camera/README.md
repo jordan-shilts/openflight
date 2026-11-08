@@ -278,13 +278,14 @@ leaves the hitting area only a few counts above black, below the brightness the
 ball and club detectors look for. So each shot's clip is also judged on its own
 before analysis:
 
-- The still frames before impact give the sensor's black level and noise, the
-  median of the hitting area, and its brightest object (the 99.5th percentile,
-  which a teed ball reaches).
-- If the brightest object stands at least six noise SDs above the median, the
+- The still frames before impact give the sensor's black level and noise, and
+  the hitting area's brightest compact object (the 99.5th percentile, which a
+  teed ball reaches).
+- If that object stands at least six noise SDs above its own surroundings, the
   clip is brightened in software: black subtracted, then up to `8x` gain so the
   ball lands near white. The gain is lowered so amplified noise stays under six
-  counts.
+  counts. Contrast is measured locally, so a smooth gradient or lens vignetting
+  across an empty dark view does not pass for a ball.
 - If not, gain would only brighten noise. Camera-assisted horizontal launch,
   Club Path and Attack Angle are withheld for that shot, and horizontal launch
   falls back to the IWR6843 path (**Radar fallback active**).
