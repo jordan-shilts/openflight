@@ -124,6 +124,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (800-900 rpm up) and 7-iron to lob wedge (500 rpm down). On the 22
   TrackMan-measured shots in the repo the shared table's median error is 14%,
   against 20% for the one it replaces.
+- **OPS243 shots are handed over sooner.** The sound trigger returns an accepted
+  capture at once and runs the post-dump clock sync and re-arm on a helper thread,
+  about 1.35 s of serial work that no longer delays the shot.
+- **The interactive setup can configure an OPS243 on the Pi GPIO UART.**
+  Pass `--ops-port /dev/ttyAMA0` to `scripts/setup/setup.sh`; the selected
+  device is used for both rolling-buffer setup and post-power-cycle verification.
 - **The OPS sound-trigger hardware test defaults to the Pi GPIO UART.**
   `scripts/hardware-test/test_sound_trigger.py` now uses `/dev/ttyAMA0`
   when `--port` is omitted. For USB, pass the device explicitly, for example
