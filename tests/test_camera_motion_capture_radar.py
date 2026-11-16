@@ -981,8 +981,14 @@ def test_the_clip_says_whether_a_ball_left_or_there_was_no_clip():
     assert sizes.left_near(150.0) is None
 
 
-def posted_with_clip(tmp_path, monkeypatch, clip_diameter, *, add_clip=True, no_confirm=False):
+def posted_with_clip(
+    tmp_path, monkeypatch, clip_diameter, *, add_clip=True, no_confirm=False, dump=None
+):
     worker, _used = worker_for_handle(tmp_path, GEOMETRY, monkeypatch)
+    if dump is not None:
+        import openflight.iwr6843.shot as shot_module
+
+        monkeypatch.setattr(shot_module, "process_dump", dump)
     worker.ball_sizes = recorder.BallSizes()
     if add_clip:
         worker.ball_sizes.add(10.0, clip_diameter)  # capture_for_handle() triggers at 10.0
@@ -1038,3 +1044,79 @@ def test_the_camera_verdict_is_waited_for_briefly():
 
     assert held is True
     assert naps == [0.05]
+
+
+# -- a soft swing's short radar track, kept on the camera's word -------------
+
+
+def rejected_short_track(*, rms=0.27, inliers=39, span_s=0.014, low=False):
+    """The radar's read of a 20% 5-iron: clean, but under its 15 ms span floor."""
+    track = SimpleNamespace(
+        n_inliers=inliers,
+        low_confidence=low,
+        speed_mph=61.6,
+        rms_bins=rms,
+        t_first=0.013,
+        t_last=0.013 + span_s,
+    )
+    shot = SimpleNamespace(
+        ball_found=True,
+        track=track,
+        ball_speed_mph=61.6,
+        ball_speed_corrected_mph=61.6,
+        quality="reject",
+    )
+    shot.to_dict = lambda: {"ball_found": True, "quality": shot.quality}
+    return shot
+
+
+def posted_soft_swing(tmp_path, monkeypatch, clip_diameter, *, add_clip=True, **track):
+    return posted_with_clip(
+        tmp_path,
+        monkeypatch,
+        clip_diameter,
+        add_clip=add_clip,
+        dump=lambda raw, calibration, **kwargs: rejected_short_track(**track),
+    )
+
+
+def test_a_soft_swing_reaches_the_screen_when_the_camera_saw_the_ball_leave(
+    tmp_path, monkeypatch, capsys
+):
+    posted, logged = posted_soft_swing(tmp_path, monkeypatch, 14.0)
+
+    assert posted == [{"ball_speed_mph": 61.6}]
+    assert logged["camera"] == "short track kept"
+    assert logged["quality"] == "low"
+    assert "short track kept, the camera saw the ball leave" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize(
+    ("clip_diameter", "add_clip"),
+    [(None, True), (None, False)],
+    ids=["camera saw the ball stay", "no clip"],
+)
+def test_a_short_track_stays_rejected_without_the_cameras_word(
+    tmp_path, monkeypatch, clip_diameter, add_clip
+):
+    posted, logged = posted_soft_swing(tmp_path, monkeypatch, clip_diameter, add_clip=add_clip)
+
+    assert posted == []
+    assert logged["quality"] == "reject"
+
+
+@pytest.mark.parametrize(
+    "track",
+    [
+        {"rms": 0.6},
+        {"inliers": 13},
+        {"span_s": 0.004},
+        {"low": True},
+    ],
+    ids=["ragged", "thin", "a blip", "low confidence"],
+)
+def test_a_bad_track_stays_rejected_even_when_the_ball_left(tmp_path, monkeypatch, track):
+    posted, logged = posted_soft_swing(tmp_path, monkeypatch, 14.0, **track)
+
+    assert posted == []
+    assert logged["quality"] == "reject"

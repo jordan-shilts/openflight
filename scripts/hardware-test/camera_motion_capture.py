@@ -376,6 +376,10 @@ MAX_POSTED_HORIZONTAL_DEG = 45.0  # the kiosk refuses a shot whose horizontal ex
 # The swing's clip is measured a moment after it saves; the radar dump takes
 # seconds, so the camera's verdict is normally in first. Wait this long for it.
 CAMERA_CONFIRM_WAIT_S = 1.5
+# A radar track cut short is kept, when the camera saw the ball leave, down to
+# this span (the radar's own floor is 15 ms; the 20% 5-iron swings of
+# 2026-11-15 gave clean 39-point tracks of 13-14 ms).
+SHORT_TRACK_MIN_SPAN_S = 0.008
 
 
 def credible_ball(measurement) -> bool:
@@ -739,16 +743,48 @@ class RadarWorker(threading.Thread):
         and 104 mph while the camera was being handled. The clip settles it.
         With no clip (camera off, or later than the wait), nothing is held.
         """
+        return self.camera_verdict(capture, sleep=sleep, clock=clock) is False
+
+    def camera_verdict(self, capture, *, sleep=time.sleep, clock=time.monotonic) -> bool | None:
+        """Whether this swing's clip saw the ball leave; None with no clip or no check."""
         if self.ball_sizes is None or getattr(self.args, "no_camera_confirm", False):
-            return False
+            return None
         deadline = clock() + CAMERA_CONFIRM_WAIT_S
         while True:
             left = self.ball_sizes.left_near(capture.trigger_timestamp)
-            if left is not None:
-                return not left
-            if clock() >= deadline:
-                return False
+            if left is not None or clock() >= deadline:
+                return left
             sleep(0.05)
+
+    def keep_short_track(self, capture, measurement) -> bool:
+        """Keep a clean radar track that was cut short, when the camera saw the ball leave.
+
+        A soft swing (a punch, or the 20% 5-iron swings of 2026-11-15 at 61 and
+        77 mph) reaches the radar's ball gates later than a full one, so the
+        dump holds only 13-14 ms of its flight and the radar's 15 ms floor
+        rejects it, though its 39 points sat on a clean line. Such shots are
+        real and must reach the screen. With the camera's word that the ball
+        left, a short track is kept as low quality; a ragged or thin one is
+        still refused, and nothing changes without a clip that saw the ball go.
+        """
+        from openflight.iwr6843.shot import (  # pylint: disable=import-outside-toplevel
+            REJECT_MIN_INLIERS,
+            REJECT_RMS_BINS,
+        )
+
+        track = measurement.track
+        if measurement.quality != "reject" or not measurement.ball_found or track is None:
+            return False
+        if track.low_confidence or track.rms_bins >= REJECT_RMS_BINS:
+            return False
+        if track.n_inliers < REJECT_MIN_INLIERS:
+            return False
+        if track.t_last - track.t_first < SHORT_TRACK_MIN_SPAN_S:
+            return False
+        if self.camera_verdict(capture) is not True:
+            return False
+        measurement.quality = "low"
+        return True
 
     def current_club(self) -> str | None:
         """The kiosk's selected club when it can be read, else --club."""
@@ -860,6 +896,9 @@ class RadarWorker(threading.Thread):
                 print(f"RADAR #{capture.sequence}: analysis failed: {error}")
                 record["error"] = f"analysis: {error}"
             else:
+                if self.keep_short_track(capture, measurement):
+                    print(f"RADAR #{capture.sequence}: short track kept, the camera saw the ball leave")
+                    record["camera"] = "short track kept"
                 horizontal_zero = (
                     None if geometry is None else geometry.get("horizontal_phase_reference_rad")
                 )
