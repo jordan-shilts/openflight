@@ -702,10 +702,12 @@ def test_leading_fast_rule_is_opt_in():
 
 
 def test_fast_track_that_starts_after_the_slow_one_does_not_override(cal):
-    """Only a fast track that is already moving first may outrank support.
+    """A fast streak first seen deep in the gate mid-window is not a ball.
 
-    A fast streak that shows up after the slow object is not the ball leaving
-    the tee, so the most-supported track keeps the swing as before.
+    A ball is seen entering the gates (or is already flying when the dump
+    starts). Here neither mover is a ball: the slow object is under the
+    club-free ball floor, and the late streak never arrived, so nothing is
+    posted; the streak is shown as a low-confidence read at most.
     """
     raw = _ball_and_clubhead_cube(
         [
@@ -714,8 +716,7 @@ def test_fast_track_that_starts_after_the_slow_one_does_not_override(cal):
         ]
     )
     shot = process_dump(raw, cal, two_ray=False, club="3-hybrid")
-    assert shot.ball_found and shot.track is not None
-    assert shot.track.speed_ms == pytest.approx(23.0, abs=2.0)
+    assert shot.track is None or shot.track.low_confidence or shot.quality == "reject"
 
 
 def test_local_velocity_on_accelerating_ball(cal):
