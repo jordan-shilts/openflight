@@ -98,3 +98,45 @@ def test_very_strong_motion_fires_even_when_no_spot_left():
 
     assert fired == [30]
     assert trigger.last_reason in ("strong motion", "motion (no resting ball seen)")
+
+
+def address_scene(club_dx=0, ball=(232, 320), with_ball=True):
+    """Camera behind the ball: the clubhead sits in front of it, the shaft glints."""
+    image = scene(ball=ball if with_ball else None).astype(np.int16)
+    row, column = ball[0], ball[1] + club_dx
+    image[row - 9 : row + 9, column - 10 : column + 10] = 60  # clubhead hides the ball
+    for k in range(60):  # a dim shaft running up and to the right
+        image[row - 10 - k, column + 4 + k // 2 : column + 6 + k // 2] = 70
+    for start in (8, 26, 44):  # three short, bright glints along it
+        for k in range(start, start + 8):
+            image[row - 10 - k, column + 4 + k // 2 : column + 6 + k // 2] = 255
+    return image.clip(0, 255).astype(np.uint8)
+
+
+def test_shaft_glints_at_address_do_not_fire_on_the_takeaway():
+    still = [scene() for _ in range(40)]  # ball placed, zone quiet
+    walk_in = [address_scene(club_dx=40 - i // 4) for i in range(161)]  # club soled slowly
+    address = [address_scene() for _ in range(300)]  # longer than a second at address
+    takeaway = [address_scene(club_dx=6 * i) for i in range(1, 16)]  # glints swept away
+    backswing = [scene() for _ in range(60)]  # club up and out of the zone
+    strike = [scene(ball=None, club_x=300), scene(ball=None, club_x=360)]
+    frames = still + walk_in + address + takeaway + backswing + strike + [scene(ball=None)] * 5
+
+    trigger, fired = run(frames)
+
+    impact = len(still + walk_in + address + takeaway + backswing)
+    assert fired == [impact]
+    assert trigger.last_reason == "ball left"
+
+
+def test_a_thin_streak_is_not_taken_for_the_ball():
+    def streak_scene():
+        image = scene()
+        image[250:252, 400:416] = 255  # a bright edge-on glint, 2 x 16 px
+        return image
+
+    trigger, _fired = run([streak_scene() for _ in range(40)])
+
+    assert len(trigger.tracked) == 1
+    row, column = trigger.tracked[0]
+    assert abs(row - 232) <= 1 and abs(column - 320) <= 1

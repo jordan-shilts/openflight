@@ -177,3 +177,20 @@ def test_a_missing_or_incomplete_clip_measures_nothing(tmp_path):
     assert measure_ball_in_clip(tmp_path / "nope") is None
     np.savez(tmp_path / "frames.npz", frames=clip(15.0))
     assert measure_ball_in_clip(tmp_path) is None
+
+
+def test_a_fainter_change_touching_the_ball_does_not_hide_it():
+    """The impact screen billowing after the strike darkened the mat beside the ball."""
+
+    def screen_billows(frame, index):
+        if index >= TRIGGER + 8:
+            frame[236:250, 300:430] -= 20.0
+
+    ball = measure_ball_before_impact(
+        clip(15.0, edit_all=screen_billows), trigger_frame_index=TRIGGER
+    )
+
+    assert ball is not None
+    assert ball.x == pytest.approx(416.0, abs=1.0)
+    assert ball.y == pytest.approx(242.0, abs=1.5)
+    assert ball.diameter_px == pytest.approx(15.0, abs=1.0)
