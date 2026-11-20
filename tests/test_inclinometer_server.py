@@ -262,6 +262,7 @@ _MAIN_GLOBALS = (
     "ball_speed_correction_ball_above_radar_ft",
     "_VERTICAL_RADAR_GATE_BYPASS",
     "calculated_spin_enabled",
+    "spin_model",
     "iwr6843_runtime",
 )
 

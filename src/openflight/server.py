@@ -92,7 +92,7 @@ from .sim import (
     resolve_shot,
 )
 from .speed_correction import correct_ball_speed
-from .spin_estimate import calculated_spin_rpm
+from .spin_estimate import calculated_spin_rpm, club_anchored_spin_rpm
 from .startup_status import StartupStatusReporter, configured_startup_components
 from .status_led import (
     StatusLight,
@@ -1027,6 +1027,10 @@ ball_speed_correction_enabled = False
 ball_speed_correction_distance_ft = 5.5
 ball_speed_correction_ball_above_radar_ft = -4.0 / 12.0
 calculated_spin_enabled = False
+# Which calculated-spin model --calculated-spin uses: "kinematic" or "club-anchored".
+SPIN_MODEL_KINEMATIC = "kinematic"
+SPIN_MODEL_CLUB_ANCHORED = "club-anchored"
+spin_model = SPIN_MODEL_KINEMATIC
 # Derive a spin axis for drivers, woods and hybrids too. Off by default: an
 # off-centre strike on those clubs tilts the axis as much as the D-plane does
 # (gear effect), and nothing measures strike location. See openflight.d_plane.
@@ -3156,7 +3160,13 @@ def _apply_calculated_spin(shot: Shot) -> bool:
     rewritten with 170*v*sin(LA)^1.2. The displaced measured value is
     kept in spin_rpm_measured for offline scoring. Returns True when
     the shot was rewritten.
+
+    With ``--spin-model club-anchored`` the club's typical spin, adjusted
+    for ball speed and (when measured) launch, is used instead; see
+    _apply_club_anchored_spin.
     """
+    if spin_model == SPIN_MODEL_CLUB_ANCHORED:
+        return _apply_club_anchored_spin(shot)
     if shot.launch_angle_vertical is None:
         return False
     if shot.launch_angle_vertical_source not in ("radar", "camera"):
@@ -3174,6 +3184,37 @@ def _apply_calculated_spin(shot: Shot) -> bool:
         spin_calc,
         shot.ball_speed_mph,
         shot.launch_angle_vertical,
+        "%.0f rpm" % shot.spin_rpm_measured if shot.spin_rpm_measured else "none",
+    )
+    return True
+
+
+def _apply_club_anchored_spin(shot: Shot) -> bool:
+    """Replace spin with the club-anchored estimate (see spin_estimate.py).
+
+    A measured launch angle (radar or camera) adjusts it; a table estimate
+    does not. The displaced value is kept in spin_rpm_measured. The source
+    stays "calculated" so phones, BLE and reports keep their labels.
+    """
+    measured_launch = (
+        shot.launch_angle_vertical
+        if shot.launch_angle_vertical_source in ("radar", "camera")
+        else None
+    )
+    spin_calc = club_anchored_spin_rpm(shot.club, shot.ball_speed_mph, measured_launch)
+    if spin_calc is None:
+        return False
+    shot.spin_rpm_measured = shot.spin_rpm
+    shot.spin_rpm = spin_calc
+    shot.spin_confidence = SPIN_CONFIDENCE_HIGH
+    shot.spin_source = "calculated"
+    shot.spin_rejection_reason = None
+    logger.info(
+        "[SERVER] Club-anchored spin: %.0f rpm (%s, v=%.1f mph, LA=%s, measured was %s)",
+        spin_calc,
+        getattr(shot.club, "value", shot.club),
+        shot.ball_speed_mph,
+        "%.1f deg" % measured_launch if measured_launch is not None else "not measured",
         "%.0f rpm" % shot.spin_rpm_measured if shot.spin_rpm_measured else "none",
     )
     return True
@@ -5860,6 +5901,17 @@ def main():
         ),
     )
     parser.add_argument(
+        "--spin-model",
+        choices=("kinematic", "club-anchored"),
+        default="kinematic",
+        help=(
+            "Calculated-spin model. kinematic: 170*v*sin(LA)^1.2 (needs a measured "
+            "launch). club-anchored: the club's typical (TrackMan tour) spin, nudged "
+            "within limits for ball speed and measured launch; less sensitive to "
+            "launch-angle noise. club-anchored turns calculated spin on by itself."
+        ),
+    )
+    parser.add_argument(
         "--calculated-spin",
         action="store_true",
         help=(
@@ -6034,8 +6086,9 @@ def main():
     ball_speed_correction_ball_above_radar_ft = -args.kld7_radar_height_inches / 12.0
     global _VERTICAL_RADAR_GATE_BYPASS
     _VERTICAL_RADAR_GATE_BYPASS = args.kld7_vertical_raw
-    global calculated_spin_enabled
-    calculated_spin_enabled = args.calculated_spin
+    global calculated_spin_enabled, spin_model
+    spin_model = args.spin_model
+    calculated_spin_enabled = args.calculated_spin or spin_model == SPIN_MODEL_CLUB_ANCHORED
     global wood_spin_axis_enabled
     wood_spin_axis_enabled = args.wood_spin_axis
     ballistics_enabled = args.ballistics

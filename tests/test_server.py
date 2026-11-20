@@ -4819,6 +4819,56 @@ class TestApplyCalculatedSpin:
         assert shot.spin_source == "calculated"
 
 
+class TestApplyClubAnchoredSpin:
+    """--spin-model club-anchored: the club's typical spin, nudged."""
+
+    @pytest.fixture(autouse=True)
+    def _club_model(self, monkeypatch):
+        monkeypatch.setattr(server_module, "spin_model", server_module.SPIN_MODEL_CLUB_ANCHORED)
+
+    def _shot(self, club=ClubType.IRON_6, la=14.5, la_source="radar", ball_speed=115.0):
+        return Shot(
+            ball_speed_mph=ball_speed,
+            timestamp=datetime.now(),
+            club=club,
+            launch_angle_vertical=la,
+            launch_angle_vertical_source=la_source,
+            spin_rpm=None,
+        )
+
+    def test_rewrites_spin_from_club_speed_and_measured_launch(self):
+        shot = self._shot()
+        assert server_module._apply_calculated_spin(shot) is True
+        assert 5500 <= shot.spin_rpm <= 6800
+        assert shot.spin_source == "calculated"
+        assert shot.spin_confidence == pytest.approx(0.7)
+        assert shot.spin_rpm_measured is None
+
+    def test_estimated_launch_uses_speed_only(self):
+        from openflight.spin_estimate import club_anchored_spin_rpm
+
+        shot = self._shot(la=30.0, la_source="estimated")
+        assert server_module._apply_calculated_spin(shot) is True
+        assert shot.spin_rpm == pytest.approx(club_anchored_spin_rpm(ClubType.IRON_6, 115.0))
+
+    def test_runs_without_any_launch_angle(self):
+        shot = self._shot(la=None)
+        assert server_module._apply_calculated_spin(shot) is True
+        assert shot.spin_rpm > 0
+
+    def test_hybrid_spins_less_than_six_iron(self):
+        iron = self._shot(club=ClubType.IRON_6, la=14.0, ball_speed=115.0)
+        hybrid = self._shot(club=ClubType.HYBRID_3, la=14.0, ball_speed=115.0)
+        server_module._apply_calculated_spin(iron)
+        server_module._apply_calculated_spin(hybrid)
+        assert hybrid.spin_rpm < iron.spin_rpm
+
+    def test_unknown_club_left_alone(self):
+        shot = self._shot(club=ClubType.UNKNOWN)
+        assert server_module._apply_calculated_spin(shot) is False
+        assert shot.spin_rpm is None
+
+
 class TestVerticalGateBypass:
     """--kld7-vertical-raw: show the radar angle for every candidate."""
 
