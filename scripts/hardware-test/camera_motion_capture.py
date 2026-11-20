@@ -133,6 +133,16 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         ),
     )
     radar.add_argument(
+        "--horizontal-coherence-min",
+        type=float,
+        default=0.90,
+        help=(
+            "Phase coherence a sideways reading needs (0-1). 0.80 roughly triples "
+            "sideways coverage on the 2026-11-19 garage swings while keeping the "
+            "readings within the golfer's start-line spread."
+        ),
+    )
+    radar.add_argument(
         "--iwr6843-cal",
         type=Path,
         default=REPO_ROOT / "config" / "iwr6843_calibration_reference.json",
@@ -373,6 +383,10 @@ class NoTriggerInput:
 
 
 MAX_POSTED_HORIZONTAL_DEG = 45.0  # the kiosk refuses a shot whose horizontal exceeds this
+# No real start line is this far off; beyond it the reading is the radar's
+# error (2026-11-19: -60 to -70 deg at high coherence on tracked balls),
+# so the shot goes up without sideways rather than flying sideways.
+MAX_SIDEWAYS_DEG = 15.0
 # The swing's clip is measured a moment after it saves; the radar dump takes
 # seconds, so the camera's verdict is normally in first. Wait this long for it.
 CAMERA_CONFIRM_WAIT_S = 1.5
@@ -404,16 +418,18 @@ def radar_line(measurement, *, launch=None, tee_known: bool, horizontal_zeroed: 
         return "no ball in the radar data"
     track = measurement.track
     parts = [f"ball {ball_speed(measurement):.1f} mph"]
-    if launch is not None and launch.accepted:
-        if launch.horizontal_deg is None:
-            side = ""
-        elif horizontal_zeroed:
-            side = f", {launch.horizontal_deg:+.1f} deg sideways"
-        else:
+    side = ""
+    if launch is not None and getattr(launch, "horizontal_deg", None) is not None:
+        if not horizontal_zeroed:
             side = ", sideways read but the straight line is not set"
+        elif abs(launch.horizontal_deg) > MAX_SIDEWAYS_DEG:
+            side = f", sideways {launch.horizontal_deg:+.1f} deg dropped as implausible"
+        else:
+            side = f", {launch.horizontal_deg:+.1f} deg sideways"
+    if launch is not None and launch.accepted:
         parts.append(f"launch {launch.angle_deg:.1f} deg up{side}")
     elif launch is not None:
-        parts.append(f"launch withheld ({launch.status})")
+        parts.append(f"launch withheld ({launch.status}){side}")
     elif not tee_known:
         parts.append("launch needs a ball distance")
     parts.append(f"({track.n_inliers} points, quality {measurement.quality})")
@@ -434,19 +450,22 @@ def shot_payload(measurement, *, launch=None, horizontal_zeroed: bool = True) ->
     if not credible_ball(measurement):
         return None
     payload = {"ball_speed_mph": round(ball_speed(measurement), 1)}
-    if launch is None or not launch.accepted:
+    if launch is None:
         return payload
     phase = getattr(launch, "horizontal_phase_rad", None)
     if phase is not None:
         payload["horizontal_phase_rad"] = round(phase, 5)
-    payload["launch_angle_vertical"] = round(launch.angle_deg, 2)
-    payload["vertical_single_channel"] = bool(launch.single_channel)
-    if launch.component_std_deg is not None:
-        payload["vertical_component_std_deg"] = round(launch.component_std_deg, 3)
+    if launch.accepted:
+        payload["launch_angle_vertical"] = round(launch.angle_deg, 2)
+        payload["vertical_single_channel"] = bool(launch.single_channel)
+        if launch.component_std_deg is not None:
+            payload["vertical_component_std_deg"] = round(launch.component_std_deg, 3)
+    # Sideways rests on the ball track alone, so it goes up even when the
+    # vertical was withheld; the kiosk then estimates the vertical.
     if (
         horizontal_zeroed
-        and launch.horizontal_deg is not None
-        and abs(launch.horizontal_deg) <= MAX_POSTED_HORIZONTAL_DEG
+        and getattr(launch, "horizontal_deg", None) is not None
+        and abs(launch.horizontal_deg) <= min(MAX_SIDEWAYS_DEG, MAX_POSTED_HORIZONTAL_DEG)
     ):
         payload["launch_angle_horizontal"] = round(launch.horizontal_deg, 2)
         if launch.horizontal_confidence is not None:
@@ -846,6 +865,7 @@ class RadarWorker(threading.Thread):
                 tx_order=self.tx_order,
                 horizontal_method=self.args.horizontal_method,
                 horizontal_phase_reference_rad=horizontal_zero_rad,
+                horizontal_coherence_min=getattr(self.args, "horizontal_coherence_min", 0.90),
             )
         except Exception as error:  # pylint: disable=broad-exception-caught
             print(f"RADAR #{capture.sequence}: launch analysis failed: {error}")

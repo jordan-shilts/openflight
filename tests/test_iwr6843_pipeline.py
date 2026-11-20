@@ -1224,3 +1224,74 @@ def test_horizontal_proxy_withholds_incoherent_frames(monkeypatch):
     assert angle_deg is None
     assert coherence is not None and coherence < HORIZONTAL_COHERENCE_MIN
     assert status == "hlcmf_v1_low_coherence"
+
+
+
+def _three_tx_shot():
+    return synth_shot(
+        speed_ms=45.0,
+        launch_deg=18.0,
+        n_loops=12,
+        n_tx=3,
+        frame_period_us=4000,
+        trigger_frame=0,
+    )
+
+
+def _sideways_reading(seen=None):
+    def colocated(*_args, min_coherence=None, **_kwargs):
+        if seen is not None:
+            seen["min_coherence"] = min_coherence
+        return 2.5, 0.93, "hlcmf_v2_accepted", -0.71
+
+    return colocated
+
+
+def test_lcmf_v1_keeps_the_horizontal_when_the_vertical_runs_out_of_snapshots(cal, monkeypatch):
+    """2026-11-19 garage: half the coherent sideways readings were thrown away this way."""
+
+    def no_snapshots(*_args, **_kwargs):
+        raise ValueError("insufficient channel snapshots")
+
+    monkeypatch.setattr(lcmf, "_tx2_colocated_horizontal", _sideways_reading())
+    monkeypatch.setattr(lcmf, "_snapshot_cache", no_snapshots)
+
+    result = estimate_lcmf_v1(
+        _three_tx_shot(), cal, ball_speed_mph=45.0 * 2.23694, club="6i", horizontal_method="colocated"
+    )
+
+    assert result.status == "insufficient_channel_snapshots"
+    assert result.angle_deg is None
+    assert not result.accepted
+    assert result.horizontal_deg == 2.5
+    assert result.horizontal_confidence == 0.93
+    assert result.horizontal_status == "hlcmf_v2_accepted"
+    assert result.horizontal_phase_rad == -0.71
+
+
+def test_lcmf_v1_keeps_the_horizontal_when_no_vertical_channel_is_conditioned(cal, monkeypatch):
+    monkeypatch.setattr(lcmf, "_tx2_colocated_horizontal", _sideways_reading())
+    monkeypatch.setattr(lcmf, "grid_curvature", lambda objective: None)
+
+    result = estimate_lcmf_v1(
+        _three_tx_shot(), cal, ball_speed_mph=45.0 * 2.23694, club="6i", horizontal_method="colocated"
+    )
+
+    assert result.status == "rejected_no_conditioned_channel"
+    assert result.horizontal_deg == 2.5
+
+
+def test_lcmf_v1_passes_the_horizontal_coherence_gate_through(cal, monkeypatch):
+    seen = {}
+    monkeypatch.setattr(lcmf, "_tx2_colocated_horizontal", _sideways_reading(seen))
+
+    estimate_lcmf_v1(
+        _three_tx_shot(),
+        cal,
+        ball_speed_mph=45.0 * 2.23694,
+        club="6i",
+        horizontal_method="colocated",
+        horizontal_coherence_min=0.8,
+    )
+
+    assert seen == {"min_coherence": 0.8}

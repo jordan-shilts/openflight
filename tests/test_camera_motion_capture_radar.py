@@ -124,10 +124,46 @@ def test_an_accepted_launch_is_sent_with_its_evidence():
     }
 
 
-def test_a_withheld_launch_sends_speed_only():
-    payload = recorder.shot_payload(measurement(), launch=lcmf(status="rejected_track", angle=None))
+def test_a_withheld_launch_with_no_sideways_sends_speed_only():
+    payload = recorder.shot_payload(
+        measurement(), launch=lcmf(status="rejected_track", angle=None, horizontal=None, coherence=None)
+    )
 
     assert payload == {"ball_speed_mph": 101.4}
+
+
+def test_a_withheld_vertical_still_sends_its_sideways():
+    """2026-11-19: half the coherent sideways readings sat on withheld verticals."""
+    payload = recorder.shot_payload(
+        measurement(),
+        launch=lcmf(status="insufficient_channel_snapshots", angle=None, phase=-0.79),
+    )
+
+    assert payload == {
+        "ball_speed_mph": 101.4,
+        "horizontal_phase_rad": -0.79,
+        "launch_angle_horizontal": -2.3,
+        "horizontal_coherence": 0.8,
+    }
+
+
+@pytest.mark.parametrize("horizontal", [15.1, -16.0, -69.2])
+def test_an_implausible_sideways_is_dropped(horizontal):
+    payload = recorder.shot_payload(measurement(), launch=lcmf(horizontal=horizontal))
+
+    assert "launch_angle_horizontal" not in payload
+    assert payload["launch_angle_vertical"] == 16.4
+
+
+def test_the_log_line_shows_sideways_on_a_withheld_vertical():
+    line = recorder.radar_line(
+        measurement(),
+        launch=lcmf(status="insufficient_channel_snapshots", angle=None),
+        tee_known=True,
+    )
+
+    assert "launch withheld (insufficient_channel_snapshots)" in line
+    assert "-2.3 deg sideways" in line
 
 
 def test_missing_launch_evidence_is_left_out_not_invented():
@@ -297,6 +333,7 @@ def test_launch_is_measured_with_the_radial_track_speed(monkeypatch):
                 "tx_order": "normal",
                 "horizontal_method": "colocated",
                 "horizontal_phase_reference_rad": None,
+                "horizontal_coherence_min": 0.9,
             },
         )
     ]
@@ -842,12 +879,35 @@ def test_a_zeroed_horizontal_is_sent_with_its_phase():
     assert payload["horizontal_phase_rad"] == pytest.approx(-0.79)
 
 
-def test_no_phase_is_sent_without_a_launch():
-    payload = recorder.shot_payload(
-        measurement(), launch=lcmf(status="rejected_track", angle=None, phase=-0.8)
-    )
+def test_no_phase_is_sent_without_a_launch_result():
+    payload = recorder.shot_payload(measurement(), launch=None)
 
     assert payload == {"ball_speed_mph": 101.4}
+
+
+def test_the_phase_goes_up_with_a_withheld_vertical_for_the_straight_line():
+    payload = recorder.shot_payload(
+        measurement(),
+        launch=lcmf(status="rejected_track", angle=None, horizontal=None, coherence=None, phase=-0.8),
+    )
+
+    assert payload == {"ball_speed_mph": 101.4, "horizontal_phase_rad": -0.8}
+
+
+def test_the_coherence_gate_is_passed_to_the_launch_method(monkeypatch):
+    import openflight.iwr6843.lcmf as lcmf_module
+
+    seen = {}
+    monkeypatch.setattr(
+        lcmf_module,
+        "estimate_lcmf_v1",
+        lambda raw, cal, **kwargs: seen.update(kwargs) or lcmf(),
+    )
+    worker = radar_worker(1.4)
+    worker.args.horizontal_coherence_min = 0.8
+    launch_for(worker, SimpleNamespace(raw=b"dump", sequence=3), measurement())
+
+    assert seen["horizontal_coherence_min"] == 0.8
 
 
 def test_the_log_line_does_not_print_an_unzeroed_angle():
