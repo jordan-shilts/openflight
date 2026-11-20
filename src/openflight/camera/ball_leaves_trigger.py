@@ -65,6 +65,14 @@ class BallLeavesSettings:
     keep_covered_s: float = 8.0
     # Without a resting ball for this long, use the motion trigger instead.
     fallback_after_s: float = 3.0
+    # After a struck ball, neither fallback fires for this long. There is no
+    # ball on the mat until the next one is teed, so the motion fallback used
+    # to fire on the golfer stepping in to re-tee ~5 s after every shot
+    # (2026-11-19: 40 such captures in 173 triggers, none a real shot). Each
+    # cost a radar readout that collided with the last one or with the next
+    # swing (short dumps, ~13 s deaf). The quickest real shot came 12.1 s
+    # after the one before; a newly teed ball still fires "ball left".
+    fallback_hold_after_shot_s: float = 10.0
     # Spots tracked at once (the ball plus glints, tees, a second ball).
     max_spots: int = 6
     min_spot_gap_px: int = 10
@@ -129,6 +137,7 @@ class BallLeavesTrigger:
         self._spots: list[_Spot] = []
         self._cooldown_until = float("-inf")
         self._last_ball_s = float("-inf")
+        self._last_shot_s = float("-inf")
         self._started_s: float | None = None
 
     @property
@@ -327,7 +336,8 @@ class BallLeavesTrigger:
         if self.tracked:
             self._last_ball_s = now
 
-        if not fired and armed:
+        held = now - self._last_shot_s < bs.fallback_hold_after_shot_s
+        if not fired and armed and not held:
             no_ball_for = now - max(self._last_ball_s, self._started_s)
             if no_ball_for >= bs.fallback_after_s and sample.fraction >= self.settings.min_fraction:
                 fired, reason = True, "motion (no resting ball seen)"
@@ -336,6 +346,8 @@ class BallLeavesTrigger:
         if fired:
             self._cooldown_until = now + self.settings.cooldown_s
             self.last_reason = reason
+            if reason == "ball left":
+                self._last_shot_s = now
         return MotionSample(
             fraction=sample.fraction,
             threshold=sample.threshold,
