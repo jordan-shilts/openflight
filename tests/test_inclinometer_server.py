@@ -263,6 +263,7 @@ _MAIN_GLOBALS = (
     "_VERTICAL_RADAR_GATE_BYPASS",
     "calculated_spin_enabled",
     "spin_model",
+    "single_channel_max_spread_deg",
     "iwr6843_runtime",
 )
 

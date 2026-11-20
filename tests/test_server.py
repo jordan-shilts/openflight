@@ -4819,6 +4819,56 @@ class TestApplyCalculatedSpin:
         assert shot.spin_source == "calculated"
 
 
+class TestSingleChannelLaunchGate:
+    """--max-single-channel-spread withholds split single-channel launches."""
+
+    def _shot(self):
+        return Shot(ball_speed_mph=126.8, timestamp=datetime.now(), club=ClubType.IRON_6)
+
+    def _measurement(self, angle=31.1, single=True, spread=12.4):
+        return SimpleNamespace(
+            angle_deg=angle,
+            single_channel=single,
+            component_std_deg=spread,
+            horizontal_deg=-1.5,
+            horizontal_confidence=0.95,
+        )
+
+    def test_off_by_default_keeps_the_launch(self, monkeypatch):
+        monkeypatch.setattr(server_module, "single_channel_max_spread_deg", None)
+        shot = self._shot()
+        server_module._apply_radar_launch(shot, self._measurement())
+        assert shot.launch_angle_vertical == 31.1
+        assert shot.launch_angle_vertical_source == "radar"
+
+    def test_split_single_channel_launch_withheld_horizontal_kept(self, monkeypatch):
+        monkeypatch.setattr(server_module, "single_channel_max_spread_deg", 3.0)
+        shot = self._shot()
+        server_module._apply_radar_launch(shot, self._measurement())
+        assert shot.launch_angle_vertical is None
+        assert shot.launch_angle_vertical_source != "radar"
+        assert shot.launch_angle_horizontal == -1.5
+        assert shot.launch_angle_horizontal_source == "radar"
+
+    def test_estimate_fills_the_withheld_launch(self, monkeypatch):
+        monkeypatch.setattr(server_module, "single_channel_max_spread_deg", 3.0)
+        shot = self._shot()
+        server_module._apply_radar_launch(shot, self._measurement())
+        server_module._ensure_user_facing_launch_angles(shot)
+        assert shot.launch_angle_vertical_source == "estimated"
+        assert 5.0 < shot.launch_angle_vertical < 25.0
+
+    @pytest.mark.parametrize(
+        ("single", "spread"),
+        [(False, 12.4), (True, 2.0), (True, None)],
+    )
+    def test_agreeing_or_two_channel_launch_kept(self, monkeypatch, single, spread):
+        monkeypatch.setattr(server_module, "single_channel_max_spread_deg", 3.0)
+        shot = self._shot()
+        server_module._apply_radar_launch(shot, self._measurement(single=single, spread=spread))
+        assert shot.launch_angle_vertical == 31.1
+
+
 class TestApplyClubAnchoredSpin:
     """--spin-model club-anchored: the club's typical spin, nudged."""
 

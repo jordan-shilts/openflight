@@ -1031,6 +1031,9 @@ calculated_spin_enabled = False
 SPIN_MODEL_KINEMATIC = "kinematic"
 SPIN_MODEL_CLUB_ANCHORED = "club-anchored"
 spin_model = SPIN_MODEL_KINEMATIC
+# --max-single-channel-spread: a single-channel vertical launch whose two
+# channels disagreed by more than this many degrees is withheld (None = off).
+single_channel_max_spread_deg: float | None = None
 # Derive a spin axis for drivers, woods and hybrids too. Off by default: an
 # off-centre strike on those clubs tilts the axis as much as the D-plane does
 # (gear effect), and nothing measures strike location. See openflight.d_plane.
@@ -3281,14 +3284,27 @@ def _apply_radar_launch(shot: Shot, measurement) -> None:
     reads, and optionally ``horizontal_deg``/``horizontal_confidence``. Shared by
     the live IWR6843 path and radar-only measured shots so both carry the same
     sources and confidences.
+
+    With --max-single-channel-spread set, a single-channel vertical whose
+    channels disagreed by more than that is left off the shot, so the club
+    and speed estimate stands in; the horizontal is still applied.
     """
-    shot.launch_angle_vertical = measurement.angle_deg
-    # Device-level provenance is retained in iwr6843_capture. The
-    # public Shot contract uses "radar" for all measured radar angles.
-    shot.launch_angle_vertical_source = "radar"
-    shot.launch_angle_vertical_confidence = vertical_confidence(measurement)
-    shot.launch_angle_confidence = shot.launch_angle_vertical_confidence
-    shot.angle_source = "radar"
+    if _single_channel_launch_withheld(measurement):
+        logger.info(
+            "[SERVER] Launch %.1f deg withheld: one channel's word, channels "
+            "%.1f deg apart (limit %.1f); the estimate stands in",
+            measurement.angle_deg,
+            measurement.component_std_deg,
+            single_channel_max_spread_deg,
+        )
+    else:
+        shot.launch_angle_vertical = measurement.angle_deg
+        # Device-level provenance is retained in iwr6843_capture. The
+        # public Shot contract uses "radar" for all measured radar angles.
+        shot.launch_angle_vertical_source = "radar"
+        shot.launch_angle_vertical_confidence = vertical_confidence(measurement)
+        shot.launch_angle_confidence = shot.launch_angle_vertical_confidence
+        shot.angle_source = "radar"
     horizontal_deg = getattr(measurement, "horizontal_deg", None)
     if horizontal_deg is not None:
         shot.iwr6843_horizontal_deg = horizontal_deg
@@ -3298,6 +3314,23 @@ def _apply_radar_launch(shot: Shot, measurement) -> None:
         shot.launch_angle_horizontal = horizontal_deg
         shot.launch_angle_horizontal_confidence = shot.iwr6843_horizontal_confidence
         shot.launch_angle_horizontal_source = "radar"
+
+
+def _single_channel_launch_withheld(measurement) -> bool:
+    """Whether --max-single-channel-spread withholds this vertical launch.
+
+    Garage, 2026-11-19: every 6-iron launch read at 21-31 deg was a
+    single-channel result whose two channels had disagreed by 4-12 deg of
+    spread (readings 9-25 deg apart); every two-channel result stayed at
+    5-18 deg. Only a measured disagreement counts: a single channel with no
+    second component (spread None) is kept.
+    """
+    if single_channel_max_spread_deg is None:
+        return False
+    if not getattr(measurement, "single_channel", False):
+        return False
+    spread = getattr(measurement, "component_std_deg", None)
+    return spread is not None and spread > single_channel_max_spread_deg
 
 
 def _snapshot_inclinometer_for_shot(shot: Shot) -> None:
@@ -5901,6 +5934,18 @@ def main():
         ),
     )
     parser.add_argument(
+        "--max-single-channel-spread",
+        type=float,
+        default=None,
+        metavar="DEG",
+        help=(
+            "Withhold a radar vertical launch that rests on one channel when the "
+            "two channels disagreed by more than DEG (component spread); the club "
+            "and speed estimate stands in and the horizontal launch is kept. "
+            "Off by default."
+        ),
+    )
+    parser.add_argument(
         "--spin-model",
         choices=("kinematic", "club-anchored"),
         default="kinematic",
@@ -6086,8 +6131,9 @@ def main():
     ball_speed_correction_ball_above_radar_ft = -args.kld7_radar_height_inches / 12.0
     global _VERTICAL_RADAR_GATE_BYPASS
     _VERTICAL_RADAR_GATE_BYPASS = args.kld7_vertical_raw
-    global calculated_spin_enabled, spin_model
+    global calculated_spin_enabled, spin_model, single_channel_max_spread_deg
     spin_model = args.spin_model
+    single_channel_max_spread_deg = args.max_single_channel_spread
     calculated_spin_enabled = args.calculated_spin or spin_model == SPIN_MODEL_CLUB_ANCHORED
     global wood_spin_axis_enabled
     wood_spin_axis_enabled = args.wood_spin_axis
