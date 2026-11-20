@@ -5174,7 +5174,7 @@ class TestMeasuredShots:
     @pytest.mark.parametrize(
         ("extra", "message"),
         [
-            ({"launch_angle_horizontal": 1.0}, "needs launch_angle_vertical"),
+            ({"launch_angle_horizontal": 46}, "launch_angle_horizontal must be between"),
             (
                 {"launch_angle_vertical": 15, "launch_angle_horizontal": 46},
                 "launch_angle_horizontal must be between",
@@ -5201,6 +5201,27 @@ class TestMeasuredShots:
         assert response.status_code == 400
         assert message in response.get_json()["error"]
         assert recorded == []
+
+    def test_sideways_without_a_vertical_is_kept_and_the_vertical_estimated(self, monkeypatch):
+        """The recorder sends sideways when the radar's vertical was withheld."""
+        _mock, recorded = self._mock_monitor(monkeypatch)
+
+        response = self._post(
+            {"ball_speed_mph": 117.0, "launch_angle_horizontal": 2.4, "horizontal_coherence": 0.86}
+        )
+
+        assert response.status_code == 201
+        [shot] = recorded
+        assert shot.launch_angle_horizontal == pytest.approx(2.4)
+        assert shot.launch_angle_horizontal_source == "radar"
+        assert shot.launch_angle_horizontal_confidence == server_module.horizontal_confidence_from(
+            0.86
+        )
+        assert shot.launch_angle_vertical_source != "radar"
+        server_module._ensure_user_facing_launch_angles(shot)
+        assert shot.launch_angle_vertical_source == "estimated"
+        assert shot.launch_angle_vertical is not None
+        assert shot.launch_angle_horizontal == pytest.approx(2.4)
 
     def test_a_missing_angle_is_estimated_not_invented_as_measured(self, monkeypatch):
         _mock, recorded = self._mock_monitor(monkeypatch)

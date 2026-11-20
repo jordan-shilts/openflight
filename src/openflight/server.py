@@ -1996,9 +1996,19 @@ def _measured_launch(payload: dict) -> SimpleNamespace | None:
         payload, "launch_angle_horizontal", _MEASURED_HORIZONTAL_DEG, required=False
     )
     if vertical is None:
-        if horizontal is not None:
-            raise ValueError("launch_angle_horizontal needs launch_angle_vertical")
-        return None
+        if horizontal is None:
+            return None
+        # Sideways rests on the ball track alone; the recorder sends it when
+        # the vertical was withheld and the club/speed estimate fills that in.
+        return SimpleNamespace(
+            angle_deg=None,
+            single_channel=False,
+            component_std_deg=None,
+            horizontal_deg=horizontal,
+            horizontal_confidence=_measured_number(
+                payload, "horizontal_coherence", _MEASURED_COHERENCE, required=False
+            ),
+        )
     single_channel = payload.get("vertical_single_channel", False)
     if not isinstance(single_channel, bool):
         raise ValueError("vertical_single_channel must be true or false")
@@ -3289,7 +3299,9 @@ def _apply_radar_launch(shot: Shot, measurement) -> None:
     channels disagreed by more than that is left off the shot, so the club
     and speed estimate stands in; the horizontal is still applied.
     """
-    if _single_channel_launch_withheld(measurement):
+    if getattr(measurement, "angle_deg", None) is None:
+        pass  # sideways only: the estimate fills the vertical later
+    elif _single_channel_launch_withheld(measurement):
         logger.info(
             "[SERVER] Launch %.1f deg withheld: one channel's word, channels "
             "%.1f deg apart (limit %.1f); the estimate stands in",
