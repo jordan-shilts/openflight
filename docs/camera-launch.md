@@ -78,6 +78,19 @@ When the camera misses but the radar read a sideways, the radar's reading is
 carried into the target frame by its offset from the camera, learned over the
 last 40 shots both measured (8 needed; reset when the radar's zero changes).
 
+## Timing on the Pi
+
+Fitting a clip in one go took ~0.8 s on the Pi 5 (0.14 s on a Mac), all of it
+before the shot reached the kiosk. So the recorder splits it: as soon as a clip
+is saved, a background thread loads it and does everything that needs no ball
+speed (the background, the resting ball, the blob maps, the dropped-frame and
+ball-gone checks; `flight_fit.prepare_launch`), while the TI radar is still
+reading out (~2.5 s). Only the flight search waits for the speed
+(`finish_launch`), and it scores its grid one HLA row at a time, which keeps
+numpy's temporaries in the CPU caches (2x faster on the Pi than the whole grid
+at once; threads were slower). The answers are identical to the one-go fit:
+346 of 346 fits on the 2026-11-19 clips, field for field.
+
 ## 300 fps test
 
 The fit's window is in time (53 ms after the trigger), so a faster camera fits

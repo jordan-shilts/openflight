@@ -217,3 +217,104 @@ def test_a_faster_camera_fits_more_frames_in_the_same_window():
     assert result.hla_axis_deg == pytest.approx(3.0, abs=0.3)
     assert result.vla_deg == pytest.approx(14.0, abs=0.4)
     assert result.moving_frames > 12  # 230 fps gives ~12 in the same 53 ms
+
+
+# --- prepared ahead of the radar (the Pi's latency split) ---------------------
+
+
+@pytest.mark.parametrize(
+    "clip_kwargs",
+    [
+        {"hla_deg": 4.0, "vla_deg": 15.0},
+        {"hla_deg": -9.0, "vla_deg": 28.0},
+        {"flies": False, "still_club": True},
+        {"drop_after": TRIGGER + 3},
+        {"ball": False},
+    ],
+)
+def test_prepared_clip_takes_any_speed_and_matches_measure_launch(clip_kwargs):
+    """Nothing speed-dependent is cached: one preparation serves any radar speed."""
+    frames, stamps, trig = make_clip(**clip_kwargs)
+    geometry = CameraGeometry()
+    prepared = ff.prepare_launch(frames, stamps, trig, focal_px=geometry.focal_px)
+    for speed in (SPEED_MPS, 41.0):
+        assert ff.finish_launch(prepared, speed, geometry) == ff.measure_launch(
+            frames, stamps, trig, speed, geometry
+        )
+
+
+def test_preparation_reports_clips_that_cannot_be_fitted():
+    frames, stamps, trig = make_clip()
+    assert ff.prepare_launch(frames, stamps[:-1], trig, focal_px=535.0).status == "bad_clip"
+    short = ff.prepare_launch(frames[:30], stamps[:30], ff.QUIET_FRAMES, focal_px=535.0)
+    assert short.status == "clip_too_short" and short.quiet_mean is not None
+    frames, stamps, trig = make_clip(ball=False)
+    blank = ff.prepare_launch(frames, stamps, trig, focal_px=535.0)
+    assert blank.status in (None, "no_resting_ball")  # noise may still look like a ball
+
+
+def test_finish_checks_the_speed_before_the_clip_like_measure_launch():
+    frames, stamps, trig = make_clip()
+    bad = ff.prepare_launch(frames, stamps[:-1], trig, focal_px=535.0)
+    assert ff.finish_launch(bad, 0.0, CameraGeometry()).status == "no_speed"
+    assert ff.finish_launch(bad, SPEED_MPS, CameraGeometry()).status == "bad_clip"
+
+
+def test_a_clip_prepared_for_another_focal_length_is_refused():
+    frames, stamps, trig = make_clip()
+    prepared = ff.prepare_launch(frames, stamps, trig, focal_px=520.0)
+    with pytest.raises(ValueError):
+        ff.finish_launch(prepared, SPEED_MPS, CameraGeometry(focal_px=535.0))
+
+
+def _three_index_sample(maps, frame_idx, u, v):
+    """The bilinear sampler as first written (maps[k, v, u] gathers)."""
+    _count, height, width = maps.shape
+    inside = (u >= 0) & (u < width - 1) & (v >= 0) & (v < height - 1)
+    u = np.clip(u, 0, width - 1.001)
+    v = np.clip(v, 0, height - 1.001)
+    u0 = np.floor(u).astype(np.intp)
+    v0 = np.floor(v).astype(np.intp)
+    fu, fv = u - u0, v - v0
+    k = np.broadcast_to(frame_idx, u.shape)
+    value = (
+        maps[k, v0, u0] * (1 - fu) * (1 - fv)
+        + maps[k, v0, u0 + 1] * fu * (1 - fv)
+        + maps[k, v0 + 1, u0] * (1 - fu) * fv
+        + maps[k, v0 + 1, u0 + 1] * fu * fv
+    )
+    return np.where(inside, value, 0.0)
+
+
+def test_flat_gather_sampler_gives_the_same_values():
+    rng = np.random.default_rng(3)
+    maps = rng.random((5, 40, 60), dtype=np.float32) * 30
+    frame_idx = np.arange(5)
+    u = rng.uniform(-5, 65, (7, 9, 5))  # some samples outside on every side
+    v = rng.uniform(-5, 45, (7, 9, 5))
+    assert np.array_equal(
+        ff._sample(maps, frame_idx, u, v), _three_index_sample(maps, frame_idx, u, v)
+    )
+
+
+def test_block_search_scores_equal_the_whole_grid_at_once():
+    frames, stamps, trig = make_clip(3.0, 14.0)
+    prepared = ff.prepare_launch(frames, stamps, trig, focal_px=535.0)
+    camera = CameraModel(CameraGeometry(), WIDTH, HEIGHT, prepared.ball)
+    r0, _r1, c0, _c1 = prepared.window
+    frame_idx = np.arange(len(prepared.times_s))
+
+    def score(hla, vla, impact):
+        u, v, travel = camera.flight(
+            hla[..., None], vla[..., None], impact[..., None], prepared.times_s, SPEED_MPS
+        )
+        value = ff._sample(prepared.maps, frame_idx, u - c0, v - r0)
+        return np.where(travel > ff.MIN_TRAVEL_M, np.clip(value, 0, ff.SAMPLE_CLIP), 0.0).sum(-1)
+
+    grids = (
+        np.radians(ff._grid(-6.0, 6.0, 1.0)),
+        np.radians(ff._grid(8.0, 20.0, 1.0)),
+        ff._grid(0.0, 0.004, 0.0005),
+    )
+    whole = score(*np.meshgrid(*grids, indexing="ij"))
+    assert np.array_equal(ff._score_grid(score, grids), whole)

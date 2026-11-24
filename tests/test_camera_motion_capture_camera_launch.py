@@ -330,6 +330,81 @@ def test_club_path_is_logged_only_never_posted(tmp_path, monkeypatch):
     assert "camera_club" not in record  # once per swing
 
 
+def _apply_once(reader, speed_mps, record):
+    measurement = SimpleNamespace(
+        ball_speed_corrected_mph=speed_mps / 0.44704, ball_speed_mph=speed_mps / 0.44704
+    )
+    return reader.apply(
+        SimpleNamespace(trigger_timestamp=100.0, sequence=9),
+        measurement,
+        radar_launch(-1.0),
+        dict(RADAR_PAYLOAD),
+        {"tee_range_m": 1.549, "horizontal_phase_reference_rad": -0.8},
+        record,
+    )
+
+
+def test_reader_uses_the_clip_prepared_while_the_radar_read_out(tmp_path, monkeypatch):
+    clip, speed_mps = _write_clip(tmp_path / "clip4")
+    sizes = recorder.BallSizes()
+    sizes.add(100.0, 15.0, clip_path=clip, ball_xy=(380.0, 232.0))
+    plain_record: dict = {}
+    plain = recorder.CameraLaunchReader(
+        reader_args(tmp_path, camera_aim=tmp_path / "aim_a.json"), sizes
+    )
+    plain_out = _apply_once(plain, speed_mps, plain_record)
+
+    ahead = recorder.CameraLaunchReader(
+        reader_args(tmp_path, camera_aim=tmp_path / "aim_b.json"), sizes
+    )
+    ahead.prepare(clip, (380.0, 232.0))
+    ahead._prepared[clip].result(timeout=30)  # the camera loop got there first
+    loads = []
+    monkeypatch.setattr(recorder, "load_clip", lambda path: loads.append(path))
+    ahead_record: dict = {}
+    ahead_out = _apply_once(ahead, speed_mps, ahead_record)
+
+    assert loads == []  # the clip was not read again on the radar side
+    assert ahead_out == plain_out
+    assert ahead_record["camera_launch"] == plain_record["camera_launch"]
+    assert ahead_record["camera_launch"]["accepted"] is True
+    assert clip not in ahead._prepared  # used once, then let go
+
+
+def test_reader_redoes_a_preparation_that_failed(tmp_path, monkeypatch, capsys):
+    clip, speed_mps = _write_clip(tmp_path / "clip5")
+    sizes = recorder.BallSizes()
+    sizes.add(100.0, 15.0, clip_path=clip, ball_xy=(380.0, 232.0))
+    reader = recorder.CameraLaunchReader(reader_args(tmp_path), sizes)
+    real_load = recorder.load_clip
+    calls = []
+
+    def flaky_load(path):
+        calls.append(path)
+        if len(calls) == 1:
+            raise OSError("disk busy")
+        return real_load(path)
+
+    monkeypatch.setattr(recorder, "load_clip", flaky_load)
+    reader.prepare(clip, (380.0, 232.0))
+    with pytest.raises(OSError):
+        reader._prepared[clip].result(timeout=30)
+    record: dict = {}
+    _apply_once(reader, speed_mps, record)
+    assert record["camera_launch"]["accepted"] is True
+    assert len(calls) == 2
+    assert "redoing it" in capsys.readouterr().out
+
+
+def test_reader_keeps_only_the_newest_prepared_clips(tmp_path, monkeypatch):
+    monkeypatch.setattr(recorder.CameraLaunchReader, "_prepare_clip", lambda self, path, xy: path)
+    reader = recorder.CameraLaunchReader(reader_args(tmp_path), recorder.BallSizes())
+    paths = [tmp_path / f"clip{i}" for i in range(recorder.PREPARED_KEEP + 2)]
+    for path in paths:
+        reader.prepare(path, None)
+    assert list(reader._prepared) == paths[-recorder.PREPARED_KEEP :]
+
+
 def test_club_log_can_be_turned_off_and_failures_stay_in_the_record(tmp_path, monkeypatch):
     clip, speed_mps = _write_clip(tmp_path / "clip3")
     sizes = recorder.BallSizes()

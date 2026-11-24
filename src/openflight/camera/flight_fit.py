@@ -26,6 +26,12 @@ i.e. with the assumed camera height (1 cm ~ 0.4 deg at 1.55 m). HLA is
 relative to the camera's own axis; where the target line lies in that frame is
 ``camera_aim``'s business. Camera roll leaks vertical motion into HLA (about
 roll x tan(VLA)), so a known roll is applied in the projection.
+
+Timing on the Pi 5 (2026-11-24, 20 garage clips): everything but the grid
+search needs no ball speed, so ``prepare_launch`` runs as soon as the clip is
+saved, while the radar is still reading out (~0.26 s with the clip load);
+``finish_launch`` runs once the radar has the speed (~0.18 s).
+``measure_launch`` does both in one call.
 """
 
 from __future__ import annotations
@@ -161,6 +167,32 @@ class CameraLaunch:
         return out
 
 
+@dataclass(frozen=True, eq=False)
+class PreparedClip:
+    """A clip's fit inputs that need no ball speed (``prepare_launch``).
+
+    ``status`` is set when the clip cannot be fitted whatever the speed
+    ("bad_clip", "clip_too_short", "no_resting_ball"); the fields after it are
+    then partly or wholly None. ``focal_px`` is the focal length the flight
+    window was cut for.
+    """
+
+    frames: np.ndarray
+    timestamps_ns: np.ndarray
+    trigger_index: int
+    focal_px: float
+    status: str | None = None
+    quiet_mean: np.ndarray | None = None
+    ball: RestingBall | None = None
+    window: tuple[int, int, int, int] | None = None
+    times_s: np.ndarray | None = None
+    maps: np.ndarray | None = None
+    fresh_maps: np.ndarray | None = None
+    hit_threshold: float = 0.0
+    frames_dropped: bool = False
+    ball_left: bool = False
+
+
 class CameraModel:
     """Pinhole camera behind the ball; world X right, Y toward the target, Z up.
 
@@ -286,8 +318,12 @@ def find_resting_ball(
 
 
 def _sample(maps: np.ndarray, frame_idx: np.ndarray, u: np.ndarray, v: np.ndarray) -> np.ndarray:
-    """Bilinear samples of maps[k] at (u, v); outside the maps -> 0."""
+    """Bilinear samples of maps[k] at (u, v); outside the maps -> 0.
+
+    Gathers through one flat index per corner (cheaper than three-index
+    fancy indexing; the same values)."""
     _count, height, width = maps.shape
+    flat = maps.reshape(-1)
     inside = (u >= 0) & (u < width - 1) & (v >= 0) & (v < height - 1)
     u = np.clip(u, 0, width - 1.001)
     v = np.clip(v, 0, height - 1.001)
@@ -295,18 +331,32 @@ def _sample(maps: np.ndarray, frame_idx: np.ndarray, u: np.ndarray, v: np.ndarra
     v0 = np.floor(v).astype(np.intp)
     fu = u - u0
     fv = v - v0
-    k = np.broadcast_to(frame_idx, u.shape)
+    index = (frame_idx * height + v0) * width + u0
     value = (
-        maps[k, v0, u0] * (1 - fu) * (1 - fv)
-        + maps[k, v0, u0 + 1] * fu * (1 - fv)
-        + maps[k, v0 + 1, u0] * (1 - fu) * fv
-        + maps[k, v0 + 1, u0 + 1] * fu * fv
+        flat[index] * (1 - fu) * (1 - fv)
+        + flat[index + 1] * fu * (1 - fv)
+        + flat[index + width] * (1 - fu) * fv
+        + flat[index + width + 1] * fu * fv
     )
     return np.where(inside, value, 0.0)
 
 
 def _grid(low: float, high: float, step: float) -> np.ndarray:
     return np.arange(low, high + step / 2, step)
+
+
+def _score_grid(score, grids: tuple[np.ndarray, np.ndarray, np.ndarray]) -> np.ndarray:
+    """``score`` over every combination of the grids, one first-axis value at a time.
+
+    The same values as scoring the whole grid at once, about twice as fast on
+    a Pi 5: the full grid's temporaries run to millions of elements, a slice's
+    stay in the CPU caches (threads were slower still; numpy holds the GIL
+    between operations).
+    """
+    mesh = np.meshgrid(*grids, indexing="ij")
+    return np.concatenate(
+        [score(*(axis[i : i + 1] for axis in mesh)) for i in range(len(grids[0]))], axis=0
+    )
 
 
 def fit_flight(
@@ -335,7 +385,7 @@ def fit_flight(
     vla_grid = np.radians(_grid(*VLA_RANGE_DEG, COARSE_STEP_DEG))
     impact_grid = _grid(*IMPACT_RANGE_S, COARSE_STEP_S)
     grids = (hla_grid, vla_grid, impact_grid)
-    values = score(*np.meshgrid(*grids, indexing="ij"))
+    values = _score_grid(score, grids)
     best_index = np.unravel_index(int(np.argmax(values)), values.shape)
     on_edge = any(i in (0, len(g) - 1) for i, g in zip(best_index, grids))
     best = tuple(float(g[i]) for i, g in zip(best_index, grids))
@@ -347,7 +397,7 @@ def fit_flight(
             best[1] + np.radians(offsets * step_deg),
             best[2] + offsets * step_s,
         )
-        values = score(*np.meshgrid(*grids, indexing="ij"))
+        values = _score_grid(score, grids)
         index = np.unravel_index(int(np.argmax(values)), values.shape)
         if float(values[index]) >= best_score:
             best = tuple(float(g[i]) for i, g in zip(index, grids))
@@ -369,20 +419,12 @@ def _flight_window(
     )
 
 
-def _count_hits(frames, indices, maps, background, window, track) -> tuple[int, int]:
-    """Frames that saw the ball where the fitted flight puts it, and frames in
-    which the fitted ball had left the tee.
-
-    A hit is a bright spot on the fitted position that is also new, i.e. was
-    not there ``FRESH_GAP_FRAMES`` earlier, so a glint that sits still (a
-    clubhead resting behind the ball) does not count.
-    """
+def _hit_inputs(frames, indices, background, window) -> tuple[float, np.ndarray]:
+    """The noise threshold a hit must clear, and the "fresh" blob maps: each
+    flight frame minus the frame ``FRESH_GAP_FRAMES`` before it."""
     r0, r1, c0, c1 = window
-    u, v, travel = track
     quiet = blob_map(frames[1, r0:r1, c0:c1].astype(np.float32) - background[r0:r1, c0:c1])
     threshold = HIT_NOISE_K * max(float(np.std(quiet)), HIT_NOISE_FLOOR)
-    frame_idx = np.arange(len(indices))
-    seen = _sample(maps, frame_idx, u - c0, v - r0) > threshold
     fresh_maps = np.stack(
         [
             blob_map(
@@ -392,7 +434,23 @@ def _count_hits(frames, indices, maps, background, window, track) -> tuple[int, 
             for i in indices
         ]
     )
-    fresh = _sample(fresh_maps, frame_idx, u - c0, v - r0) > threshold
+    return threshold, fresh_maps
+
+
+def _count_hits(prepared: PreparedClip, track) -> tuple[int, int]:
+    """Frames that saw the ball where the fitted flight puts it, and frames in
+    which the fitted ball had left the tee.
+
+    A hit is a bright spot on the fitted position that is also new, i.e. was
+    not there ``FRESH_GAP_FRAMES`` earlier, so a glint that sits still (a
+    clubhead resting behind the ball) does not count.
+    """
+    r0, _r1, c0, _c1 = prepared.window
+    u, v, travel = track
+    threshold = prepared.hit_threshold
+    frame_idx = np.arange(len(prepared.maps))
+    seen = _sample(prepared.maps, frame_idx, u - c0, v - r0) > threshold
+    fresh = _sample(prepared.fresh_maps, frame_idx, u - c0, v - r0) > threshold
     moving = travel > MIN_TRAVEL_M
     return int((seen & fresh & moving).sum()), int(moving.sum())
 
@@ -444,25 +502,49 @@ def measure_launch(
     ball_hint: tuple[float, float] | None = None,
 ) -> CameraLaunch:
     """Fit the ball's flight in one clip. Never raises on bad clips: the
-    reason is in ``status``."""
+    reason is in ``status``. The same as ``finish_launch(prepare_launch(...))``."""
     if not (math.isfinite(ball_speed_mps) and ball_speed_mps > 0):
         return CameraLaunch(accepted=False, status="no_speed")
+    prepared = prepare_launch(
+        frames, timestamps_ns, trigger_index, focal_px=geometry.focal_px, ball_hint=ball_hint
+    )
+    return finish_launch(prepared, ball_speed_mps, geometry)
+
+
+def prepare_launch(
+    frames: np.ndarray,
+    timestamps_ns: np.ndarray,
+    trigger_index: int,
+    *,
+    focal_px: float,
+    ball_hint: tuple[float, float] | None = None,
+) -> PreparedClip:
+    """Everything of the fit that needs no ball speed: the background, the
+    resting ball, the blob maps and the checks that don't depend on the
+    flight. Never raises on bad clips: the reason is in ``status``."""
+    clip = {
+        "frames": frames,
+        "timestamps_ns": timestamps_ns,
+        "trigger_index": trigger_index,
+        "focal_px": focal_px,
+    }
     if frames.ndim != 3 or len(frames) != len(timestamps_ns):
-        return CameraLaunch(accepted=False, status="bad_clip")
+        return PreparedClip(**clip, status="bad_clip")
     first = trigger_index - FRAMES_BEFORE_TRIGGER
     after = (timestamps_ns.astype(np.int64) - int(timestamps_ns[trigger_index])) / 1e9
     last = int(np.searchsorted(after, FLIGHT_WINDOW_S, side="right")) - 1
     last = min(max(last, trigger_index), len(frames) - 1)
-    if first < QUIET_FRAMES or last - first < MIN_MOVING_FRAMES:
-        return CameraLaunch(accepted=False, status="clip_too_short")
     quiet = frames[:QUIET_FRAMES].astype(np.float32)
+    quiet_mean = quiet.mean(axis=0)
+    if first < QUIET_FRAMES or last - first < MIN_MOVING_FRAMES:
+        return PreparedClip(**clip, status="clip_too_short", quiet_mean=quiet_mean)
     background = np.median(quiet, axis=0)
-    ball = find_resting_ball(quiet.mean(axis=0), hint=ball_hint)
+    ball = find_resting_ball(quiet_mean, hint=ball_hint)
     if ball is None:
-        return CameraLaunch(accepted=False, status="no_resting_ball")
+        return PreparedClip(**clip, status="no_resting_ball", quiet_mean=quiet_mean)
     _count, height, width = frames.shape
-    camera = CameraModel(geometry, width, height, ball)
-    r0, r1, c0, c1 = _flight_window(ball, width, height, geometry.focal_px)
+    window = _flight_window(ball, width, height, focal_px)
+    r0, r1, c0, c1 = window
     indices = np.arange(first, last + 1)
     maps = np.stack(
         [
@@ -470,26 +552,56 @@ def measure_launch(
             for i in indices
         ]
     )
-    times = (timestamps_ns[indices].astype(np.int64) - int(timestamps_ns[trigger_index])) / 1e9
+    threshold, fresh_maps = _hit_inputs(frames, indices, background, window)
+    return PreparedClip(
+        **clip,
+        quiet_mean=quiet_mean,
+        ball=ball,
+        window=window,
+        times_s=(timestamps_ns[indices].astype(np.int64) - int(timestamps_ns[trigger_index])) / 1e9,
+        maps=maps,
+        fresh_maps=fresh_maps,
+        hit_threshold=threshold,
+        frames_dropped=_frame_gap(timestamps_ns, first, last),
+        ball_left=_ball_left(frames, quiet_mean, ball, last),
+    )
+
+
+def finish_launch(
+    prepared: PreparedClip, ball_speed_mps: float, geometry: CameraGeometry
+) -> CameraLaunch:
+    """The flight search on a prepared clip, once the radar has the ball speed.
+
+    Raises ValueError when the clip was prepared for another focal length
+    (its flight window would be wrong)."""
+    if not (math.isfinite(ball_speed_mps) and ball_speed_mps > 0):
+        return CameraLaunch(accepted=False, status="no_speed")
+    if prepared.status is not None:
+        return CameraLaunch(accepted=False, status=prepared.status)
+    if prepared.focal_px != geometry.focal_px:
+        raise ValueError(
+            f"clip prepared for focal {prepared.focal_px} px, geometry has {geometry.focal_px}"
+        )
+    ball = prepared.ball
+    _count, height, width = prepared.frames.shape
+    camera = CameraModel(geometry, width, height, ball)
+    r0, _r1, c0, _c1 = prepared.window
+    times = prepared.times_s
     (hla, vla, impact), score, on_edge = fit_flight(
-        maps, times, camera, ball_speed_mps, origin=(r0, c0)
+        prepared.maps, times, camera, ball_speed_mps, origin=(r0, c0)
     )
 
     hits, moving_frames = _count_hits(
-        frames,
-        indices,
-        maps,
-        background,
-        (r0, r1, c0, c1),
+        prepared,
         camera.flight(np.array(hla), np.array(vla), np.array(impact), times, ball_speed_mps),
     )
-    if _frame_gap(timestamps_ns, first, last):
+    if prepared.frames_dropped:
         status = "frames_dropped"
     elif on_edge:
         status = "edge_of_search"
     elif moving_frames < MIN_MOVING_FRAMES:
         status = "too_few_frames"
-    elif not _ball_left(frames, quiet.mean(axis=0), ball, last):
+    elif not prepared.ball_left:
         status = "ball_stayed"
     elif hits < MIN_HITS:
         status = "ball_not_seen"

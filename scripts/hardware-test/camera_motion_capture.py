@@ -41,6 +41,7 @@ import time
 import urllib.error
 import urllib.request
 from collections import deque
+from concurrent.futures import Future, ThreadPoolExecutor
 from pathlib import Path
 from typing import Callable, NamedTuple
 
@@ -64,8 +65,10 @@ from openflight.camera.flight_fit import (  # noqa: E402
     QUIET_FRAMES,
     CameraGeometry,
     CameraLaunch,
+    PreparedClip,
+    finish_launch,
     load_clip,
-    measure_launch,
+    prepare_launch,
 )
 from openflight.camera.motion_trigger import (  # noqa: E402
     MotionTrigger,
@@ -567,6 +570,13 @@ def shot_payload(measurement, *, launch=None, horizontal_zeroed: bool = True) ->
 # The camera's own plausibility limit for a start line: a shank can start 20+
 # deg off, and the fit searches +-25 deg. The radar keeps MAX_SIDEWAYS_DEG.
 MAX_CAMERA_SIDEWAYS_DEG = 25.0
+# Clips prepared for the fit ahead of their radar reading (the camera loop
+# starts each one as soon as it is saved; the TI readout takes ~2.5 s and the
+# preparation ~0.3 s on the Pi 5). The radar side waits at most PREPARE_WAIT_S
+# for one before preparing the clip itself; only the newest PREPARED_KEEP are
+# kept (~25 MB each).
+PREPARE_WAIT_S = 5.0
+PREPARED_KEEP = 4
 
 
 def _rounded(value: float | None, digits: int = 2) -> float | None:
@@ -681,6 +691,42 @@ class CameraLaunchReader:
             else CameraAim.load(args.camera_aim, focal_px=args.camera_focal_px)
         )
         self._club_inputs: tuple | None = None
+        self._prepared: dict[Path, Future] = {}
+        self._prepared_lock = threading.Lock()
+        self._preparer = ThreadPoolExecutor(max_workers=1, thread_name_prefix="camera-prepare")
+
+    def prepare(self, clip_path: Path | str, ball_xy: tuple[float, float] | None) -> None:
+        """Start a saved clip's speed-independent fit work now, while the radar
+        reads out, so only the flight search waits for the ball speed.
+
+        ``apply`` picks the result up for this clip; for a clip never prepared
+        (the replay tool, or one evicted) it prepares the clip itself, with
+        the same result."""
+        path = Path(clip_path)
+        future = self._preparer.submit(self._prepare_clip, path, ball_xy)
+        with self._prepared_lock:
+            self._prepared[path] = future
+            while len(self._prepared) > PREPARED_KEEP:
+                self._prepared.pop(next(iter(self._prepared)))
+
+    def _prepare_clip(self, path: Path, ball_xy: tuple[float, float] | None) -> PreparedClip:
+        frames, stamps, trigger_index = load_clip(path)
+        return prepare_launch(
+            frames, stamps, trigger_index, focal_px=self.args.camera_focal_px, ball_hint=ball_xy
+        )
+
+    def _prepared_clip(self, clip: ClipBall) -> PreparedClip:
+        """This clip prepared: by the camera loop if it got to it, else here."""
+        with self._prepared_lock:
+            future = self._prepared.pop(clip.clip_path, None)
+        if future is not None:
+            try:
+                return future.result(timeout=PREPARE_WAIT_S)
+            except Exception as error:  # pylint: disable=broad-exception-caught
+                print(
+                    f"CAMERA: preparing {clip.clip_path.name} ahead failed ({error!r}); redoing it"
+                )
+        return self._prepare_clip(clip.clip_path, clip.ball_xy)
 
     def geometry(self, rig: dict | None) -> CameraGeometry:
         """This swing's camera geometry; the ball distance follows the kiosk's setup."""
@@ -702,24 +748,20 @@ class CameraLaunchReader:
             record["camera_launch"] = "no clip"
             return payload
         try:
-            frames, stamps, trigger_index = load_clip(clip.clip_path)
-            quiet_mean = frames[:QUIET_FRAMES].astype(np.float32).mean(axis=0)
+            prepared = self._prepared_clip(clip)
+            frames = prepared.frames
+            quiet_mean = prepared.quiet_mean
+            if quiet_mean is None:  # a malformed clip; the fit below says which way
+                quiet_mean = frames[:QUIET_FRAMES].astype(np.float32).mean(axis=0)
             aim = self.aim.read(quiet_mean)
             geometry = self.geometry(rig)
             speed_mps = ball_speed(measurement) * 0.44704
-            camera = measure_launch(
-                frames,
-                stamps,
-                trigger_index,
-                speed_mps,
-                geometry,
-                ball_hint=clip.ball_xy,
-            )
+            camera = finish_launch(prepared, speed_mps, geometry)
             if camera.accepted:
                 self._club_inputs = (
                     frames,
-                    stamps,
-                    trigger_index,
+                    prepared.timestamps_ns,
+                    prepared.trigger_index,
                     camera,
                     clip,
                     speed_mps,
@@ -1507,6 +1549,7 @@ def main(argv: list[str] | None = None) -> int:
     else:
         trigger = MotionTrigger(motion_settings)
     radar_monitor = radar_worker = ball_sizes = kiosk_status = ops_club_speed = None
+    camera_launch = None
     worker_holder: dict[str, TriggerWorker] = {}
     sound = args.trigger == "sound"
     if args.iwr6843:
@@ -1524,7 +1567,6 @@ def main(argv: list[str] | None = None) -> int:
             ),
         )
         ball_sizes = BallSizes()
-        camera_launch = None
         if not args.no_camera_launch:
             camera_launch = CameraLaunchReader(args, ball_sizes)
             aim = camera_launch.aim
@@ -1610,12 +1652,15 @@ def main(argv: list[str] | None = None) -> int:
             saved += 1
             if ball_sizes is not None:
                 ball = measure_ball_in_clip(capture.path)
+                ball_xy = (ball.x, ball.y) if ball else None
                 ball_sizes.add(
                     capture.trigger_timestamp,
                     ball.diameter_px if ball else None,
                     clip_path=capture.path,
-                    ball_xy=(ball.x, ball.y) if ball else None,
+                    ball_xy=ball_xy,
                 )
+                if camera_launch is not None:
+                    camera_launch.prepare(capture.path, ball_xy)
             peak = save_contact_sheet(Path(capture.path), args.roi)
             where = "" if peak is None else f", biggest change at frame {peak:+d} from the trigger"
             print(f"clip {saved}: {describe(capture)}{where} -> {capture.path}")
