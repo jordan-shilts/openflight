@@ -792,6 +792,7 @@ class CameraLaunchReader:
         ball: RestingBall | None,
         frame_shape: tuple[int, ...],
         case_pitch_deg: float | None,
+        case_roll_deg: float | None = None,
     ) -> tuple[CameraGeometry, dict]:
         """This swing's camera geometry and a note of where it came from.
 
@@ -800,8 +801,10 @@ class CameraLaunchReader:
         ball's row, give the height above the ball, so a sloped floor, a tee or
         a hillside needs no measuring. ``CameraModel`` then reproduces the
         sensor's pitch, and the camera's vertical launch is read against
-        gravity. Anything missing or out of range falls back to the fixed
-        height, and the note says why.
+        gravity. The case's lean across sets the camera's roll the same way
+        (uneven ground on the course), which keeps the ball's climb out of its
+        start line. Anything missing or out of range falls back to the fixed
+        height and roll, and the note says why.
         """
         fixed = self.geometry(rig)
         note: dict = {"source": "fixed", "height_m": round(fixed.height_above_ball_m, 4)}
@@ -815,11 +818,8 @@ class CameraLaunchReader:
             problem = "no tilt reading"
         elif ball is None:
             problem = "no resting ball"
-        elif (
-            abs(calibration.focal_px - fixed.focal_px) > 0.5
-            or abs(calibration.roll_deg - fixed.roll_deg) > 0.05
-        ):
-            problem = "calibrated with another focal length or roll: calibrate again"
+        elif abs(calibration.focal_px - fixed.focal_px) > 0.5:
+            problem = "calibrated with another focal length: calibrate again"
         elif len(frame_shape) < 2 or (
             abs(calibration.cx - frame_shape[1] / 2.0) > 0.5
             or abs(calibration.cy - frame_shape[0] / 2.0) > 0.5
@@ -828,7 +828,12 @@ class CameraLaunchReader:
         if problem is None:
             try:
                 auto = auto_height(
-                    ball.u, ball.v, fixed.ball_distance_m, float(case_pitch_deg), calibration
+                    ball.u,
+                    ball.v,
+                    fixed.ball_distance_m,
+                    float(case_pitch_deg),
+                    calibration,
+                    roll_reading_deg=case_roll_deg,
                 )
             except ValueError as error:
                 problem = str(error)
@@ -839,13 +844,15 @@ class CameraLaunchReader:
             focal_px=fixed.focal_px,
             height_above_ball_m=auto.height_m,
             ball_distance_m=auto.distance_m,
-            roll_deg=fixed.roll_deg,
+            roll_deg=auto.roll_deg,
         )
         note = {
             "source": "auto",
             "height_m": round(auto.height_m, 4),
             "distance_m": round(auto.distance_m, 4),
             "camera_pitch_down_deg": round(auto.camera_pitch_down_deg, 3),
+            "camera_roll_deg": round(auto.roll_deg, 3),
+            "roll_from_tilt": calibration.roll_offset_deg is not None and case_roll_deg is not None,
             "case_pitch_deg": round(float(case_pitch_deg), 3),
         }
         return measured, note
@@ -860,6 +867,7 @@ class CameraLaunchReader:
         record: dict,
         *,
         case_pitch_deg: float | None = None,
+        case_roll_deg: float | None = None,
     ) -> dict:
         """The payload with the camera's launch merged in; unchanged on any failure,
         so a camera problem never costs a shot."""
@@ -875,7 +883,7 @@ class CameraLaunchReader:
                 quiet_mean = frames[:QUIET_FRAMES].astype(np.float32).mean(axis=0)
             aim = self.aim.read(quiet_mean)
             geometry, record["camera_geometry"] = self.swing_geometry(
-                rig, prepared.ball, quiet_mean.shape, case_pitch_deg
+                rig, prepared.ball, quiet_mean.shape, case_pitch_deg, case_roll_deg
             )
             speed_mps = ball_speed(measurement) * 0.44704
             camera = finish_launch(prepared, speed_mps, geometry)
@@ -1063,23 +1071,45 @@ class CasePitch:
 
     def read(self) -> float | None:
         """Median pitch over a burst of samples, or None."""
-        readings = self.burst(self.samples)
-        return None if not readings else statistics.median(readings)
+        return self.read_tilt()[0]
+
+    def read_tilt(self) -> tuple[float | None, float | None]:
+        """Median (pitch, roll) over one burst of samples; (None, None) without a sensor.
+
+        Pitch + tilted back; roll + left side down (as seen from behind, facing
+        the target): the camera's own roll sense.
+        """
+        readings = self.burst_tilt(self.samples)
+        if not readings:
+            return None, None
+        return (
+            statistics.median(pitch for pitch, _ in readings),
+            statistics.median(roll for _, roll in readings),
+        )
 
     def burst(self, samples: int) -> list[float]:
         """``samples`` pitch readings in a row; empty when there is no sensor."""
+        return [pitch for pitch, _ in self.burst_tilt(samples)]
+
+    def burst_tilt(self, samples: int) -> list[tuple[float, float]]:
+        """``samples`` (pitch, roll) readings in a row; empty when there is no sensor."""
         if self.sensor is None:
             return []
         from openflight.inclinometer.service import (  # pylint: disable=import-outside-toplevel
             pitch_degrees,
+            roll_degrees,
         )
 
         try:
             with self._lock:
-                return [pitch_degrees(self.sensor.read(), self.axis) for _ in range(samples)]
+                samples_read = [self.sensor.read() for _ in range(samples)]
         except Exception as error:  # pylint: disable=broad-exception-caught
             print(f"Case tilt read failed: {error}")
             return []
+        return [
+            (pitch_degrees(sample, self.axis), roll_degrees(sample, self.axis))
+            for sample in samples_read
+        ]
 
 
 def rig_geometry(
@@ -1470,9 +1500,9 @@ class RadarWorker(threading.Thread):
                 return club
         return self.args.club
 
-    def read_case_pitch(self) -> float | None:
-        """The case's tilt now (the camera's pitch follows it), or None."""
-        return None if self.case_pitch is None else self.case_pitch.read()
+    def read_case_tilt(self) -> tuple[float | None, float | None]:
+        """The case's (pitch, roll) now; the camera's follow them. (None, None) without one."""
+        return (None, None) if self.case_pitch is None else self.case_pitch.read_tilt()
 
     def swing_geometry(self, capture, pitch_deg: float | None = None) -> dict | None:
         """Tell the kiosk what the camera and tilt sensor saw; get this swing's setup."""
@@ -1599,12 +1629,13 @@ class RadarWorker(threading.Thread):
             print(f"RADAR #{capture.sequence}: capture failed: {capture.error}")
             record["error"] = capture.error
         else:
-            case_pitch = self.read_case_pitch()
+            case_pitch, case_roll = self.read_case_tilt()
             geometry = self.swing_geometry(capture, case_pitch)
             calibration = self.calibration_for(geometry)
             net_m = self.args.net_m if geometry is None else geometry.get("net_range_m")
             record["rig"] = geometry
             record["case_pitch_deg"] = None if case_pitch is None else round(case_pitch, 3)
+            record["case_roll_deg"] = None if case_roll is None else round(case_roll, 3)
             stages.lap("setup")
             prepared = self.decode(capture.raw)
             shared = (
@@ -1674,6 +1705,7 @@ class RadarWorker(threading.Thread):
                         geometry,
                         record,
                         case_pitch_deg=case_pitch,
+                        case_roll_deg=case_roll,
                     )
                 stages.lap("camera")
                 payload = self.add_club_speed(capture, measurement, payload, club, record)
@@ -1835,6 +1867,10 @@ def average_still(
     return mean, {"frames": len(seen), "moving": round(moving, 5)}
 
 
+def _spread(values: list[float]) -> float:
+    return round(statistics.pstdev(values) if len(values) > 1 else 0.0, 4)
+
+
 def _query_int(query: str, name: str, default: int, limit: int) -> int:
     for part in query.split("&"):
         key, _, value = part.partition("=")
@@ -1922,16 +1958,18 @@ class PreviewServer(threading.Thread):
 
             def _tilt(self, query: str) -> None:
                 samples = _query_int(query, "samples", TILT_SAMPLES_DEFAULT, TILT_SAMPLES_MAX)
-                readings = [] if case_pitch is None else case_pitch.burst(samples)
+                readings = [] if case_pitch is None else case_pitch.burst_tilt(samples)
                 if not readings:
                     self._send(503, b"No tilt sensor", "text/plain")
                     return
+                pitches = [pitch for pitch, _ in readings]
+                rolls = [roll for _, roll in readings]
                 body = {
-                    "pitch_deg": round(statistics.median(readings), 4),
+                    "pitch_deg": round(statistics.median(pitches), 4),
+                    "roll_deg": round(statistics.median(rolls), 4),
                     "samples": len(readings),
-                    "spread_deg": round(
-                        statistics.pstdev(readings) if len(readings) > 1 else 0.0, 4
-                    ),
+                    "spread_deg": _spread(pitches),
+                    "roll_spread_deg": _spread(rolls),
                 }
                 self._send(200, json.dumps(body).encode(), "application/json")
 

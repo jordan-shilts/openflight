@@ -545,7 +545,7 @@ def test_the_kiosk_hears_each_swings_camera_and_tilt_readings(monkeypatch):
     worker.args.rig_setup_url = "http://x/obs"
     worker.ball_sizes = recorder.BallSizes()
     worker.ball_sizes.add(50.0, 14.5)
-    worker.case_pitch = SimpleNamespace(read=lambda: -2.5)
+    worker.case_pitch = SimpleNamespace(read_tilt=lambda: (-2.5, 0.4))
     seen = {}
 
     def fake(url, *, diameter_px, pitch_deg):
@@ -556,7 +556,7 @@ def test_the_kiosk_hears_each_swings_camera_and_tilt_readings(monkeypatch):
 
     # measure() reads the tilt once per swing and hands it to the kiosk and the camera.
     geometry = worker.swing_geometry(
-        SimpleNamespace(trigger_timestamp=50.1), worker.read_case_pitch()
+        SimpleNamespace(trigger_timestamp=50.1), worker.read_case_tilt()[0]
     )
 
     assert geometry is GEOMETRY

@@ -1,18 +1,21 @@
 #!/usr/bin/env python3
 """Calibrate the camera against the case tilt sensor, once, with no tape.
 
-After this the swing recorder measures the lens height above the ball on
-every swing, on any floor, mat, tee or hillside (see
+After this the swing recorder measures, on every swing, the lens height
+above the ball and the camera's tilt both ways (along the target line and
+across it) on any floor, mat, tee or hillside (see
 ``openflight.camera.self_geometry``). Run it on the Pi while the swing
 recorder runs: it reads the camera and the tilt sensor through the
 recorder's loopback preview server.
 
 1. Case in its spot facing the net. Balls all on one surface (all on the mat,
    or all on the floor beside it), spread sideways so none hides another:
-   one where you hit from, one much nearer the monitor (about 2 ft from it)
-   and, if you can, one well beyond the hitting spot (about 8 ft out). Light them from behind the monitor if
-   you can (a lamp or a phone torch): the size of each ball matters, and a
-   ball lit from behind shows only a crescent. Step out of view::
+   one where you hit from, two side by side about a foot apart and 2 ft
+   from the monitor (they fix the camera's lean across as well), and, if
+   you can, one well beyond the hitting spot (about 8 ft out). Light them
+   from behind the monitor if you can (a lamp or a phone torch): the size
+   of each ball matters, and a ball lit from behind shows only a crescent.
+   Step out of view::
 
        camera_self_calibrate.py balls --new
 
@@ -93,11 +96,13 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     balls.add_argument("--new", action="store_true", help="Start over: forget earlier ball sets")
     balls.add_argument("--frames", type=int, default=240)
     balls.add_argument("--still", type=Path, help="Use this .npy still instead of the camera")
+    balls.add_argument("--roll-reading-deg", type=float, help="Use this roll instead")
     balls.add_argument("--tilt-deg", type=float, help="Use this tilt instead of the sensor")
 
     tilt = sub.add_parser("tilt", help="Read and keep the case tilt")
     tilt.add_argument("position", choices=("forward", "reversed", "level"))
     tilt.add_argument("--samples", type=int, default=300)
+    tilt.add_argument("--roll-reading-deg", type=float, help="Use this roll instead")
     tilt.add_argument("--tilt-deg", type=float, help="Use this reading instead of the sensor")
 
     solve = sub.add_parser("solve", help="Work out the calibration from the readings")
@@ -119,6 +124,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     check.add_argument("--frames", type=int, default=120)
     check.add_argument("--distance-m", type=float)
     check.add_argument("--still", type=Path)
+    check.add_argument("--roll-reading-deg", type=float, help="Use this roll instead")
     check.add_argument("--tilt-deg", type=float)
 
     sub.add_parser("show", help="Print the saved calibration")
@@ -226,7 +232,13 @@ def take_still(args) -> tuple[np.ndarray, dict]:
 
 def take_tilt(args, samples: int) -> dict:
     if getattr(args, "tilt_deg", None) is not None:
-        return {"pitch_deg": float(args.tilt_deg), "samples": 0, "spread_deg": 0.0}
+        roll = getattr(args, "roll_reading_deg", None)
+        return {
+            "pitch_deg": float(args.tilt_deg),
+            "roll_deg": None if roll is None else float(roll),
+            "samples": 0,
+            "spread_deg": 0.0,
+        }
     tilt = fetch_tilt(args.preview, samples)
     if tilt.get("spread_deg", 0.0) > TILT_SPREAD_WARN_DEG:
         print(
@@ -259,6 +271,7 @@ def command_balls(args, out=print) -> dict:
             "shape": list(image.shape),
             "frames": info["frames"],
             "tilt_deg": tilt["pitch_deg"],
+            "roll_deg": tilt.get("roll_deg"),
             "fits": [ball_to_dict(ball) for ball in balls],
         }
     )
@@ -291,7 +304,12 @@ def command_tilt(args, out=print) -> dict:
         **tilt,
     }
     save_work(args.work, work)
-    out(f"Tilt {args.position}: {tilt['pitch_deg']:+.3f} deg ({tilt.get('samples', 0)} samples)")
+    roll = tilt.get("roll_deg")
+    out(
+        f"Tilt {args.position}: {tilt['pitch_deg']:+.3f} deg"
+        + ("" if roll is None else f", across {roll:+.3f} deg")
+        + f" ({tilt.get('samples', 0)} samples)"
+    )
     return work
 
 
@@ -340,17 +358,33 @@ def command_solve(args, out=print) -> CameraCalibration:
         raise CalibrationError("The ball sets were taken at different frame sizes: `balls --new`.")
     tilts = work.get("tilt", {})
     set_tilt = statistics.median(taken["tilt_deg"] for taken in sets)
+    set_rolls = [taken.get("roll_deg") for taken in sets]
+    set_roll = None if None in set_rolls else statistics.median(set_rolls)
     forward = tilts.get("forward", {}).get("pitch_deg", set_tilt)
+    forward_roll = tilts.get("forward", {}).get("roll_deg", set_roll)
     if "reversed" in tilts:
-        zero = tilt_zero_by_reversal(forward, tilts["reversed"]["pitch_deg"])
+        zero = tilt_zero_by_reversal(
+            forward,
+            tilts["reversed"]["pitch_deg"],
+            facing_roll_deg=forward_roll,
+            turned_roll_deg=tilts["reversed"].get("roll_deg"),
+        )
     elif "level" in tilts:
-        zero = tilt_zero_from_level(tilts["level"]["pitch_deg"], forward)
+        zero = tilt_zero_from_level(
+            tilts["level"]["pitch_deg"],
+            forward,
+            level_roll_deg=tilts["level"].get("roll_deg"),
+            facing_roll_deg=forward_roll,
+        )
     else:
         raise CalibrationError(
             "No tilt zero yet: turn the case around on the same spot and run `tilt reversed` "
             "(or put it on a known-level surface and run `tilt level`)."
         )
-    if max(t["tilt_deg"] for t in sets) - min(t["tilt_deg"] for t in sets) > 0.2:
+    moved_across = set_roll is not None and (
+        max(set_rolls) - min(set_rolls) > 0.2  # type: ignore[type-var]
+    )
+    if max(t["tilt_deg"] for t in sets) - min(t["tilt_deg"] for t in sets) > 0.2 or moved_across:
         raise CalibrationError(
             "The case moved between ball sets (its tilt changed): `balls --new` and keep it still."
         )
@@ -363,9 +397,15 @@ def command_solve(args, out=print) -> CameraCalibration:
     for number, taken in enumerate(sets, 1):
         plane, reference = _solve_set(taken, args, distance)
         planes.append(plane)
+        roll_text = (
+            ""
+            if plane.roll_deg is None
+            else f", leaning {plane.roll_deg:+.2f} deg (+-{plane.sigma_roll_deg:.2f})"
+        )
         out(
             f"Set {number}: lens {plane.height_m * 100:.2f} cm above ball {reference + 1}, "
             f"camera {plane.pitch_down_deg:+.3f} deg down (+-{plane.sigma_pitch_deg:.3f})"
+            + roll_text
         )
     plane = combine_planes(planes)
     pinhole = Pinhole.for_frame(next(iter(shapes)), args.focal_px)
@@ -377,6 +417,7 @@ def command_solve(args, out=print) -> CameraCalibration:
         cx=pinhole.cx,
         cy=pinhole.cy,
         roll_deg=args.roll_deg,
+        roll_reading_deg=set_roll,
         details={"ball_sets": len(sets), "reference_distance_m": distance},
     )
     out(f"Hitting-spot ball at {distance:.3f} m")
@@ -390,6 +431,23 @@ def command_solve(args, out=print) -> CameraCalibration:
         f"Floor rises {zero.slope_up_deg:+.2f} deg toward the net; the tilt sensor reads "
         f"{zero.offset_deg:+.2f} deg when level ({zero.method})"
     )
+    if plane.roll_deg is not None:
+        out(
+            f"Camera leans {plane.roll_deg:+.2f} deg across (+-{plane.sigma_roll_deg:.2f}; "
+            "+ is its left side down) against the mat"
+        )
+    else:
+        out(
+            f"Camera lean across not measured (two balls side by side near the monitor do it); "
+            f"taken as {args.roll_deg:+.2f} deg"
+        )
+    if zero.side_slope_deg is not None:
+        out(
+            f"Floor leans {zero.side_slope_deg:+.2f} deg across; every swing now reads the "
+            "case's lean and turns the camera's view to match"
+        )
+    else:
+        out("No sideways tilt readings: the lean across stays fixed")
     if len(planes) > 1:
         out(f"The sets agree to {plane.residual_px:.2f} px")
     if args.save:
@@ -413,23 +471,57 @@ def command_check(args, out=print) -> dict:
     image, _info = take_still(args)
     tilt = take_tilt(args, 60)
     pinhole = Pinhole(calibration.focal_px, calibration.cx, calibration.cy)
-    balls = find_balls(image, pinhole=pinhole, max_balls=1)
+    balls = find_balls(image, pinhole=pinhole, max_balls=4)
     if not balls:
         raise CalibrationError("No ball in view.")
-    ball = balls[0]
-    distance = (
-        args.distance_m or kiosk_distance(args.kiosk) or range_from_size(ball, pinhole.focal_px)
-    )
+    known = args.distance_m or kiosk_distance(args.kiosk)
+    ball = balls[_pick_reference(balls, known, pinhole.focal_px)] if known else balls[0]
+    distance = known or range_from_size(ball, pinhole.focal_px)
     try:
-        auto = auto_height(ball.u, ball.v, distance, tilt["pitch_deg"], calibration)
+        auto = auto_height(
+            ball.u,
+            ball.v,
+            distance,
+            tilt["pitch_deg"],
+            calibration,
+            roll_reading_deg=tilt.get("roll_deg"),
+        )
     except ValueError as error:
         raise CalibrationError(str(error)) from error
     out(
         f"Ball at ({ball.u:.1f}, {ball.v:.1f}) px, {distance:.2f} m away; tilt "
         f"{tilt['pitch_deg']:+.2f} deg; camera looks {auto.camera_pitch_down_deg:+.2f} deg down; "
-        f"lens {auto.height_m * 100:.1f} cm above the ball's centre"
+        f"lens {auto.height_m * 100:.1f} cm above the ball's centre; camera leans "
+        f"{auto.roll_deg:+.2f} deg across"
     )
-    return {"height_m": auto.height_m, "pitch_down_deg": auto.camera_pitch_down_deg}
+    result = {
+        "height_m": auto.height_m,
+        "pitch_down_deg": auto.camera_pitch_down_deg,
+        "roll_deg": auto.roll_deg,
+        "picture_roll_deg": None,
+    }
+    # Three or more balls side by side: the picture says the lean too. A coin
+    # under one side of the case must move this and the sensor's lean together.
+    if len(balls) >= 3:
+        try:
+            plane = solve_plane(
+                balls,
+                reference_index=balls.index(ball),
+                reference_distance_m=distance,
+                focal_px=pinhole.focal_px,
+                cx=pinhole.cx,
+                cy=pinhole.cy,
+                roll_deg=calibration.roll_deg,
+            )
+        except ValueError:
+            plane = None
+        if plane is not None and plane.roll_deg is not None:
+            result["picture_roll_deg"] = plane.roll_deg
+            out(
+                f"The balls say the camera leans {plane.roll_deg:+.2f} deg against their surface "
+                f"(+-{plane.sigma_roll_deg:.2f})"
+            )
+    return result
 
 
 def command_show(args, out=print) -> CameraCalibration | None:

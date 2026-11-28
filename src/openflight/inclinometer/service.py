@@ -52,6 +52,28 @@ def pitch_degrees(sample: AccelerationSample, axis: str = "y", reverse: bool = F
     return math.degrees(math.atan2(along, math.hypot(across, sample.z_g)))
 
 
+def roll_degrees(sample: AccelerationSample, axis: str = "y", reverse: bool = False) -> float:
+    """Return enclosure roll in degrees; positive is the left side down.
+
+    Left and right as the camera sees: from behind the case, facing the
+    target. That is the sense of ``flight_fit.CameraGeometry.roll_deg`` (a
+    camera with its left side down sees the scene turned clockwise). ``axis``
+    and ``reverse`` name the forward axis as for :func:`pitch_degrees`; the
+    left axis follows from it and whichever way the board faces up, which the
+    reading itself shows (gravity reads +1 g on the axis pointing up).
+    """
+    if axis not in PITCH_AXES:
+        raise ValueError(f"pitch axis must be one of {', '.join(PITCH_AXES)}, not {axis!r}")
+    forward_sign = -1.0 if reverse else 1.0
+    up_sign = 1.0 if sample.z_g >= 0 else -1.0
+    # left = up x forward: +y for a forward x, -x for a forward y (board z up).
+    if axis == "x":
+        along, left = sample.x_g, up_sign * forward_sign * sample.y_g
+    else:
+        along, left = sample.y_g, -up_sign * forward_sign * sample.x_g
+    return -math.degrees(math.atan2(left, math.hypot(along, sample.z_g)))
+
+
 class InclinometerService:
     """Sample, filter, and retain stable enclosure orientations."""
 

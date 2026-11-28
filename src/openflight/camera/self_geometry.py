@@ -21,6 +21,11 @@ it), stored in ``~/.config/openflight/camera-geometry.json``:
    relative to gravity at the tilt reading of the moment: one number,
    ``pitch_offset_deg``, with ``camera pitch down = pitch_offset_deg - reading``.
 
+Across (roll), the same way: two balls side by side near the monitor fix the
+camera's lean in the case, the reversal fixes the sensor's own, and every
+swing the case's lean across (uneven ground) turns the camera model with it,
+which keeps the ball's climb out of its start line (~roll x tan(VLA)).
+
 Every swing (``auto_height``): the camera's pitch from the tilt reading, the
 resting ball's row from ``fit_ball`` and its range from the kiosk's setup give
 the lens height above the ball centre in the gravity frame and the horizontal
@@ -80,6 +85,7 @@ MAX_ELONGATION = 4.0
 # auto_height sanity limits: anything outside means a wrong ball or a bad tilt reading
 AUTO_HEIGHT_LIMITS_M = (-0.30, 0.80)
 AUTO_PITCH_LIMIT_DEG = 25.0
+AUTO_ROLL_LIMIT_DEG = 20.0
 
 
 # --- finding the ball to a fraction of a pixel --------------------------------------
@@ -271,7 +277,9 @@ def fit_ball(
     patch = image[r0:r1, c0:c1]
     if patch.shape[0] < 9 or patch.shape[1] < 9:
         return None
-    yy, xx = np.mgrid[r0:r1, c0:c1].astype(np.float64)
+    yy, xx = np.meshgrid(
+        np.arange(r0, r1, dtype=np.float64), np.arange(c0, c1, dtype=np.float64), indexing="ij"
+    )
     rays = pinhole.rays(xx, yy)
     border = np.concatenate(
         [patch[:2].ravel(), patch[-2:].ravel(), patch[:, :2].ravel(), patch[:, -2:].ravel()]
@@ -463,6 +471,10 @@ class PlaneSolve:
     residual_px: float
     sigma_height_m: float
     sigma_pitch_deg: float
+    # The camera's roll relative to that surface (CameraGeometry's sense: +
+    # left side down), when the balls were spread sideways enough to say.
+    roll_deg: float | None = None
+    sigma_roll_deg: float | None = None
 
 
 # Radius noise floor for the uncertainty estimate: what the model itself can be
@@ -471,6 +483,9 @@ class PlaneSolve:
 # in diameter; lit from the camera's side it is far less.
 RADIUS_FLOOR_PX = 0.15
 MIN_DISTANCE_SPREAD = 1.25
+# Balls this far apart across the picture (px) also fix the camera's roll.
+MIN_ROLL_SPREAD_PX = 150.0
+MAX_ROLL_SIGMA_DEG = 0.3  # a roll known worse than this is left as given
 
 
 def forward_distance(ground_m, height_m, right_px, focal_px: float, pitch_down_rad):
@@ -502,6 +517,7 @@ def solve_plane(
     cy: float,
     roll_deg: float = 0.0,
     drops_m: Sequence[float] | None = None,
+    solve_roll: bool | None = None,
     row_sigma_px: float = 0.1,
     samples: int = 300,
 ) -> PlaneSolve:
@@ -521,6 +537,11 @@ def solve_plane(
     nearer ball should be much nearer (2 ft from the monitor against the
     5 ft hitting spot) and the balls lit from the camera's side.
 
+    With three or more balls spread across the picture (``solve_roll`` None:
+    decided by the spread) the camera's roll is solved too: balls level with
+    each other on the surface sit on one row only if the camera is level
+    across. Otherwise ``roll_deg`` is taken as given.
+
     Raises ValueError when the balls cannot fix the geometry: fewer than two,
     or all at about the same distance.
     """
@@ -532,8 +553,7 @@ def solve_plane(
     drops = np.zeros(n) if drops_m is None else np.asarray(drops_m, dtype=float)
     if drops.shape != (n,):
         raise ValueError("drops_m needs one value per ball")
-    unrolled = np.array([_ray_angles(b.u, b.v, cx=cx, cy=cy, roll_deg=roll_deg) for b in balls])
-    rights, downs = unrolled[:, 0], unrolled[:, 1]
+    offsets = np.array([(b.u - cx, b.v - cy) for b in balls])
     radii = np.array([b.radius_px for b in balls])
     if np.any(radii <= 0):
         raise ValueError("every ball needs a positive size")
@@ -542,10 +562,36 @@ def solve_plane(
         raise ValueError(
             "the balls are all about the same distance away: put one clearly nearer the monitor"
         )
-    theta = np.arctan2(downs, focal_px)
+    if solve_roll is None:
+        across = offsets[:, 0].max() - offsets[:, 0].min()
+        if n >= 3 and across >= MIN_ROLL_SPREAD_PX:
+            rolled = solve_plane(
+                balls,
+                reference_index=reference_index,
+                reference_distance_m=reference_distance_m,
+                focal_px=focal_px,
+                cx=cx,
+                cy=cy,
+                roll_deg=roll_deg,
+                drops_m=drops_m,
+                solve_roll=True,
+                row_sigma_px=row_sigma_px,
+                samples=samples,
+            )
+            # Balls at different distances but not side by side hardly say
+            # anything about roll, and solving it then blurs the pitch.
+            if rolled.sigma_roll_deg is not None and rolled.sigma_roll_deg <= MAX_ROLL_SIGMA_DEG:
+                return rolled
+        solve_roll = False
+    elif solve_roll and n < 3:
+        raise ValueError("the roll needs three or more balls, spread sideways")
 
-    def model(params, theta_obs, radii_obs):
-        h, pitch = params
+    def model(params, offsets_obs, radii_obs):
+        h, pitch = params[0], params[1]
+        roll = params[2] if solve_roll else math.radians(roll_deg)
+        c, s = math.cos(roll), math.sin(roll)
+        rights = offsets_obs[:, 0] * c + offsets_obs[:, 1] * s
+        downs = -offsets_obs[:, 0] * s + offsets_obs[:, 1] * c
         heights = h + drops
         ref_range = math.hypot(reference_distance_m, heights[reference_index])
         sines = np.sin(np.arctan(radii_obs / focal_px))
@@ -554,37 +600,43 @@ def solve_plane(
         dists = forward_distance(grounds, heights, rights, focal_px, pitch)
         # A ray depressed atan(height/distance) below the surface sits that much
         # less the camera's own downward pitch below the image centre.
-        return (np.arctan2(heights, dists) - pitch - theta_obs) * focal_px, dists
+        theta = np.arctan2(downs, focal_px)
+        return (np.arctan2(heights, dists) - pitch - theta) * focal_px, dists
 
-    def residual(params, theta_obs=theta, radii_obs=radii):
-        return model(params, theta_obs, radii_obs)[0]
+    def residual(params, offsets_obs=offsets, radii_obs=radii):
+        return model(params, offsets_obs, radii_obs)[0]
 
-    start = np.array([0.08, math.atan2(0.08, reference_distance_m) - float(theta[reference_index])])
-    first = optimize.least_squares(residual, start, x_scale=[0.05, 0.02])
-    res, dists = model(first.x, theta, radii)
-    rms = float(np.sqrt(np.mean(res**2))) if n > 2 else 0.0
-    # Uncertainty: rows and sizes jittered by what each fit can resolve.
+    ref_theta = math.atan2(offsets[reference_index, 1], focal_px)
+    start = [0.08, math.atan2(0.08, reference_distance_m) - ref_theta]
+    scale = [0.05, 0.02]
+    if solve_roll:
+        start.append(math.radians(roll_deg))
+        scale.append(0.02)
+    first = optimize.least_squares(residual, np.array(start), x_scale=scale)
+    res, dists = model(first.x, offsets, radii)
+    unknowns = len(start)
+    rms = float(np.sqrt(np.mean(res**2))) if n > unknowns else 0.0
+    # Uncertainty: rows, columns and sizes jittered by what each fit can resolve.
     radius_sigma = np.array(
         [math.hypot(b.sigma_r if math.isfinite(b.sigma_r) else 0.0, RADIUS_FLOOR_PX) for b in balls]
     )
     rng = np.random.default_rng(0)
     draws = []
     for _ in range(samples):
-        t = theta + rng.normal(0.0, row_sigma_px / focal_px, size=n)
+        o = offsets + rng.normal(0.0, row_sigma_px, size=offsets.shape)
         r = radii + rng.normal(0.0, 1.0, size=n) * radius_sigma
-        fit = optimize.least_squares(
-            lambda p, t=t, r=r: residual(p, t, r), first.x, x_scale=[0.05, 0.02]
-        )
+        fit = optimize.least_squares(lambda p, o=o, r=r: residual(p, o, r), first.x, x_scale=scale)
         draws.append(fit.x)
     draws = np.array(draws)
-    h, pitch = first.x
     return PlaneSolve(
-        height_m=float(h),
-        pitch_down_deg=float(math.degrees(pitch)),
+        height_m=float(first.x[0]),
+        pitch_down_deg=float(math.degrees(first.x[1])),
         distances_m=tuple(float(d) for d in dists),
         residual_px=rms,
         sigma_height_m=float(draws[:, 0].std()),
         sigma_pitch_deg=float(math.degrees(draws[:, 1].std())),
+        roll_deg=float(math.degrees(first.x[2])) if solve_roll else None,
+        sigma_roll_deg=float(math.degrees(draws[:, 2].std())) if solve_roll else None,
     )
 
 
@@ -606,6 +658,12 @@ def combine_planes(planes: Sequence[PlaneSolve]) -> PlaneSolve:
     heights = np.array([p.height_m for p in planes])
     pitches = np.array([p.pitch_down_deg for p in planes])
     spread = float(np.std(pitches)) * math.pi / 180.0
+    rolled = [p for p in planes if p.roll_deg is not None and p.sigma_roll_deg is not None]
+    roll = sigma_roll = None
+    if rolled:
+        wr = np.array([1.0 / max(p.sigma_roll_deg, floor_p) ** 2 for p in rolled])
+        roll = float((wr * np.array([p.roll_deg for p in rolled])).sum() / wr.sum())
+        sigma_roll = float(1.0 / math.sqrt(wr.sum()))
     return PlaneSolve(
         height_m=float((wh * heights).sum() / wh.sum()),
         pitch_down_deg=float((wp * pitches).sum() / wp.sum()),
@@ -613,6 +671,8 @@ def combine_planes(planes: Sequence[PlaneSolve]) -> PlaneSolve:
         residual_px=spread * 535.0,
         sigma_height_m=float(1.0 / math.sqrt(wh.sum())),
         sigma_pitch_deg=float(1.0 / math.sqrt(wp.sum())),
+        roll_deg=roll,
+        sigma_roll_deg=sigma_roll,
     )
 
 
@@ -621,31 +681,57 @@ def combine_planes(planes: Sequence[PlaneSolve]) -> PlaneSolve:
 
 @dataclass(frozen=True)
 class TiltZero:
-    """The tilt sensor's own offset and the surface's slope along the target line."""
+    """The tilt sensor's own zero and the surface's slope where it was read.
 
-    offset_deg: float  # what the sensor reads when the case stands level
-    slope_up_deg: (
-        float  # how much the surface rises toward the target where the readings were taken
-    )
+    Pitch: + tilted back (the front up). Roll: + left side down, as seen from
+    behind the case facing the target.
+    """
+
+    offset_deg: float  # pitch the sensor reads when the case stands level
+    slope_up_deg: float  # how much the surface rises toward the target
     method: str
+    roll_offset_deg: float | None = None  # roll the sensor reads when level across
+    side_slope_deg: float | None = None  # the surface's own lean across, left side down
 
 
-def tilt_zero_by_reversal(facing_target_deg: float, turned_around_deg: float) -> TiltZero:
+def tilt_zero_by_reversal(
+    facing_target_deg: float,
+    turned_around_deg: float,
+    *,
+    facing_roll_deg: float | None = None,
+    turned_roll_deg: float | None = None,
+) -> TiltZero:
     """From readings facing the target and turned around on the same spot.
 
-    The sensor reads more positive when the case tilts back (its front up).
+    Turning the case round swaps front for back and left for right, so the
+    surface's slopes change sign in the readings and the sensor's own offsets
+    do not: half the sum is the offset, half the difference the slope.
     """
+    rolls = facing_roll_deg is not None and turned_roll_deg is not None
     return TiltZero(
         offset_deg=(facing_target_deg + turned_around_deg) / 2.0,
         slope_up_deg=(facing_target_deg - turned_around_deg) / 2.0,
         method="reversal",
+        roll_offset_deg=(facing_roll_deg + turned_roll_deg) / 2.0 if rolls else None,
+        side_slope_deg=(facing_roll_deg - turned_roll_deg) / 2.0 if rolls else None,
     )
 
 
-def tilt_zero_from_level(level_deg: float, facing_target_deg: float) -> TiltZero:
+def tilt_zero_from_level(
+    level_deg: float,
+    facing_target_deg: float,
+    *,
+    level_roll_deg: float | None = None,
+    facing_roll_deg: float | None = None,
+) -> TiltZero:
     """From a reading on a known-level surface and one facing the target."""
+    rolls = level_roll_deg is not None and facing_roll_deg is not None
     return TiltZero(
-        offset_deg=level_deg, slope_up_deg=facing_target_deg - level_deg, method="level surface"
+        offset_deg=level_deg,
+        slope_up_deg=facing_target_deg - level_deg,
+        method="level surface",
+        roll_offset_deg=level_roll_deg if rolls else None,
+        side_slope_deg=facing_roll_deg - level_roll_deg if rolls else None,
     )
 
 
@@ -654,7 +740,12 @@ def tilt_zero_from_level(level_deg: float, facing_target_deg: float) -> TiltZero
 
 @dataclass(frozen=True)
 class CameraCalibration:
-    """Ties the camera's pitch to the tilt sensor: pitch down = offset - reading."""
+    """Ties the camera to the tilt sensor.
+
+    Pitch down = ``pitch_offset_deg`` - pitch reading. Roll (left side down,
+    ``CameraGeometry.roll_deg``) = ``roll_offset_deg`` + roll reading when the
+    sensor's roll was calibrated, else the fixed ``roll_deg``.
+    """
 
     pitch_offset_deg: float
     focal_px: float
@@ -665,10 +756,17 @@ class CameraCalibration:
     created: str = ""
     method: str = ""
     details: dict = field(default_factory=dict)
+    roll_offset_deg: float | None = None
 
     def camera_pitch_down_deg(self, tilt_reading_deg: float) -> float:
         """The camera's pitch below the horizon at this tilt reading."""
         return self.pitch_offset_deg - tilt_reading_deg
+
+    def camera_roll_deg(self, roll_reading_deg: float | None) -> float:
+        """The camera's roll against gravity at this roll reading (+ left side down)."""
+        if self.roll_offset_deg is None or roll_reading_deg is None:
+            return self.roll_deg
+        return self.roll_offset_deg + roll_reading_deg
 
     def save(self, path: Path | str | None = None) -> Path:
         """Write it atomically (a reader never sees half a file); return the path."""
@@ -738,33 +836,50 @@ def calibrate(
     cx: float,
     cy: float,
     roll_deg: float = 0.0,
+    roll_reading_deg: float | None = None,
     details: dict | None = None,
 ) -> CameraCalibration:
     """The calibration from a plane solve, the tilt reading taken with it, and the zero.
 
     The balls' surface rises toward the target by ``zero.slope_up_deg``, so a
     camera pitched down by p relative to it is pitched down by p - slope
-    relative to gravity.
+    relative to gravity. Across, likewise: the camera's roll against the
+    surface (the balls' answer, else ``roll_deg``) plus the surface's lean is
+    its roll against gravity, tied to the roll reading taken with the balls.
     """
     pitch_down_gravity = plane.pitch_down_deg - zero.slope_up_deg
+    surface_roll = plane.roll_deg if plane.roll_deg is not None else roll_deg
+    roll_offset = None
+    if zero.side_slope_deg is not None and roll_reading_deg is not None:
+        roll_offset = surface_roll + zero.side_slope_deg - roll_reading_deg
     return CameraCalibration(
         pitch_offset_deg=pitch_down_gravity + tilt_reading_deg,
         focal_px=focal_px,
         cx=cx,
         cy=cy,
-        roll_deg=roll_deg,
+        roll_deg=surface_roll,
         tilt_offset_deg=zero.offset_deg,
+        roll_offset_deg=roll_offset,
         created=time.strftime("%Y-%m-%dT%H:%M:%S%z"),
         method=f"{len(plane.distances_m)} balls + tilt zero by {zero.method}",
         details={
             "plane_height_m": round(plane.height_m, 4),
             "plane_pitch_down_deg": round(plane.pitch_down_deg, 3),
+            "plane_roll_deg": None if plane.roll_deg is None else round(plane.roll_deg, 3),
+            "roll_measured": plane.roll_deg is not None,
             "slope_up_deg": round(zero.slope_up_deg, 3),
+            "side_slope_deg": (
+                None if zero.side_slope_deg is None else round(zero.side_slope_deg, 3)
+            ),
             "tilt_reading_deg": round(tilt_reading_deg, 3),
+            "roll_reading_deg": None if roll_reading_deg is None else round(roll_reading_deg, 3),
             "distances_m": [round(d, 3) for d in plane.distances_m],
             "residual_px": round(plane.residual_px, 3),
             "sigma_height_m": round(plane.sigma_height_m, 4),
             "sigma_pitch_deg": round(plane.sigma_pitch_deg, 3),
+            "sigma_roll_deg": (
+                None if plane.sigma_roll_deg is None else round(plane.sigma_roll_deg, 3)
+            ),
             **(details or {}),
         },
     )
@@ -782,6 +897,7 @@ class AutoHeight:
     distance_m: float
     camera_pitch_down_deg: float
     depression_deg: float
+    roll_deg: float = 0.0  # the camera's roll against gravity, + left side down
 
 
 def auto_height(
@@ -790,6 +906,7 @@ def auto_height(
     distance_m: float,
     tilt_reading_deg: float,
     calibration: CameraCalibration,
+    roll_reading_deg: float | None = None,
 ) -> AutoHeight:
     """The lens height above the ball centre for a ball seen at (u, v).
 
@@ -803,13 +920,12 @@ def auto_height(
         raise ValueError("the ball distance must be a positive number")
     if not math.isfinite(tilt_reading_deg):
         raise ValueError("the tilt reading must be a number")
-    right, dv = _ray_angles(
-        ball_u,
-        ball_v,
-        cx=calibration.cx,
-        cy=calibration.cy,
-        roll_deg=calibration.roll_deg,
-    )
+    if roll_reading_deg is not None and not math.isfinite(roll_reading_deg):
+        roll_reading_deg = None
+    roll = calibration.camera_roll_deg(roll_reading_deg)
+    if abs(roll) > AUTO_ROLL_LIMIT_DEG:
+        raise ValueError(f"camera roll {roll:.1f} deg is outside +-{AUTO_ROLL_LIMIT_DEG:g}")
+    right, dv = _ray_angles(ball_u, ball_v, cx=calibration.cx, cy=calibration.cy, roll_deg=roll)
     pitch = calibration.camera_pitch_down_deg(tilt_reading_deg)
     if abs(pitch) > AUTO_PITCH_LIMIT_DEG:
         raise ValueError(f"camera pitch {pitch:.1f} deg is outside +-{AUTO_PITCH_LIMIT_DEG:g}")
@@ -828,5 +944,9 @@ def auto_height(
             f"lens {height * 100:.1f} cm above the ball is outside {lo * 100:g}..{hi * 100:g} cm"
         )
     return AutoHeight(
-        height_m=height, distance_m=forward, camera_pitch_down_deg=pitch, depression_deg=dep
+        height_m=height,
+        distance_m=forward,
+        camera_pitch_down_deg=pitch,
+        depression_deg=dep,
+        roll_deg=roll,
     )

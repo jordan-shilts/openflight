@@ -30,15 +30,26 @@ class SceneBall:
 
 
 def project(
-    lateral_m: float, distance_m: float, below_m: float, *, pitch_down_deg: float
+    lateral_m: float,
+    distance_m: float,
+    below_m: float,
+    *,
+    pitch_down_deg: float,
+    roll_deg: float = 0.0,
 ) -> tuple[float, float]:
-    """Pixel of a point ``below_m`` under the lens (surface frame)."""
+    """Pixel of a point ``below_m`` under the lens (surface frame); the camera
+    rolled ``roll_deg`` left side down, as ``CameraGeometry.roll_deg``."""
     p = math.radians(pitch_down_deg)
     fwd = np.array([0.0, math.cos(p), -math.sin(p)])
     up = np.array([0.0, math.sin(p), math.cos(p)])
     point = np.array([lateral_m, distance_m, -below_m])
     depth = point @ fwd
-    return WIDTH / 2 + FOCAL_PX * lateral_m / depth, HEIGHT / 2 - FOCAL_PX * (point @ up) / depth
+    du, dv = FOCAL_PX * lateral_m / depth, -FOCAL_PX * (point @ up) / depth
+    r = math.radians(roll_deg)
+    return (
+        WIDTH / 2 + du * math.cos(r) - dv * math.sin(r),
+        HEIGHT / 2 + du * math.sin(r) + dv * math.cos(r),
+    )
 
 
 def render(
@@ -52,6 +63,7 @@ def render(
     blur_px: float = 0.8,
     light: tuple[float, float, float] = (0.3, 0.4, -0.85),
     supersample: int = 3,
+    roll_deg: float = 0.0,
     background: float = 55.0,
     ambient: float = 100.0,
     lamp_level: float = 110.0,
@@ -71,10 +83,17 @@ def render(
     us = (np.arange(WIDTH)[:, None] + offsets[None, :]).ravel()
     vs = (np.arange(HEIGHT)[:, None] + offsets[None, :]).ravel()
     uu, vv = np.meshgrid(us, vs)
+    # Undo the camera's roll on each pixel, as CameraModel does.
+    roll = math.radians(roll_deg)
+    du, dv = uu - WIDTH / 2, vv - HEIGHT / 2
+    du, dv = (
+        du * math.cos(roll) + dv * math.sin(roll),
+        -du * math.sin(roll) + dv * math.cos(roll),
+    )
     rays = (
         fwd[None, None, :]
-        + ((uu - WIDTH / 2) / FOCAL_PX)[..., None] * right[None, None, :]
-        - ((vv - HEIGHT / 2) / FOCAL_PX)[..., None] * up[None, None, :]
+        + (du / FOCAL_PX)[..., None] * right[None, None, :]
+        - (dv / FOCAL_PX)[..., None] * up[None, None, :]
     )
     rays /= np.linalg.norm(rays, axis=-1, keepdims=True)
     image = np.full(uu.shape, background)
@@ -90,6 +109,7 @@ def render(
                 ball.distance_m,
                 height_m + ball.drop_m,
                 pitch_down_deg=pitch_down_deg,
+                roll_deg=roll_deg,
             )
         )
         b = rays @ centre

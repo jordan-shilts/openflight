@@ -373,3 +373,149 @@ def test_calibration_saves_loads_and_reloads_when_the_file_changes(tmp_path):
     assert sg.CameraCalibration.load(path) is None
     path.unlink()
     assert file.get() is None
+
+
+# --- the lean across (roll) ---------------------------------------------------------------
+
+
+def _sample(x, y, z):
+    from openflight.inclinometer.models import AccelerationSample  # noqa: PLC0415
+
+    norm = math.sqrt(x * x + y * y + z * z)
+    return AccelerationSample(0.0, x / norm, y / norm, z / norm)
+
+
+def test_roll_reads_positive_with_the_left_side_down_however_the_board_sits():
+    from openflight.inclinometer.service import pitch_degrees, roll_degrees  # noqa: PLC0415
+
+    lean = math.radians(2.0)
+    # Board z up, x forward (the case's --pitch-axis x): y points left. Left side
+    # down: the left axis dips, so it reads below zero.
+    up = _sample(0.0, -math.sin(lean), math.cos(lean))
+    assert roll_degrees(up, "x") == pytest.approx(2.0)
+    assert pitch_degrees(up, "x") == pytest.approx(0.0, abs=1e-9)
+    # The same lean with the board upside down: y now points right.
+    upside_down = _sample(0.0, math.sin(lean), -math.cos(lean))
+    assert roll_degrees(upside_down, "x") == pytest.approx(2.0)
+    # Forward along y (z up): x points right.
+    y_forward = _sample(math.sin(lean), 0.0, math.cos(lean))
+    assert roll_degrees(y_forward, "y") == pytest.approx(2.0)
+    # Board mounted backwards: left and right swap with forward.
+    assert roll_degrees(up, "x", reverse=True) == pytest.approx(-2.0)
+    # Pitch alone is not roll.
+    back = _sample(math.sin(math.radians(3.0)), 0.0, math.cos(math.radians(3.0)))
+    assert roll_degrees(back, "x") == pytest.approx(0.0, abs=1e-9)
+    with pytest.raises(ValueError):
+        roll_degrees(up, "z")
+
+
+SIDE_BY_SIDE = [HIT, SceneBall(-0.18, 0.6), SceneBall(0.18, 0.6)]
+
+
+@pytest.mark.parametrize("roll", [0.0, 1.5, -2.0])
+def test_two_balls_side_by_side_fix_the_camera_roll(roll):
+    image, truths = render(
+        SIDE_BY_SIDE, height_m=0.05, pitch_down_deg=0.6, roll_deg=roll, seed=5, noise=STILL
+    )
+    fits = [sg.fit_ball(image, u, v, pinhole=PIN) for u, v in truths]
+    plane = sg.solve_plane(
+        fits,
+        reference_index=0,
+        reference_distance_m=ground(HIT),
+        focal_px=FOCAL_PX,
+        cx=PIN.cx,
+        cy=PIN.cy,
+    )
+    assert plane.roll_deg == pytest.approx(roll, abs=0.1)
+    assert plane.sigma_roll_deg < 0.2
+    assert plane.pitch_down_deg == pytest.approx(0.6, abs=0.06)
+    assert plane.height_m == pytest.approx(0.05, abs=0.002)
+
+
+def test_balls_in_a_line_leave_the_roll_as_given():
+    # Different distances, not side by side: the roll would blur the pitch.
+    image, truths = render(
+        [HIT, CLOSE, FAR], height_m=0.05, pitch_down_deg=0.6, seed=5, noise=STILL
+    )
+    fits = [sg.fit_ball(image, u, v, pinhole=PIN) for u, v in truths]
+    plane = sg.solve_plane(
+        fits,
+        reference_index=0,
+        reference_distance_m=ground(HIT),
+        focal_px=FOCAL_PX,
+        cx=PIN.cx,
+        cy=PIN.cy,
+    )
+    assert plane.roll_deg is None
+    with pytest.raises(ValueError, match="three or more"):
+        sg.solve_plane(
+            fits[:2],
+            reference_index=0,
+            reference_distance_m=ground(HIT),
+            focal_px=FOCAL_PX,
+            cx=PIN.cx,
+            cy=PIN.cy,
+            solve_roll=True,
+        )
+
+
+def test_reversal_also_splits_the_roll_offset_from_the_floor_lean():
+    zero = sg.tilt_zero_by_reversal(-1.6, -3.0, facing_roll_deg=0.9, turned_roll_deg=-0.5)
+    assert zero.roll_offset_deg == pytest.approx(0.2)
+    assert zero.side_slope_deg == pytest.approx(0.7)
+    assert sg.tilt_zero_by_reversal(-1.6, -3.0).side_slope_deg is None
+    level = sg.tilt_zero_from_level(-2.3, -1.6, level_roll_deg=0.2, facing_roll_deg=0.9)
+    assert level.side_slope_deg == pytest.approx(0.7)
+
+
+def test_each_swing_follows_the_case_lean_across():
+    """Calibrated on a floor leaning 0.7 deg with the camera 0.4 deg off in the
+    case; on the course the case leans 2 deg: the camera leans 2.4 deg."""
+    in_case, side_slope, sensor_roll_zero = 0.4, 0.7, 0.2
+    image, truths = render(
+        SIDE_BY_SIDE, height_m=0.05, pitch_down_deg=0.6, roll_deg=in_case, seed=9, noise=STILL
+    )
+    fits = [sg.fit_ball(image, u, v, pinhole=PIN) for u, v in truths]
+    plane = sg.solve_plane(
+        fits,
+        reference_index=0,
+        reference_distance_m=ground(HIT),
+        focal_px=FOCAL_PX,
+        cx=PIN.cx,
+        cy=PIN.cy,
+    )
+    facing_roll = sensor_roll_zero + side_slope
+    zero = sg.tilt_zero_by_reversal(
+        -1.6,
+        -3.0,
+        facing_roll_deg=facing_roll,
+        turned_roll_deg=sensor_roll_zero - side_slope,
+    )
+    calibration = sg.calibrate(
+        plane, -1.6, zero, focal_px=FOCAL_PX, cx=PIN.cx, cy=PIN.cy, roll_reading_deg=facing_roll
+    )
+    assert calibration.camera_roll_deg(facing_roll) == pytest.approx(in_case + side_slope, abs=0.1)
+    course_reading = sensor_roll_zero + 2.0
+    assert calibration.camera_roll_deg(course_reading) == pytest.approx(in_case + 2.0, abs=0.1)
+    # And the height on that leaning ground still comes out right.
+    pitch_down = calibration.camera_pitch_down_deg(-1.0)
+    ball = SceneBall(0.15, 1.6)
+    image, truths = render(
+        [ball], height_m=0.045, pitch_down_deg=pitch_down, roll_deg=in_case + 2.0, seed=3
+    )
+    fit = sg.fit_ball(image, *truths[0], pinhole=PIN)
+    auto = sg.auto_height(
+        fit.u, fit.v, ground(ball), -1.0, calibration, roll_reading_deg=course_reading
+    )
+    assert auto.roll_deg == pytest.approx(in_case + 2.0, abs=0.1)
+    assert auto.height_m == pytest.approx(0.045, abs=0.003)
+
+
+def test_ball_sets_combine_their_rolls():
+    def plane(roll, sigma):
+        return sg.PlaneSolve(0.05, 0.6, (1.5,), 0.0, 0.001, 0.05, roll, sigma)
+
+    combined = sg.combine_planes([plane(1.0, 0.1), plane(1.2, 0.1), plane(None, None)])
+    assert combined.roll_deg == pytest.approx(1.1)
+    assert combined.sigma_roll_deg == pytest.approx(0.1 / math.sqrt(2))
+    assert sg.combine_planes([plane(None, None), plane(None, None)]).roll_deg is None

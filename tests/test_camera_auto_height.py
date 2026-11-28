@@ -16,7 +16,7 @@ import numpy as np
 import pytest
 
 from openflight.camera import self_geometry as sg
-from openflight.camera.flight_fit import CameraGeometry, RestingBall
+from openflight.camera.flight_fit import CameraGeometry, CameraModel, RestingBall
 from tests.camera_scene import FOCAL_PX, SceneBall, render
 from tests.test_camera_flight_fit import BALL_UV, make_clip
 from tests.test_camera_motion_capture_ops243 import (
@@ -58,10 +58,17 @@ def reader_args(tmp_path, **overrides):
     return args
 
 
-def calibration_for(pitch_down_deg: float, tilt_deg: float) -> sg.CameraCalibration:
-    """A calibration under which ``tilt_deg`` means the camera looks ``pitch_down_deg`` down."""
+def calibration_for(
+    pitch_down_deg: float, tilt_deg: float, roll_offset_deg: float | None = None
+) -> sg.CameraCalibration:
+    """A calibration under which ``tilt_deg`` means the camera looks ``pitch_down_deg`` down
+    (and a roll reading r means the camera leans ``roll_offset_deg`` + r)."""
     return sg.CameraCalibration(
-        pitch_offset_deg=pitch_down_deg + tilt_deg, focal_px=535.0, cx=320.0, cy=200.0
+        pitch_offset_deg=pitch_down_deg + tilt_deg,
+        focal_px=535.0,
+        cx=320.0,
+        cy=200.0,
+        roll_offset_deg=roll_offset_deg,
     )
 
 
@@ -133,6 +140,23 @@ def test_calibrated_swings_measure_the_height_from_the_tilt(tmp_path):
     )
 
 
+def test_the_case_lean_across_sets_the_camera_roll(tmp_path):
+    calibration_for(true_pitch_down(), -2.0, roll_offset_deg=0.3).save(tmp_path / "geometry.json")
+    reader = recorder.CameraLaunchReader(reader_args(tmp_path), recorder.BallSizes())
+    geometry, note = reader.swing_geometry({"ball_distance_m": 1.549}, BALL, (400, 640), -2.0, 1.7)
+    assert geometry.roll_deg == pytest.approx(2.0)  # 0.3 in the case + 1.7 of ground
+    assert note["camera_roll_deg"] == 2.0
+    assert note["roll_from_tilt"] is True
+    # No roll reading: the calibration's fixed roll, and the note says so.
+    level, note = reader.swing_geometry({"ball_distance_m": 1.549}, BALL, (400, 640), -2.0)
+    assert level.roll_deg == 0.0
+    assert note["roll_from_tilt"] is False
+    # A case leaning further than any real setup is a bad reading, not a hillside.
+    _g, note = reader.swing_geometry({"ball_distance_m": 1.549}, BALL, (400, 640), -2.0, 35.0)
+    assert note["source"] == "fixed"
+    assert "roll" in note["why"]
+
+
 def test_a_new_calibration_applies_from_the_next_swing(tmp_path):
     reader = recorder.CameraLaunchReader(reader_args(tmp_path), recorder.BallSizes())
     _g, before = reader.swing_geometry({"ball_distance_m": 1.549}, BALL, (400, 640), -2.0)
@@ -197,6 +221,54 @@ def test_the_measured_height_fixes_the_vertical_launch(tmp_path):
     assert auto_out["launch_angle_vertical"] == pytest.approx(15.0, abs=0.4)
 
 
+def test_the_measured_lean_keeps_the_climb_out_of_the_start_line(tmp_path):
+    """On ground leaning 3 deg across, a straight 20 deg shot reads ~1 deg off line
+    with the camera taken as level; with the lean from the tilt sensor it reads straight."""
+    leaning = CameraGeometry(height_above_ball_m=TRUE_HEIGHT, roll_deg=3.0)
+    frames, stamps, trig = make_clip(0.0, 20.0, geometry=leaning)
+    directory = tmp_path / "clip"
+    directory.mkdir(parents=True)
+    np.savez(
+        directory / "frames.npz",
+        frames=frames,
+        sensor_timestamp_ns=stamps,
+        pre_trigger_count=trig + 1,
+    )
+    (directory / "metadata.json").write_text(json.dumps({"trigger_timestamp": 100.0}))
+
+    def run(folder, roll_reading):
+        sizes = recorder.BallSizes()
+        sizes.add(100.0, 15.0, clip_path=directory, ball_xy=BALL_UV)
+        reader = recorder.CameraLaunchReader(reader_args(folder), sizes)
+        record: dict = {}
+        reader.apply(
+            SimpleNamespace(trigger_timestamp=100.2, sequence=5),
+            SimpleNamespace(
+                ball_speed_corrected_mph=SPEED_MPS / 0.44704, ball_speed_mph=SPEED_MPS / 0.44704
+            ),
+            None,
+            {"ball_speed_mph": SPEED_MPS / 0.44704},
+            {"ball_distance_m": 1.549},
+            record,
+            case_pitch_deg=-2.0,
+            case_roll_deg=roll_reading,
+        )
+        return record
+
+    # The pitch is calibrated for the rolled camera: the clip's own pitch.
+    pitch_down = -math.degrees(CameraModel(leaning, 640, 400, BALL).pitch)
+    (tmp_path / "a").mkdir()
+    calibration_for(pitch_down, -2.0).save(tmp_path / "a" / "geometry.json")
+    level = run(tmp_path / "a", None)["camera_launch"]
+    (tmp_path / "b").mkdir()
+    calibration_for(pitch_down, -2.0, roll_offset_deg=0.5).save(tmp_path / "b" / "geometry.json")
+    measured = run(tmp_path / "b", 2.5)
+    assert measured["camera_geometry"]["camera_roll_deg"] == pytest.approx(3.0)
+    assert abs(level["hla_axis_deg"]) > 0.6
+    assert measured["camera_launch"]["hla_axis_deg"] == pytest.approx(0.0, abs=0.3)
+    assert measured["camera_launch"]["vla_deg"] == pytest.approx(20.0, abs=0.4)
+
+
 def test_the_worker_reads_the_tilt_once_and_hands_it_to_the_camera(tmp_path, monkeypatch):
     class FakeOps:
         def result(self, **_kwargs):
@@ -216,9 +288,9 @@ def test_the_worker_reads_the_tilt_once_and_hands_it_to_the_camera(tmp_path, mon
     class FakePitch:
         reads = 0
 
-        def read(self):
+        def read_tilt(self):
             FakePitch.reads += 1
-            return -1.234567
+            return -1.234567, 0.4321
 
     worker, _posted = radar_worker(tmp_path, monkeypatch, None)
     camera = FakeCameraLaunch()
@@ -227,10 +299,11 @@ def test_the_worker_reads_the_tilt_once_and_hands_it_to_the_camera(tmp_path, mon
     worker.args.no_camera_confirm = True
     worker.ball_sizes = None
     assert worker.measure(swing_capture()) == "shot"
-    assert camera.calls == [{"case_pitch_deg": -1.234567}]
-    assert FakePitch.reads == 1
+    assert camera.calls == [{"case_pitch_deg": -1.234567, "case_roll_deg": 0.4321}]
+    assert FakePitch.reads == 1  # one burst gives both
     logged = json.loads((tmp_path / "radar.jsonl").read_text())
     assert logged["case_pitch_deg"] == -1.235
+    assert logged["case_roll_deg"] == 0.432
     assert ops_recorder is not None
 
 
@@ -286,8 +359,8 @@ class FakeRuntime:
 
 
 class FakeCasePitch:
-    def burst(self, samples):
-        return [-2.0 + 0.01 * (i % 3) for i in range(samples)]
+    def burst_tilt(self, samples):
+        return [(-2.0 + 0.01 * (i % 3), 0.5) for i in range(samples)]
 
 
 def _serve(runtime, case_pitch=None):
@@ -310,6 +383,7 @@ def test_preview_server_serves_an_averaged_still_and_the_tilt():
             tilt = json.loads(response.read())
         assert tilt["samples"] == 9
         assert tilt["pitch_deg"] == pytest.approx(-1.99)
+        assert tilt["roll_deg"] == pytest.approx(0.5)
     finally:
         server.close()
 
@@ -367,15 +441,27 @@ def test_the_calibration_tool_end_to_end(tmp_path):
         )
         still = tmp_path / f"still{number}.npy"
         np.save(still, image.astype(np.float32))
-        command = ["balls", "--still", str(still), "--tilt-deg", str(facing)]
+        command = [
+            "balls",
+            "--still",
+            str(still),
+            "--tilt-deg",
+            str(facing),
+            "--roll-reading-deg",
+            "0.9",
+        ]
         _work, lines = _tool(tmp_path, *(command + (["--new"] if number == 0 else [])))
         assert lines[0] == f"Set {number + 1}:"
-    _tool(tmp_path, "tilt", "reversed", "--tilt-deg", str(turned))
+    _tool(tmp_path, "tilt", "reversed", "--tilt-deg", str(turned), "--roll-reading-deg", "-0.5")
     with pytest.raises(tool.CalibrationError, match="distance"):
         _tool(tmp_path, "solve")  # no kiosk and no --distance-m
     calibration, lines = _tool(tmp_path, "solve", "--distance-m", "1.549", "--save")
     assert any("Saved" in line for line in lines)
     assert calibration.camera_pitch_down_deg(facing) == pytest.approx(pitch_floor - slope, abs=0.05)
+    # Across: the sensor reads 0.2 when level (0.9 and -0.5 around), the floor
+    # leans 0.7, and these balls cannot say the camera's own lean (taken as 0).
+    assert calibration.camera_roll_deg(0.9) == pytest.approx(0.7)
+    assert calibration.camera_roll_deg(1.9) == pytest.approx(1.7)
     saved = sg.CameraCalibration.load(tmp_path / "geometry.json")
     assert saved == calibration
     assert saved.details["ball_sets"] == 2
@@ -431,3 +517,32 @@ def test_check_reports_the_live_height(tmp_path):
     assert result["height_m"] == pytest.approx(0.04, abs=0.002)
     assert "lens 4.0 cm" in lines[0]
     assert FOCAL_PX == 535.0
+
+
+def test_check_reads_the_lean_from_the_picture_too(tmp_path):
+    calibration_for(0.2, -2.0, roll_offset_deg=-0.3).save(tmp_path / "geometry.json")
+    image, _ = render(
+        [SceneBall(0.0, 1.549), SceneBall(-0.18, 0.6), SceneBall(0.18, 0.6)],
+        height_m=0.04,
+        pitch_down_deg=0.2,
+        roll_deg=1.0,
+        noise=0.3,
+    )
+    still = tmp_path / "lean.npy"
+    np.save(still, image.astype(np.float32))
+    result, lines = _tool(
+        tmp_path,
+        "check",
+        "--still",
+        str(still),
+        "--tilt-deg",
+        "-2",
+        "--roll-reading-deg",
+        "1.3",
+        "--distance-m",
+        "1.549",
+    )
+    assert result["roll_deg"] == pytest.approx(1.0)  # -0.3 + 1.3, from the sensor
+    assert result["picture_roll_deg"] == pytest.approx(1.0, abs=0.15)
+    assert result["height_m"] == pytest.approx(0.04, abs=0.003)
+    assert "leans" in lines[-1]
