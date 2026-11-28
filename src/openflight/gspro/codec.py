@@ -68,6 +68,12 @@ class GSProCodec:
         # in play as ClubName, so both sides show the same club. GSPro never
         # names itself and keeps receiving the spec payload.
         self._peer_named = False
+        # The monitor is where the club and the player are picked, so it is
+        # master when a link starts: what such a sim says of club and player
+        # before its first acknowledgement (its greeting, sent before it has
+        # heard ours) is not applied. 2026-11-28: a freshly started Open-Birdie
+        # greeted with "driver" and overwrote the club picked on the kiosk.
+        self._greeted = False
         self._club: Optional[ClubType] = None
         self._player: Optional[str] = None
 
@@ -139,18 +145,22 @@ class GSProCodec:
         if resp.Simulator:
             self._peer_named = True
         if resp.Code == 201 and resp.Player:
+            greeting = self._peer_named and not self._greeted
             events.append(
                 PlayerUpdate(
                     handed=str(resp.Player["Handed"]) if "Handed" in resp.Player else None,
                     club=gspro_code_to_club(str(resp.Player["Club"]))
-                    if "Club" in resp.Player
+                    if "Club" in resp.Player and not greeting
                     else None,
-                    name=_player_name_from(resp.Player.get("Name")),
+                    name=None if greeting else _player_name_from(resp.Player.get("Name")),
                 )
             )
         elif resp.Code >= 500:
             events.append(SimError(message=resp.Message))
         elif resp.Code == 200:
+            # It has answered something of ours, so its greeting is behind us
+            # (TCP keeps the order): from here its club and player are picks.
+            self._greeted = True
             events.append(ShotAck(ok=True, message=resp.Message))
         return events
 
@@ -164,6 +174,9 @@ class GSProCodec:
         )
 
     def on_connect_bytes(self) -> Optional[bytes]:
+        # A new connection: whoever answers has yet to name itself and greet.
+        self._peer_named = False
+        self._greeted = False
         return None
 
     def fields_for_target(self) -> List[str]:

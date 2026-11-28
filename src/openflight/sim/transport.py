@@ -594,6 +594,9 @@ class TcpSimClient:
                         if event.name != self._peer:
                             self._peer = event.name
                             self._set_state(self.state, peer=event.name)
+                            # It just named itself: tell it our club and player now
+                            # (the heartbeat carries them), not at the next beat.
+                            self._send_heartbeat()
                         continue
                     self._note_shot_ack(event)
                     self._dispatch(event)

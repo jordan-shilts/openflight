@@ -435,3 +435,123 @@ def test_a_first_time_post_reads_as_before():
     )
 
     assert status == "on screen as shot 3"
+
+
+# --- the monitor is master when a link starts ---------------------------------------
+
+GREETING = b'{"Code":201,"Message":"player","Simulator":"Open-Birdie","Player":{"Handed":"RH","Club":"DR","Name":"Taylor"}}'
+PICK = b'{"Code":201,"Message":"player","Simulator":"Open-Birdie","Player":{"Club":"I7","Name":"Taylor"}}'
+ACK = b'{"Code":200,"Message":"Heartbeat OK","Simulator":"Open-Birdie"}'
+
+
+def player_update(codec, frame):
+    return next(e for e in codec.parse_inbound(frame) if isinstance(e, PlayerUpdate))
+
+
+def test_a_named_sims_greeting_does_not_set_the_club_or_the_player():
+    codec = GSProCodec()
+    codec.on_connect_bytes()
+
+    update = player_update(codec, GREETING)
+
+    assert update.club is None and update.name is None
+    assert update.handed == "RH"
+
+
+def test_after_its_first_ack_the_sims_picks_are_followed():
+    codec = GSProCodec()
+    codec.on_connect_bytes()
+    player_update(codec, GREETING)
+    codec.parse_inbound(ACK)
+
+    update = player_update(codec, PICK)
+
+    assert update.club == ClubType.IRON_7
+    assert update.name == "Taylor"
+
+
+def test_every_new_connection_starts_with_a_greeting_again():
+    codec = GSProCodec()
+    codec.on_connect_bytes()
+    codec.parse_inbound(ACK)
+    assert player_update(codec, PICK).club == ClubType.IRON_7
+
+    codec.share_club(ClubType.IRON_6)
+    codec.on_connect_bytes()  # the game restarted
+    assert "ClubName" not in json.loads(codec.heartbeat_bytes())  # nobody has named itself yet
+
+    assert player_update(codec, GREETING).club is None
+    assert "ClubName" in json.loads(
+        codec.heartbeat_bytes()
+    )  # it named itself again in the greeting
+
+
+def test_gspro_itself_still_sets_the_club_in_its_first_message():
+    codec = GSProCodec()
+    codec.on_connect_bytes()
+
+    update = player_update(
+        codec,
+        b'{"Code":201,"Message":"GSPro Player Information","Player":{"Handed":"RH","Club":"DR"}}',
+    )
+
+    assert update.club == ClubType.DRIVER
+
+
+def test_the_kiosk_keeps_its_club_and_player_through_a_games_greeting(kiosk):
+    srv, store, _, _ = kiosk
+    codec = GSProCodec()
+    codec.on_connect_bytes()
+    before = srv.active_club
+
+    srv._sim_on_inbound("gspro", player_update(codec, GREETING))
+
+    assert srv.active_club == before
+    assert store.get_active().name == "Morgan"
+
+
+def test_a_sim_that_names_itself_hears_the_club_and_player_at_once():
+    received = []
+    listener = socket.socket()
+    listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    listener.bind(("127.0.0.1", 0))
+    listener.listen(1)
+    listener.settimeout(3.0)
+    port = listener.getsockname()[1]
+
+    def serve():
+        conn, _ = listener.accept()
+        conn.settimeout(3.0)
+        conn.sendall(GREETING)
+        received.append(json.loads(conn.recv(4096)))
+        conn.sendall(ACK)
+        time.sleep(0.2)
+        conn.close()
+
+    thread = threading.Thread(target=serve, daemon=True)
+    thread.start()
+    codec = GSProCodec()
+    codec.share_club(ClubType.IRON_6)
+    codec.share_player("Morgan")
+    seen = []
+    # A 60 s heartbeat: only the at-once beat can arrive within the test.
+    client = TcpSimClient(
+        "127.0.0.1",
+        port,
+        codec,
+        heartbeat_interval_s=60.0,
+        on_inbound=seen.append,
+        backoff_seconds=(0.05,),
+    )
+    client.start()
+    try:
+        thread.join(timeout=3.0)
+    finally:
+        client.stop()
+        listener.close()
+
+    assert received and received[0]["ClubName"] == "I6"
+    assert received[0]["PlayerName"] == "Morgan"
+    assert received[0]["ShotDataOptions"]["IsHeartBeat"] is True
+    greeting = next(e for e in seen if isinstance(e, PlayerUpdate))
+    assert greeting.club is None and greeting.name is None
