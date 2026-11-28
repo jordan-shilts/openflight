@@ -132,7 +132,8 @@ def main(argv=None) -> int:
                 workers[config].camera_launch = next(iter(workers.values())).camera_launch
         worker = workers[config]
         rig = record.get("rig")
-        worker.swing_geometry = lambda _capture, rig=rig: rig
+        worker.swing_geometry = lambda _capture, _pitch=None, rig=rig: rig
+        worker.read_case_pitch = lambda record=record: record.get("case_pitch_deg")
         worker.current_club = lambda record=record: record.get("club") or worker.args.club
         capture = SimpleNamespace(
             raw=raw,

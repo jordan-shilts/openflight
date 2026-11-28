@@ -554,7 +554,10 @@ def test_the_kiosk_hears_each_swings_camera_and_tilt_readings(monkeypatch):
 
     monkeypatch.setattr(recorder, "rig_geometry", fake)
 
-    geometry = worker.swing_geometry(SimpleNamespace(trigger_timestamp=50.1))
+    # measure() reads the tilt once per swing and hands it to the kiosk and the camera.
+    geometry = worker.swing_geometry(
+        SimpleNamespace(trigger_timestamp=50.1), worker.read_case_pitch()
+    )
 
     assert geometry is GEOMETRY
     assert seen == {"url": "http://x/obs", "diameter_px": 14.5, "pitch_deg": -2.5}

@@ -31,6 +31,7 @@ speed when its ball speed agrees with the TI's (openflight/ops243_club_speed.py)
 from __future__ import annotations
 
 import argparse
+import io
 import json
 import math
 import queue
@@ -67,6 +68,7 @@ from openflight.camera.flight_fit import (  # noqa: E402
     CameraGeometry,
     CameraLaunch,
     PreparedClip,
+    RestingBall,
     finish_launch,
     load_clip,
     prepare_launch,
@@ -74,6 +76,10 @@ from openflight.camera.flight_fit import (  # noqa: E402
 from openflight.camera.motion_trigger import (  # noqa: E402
     MotionTrigger,
     MotionTriggerSettings,
+)
+from openflight.camera.self_geometry import (  # noqa: E402
+    CalibrationFile,
+    auto_height,
 )
 
 
@@ -262,6 +268,21 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         type=Path,
         default=Path.home() / ".config" / "openflight" / "camera-aim.json",
         help="Where the camera's straight line is kept",
+    )
+    camera.add_argument(
+        "--camera-geometry",
+        type=Path,
+        default=Path.home() / ".config" / "openflight" / "camera-geometry.json",
+        help=(
+            "The camera's self-calibration (camera_self_calibrate.py). With it, each swing's "
+            "lens height comes from the tilt sensor and the resting ball, not "
+            "--camera-height-above-ball-m"
+        ),
+    )
+    camera.add_argument(
+        "--no-auto-camera-height",
+        action="store_true",
+        help="Always use --camera-height-above-ball-m, even when calibrated",
     )
     ops = parser.add_argument_group(
         "OPS243 club speed",
@@ -710,6 +731,12 @@ class CameraLaunchReader:
             else CameraAim.load(args.camera_aim, focal_px=args.camera_focal_px)
         )
         self._club_inputs: tuple | None = None
+        geometry_path = getattr(args, "camera_geometry", None)
+        self.calibration_file = (
+            None
+            if getattr(args, "no_auto_camera_height", False) or geometry_path is None
+            else CalibrationFile(geometry_path)
+        )
         self._prepared: dict[Path, Future] = {}
         self._prepared_lock = threading.Lock()
         self._preparer = ThreadPoolExecutor(max_workers=1, thread_name_prefix="camera-prepare")
@@ -748,8 +775,10 @@ class CameraLaunchReader:
         return self._prepare_clip(clip.clip_path, clip.ball_xy)
 
     def geometry(self, rig: dict | None) -> CameraGeometry:
-        """This swing's camera geometry; the ball distance follows the kiosk's setup."""
-        distance = (rig or {}).get("tee_range_m") or self.args.tee_m or 1.549
+        """The fixed camera geometry; the ball distance follows the kiosk's setup
+        (its distance along the floor when it has one, else its radar range)."""
+        rig = rig or {}
+        distance = rig.get("ball_distance_m") or rig.get("tee_range_m") or self.args.tee_m or 1.549
         return CameraGeometry(
             focal_px=self.args.camera_focal_px,
             height_above_ball_m=self.args.camera_height_above_ball_m,
@@ -757,8 +786,80 @@ class CameraLaunchReader:
             roll_deg=self.args.camera_roll_deg,
         )
 
+    def swing_geometry(
+        self,
+        rig: dict | None,
+        ball: RestingBall | None,
+        frame_shape: tuple[int, ...],
+        case_pitch_deg: float | None,
+    ) -> tuple[CameraGeometry, dict]:
+        """This swing's camera geometry and a note of where it came from.
+
+        Calibrated (camera_self_calibrate.py), the lens height is measured on
+        every swing: the camera's pitch from the tilt sensor, and the resting
+        ball's row, give the height above the ball, so a sloped floor, a tee or
+        a hillside needs no measuring. ``CameraModel`` then reproduces the
+        sensor's pitch, and the camera's vertical launch is read against
+        gravity. Anything missing or out of range falls back to the fixed
+        height, and the note says why.
+        """
+        fixed = self.geometry(rig)
+        note: dict = {"source": "fixed", "height_m": round(fixed.height_above_ball_m, 4)}
+        calibration = None if self.calibration_file is None else self.calibration_file.get()
+        problem = None
+        if self.calibration_file is None:
+            problem = "auto height off"
+        elif calibration is None:
+            problem = "not calibrated"
+        elif case_pitch_deg is None:
+            problem = "no tilt reading"
+        elif ball is None:
+            problem = "no resting ball"
+        elif (
+            abs(calibration.focal_px - fixed.focal_px) > 0.5
+            or abs(calibration.roll_deg - fixed.roll_deg) > 0.05
+        ):
+            problem = "calibrated with another focal length or roll: calibrate again"
+        elif len(frame_shape) < 2 or (
+            abs(calibration.cx - frame_shape[1] / 2.0) > 0.5
+            or abs(calibration.cy - frame_shape[0] / 2.0) > 0.5
+        ):
+            problem = "calibrated at another frame size: calibrate again"
+        if problem is None:
+            try:
+                auto = auto_height(
+                    ball.u, ball.v, fixed.ball_distance_m, float(case_pitch_deg), calibration
+                )
+            except ValueError as error:
+                problem = str(error)
+        if problem is not None:
+            note["why"] = problem
+            return fixed, note
+        measured = CameraGeometry(
+            focal_px=fixed.focal_px,
+            height_above_ball_m=auto.height_m,
+            ball_distance_m=auto.distance_m,
+            roll_deg=fixed.roll_deg,
+        )
+        note = {
+            "source": "auto",
+            "height_m": round(auto.height_m, 4),
+            "distance_m": round(auto.distance_m, 4),
+            "camera_pitch_down_deg": round(auto.camera_pitch_down_deg, 3),
+            "case_pitch_deg": round(float(case_pitch_deg), 3),
+        }
+        return measured, note
+
     def apply(
-        self, capture, measurement, launch, payload: dict, rig: dict | None, record: dict
+        self,
+        capture,
+        measurement,
+        launch,
+        payload: dict,
+        rig: dict | None,
+        record: dict,
+        *,
+        case_pitch_deg: float | None = None,
     ) -> dict:
         """The payload with the camera's launch merged in; unchanged on any failure,
         so a camera problem never costs a shot."""
@@ -773,7 +874,9 @@ class CameraLaunchReader:
             if quiet_mean is None:  # a malformed clip; the fit below says which way
                 quiet_mean = frames[:QUIET_FRAMES].astype(np.float32).mean(axis=0)
             aim = self.aim.read(quiet_mean)
-            geometry = self.geometry(rig)
+            geometry, record["camera_geometry"] = self.swing_geometry(
+                rig, prepared.ball, quiet_mean.shape, case_pitch_deg
+            )
             speed_mps = ball_speed(measurement) * 0.44704
             camera = finish_launch(prepared, speed_mps, geometry)
             if camera.accepted:
@@ -942,6 +1045,9 @@ class CasePitch:
         self.axis = axis
         self.samples = samples
         self.sensor = sensor
+        # The radar worker reads on each swing and the preview server for
+        # calibration: one bus transaction at a time.
+        self._lock = threading.Lock()
         if self.sensor is not None:
             return
         try:
@@ -957,19 +1063,23 @@ class CasePitch:
 
     def read(self) -> float | None:
         """Median pitch over a burst of samples, or None."""
+        readings = self.burst(self.samples)
+        return None if not readings else statistics.median(readings)
+
+    def burst(self, samples: int) -> list[float]:
+        """``samples`` pitch readings in a row; empty when there is no sensor."""
         if self.sensor is None:
-            return None
+            return []
         from openflight.inclinometer.service import (  # pylint: disable=import-outside-toplevel
             pitch_degrees,
         )
 
         try:
-            return statistics.median(
-                pitch_degrees(self.sensor.read(), self.axis) for _ in range(self.samples)
-            )
+            with self._lock:
+                return [pitch_degrees(self.sensor.read(), self.axis) for _ in range(samples)]
         except Exception as error:  # pylint: disable=broad-exception-caught
             print(f"Case tilt read failed: {error}")
-            return None
+            return []
 
 
 def rig_geometry(
@@ -1360,14 +1470,17 @@ class RadarWorker(threading.Thread):
                 return club
         return self.args.club
 
-    def swing_geometry(self, capture) -> dict | None:
+    def read_case_pitch(self) -> float | None:
+        """The case's tilt now (the camera's pitch follows it), or None."""
+        return None if self.case_pitch is None else self.case_pitch.read()
+
+    def swing_geometry(self, capture, pitch_deg: float | None = None) -> dict | None:
         """Tell the kiosk what the camera and tilt sensor saw; get this swing's setup."""
         if not self.args.rig_setup_url:
             return None
         diameter_px = (
             None if self.ball_sizes is None else self.ball_sizes.near(capture.trigger_timestamp)
         )
-        pitch_deg = None if self.case_pitch is None else self.case_pitch.read()
         return rig_geometry(self.args.rig_setup_url, diameter_px=diameter_px, pitch_deg=pitch_deg)
 
     def calibration_for(self, geometry: dict | None):
@@ -1486,10 +1599,12 @@ class RadarWorker(threading.Thread):
             print(f"RADAR #{capture.sequence}: capture failed: {capture.error}")
             record["error"] = capture.error
         else:
-            geometry = self.swing_geometry(capture)
+            case_pitch = self.read_case_pitch()
+            geometry = self.swing_geometry(capture, case_pitch)
             calibration = self.calibration_for(geometry)
             net_m = self.args.net_m if geometry is None else geometry.get("net_range_m")
             record["rig"] = geometry
+            record["case_pitch_deg"] = None if case_pitch is None else round(case_pitch, 3)
             stages.lap("setup")
             prepared = self.decode(capture.raw)
             shared = (
@@ -1552,7 +1667,13 @@ class RadarWorker(threading.Thread):
                 camera_launch = getattr(self, "camera_launch", None)
                 if payload is not None and camera_launch is not None:
                     payload = camera_launch.apply(
-                        capture, measurement, launch, payload, geometry, record
+                        capture,
+                        measurement,
+                        launch,
+                        payload,
+                        geometry,
+                        record,
+                        case_pitch_deg=case_pitch,
                     )
                 stages.lap("camera")
                 payload = self.add_club_speed(capture, measurement, payload, club, record)
@@ -1663,28 +1784,109 @@ def wait_for_radar(
         sleep(max(args.radar_retry_s, 0.5))
 
 
+STILL_FRAMES_DEFAULT = 120
+STILL_MOVING_LEVELS = 40.0  # ~20x the sensor's noise
+STILL_FRAMES_MAX = 1000
+TILT_SAMPLES_DEFAULT = 60
+TILT_SAMPLES_MAX = 400
+
+
+def average_still(
+    latest_frame: Callable[[], object],
+    frames: int,
+    *,
+    timeout_s: float = 5.0,
+    poll_s: float = 0.001,
+) -> tuple[np.ndarray, dict] | None:
+    """The mean of the next ``frames`` distinct camera frames, and how still they were.
+
+    Averaging N frames cuts the sensor's noise by sqrt(N), so a resting ball
+    is placed to a few hundredths of a pixel. ``moving`` is the fraction of
+    pixels that changed by more than ``STILL_MOVING_LEVELS`` while the frames
+    were taken; sensor noise never does, so anything above ~0.5% means
+    something moved (someone in view) and the still should be taken again.
+    None when the camera gives no frames.
+    """
+    seen: set[int] = set()
+    total = None
+    low = high = None
+    deadline = time.monotonic() + timeout_s
+    while len(seen) < frames and time.monotonic() < deadline:
+        frame = latest_frame()
+        stamp = None if frame is None else getattr(frame, "sensor_timestamp_ns", None)
+        if frame is None or stamp in seen:
+            time.sleep(poll_s)
+            continue
+        seen.add(stamp)
+        image = np.asarray(frame.image, dtype=np.float32)
+        if total is None:
+            total = image.astype(np.float64)
+            low, high = image.copy(), image.copy()
+        elif image.shape != total.shape:
+            continue
+        else:
+            total += image
+            np.minimum(low, image, out=low)
+            np.maximum(high, image, out=high)
+    if total is None:
+        return None
+    mean = (total / len(seen)).astype(np.float32)
+    moving = float(np.mean((high - low) > STILL_MOVING_LEVELS))
+    return mean, {"frames": len(seen), "moving": round(moving, 5)}
+
+
+def _query_int(query: str, name: str, default: int, limit: int) -> int:
+    for part in query.split("&"):
+        key, _, value = part.partition("=")
+        if key == name:
+            try:
+                return max(1, min(int(value), limit))
+            except ValueError:
+                return default
+    return default
+
+
 class PreviewServer(threading.Thread):
     """Serves the camera's latest frame to the kiosk's Camera tab, loopback only.
 
     The recorder owns the camera, so the kiosk cannot open it; the kiosk asks
     here instead (``--recorder-camera-url``). A JPEG is made only when asked,
     and the tab polls every few seconds, so this costs nothing between asks.
+    For the camera's self-calibration it also serves an averaged still
+    (``/still.npy?frames=N``) and the case tilt (``/tilt.json?samples=N``),
+    since only the recorder may hold the camera and the tilt sensor.
     """
 
-    def __init__(self, runtime, port: int, host: str = "127.0.0.1"):
+    def __init__(
+        self,
+        runtime,
+        port: int,
+        host: str = "127.0.0.1",
+        *,
+        case_pitch=None,
+        still_timeout_s: float = 8.0,
+    ):
         super().__init__(name="camera-preview", daemon=True)
         self.runtime = runtime
+        self.case_pitch = case_pitch
+        self.still_timeout_s = still_timeout_s
         self.httpd = ThreadingHTTPServer((host, port), self._handler())
         self.httpd.daemon_threads = True
         self.port = self.httpd.server_address[1]
 
     def _handler(self):
         runtime = self.runtime
+        case_pitch = self.case_pitch
+        still_timeout_s = self.still_timeout_s
 
         class Handler(BaseHTTPRequestHandler):
             def do_GET(self):  # noqa: N802 (http.server's name)
-                path = self.path.split("?", 1)[0]
-                if path == "/preview.jpg":
+                path, _, query = self.path.partition("?")
+                if path == "/still.npy":
+                    self._still(query)
+                elif path == "/tilt.json":
+                    self._tilt(query)
+                elif path == "/preview.jpg":
                     jpeg = runtime.capture_preview_jpeg()
                     if jpeg is None:
                         self._send(503, b"Camera not running", "text/plain")
@@ -1697,11 +1899,51 @@ class PreviewServer(threading.Thread):
                 else:
                     self._send(404, b"Not found", "text/plain")
 
-            def _send(self, status: int, body: bytes, content_type: str) -> None:
+            def _still(self, query: str) -> None:
+                latest = getattr(runtime, "latest_frame", None)
+                frames = _query_int(query, "frames", STILL_FRAMES_DEFAULT, STILL_FRAMES_MAX)
+                still = (
+                    None
+                    if latest is None
+                    else average_still(latest, frames, timeout_s=still_timeout_s)
+                )
+                if still is None:
+                    self._send(503, b"Camera not running", "text/plain")
+                    return
+                image, info = still
+                buffer = io.BytesIO()
+                np.save(buffer, image, allow_pickle=False)
+                self._send(
+                    200,
+                    buffer.getvalue(),
+                    "application/octet-stream",
+                    {"X-Frames": str(info["frames"]), "X-Moving": str(info["moving"])},
+                )
+
+            def _tilt(self, query: str) -> None:
+                samples = _query_int(query, "samples", TILT_SAMPLES_DEFAULT, TILT_SAMPLES_MAX)
+                readings = [] if case_pitch is None else case_pitch.burst(samples)
+                if not readings:
+                    self._send(503, b"No tilt sensor", "text/plain")
+                    return
+                body = {
+                    "pitch_deg": round(statistics.median(readings), 4),
+                    "samples": len(readings),
+                    "spread_deg": round(
+                        statistics.pstdev(readings) if len(readings) > 1 else 0.0, 4
+                    ),
+                }
+                self._send(200, json.dumps(body).encode(), "application/json")
+
+            def _send(
+                self, status: int, body: bytes, content_type: str, headers: dict | None = None
+            ) -> None:
                 self.send_response(status)
                 self.send_header("Content-Type", content_type)
                 self.send_header("Content-Length", str(len(body)))
                 self.send_header("Cache-Control", "no-store")
+                for key, value in (headers or {}).items():
+                    self.send_header(key, value)
                 self.end_headers()
                 self.wfile.write(body)
 
@@ -1718,12 +1960,12 @@ class PreviewServer(threading.Thread):
         self.httpd.server_close()
 
 
-def start_preview_server(runtime, port: int) -> PreviewServer | None:
+def start_preview_server(runtime, port: int, *, case_pitch=None) -> PreviewServer | None:
     """The preview server, or None (with one line why) when it cannot listen."""
     if port <= 0:
         return None
     try:
-        server = PreviewServer(runtime, port)
+        server = PreviewServer(runtime, port, case_pitch=case_pitch)
     except OSError as error:
         print(f"Camera preview for the kiosk unavailable on port {port}: {error}")
         return None
@@ -1844,7 +2086,7 @@ def main(argv: list[str] | None = None) -> int:
     else:
         trigger = MotionTrigger(motion_settings)
     radar_monitor = radar_worker = ball_sizes = ops_club_speed = preview = None
-    camera_launch = None
+    camera_launch = case_pitch = None
     worker_holder: dict[str, TriggerWorker] = {}
     sound = args.trigger == "sound"
     if args.iwr6843:
@@ -1869,13 +2111,14 @@ def main(argv: list[str] | None = None) -> int:
                     else "not set: sideways stays on the radar's zero"
                 )
             )
+        case_pitch = CasePitch(args.pitch_axis) if args.pitch_axis else None
         radar_worker = RadarWorker(
             radar_monitor,
             calibration,
             args=args,
             outdir=session_dir,
             ball_sizes=ball_sizes,
-            case_pitch=CasePitch(args.pitch_axis) if args.pitch_axis else None,
+            case_pitch=case_pitch,
             kiosk_status=kiosk_status,
             camera_launch=camera_launch,
             ops_club_speed=ops_club_speed,
@@ -1921,7 +2164,7 @@ def main(argv: list[str] | None = None) -> int:
         f"{runtime.settings.exposure_us}us x{runtime.settings.gain:g} "
         f"({status.get('status')}: {status.get('message')})"
     )
-    preview = start_preview_server(runtime, args.preview_port)
+    preview = start_preview_server(runtime, args.preview_port, case_pitch=case_pitch)
     print(f"Swing away. Clips go to {session_dir}; Ctrl-C to stop.")
     worker.start()
     if kiosk_status is not None:

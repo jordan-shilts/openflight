@@ -309,6 +309,12 @@ class CameraCaptureRuntime:
             logger.warning("[CAMERA] Preview capture failed", exc_info=True)
             return None
 
+    def latest_frame(self):
+        """The newest frame as the clips store it (upright), or None when not running."""
+        if not self._running:
+            return None
+        return self._ring.latest_frame
+
     def exposure_quality(self) -> dict:
         """Rate exposure in the center-lower hitting zone of the latest frame."""
         frame = self._ring.latest_frame
