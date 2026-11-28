@@ -57,6 +57,8 @@ export const pt: Messages = {
   'measuring.failed': 'A leitura do radar falhou nessa tacada',
   'measuring.noRadar': 'O radar não responde',
   'measuring.noRadarDetail': 'Aperte RESET na placa vermelha do radar',
+  'measuring.game': 'Jogo:',
+  'measuring.noGame': 'Nenhum jogo conectado',
   'measuring.firstSwing': 'Sua primeira tacada aparecerá aqui',
   'live.tiRadarFailed': 'Falha na captura do radar TI',
   'live.tiRadarDetail': 'Esta tacada usou um ângulo de saída estimado. {reason}',

@@ -25,6 +25,30 @@ describe('MeasuringBannerView', () => {
     expect(html).not.toContain('Ready');
   });
 
+  it('says which game is getting the shots', () => {
+    const html = render({ game: 'Mac' });
+
+    expect(html).toContain('measuring-banner__game');
+    expect(html).toContain('Game: Mac');
+    expect(html).not.toContain('measuring-banner__game--none');
+  });
+
+  it('says so when a game is set up but none is connected', () => {
+    const html = render({ game: '' });
+
+    expect(html).toContain('measuring-banner__game--none');
+    expect(html).toContain('No game connected');
+  });
+
+  it('says nothing of games when none is set up', () => {
+    expect(render({ game: null })).not.toContain('measuring-banner__game');
+    expect(render()).not.toContain('measuring-banner__game');
+  });
+
+  it('keeps the game in view while measuring', () => {
+    expect(render({ state: 'measuring', expectedS: 7.3, game: 'Mac + Pi' })).toContain('Game: Mac + Pi');
+  });
+
   it('says Ready, and that the next swing can go', () => {
     const html = render();
 

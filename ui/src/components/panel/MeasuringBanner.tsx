@@ -1,6 +1,8 @@
 import type { CSSProperties } from 'react';
 import { useI18n } from '../../i18n/useI18n';
 import { useMeasuringStore, type MeasuringNotice, type MeasuringState } from '../../stores/useMeasuringStore';
+import { useSystemStore } from '../../stores/useSystemStore';
+import { simsReceiving } from '../../utils/simTarget';
 import './MeasuringBanner.css';
 
 /** Used when the recorder did not say how long the radar read takes. */
@@ -12,6 +14,8 @@ export interface MeasuringBannerViewProps {
   elapsedS: number;
   waitId: number;
   notice: MeasuringNotice | null;
+  /** Where shots are going ("Mac", "Mac + Pi"); '' with a simulator set up but none connected; null with none set up. */
+  game?: string | null;
 }
 
 const NOTICE_KEYS = {
@@ -25,9 +29,16 @@ const NOTICE_KEYS = {
  * not measured, so the wait has to be readable from the mat. Renders nothing
  * when no recorder is reporting.
  */
-export function MeasuringBannerView({ state, expectedS, elapsedS, waitId, notice }: MeasuringBannerViewProps) {
+export function MeasuringBannerView({ state, expectedS, elapsedS, waitId, notice, game }: MeasuringBannerViewProps) {
   const { t } = useI18n();
   if (state === 'offline') return null;
+  // Which game is getting the shots (the Mac's, the Pi's own): the same from the mat otherwise.
+  const gameTag =
+    game == null ? null : (
+      <span className={`measuring-banner__game${game ? '' : ' measuring-banner__game--none'}`}>
+        {game ? `${t('measuring.game')} ${game}` : t('measuring.noGame')}
+      </span>
+    );
 
   if (state === 'no_radar') {
     return (
@@ -51,6 +62,7 @@ export function MeasuringBannerView({ state, expectedS, elapsedS, waitId, notice
         <span key={waitId} className="measuring-banner__fill" style={fill} aria-hidden="true" />
         <span className="measuring-banner__label">{t('measuring.busy')}</span>
         <span className="measuring-banner__detail">{t('measuring.busyDetail')}</span>
+        {gameTag}
       </div>
     );
   }
@@ -60,6 +72,7 @@ export function MeasuringBannerView({ state, expectedS, elapsedS, waitId, notice
       <span className="measuring-banner__dot" aria-hidden="true" />
       <span className="measuring-banner__label">{t('live.ready')}</span>
       <span className="measuring-banner__detail">{notice ? t(NOTICE_KEYS[notice]) : t('measuring.readyDetail')}</span>
+      {gameTag}
     </div>
   );
 }
@@ -70,7 +83,17 @@ export function MeasuringBanner() {
   const elapsedS = useMeasuringStore((store) => store.elapsedS);
   const waitId = useMeasuringStore((store) => store.waitId);
   const notice = useMeasuringStore((store) => store.notice);
+  const simStatuses = useSystemStore((store) => store.simStatuses);
+  const sims = Object.values(simStatuses);
+  const game = sims.length ? simsReceiving(sims) : null;
   return (
-    <MeasuringBannerView state={state} expectedS={expectedS} elapsedS={elapsedS} waitId={waitId} notice={notice} />
+    <MeasuringBannerView
+      state={state}
+      expectedS={expectedS}
+      elapsedS={elapsedS}
+      waitId={waitId}
+      notice={notice}
+      game={game}
+    />
   );
 }

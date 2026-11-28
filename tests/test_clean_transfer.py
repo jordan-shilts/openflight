@@ -555,3 +555,108 @@ def test_a_sim_that_names_itself_hears_the_club_and_player_at_once():
     assert received[0]["ShotDataOptions"]["IsHeartBeat"] is True
     greeting = next(e for e in seen if isinstance(e, PlayerUpdate))
     assert greeting.club is None and greeting.name is None
+
+
+# --- which game is being fed: the sim's place ------------------------------------
+
+
+def test_a_sim_says_where_it_runs():
+    from openflight.sim.types import PeerInfo
+
+    codec = GSProCodec()
+    events = codec.parse_inbound(
+        b'{"Code":200,"Message":"Heartbeat OK","Simulator":"Open-Birdie","Place":" Mac  (for PC) "}'
+    )
+
+    peer = next(e for e in events if isinstance(e, PeerInfo))
+    assert peer.name == "Open-Birdie"
+    assert peer.place == "Mac (for PC)"
+
+
+def test_a_sim_that_says_no_place_has_none():
+    from openflight.sim.types import PeerInfo
+
+    events = GSProCodec().parse_inbound(b'{"Code":200,"Message":"ok","Simulator":"Open-Birdie"}')
+
+    assert next(e for e in events if isinstance(e, PeerInfo)).place == ""
+
+
+def test_sim_json_can_label_a_connector(tmp_path):
+    from openflight.sim.config import load_sim_config
+
+    path = tmp_path / "sim.json"
+    path.write_text(
+        json.dumps(
+            {
+                "connectors": [
+                    {
+                        "type": "gspro",
+                        "enabled": True,
+                        "host": "mac.local",
+                        "port": 921,
+                        "label": "  Mac ",
+                    },
+                    {"type": "gspro", "enabled": True, "host": "127.0.0.1", "port": 9921},
+                ]
+            }
+        )
+    )
+
+    cfgs = load_sim_config(path)
+
+    assert [c.label for c in cfgs] == ["Mac", ""]
+    assert [c.label for c in build_connectors(cfgs)] == ["Mac", ""]
+
+
+def test_a_sim_that_is_off_is_reported_by_its_label_and_as_away():
+    seen = []
+    cfg = ConnectorConfig(
+        type="gspro", enabled=True, host="127.0.0.1", port=free_port(), label="Mac"
+    )
+    (connector,) = build_connectors(
+        [cfg], on_status=lambda target, event: seen.append(event), backoff_seconds=(0.01,)
+    )
+    connector.start()
+    try:
+        assert wait_for(lambda: any(e.away for e in seen), timeout=5.0)
+    finally:
+        connector.stop()
+
+    assert all(e.place == "Mac" for e in seen)
+    first_tries = [e for e in seen if e.state == ConnectionState.CONNECTING and not e.away]
+    assert first_tries, "the first tries are still 'connecting', not 'off'"
+
+
+def test_a_connected_sims_own_place_wins_over_the_label():
+    listener = socket.socket()
+    listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    listener.bind(("127.0.0.1", 0))
+    listener.listen(1)
+    listener.settimeout(3.0)
+
+    def serve():
+        conn, _ = listener.accept()
+        conn.sendall(
+            b'{"Code":201,"Message":"player","Simulator":"Open-Birdie","Place":"Pi","Player":{"Handed":"RH"}}'
+        )
+        time.sleep(0.4)
+        conn.close()
+
+    thread = threading.Thread(target=serve, daemon=True)
+    thread.start()
+    seen = []
+    cfg = ConnectorConfig(
+        type="gspro", enabled=True, host="127.0.0.1", port=listener.getsockname()[1], label="Mac"
+    )
+    (connector,) = build_connectors(
+        [cfg], on_status=lambda target, event: seen.append(event), backoff_seconds=(0.05,)
+    )
+    connector.start()
+    try:
+        assert wait_for(lambda: any(e.peer == "Open-Birdie" for e in seen))
+    finally:
+        connector.stop()
+        listener.close()
+
+    named = next(e for e in seen if e.peer == "Open-Birdie")
+    assert named.place == "Pi" and named.state == ConnectionState.CONNECTED and not named.away

@@ -3195,6 +3195,8 @@ def _sim_on_status(target: str, event) -> None:
             "next_retry_in_s": event.next_retry_in_s,
             "message": event.message,
             "peer": event.peer,
+            "place": event.place,
+            "away": event.away,
         },
     )
     sl = get_session_logger()

@@ -27,12 +27,26 @@ export function simProtocolLabel(target: string): string {
  * Names for a row of connectors. Two that would read the same (two Open-Birdie
  * games, say) get their port, so each pill says which one it is.
  */
-export function simDisplayNames(statuses: { target: string; peer?: string; port?: number }[]): string[] {
-  const names = statuses.map((s) => s.peer || simTargetLabel(s.target));
+export function simDisplayNames(
+  statuses: { target: string; peer?: string; place?: string; port?: number }[]
+): string[] {
+  // Where it runs says the most ("Mac", "Pi"): the same game can run in two places.
+  const names = statuses.map((s) => s.place || s.peer || simTargetLabel(s.target));
   const count = new Map<string, number>();
   for (const name of names) count.set(name, (count.get(name) ?? 0) + 1);
   return names.map((name, index) => {
     const port = statuses[index].port;
     return (count.get(name) ?? 0) > 1 && port ? `${name} :${port}` : name;
   });
+}
+
+/**
+ * Where shots are going right now, for one line on the Live screen: the places of
+ * the connected simulators ("Mac", "Mac + Pi"), or '' when none is connected.
+ */
+export function simsReceiving(
+  statuses: { target: string; state: string; peer?: string; place?: string; port?: number }[]
+): string {
+  const names = simDisplayNames(statuses);
+  return names.filter((_, index) => statuses[index].state === 'connected').join(' + ');
 }

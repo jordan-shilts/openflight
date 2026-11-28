@@ -4,7 +4,8 @@ import { simDisplayNames, simProtocolLabel } from '../utils/simTarget';
 import './SimStatus.css';
 
 // Map a connection state to a visual severity bucket.
-function severity(state: SimStatusData['state']): 'ok' | 'warn' | 'error' | 'off' {
+function severity(state: SimStatusData['state'], away = false): 'ok' | 'warn' | 'error' | 'off' {
+  if (away && state !== 'connected') return 'off'; // not running: nothing to warn about
   switch (state) {
     case 'connected':
       return 'ok';
@@ -46,10 +47,14 @@ export function SimStatus({ statuses }: SimStatusProps) {
   return (
     <div className="sim-status" role="group" aria-label={t('sim.connectors')}>
       {entries.map((s, index) => (
-        <div key={s.target} className={`sim-status__pill sim-status__pill--${severity(s.state)}`} title={pillTitle(s)}>
+        <div
+          key={s.target}
+          className={`sim-status__pill sim-status__pill--${severity(s.state, s.away)}`}
+          title={pillTitle(s)}
+        >
           <span className="sim-status__dot" />
           <span className="sim-status__name">{names[index]}</span>
-          <span className="sim-status__state">{s.state}</span>
+          <span className="sim-status__state">{s.away && s.state !== 'connected' ? 'off' : s.state}</span>
         </div>
       ))}
     </div>

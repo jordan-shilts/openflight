@@ -39,4 +39,21 @@ describe('SimStatus', () => {
     const html = renderToString(<SimStatus statuses={statuses} />);
     expect(html).toContain('sim-status__pill--error');
   });
+
+  it('names each game by where it runs, and shows one that is not running as off', () => {
+    const statuses: Record<string, SimStatusData> = {
+      gspro: { target: 'gspro', state: 'connected', peer: 'Open-Birdie', place: 'Mac', port: 921 },
+      'gspro-2': { target: 'gspro-2', state: 'connecting', place: 'Mac (for PC)', port: 930, away: true },
+      'gspro-3': { target: 'gspro-3', state: 'connecting', place: 'Pi', port: 9921 },
+    };
+
+    const html = renderToString(<SimStatus statuses={statuses} />).replace(/<!-- -->/g, '');
+
+    expect(html).toContain('>Mac<');
+    expect(html).toContain('>Mac (for PC)<');
+    expect(html).toContain('sim-status__pill--off');
+    expect(html).toContain('>off<');
+    expect(html).toContain('sim-status__pill--warn'); // still trying: not off yet
+    expect(html).not.toContain('Open-Birdie<');
+  });
 });

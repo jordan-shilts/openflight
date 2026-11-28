@@ -192,6 +192,7 @@ class TcpSimClient:
         self._state = ConnectionState.DISABLED
         self._state_lock = threading.Lock()
         self._peer = ""  # the sim's own name, once it has said (PeerInfo)
+        self._place = ""  # where it runs, when it says
         self._sock: Optional[socket.socket] = None
         self._sock_lock = threading.Lock()
         self._stop_event = threading.Event()
@@ -436,6 +437,7 @@ class TcpSimClient:
             self._state = new_state
         if self.on_status is not None:
             status_kwargs.setdefault("peer", self._peer)
+            status_kwargs.setdefault("place", self._place)
             self.on_status(
                 StatusEvent(
                     state=new_state,
@@ -511,6 +513,7 @@ class TcpSimClient:
                 last_report = None
                 ever_connected = True
                 self._peer = ""  # whoever answers this connection names itself afresh
+                self._place = ""
                 self._set_state(ConnectionState.CONNECTED)
                 self._flush_pending()
                 reconnect_reason = self._recv_loop()
@@ -528,7 +531,8 @@ class TcpSimClient:
                 ConnectionState.RECONNECT_BACKOFF if ever_connected else ConnectionState.CONNECTING
             )
             # Tell the screen and the log when something changed, not every try.
-            report = (backoff_state, wait, reconnect_reason)
+            away = attempt >= AWAY_AFTER_ATTEMPTS
+            report = (backoff_state, wait, reconnect_reason, away)
             if report != last_report:
                 last_report = report
                 self._set_state(
@@ -536,6 +540,7 @@ class TcpSimClient:
                     attempt=attempt + 1,
                     next_retry_in_s=wait,
                     message=reconnect_reason,
+                    away=away,
                 )
             attempt += 1
             self._drop_expired_pending()
@@ -591,9 +596,10 @@ class TcpSimClient:
                 for event in events:
                     if isinstance(event, PeerInfo):
                         # the sim named itself: show that instead of the protocol name
-                        if event.name != self._peer:
+                        if event.name != self._peer or event.place != self._place:
                             self._peer = event.name
-                            self._set_state(self.state, peer=event.name)
+                            self._place = event.place
+                            self._set_state(self.state, peer=event.name, place=event.place)
                             # It just named itself: tell it our club and player now
                             # (the heartbeat carries them), not at the next beat.
                             self._send_heartbeat()

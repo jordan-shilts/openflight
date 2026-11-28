@@ -17,6 +17,10 @@ export interface SimStatus {
   next_retry_in_s?: number;
   /** The simulator's own name when it reports one, e.g. "Open-Birdie" on the GSPro protocol. */
   peer?: string;
+  /** Where that simulator runs ("Mac", "Pi"): what it said, else the label from sim.json. */
+  place?: string;
+  /** It has refused long enough to count as off: a game that isn't running, not a fault. */
+  away?: boolean;
 }
 
 export interface SimShotInfo {

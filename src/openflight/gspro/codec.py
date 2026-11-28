@@ -141,7 +141,9 @@ class GSProCodec:
     def parse_inbound(self, frame: bytes) -> List[InboundEvent]:
         resp = parse_response(frame)  # raises ValueError on malformed JSON
         # a GSPro-compatible sim that names itself (e.g. Open-Birdie)
-        events: List[InboundEvent] = [PeerInfo(name=resp.Simulator)] if resp.Simulator else []
+        events: List[InboundEvent] = (
+            [PeerInfo(name=resp.Simulator, place=resp.Place or "")] if resp.Simulator else []
+        )
         if resp.Simulator:
             self._peer_named = True
         if resp.Code == 201 and resp.Player:

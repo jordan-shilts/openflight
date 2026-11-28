@@ -57,6 +57,8 @@ export const fr: Messages = {
   'measuring.failed': 'La lecture du radar a échoué sur ce coup',
   'measuring.noRadar': 'Le radar ne répond pas',
   'measuring.noRadarDetail': 'Appuyez sur RESET sur la carte rouge du radar',
+  'measuring.game': 'Jeu :',
+  'measuring.noGame': 'Aucun jeu connecté',
   'measuring.firstSwing': 'Votre premier coup s’affichera ici',
   'live.tiRadarFailed': 'Échec de capture du radar TI',
   'live.tiRadarDetail': 'Ce coup a utilisé un angle de lancement estimé. {reason}',

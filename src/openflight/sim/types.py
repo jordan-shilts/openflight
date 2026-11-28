@@ -60,6 +60,12 @@ class StatusEvent:
     # The simulator's own name when it reports one (PeerInfo), e.g. "Open-Birdie"
     # behind a GSPro-protocol connector; "" when it hasn't (GSPro itself).
     peer: str = ""
+    # Where that sim runs: what it reported (PeerInfo.place), else the connector's
+    # own label from config/sim.json, so a sim that is off still has a name.
+    place: str = ""
+    # True once the sim has refused long enough to be treated as off (it is then
+    # tried at the slow pace): a game that isn't running is not a fault.
+    away: bool = False
 
 
 # --- inbound events (simulator → OpenFlight), normalized across protocols ----
@@ -98,6 +104,9 @@ class PeerInfo:
     namesake, like Open-Birdie speaking GSPro Open Connect)."""
 
     name: str = ""
+    # Which computer that sim runs on, when it says ("Mac", "Pi"): the same game
+    # can run in more than one place, and the screen says which is being fed.
+    place: str = ""
 
 
 InboundEvent = Union[PlayerUpdate, ShotAck, SimError, PeerInfo]

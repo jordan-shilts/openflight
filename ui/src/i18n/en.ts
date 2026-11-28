@@ -55,6 +55,8 @@ export const en = {
   'measuring.failed': 'The radar read failed on that one',
   'measuring.noRadar': 'Radar not answering',
   'measuring.noRadarDetail': 'Press RESET on the red radar board',
+  'measuring.game': 'Game:',
+  'measuring.noGame': 'No game connected',
   'measuring.firstSwing': 'Your first swing will show here',
   'live.tiRadarFailed': 'TI radar capture failed',
   'live.tiRadarDetail': 'This shot used an estimated launch angle. {reason}',
