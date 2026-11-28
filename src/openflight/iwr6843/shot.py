@@ -9,7 +9,7 @@ server's Shot dataclass comes after TrackMan blesses the numbers.
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 import numpy as np
 
@@ -249,7 +249,7 @@ class ShotMeasurement:
 
 @dataclass
 class PreparedShotDump:
-    """Decoded two-TX capture with lazily cached MTI products."""
+    """Decoded two-TX capture with lazily cached MTI products and ball tracks."""
 
     metadata: dict
     cube: np.ndarray
@@ -257,6 +257,7 @@ class PreparedShotDump:
     range_domain: bool
     _mti_by_scope: dict[str, np.ndarray] = field(default_factory=dict)
     _noise_by_scope: dict[str, float] = field(default_factory=dict)
+    _track_by_search: dict[tuple[str, float | None], BallTrack | None] = field(default_factory=dict)
 
     def mti(self, scope: str = "burst") -> np.ndarray:
         """Return one static-removal view, computing each scope once."""
@@ -288,6 +289,24 @@ class PreparedShotDump:
                 noise = np.median(valid_power)
             self._noise_by_scope[scope] = float(noise)
         return self._noise_by_scope[scope]
+
+    def ball_track(
+        self, scope: str = "burst", max_range_m: float | None = None
+    ) -> BallTrack | None:
+        """The ball's range walk in one MTI view, searched once per range limit.
+
+        The search is the costly part of a swing's analysis (several RANSAC
+        passes) and is deterministic: fixed seed, same detections. The
+        recorder needs it for the ball speed and LCMF-v1 needs it again on
+        the same capture, so the second asker gets a copy of the first answer.
+        """
+        search = (scope, max_range_m)
+        if search not in self._track_by_search:
+            self._track_by_search[search] = tracking.find_ball_any_club(
+                self.mti(scope), self.geometry, max_range_m=max_range_m
+            )
+        track = self._track_by_search[search]
+        return None if track is None else replace(track)
 
 
 def geometry_from_header(meta: dict, *, loop_period_s: float = tracking.LOOP_PRI_S) -> Geometry:
@@ -349,6 +368,7 @@ def process_dump(
     loop_period_s: float = tracking.LOOP_PRI_S,
     tdm_tau_s: float = doa.TDM_TAU_S,
     prepared: PreparedShotDump | None = None,
+    angle_fits: bool = True,
 ) -> ShotMeasurement:
     """Full pipeline on one dump's bytes.
 
@@ -356,6 +376,14 @@ def process_dump(
     ``two_ray`` adds the height-hypothesis estimator (the headline since
     2026-07-15); ``club`` selects the TrackMan-scored per-class two-ray
     configuration (free text, e.g. "7i", "SandWedge"; None = default).
+
+    ``prepared`` is this capture already decoded (``prepare_shot_dump``, or
+    ``prepare_lcmf_capture(raw).vertical`` with that capture's
+    ``loop_period_s`` and ``tdm_tau_s``): callers that analyse one capture
+    more than once share its MTI and its ball track that way.
+    ``angle_fits=False`` stops after the track, its quality and the TDM sign,
+    which is all LCMF-v1 reads from this pipeline; the line and two-ray fits
+    and the cosine-corrected speed are then left unset.
     """
     tx_order = doa.validate_tx_order(tx_order)
     tdm_sign_policy = doa.validate_tdm_sign_policy(tdm_sign_policy)
@@ -377,7 +405,7 @@ def process_dump(
     # The ball is told from the clubhead by how it moves (tracking.pick_ball),
     # not by a per-club speed floor: a punch or a soft swing with any club
     # selected is a real shot (user, 2026-11-15).
-    track = tracking.find_ball_any_club(mti, geo, max_range_m=max_r)
+    track = prepared.ball_track("burst", max_r)
 
     notch_used = False
     if track_broken(track) or (track is not None and near_mti_notch(track.speed_ms)):
@@ -385,7 +413,7 @@ def process_dump(
         # range walk; the window-scope filter keeps them (statics still
         # cancel over the full window)
         mti_w = prepared.mti("window")
-        track_w = tracking.find_ball_any_club(mti_w, geo, max_range_m=max_r)
+        track_w = prepared.ball_track("window", max_r)
         if not track_broken(track_w) and (
             track_broken(track)
             or track_w.rms_bins < track.rms_bins
@@ -411,6 +439,19 @@ def process_dump(
     if track.low_confidence:
         result.quality = "low"
     result.tdm_sign_used = doa.resolve_tdm_sign(tdm_sign_policy, mti, track, geo)
+    if not angle_fits:
+        return result
+    # One K=1 snapshot series feeds both the line fits and two-ray.
+    series = doa.snapshot_series(
+        mti,
+        track,
+        geo,
+        cal,
+        coherent_loops=1,
+        tx_order=tx_order,
+        tdm_sign=result.tdm_sign_used,
+        tdm_tau_s=tdm_tau_s,
+    )
     # Line fits use K=1: the plentiful per-loop points are what produced
     # the winning consistency in the 2026-07-13 variant shootout. The strict
     # coherent series (K>1) starves typical shots below min_points — it is
@@ -424,22 +465,13 @@ def process_dump(
         tx_order=tx_order,
         tdm_sign=result.tdm_sign_used,
         tdm_tau_s=tdm_tau_s,
+        series=series,
     )
     result.n_angle_points = len(points)
     for fit in (trajectory.fit_free(points, cal), trajectory.fit_tee(points, cal)):
         if fit is not None:
             result.fits[fit.method] = fit
     if two_ray:
-        series = doa.snapshot_series(
-            mti,
-            track,
-            geo,
-            cal,
-            coherent_loops=1,
-            tx_order=tx_order,
-            tdm_sign=result.tdm_sign_used,
-            tdm_tau_s=tdm_tau_s,
-        )
         snaps = [(t, r, s) for t, r, s, _snr in series]
         # policy from PER-SHOT observables (see POLICY_* above)
         if near_mti_notch(track.speed_ms) or track.speed_ms >= FAST_BALL_MS:
