@@ -251,23 +251,27 @@ def angle_points(
     tdm_sign: int | None = None,
     tdm_tau_s: float = TDM_TAU_S,
     agreement_max_rad: float = np.radians(8.0),
+    series: list[tuple[float, float, np.ndarray, float]] | None = None,
 ) -> list[AnglePoint]:
     """Per-point elevation estimates along the fitted ball track.
 
     MUSIC (higher-peak rule) per snapshot, gated on SNR and MUSIC/Bartlett
-    agreement (a multipath-corruption tell).
+    agreement (a multipath-corruption tell). ``series`` is
+    ``snapshot_series`` for these same arguments when the caller already has
+    it; it is built here otherwise.
     """
-    series = snapshot_series(
-        mti,
-        track,
-        geo,
-        cal,
-        coherent_loops=coherent_loops,
-        snr_min=snr_min,
-        tx_order=tx_order,
-        tdm_sign=tdm_sign,
-        tdm_tau_s=tdm_tau_s,
-    )
+    if series is None:
+        series = snapshot_series(
+            mti,
+            track,
+            geo,
+            cal,
+            coherent_loops=coherent_loops,
+            snr_min=snr_min,
+            tx_order=tx_order,
+            tdm_sign=tdm_sign,
+            tdm_tau_s=tdm_tau_s,
+        )
     noise = float(np.median(np.abs(mti) ** 2))
     k = max(1, int(coherent_loops))
     points: list[AnglePoint] = []

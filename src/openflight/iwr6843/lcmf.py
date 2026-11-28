@@ -316,15 +316,25 @@ def _candidate_trajectory(
     )
 
 
-def _spatial_dictionary(
-    model: str,
-    launch_rad: float,
-    range_m: np.ndarray,
-    geometry: dict,
-    tdm_tau_s: float,
-) -> np.ndarray:
-    """Build the exact frozen DD/DG/GD/GG moving-ball dictionary."""
-    tx_order = doa.validate_tx_order(geometry["tx_order"])
+@dataclass(frozen=True)
+class _PathSignatures:
+    """One launch candidate's four path signatures before any model shapes them.
+
+    DD, DG, GD and GG across the 8-element array for each snapshot, plus the
+    direct and floor-image range rates. Every spatial model of one candidate
+    starts from these, so a grid search builds them once per angle.
+    """
+
+    dd: np.ndarray
+    dg: np.ndarray
+    gd: np.ndarray
+    gg: np.ndarray
+    direct_vr: np.ndarray
+    image_vr: np.ndarray
+
+
+def _path_signatures(launch_rad: float, range_m: np.ndarray, geometry: dict) -> _PathSignatures:
+    """Fly one launch candidate through the snapshots' ranges (see ``_PathSignatures``)."""
     x_m, height_m, direct_vr, image_vr = _candidate_trajectory(launch_rad, range_m, geometry)
     tilt_rad = geometry["tilt_rad"]
     radar_height_m = geometry["radar_height_m"]
@@ -335,15 +345,40 @@ def _spatial_dictionary(
     rx = np.tile(np.arange(4, dtype=float), 2)[None, :]
     sin_direct = np.sin(direct)[:, None]
     sin_image = np.sin(image)[:, None]
-    dd = np.exp(1j * np.pi * (tx * sin_direct + rx * sin_direct))
-    dg = np.exp(1j * np.pi * (tx * sin_direct + rx * sin_image))
-    gd = np.exp(1j * np.pi * (tx * sin_image + rx * sin_direct))
-    gg = np.exp(1j * np.pi * (tx * sin_image + rx * sin_image))
+    return _PathSignatures(
+        dd=np.exp(1j * np.pi * (tx * sin_direct + rx * sin_direct)),
+        dg=np.exp(1j * np.pi * (tx * sin_direct + rx * sin_image)),
+        gd=np.exp(1j * np.pi * (tx * sin_image + rx * sin_direct)),
+        gg=np.exp(1j * np.pi * (tx * sin_image + rx * sin_image)),
+        direct_vr=direct_vr,
+        image_vr=image_vr,
+    )
+
+
+def _spatial_dictionary(
+    model: str,
+    launch_rad: float,
+    range_m: np.ndarray,
+    geometry: dict,
+    tdm_tau_s: float,
+    *,
+    signatures: _PathSignatures | None = None,
+) -> np.ndarray:
+    """Build the exact frozen DD/DG/GD/GG moving-ball dictionary.
+
+    ``signatures`` is ``_path_signatures`` for this candidate when the caller
+    already has it (they are left untouched).
+    """
+    tx_order = doa.validate_tx_order(geometry["tx_order"])
+    if signatures is None:
+        signatures = _path_signatures(launch_rad, range_m, geometry)
+    dd, dg, gd, gg = signatures.dd, signatures.dg, signatures.gd, signatures.gg
 
     if model == "four4_path_tdm":
-        cross_phase = 2.0 * np.pi * (image_vr - direct_vr) * tdm_tau_s / LAM
+        cross_phase = 2.0 * np.pi * (signatures.image_vr - signatures.direct_vr) * tdm_tau_s / LAM
         later = doa.later_physical_tx_index(tx_order)
         block = slice(4 * later, 4 * (later + 1))
+        dg, gd, gg = dg.copy(), gd.copy(), gg.copy()
         dg[:, block] *= np.exp(1j * cross_phase)[:, None]
         gd[:, block] *= np.exp(1j * cross_phase)[:, None]
         gg[:, block] *= np.exp(2j * cross_phase)[:, None]
@@ -360,6 +395,21 @@ def _frame_objective(errors: np.ndarray, frames: np.ndarray, ceiling: float) -> 
         np.median(np.clip(errors[frames == frame], 1e-8, ceiling)) for frame in np.unique(frames)
     ]
     return float(np.mean(np.log(frame_errors)))
+
+
+def _frame_objectives(errors: np.ndarray, frames: np.ndarray, ceiling: float) -> np.ndarray:
+    """``_frame_objective`` for each row of ``errors`` (one row per grid angle).
+
+    The per-frame medians are taken for all the angles at once; each angle's
+    log-mean then runs on its own row, as ``_frame_objective`` runs it, so
+    the values match it bit for bit. One at a time this was two thousand
+    medians per swing, a third of the channel search.
+    """
+    clipped = np.clip(errors, 1e-8, ceiling)
+    frame_errors = np.stack(
+        [np.median(clipped[:, frames == frame], axis=1) for frame in np.unique(frames)], axis=1
+    )
+    return np.asarray([float(np.mean(np.log(row))) for row in frame_errors])
 
 
 def _refine_grid(grid_deg: np.ndarray, objective: np.ndarray) -> float:
@@ -462,17 +512,20 @@ def _channel_estimates(
         raise ValueError("insufficient channel snapshots")
     vectors = cache["vec"][indices]
     range_m = cache["r"][indices]
+    # Each angle's candidate flight is flown once and shared by the models.
+    errors = {model: np.empty((len(grid_deg), len(indices))) for model in CHANNEL_MODELS}
+    for row, angle_deg in enumerate(grid_deg):
+        launch_rad = np.radians(angle_deg)
+        signatures = _path_signatures(launch_rad, range_m, geometry)
+        for model in CHANNEL_MODELS:
+            dictionary = _spatial_dictionary(
+                model, launch_rad, range_m, geometry, geometry["tdm_tau_s"], signatures=signatures
+            )
+            errors[model][row] = leave_one_channel_out_error(vectors, dictionary)
     estimates: dict[str, float] = {}
     evidence: dict[str, float | None] = {}
     for model in CHANNEL_MODELS:
-        objective = []
-        for angle_deg in grid_deg:
-            dictionary = _spatial_dictionary(
-                model, np.radians(angle_deg), range_m, geometry, geometry["tdm_tau_s"]
-            )
-            errors = leave_one_channel_out_error(vectors, dictionary)
-            objective.append(_frame_objective(errors, frames, 1e3))
-        objective = np.asarray(objective)
+        objective = _frame_objectives(errors[model], frames, 1e3)
         estimates[f"channel_{model}_deg"] = _refine_grid(grid_deg, objective)
         evidence[f"channel_{model}_deg"] = grid_curvature(objective)
     return estimates, evidence
@@ -964,6 +1017,9 @@ def estimate_lcmf_v1(
             loop_period_s=loop_period_s,
             tdm_tau_s=tdm_tau_s,
             prepared=vertical,
+            # LCMF-v1 reads the track, its quality and the TDM sign; the line
+            # and two-ray fits were computed here on every shot and unused.
+            angle_fits=False,
         )
     if shot.track is None:
         return _result_from_track(
