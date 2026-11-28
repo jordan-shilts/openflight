@@ -660,3 +660,35 @@ def test_a_connected_sims_own_place_wins_over_the_label():
 
     named = next(e for e in seen if e.peer == "Open-Birdie")
     assert named.place == "Pi" and named.state == ConnectionState.CONNECTED and not named.away
+
+
+def test_a_screen_that_opens_later_is_told_the_same_names(kiosk):
+    srv, _, _, emitted = kiosk
+    cfgs = [
+        ConnectorConfig(
+            type="gspro", enabled=True, host="127.0.0.1", port=free_port(), label="Mac"
+        ),
+        ConnectorConfig(
+            type="gspro",
+            enabled=True,
+            host="127.0.0.1",
+            port=free_port(),
+            label="Pi",
+            fallback=True,
+        ),
+    ]
+    connectors = build_connectors(cfgs, backoff_seconds=(0.01,))
+    srv.sim_connectors[:] = connectors
+    connectors[0].start()
+    try:
+        assert wait_for(lambda: connectors[0].away, timeout=5.0)
+        emitted.clear()
+        srv._emit_sim_snapshot()
+    finally:
+        connectors[0].stop()
+
+    snapshot = {event[1]["target"]: event[1] for event in emitted if event[0] == "sim_status"}
+    assert snapshot["gspro"]["place"] == "Mac" and snapshot["gspro"]["away"] is True
+    assert snapshot["gspro"]["fallback"] is False
+    assert snapshot["gspro-2"]["place"] == "Pi" and snapshot["gspro-2"]["fallback"] is True
+    assert snapshot["gspro-2"]["away"] is False  # never started: not judged

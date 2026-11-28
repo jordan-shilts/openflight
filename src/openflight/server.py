@@ -2634,6 +2634,10 @@ def _emit_sim_snapshot() -> None:
                 "host": connector.host,
                 "port": connector.port,
                 "peer": getattr(connector, "peer", ""),
+                # the same naming as a live status change (_sim_on_status)
+                "place": getattr(connector, "place", ""),
+                "away": bool(getattr(connector, "away", False)),
+                "fallback": bool(getattr(connector, "fallback", False)),
             },
         )
 
@@ -3146,7 +3150,7 @@ def _forward_shot_to_simulators(shot: Shot) -> None:
     # A shot plays in one place: a stand-in sim (config/sim.json "fallback", the
     # launch monitor's own copy of the game) is fed only while no other is connected.
     main_sim_up = any(
-        connector.is_connected()
+        getattr(connector, "is_connected", lambda: True)()
         for connector in sim_connectors
         if not getattr(connector, "fallback", False)
     )

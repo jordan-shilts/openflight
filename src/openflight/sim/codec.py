@@ -98,6 +98,16 @@ class SimConnector:
         """The simulator's own name if it reported one (e.g. "Open-Birdie"), else ""."""
         return self._client.peer
 
+    @property
+    def place(self) -> str:
+        """Where this sim runs: what it reported, else the label from config/sim.json."""
+        return self._client.place or self.label
+
+    @property
+    def away(self) -> bool:
+        """True while the sim has refused long enough to count as not running."""
+        return self._client.away
+
     def send_shot(self, resolved: ResolvedShot) -> None:
         """Serialize and send a resolved shot. Raises OSError if the socket fails."""
         self._client.send_raw(self.codec.build_shot(resolved))

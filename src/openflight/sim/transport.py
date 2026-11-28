@@ -193,6 +193,7 @@ class TcpSimClient:
         self._state_lock = threading.Lock()
         self._peer = ""  # the sim's own name, once it has said (PeerInfo)
         self._place = ""  # where it runs, when it says
+        self._away = False  # refused long enough to count as not running
         self._sock: Optional[socket.socket] = None
         self._sock_lock = threading.Lock()
         self._stop_event = threading.Event()
@@ -218,6 +219,16 @@ class TcpSimClient:
     def peer(self) -> str:
         """The simulator's own name if it reported one (e.g. "Open-Birdie"), else ""."""
         return self._peer
+
+    @property
+    def place(self) -> str:
+        """Where the simulator says it runs ("Mac", "Pi"), else ""."""
+        return self._place
+
+    @property
+    def away(self) -> bool:
+        """True while the sim has refused long enough to count as not running."""
+        return self._away and not self.is_connected()
 
     def is_connected(self) -> bool:
         return self.state == ConnectionState.CONNECTED
@@ -511,6 +522,7 @@ class TcpSimClient:
             if self._try_connect():
                 attempt = 0
                 last_report = None
+                self._away = False
                 ever_connected = True
                 self._peer = ""  # whoever answers this connection names itself afresh
                 self._place = ""
@@ -532,6 +544,7 @@ class TcpSimClient:
             )
             # Tell the screen and the log when something changed, not every try.
             away = attempt >= AWAY_AFTER_ATTEMPTS
+            self._away = away
             report = (backoff_state, wait, reconnect_reason, away)
             if report != last_report:
                 last_report = report
