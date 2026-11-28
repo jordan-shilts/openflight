@@ -695,6 +695,52 @@ def test_an_implausible_dump_time_does_not_move_the_countdown(dump_s):
     assert reporter.expected_s == pytest.approx(recorder.KioskStatus.DEFAULT_EXPECTED_S)
 
 
+def test_the_countdown_adds_what_recent_shots_took_after_the_readout():
+    """The countdown ended 1.3 s early on 2026-11-19: it allowed 0.5 s for an
+    analysis that took 1.8 s. It now allows what the last shots really took."""
+    reporter, sent = status_reporter()
+    reporter.learn_wait(2.41, 0.84)
+    reporter.measuring()
+
+    run_until(reporter, sent, 1)
+
+    assert sent[0]["body"] == {"state": "measuring", "expected_s": 3.2}
+
+
+def test_an_implausible_dump_time_keeps_the_countdown_whatever_the_analysis_took():
+    reporter, _sent = status_reporter()
+
+    reporter.learn_wait(45.0, 0.84)
+
+    assert reporter.expected_s == pytest.approx(recorder.KioskStatus.DEFAULT_EXPECTED_S)
+
+
+def test_before_the_first_shot_the_countdown_allows_the_default_analysis():
+    worker = radar_worker(1.4)
+
+    assert worker.expected_analysis_s() == pytest.approx(recorder.ANALYSIS_S)
+
+
+def test_the_countdown_allows_the_median_of_the_last_five_shots():
+    worker = radar_worker(1.4)
+
+    for seconds in (0.9, 0.5, 0.52, 0.48, 3.0, 0.5, 0.54):
+        worker.learn_analysis(seconds)
+
+    # The last five: 0.52, 0.48, 3.0 (a late clip), 0.5, 0.54.
+    assert worker.expected_analysis_s() == pytest.approx(0.52)
+
+
+@pytest.mark.parametrize("seconds", [0.0, -0.4, 10.5, 3600.0])
+def test_an_implausible_analysis_time_is_not_learned(seconds):
+    worker = radar_worker(1.4)
+    worker.learn_analysis(0.6)
+
+    worker.learn_analysis(seconds)
+
+    assert worker.expected_analysis_s() == pytest.approx(0.6)
+
+
 def test_the_current_state_is_repeated_as_a_heartbeat_without_the_result():
     reporter, sent = status_reporter(heartbeat_s=0.02)
     reporter.ready("shot")
@@ -747,8 +793,9 @@ class FakeStatus:
     def ready(self, result=None):
         self.calls.append(("ready", result))
 
-    def learn_wait(self, dump_s):
+    def learn_wait(self, dump_s, analysis_s=None):
         self.calls.append(("learn", dump_s))
+        self.analysis_s = analysis_s
 
 
 def test_a_swing_the_radar_takes_starts_the_wait_on_screen():
@@ -784,6 +831,39 @@ def test_a_measured_swing_ends_the_wait_with_a_shot(tmp_path, monkeypatch):
     worker.handle(capture_for_handle())
 
     assert worker.kiosk_status.calls == [("learn", 7.1), ("ready", "shot")]
+
+
+def test_a_shot_sets_the_next_countdown_from_its_own_wait(tmp_path, monkeypatch):
+    worker, _used = worker_for_handle(tmp_path, None, monkeypatch)
+    worker.kiosk_status = FakeStatus()
+    capture = capture_for_handle()
+    capture.completed_timestamp = recorder.time.time() - 0.75  # queued behind another swing
+
+    worker.handle(capture)
+
+    logged = json.loads((tmp_path / "radar.jsonl").read_text())
+    assert worker.kiosk_status.analysis_s == pytest.approx(logged["analysis_s"], abs=0.002)
+    assert 0.75 <= worker.kiosk_status.analysis_s < 1.5
+
+
+def test_a_swing_with_no_ball_leaves_the_countdown_as_it_was(tmp_path, monkeypatch):
+    import openflight.iwr6843.shot as shot_module
+
+    worker, _used = worker_for_handle(tmp_path, None, monkeypatch)
+    worker.kiosk_status = FakeStatus()
+    worker.learn_analysis(0.61)
+
+    def no_ball(raw, calibration, **kwargs):
+        shot = measurement(found=False)
+        shot.to_dict = lambda: {"ball_found": False}
+        return shot
+
+    monkeypatch.setattr(shot_module, "process_dump", no_ball)
+
+    worker.handle(capture_for_handle())
+
+    assert worker.kiosk_status.calls[0] == ("learn", 7.1)
+    assert worker.kiosk_status.analysis_s == pytest.approx(0.61)
 
 
 def test_a_swing_with_no_ball_ends_the_wait_saying_so(tmp_path, monkeypatch):
@@ -1059,3 +1139,198 @@ def test_the_camera_verdict_is_waited_for_briefly():
 
     assert held is True
     assert naps == [0.05]
+
+
+# -- how long the analysis took, and decoding the dump once -----------------
+
+
+STAGES = {"queued", "setup", "ball", "launch", "camera", "club_speed"}
+
+
+def fake_clock(monkeypatch, start: float) -> dict:
+    """Put the recorder on a clock that only moves when a test moves it."""
+    import time as real_time
+
+    clock = {"now": start}
+    monkeypatch.setattr(
+        recorder,
+        "time",
+        SimpleNamespace(monotonic=lambda: clock["now"], time=real_time.time, sleep=real_time.sleep),
+    )
+    return clock
+
+
+def test_a_swing_logs_its_analysis_time_and_where_it_went(tmp_path, monkeypatch):
+    worker, _used = worker_for_handle(tmp_path, None, monkeypatch)
+    capture = capture_for_handle()
+    capture.completed_timestamp = recorder.time.time() - 0.3
+
+    worker.handle(capture)
+
+    logged = json.loads((tmp_path / "radar.jsonl").read_text())
+    stages = logged["analysis_stages_s"]
+    assert set(stages) == STAGES
+    assert stages["queued"] == pytest.approx(0.3, abs=0.05)
+    assert all(seconds >= 0.0 for seconds in stages.values())
+    assert logged["analysis_s"] == pytest.approx(sum(stages.values()), abs=0.004)
+    assert "post_s" not in logged  # nothing was posted
+
+
+def test_a_replayed_swing_has_no_queue_time(tmp_path, monkeypatch):
+    """The replay tool's captures carry no completion time."""
+    worker, _used = worker_for_handle(tmp_path, None, monkeypatch)
+
+    worker.handle(capture_for_handle())
+
+    logged = json.loads((tmp_path / "radar.jsonl").read_text())
+    assert logged["analysis_stages_s"]["queued"] == 0.0
+
+
+def test_posting_the_shot_is_timed_apart_from_the_analysis(tmp_path, monkeypatch):
+    worker, _used = worker_for_handle(tmp_path, None, monkeypatch)
+    worker.args.post_to = "http://127.0.0.1:8080/api/shots/measured"
+    clock = fake_clock(monkeypatch, 100.0)
+
+    def slow_post(url, payload):
+        clock["now"] += 0.25
+        return "on screen as shot 4"
+
+    monkeypatch.setattr(recorder, "post_shot", slow_post)
+
+    worker.handle(capture_for_handle())
+
+    logged = json.loads((tmp_path / "radar.jsonl").read_text())
+    assert logged["post_s"] == pytest.approx(0.25)
+    assert logged["analysis_s"] == pytest.approx(0.0)
+    # The countdown runs until the shot is on the screen: analysis plus the post.
+    assert worker.expected_analysis_s() == pytest.approx(0.25)
+
+
+def test_each_stage_is_charged_its_own_time(tmp_path, monkeypatch):
+    import openflight.iwr6843.shot as shot_module
+
+    worker, _used = worker_for_handle(tmp_path, None, monkeypatch)
+    clock = fake_clock(monkeypatch, 50.0)
+
+    def spend(seconds, result):
+        def spent(*_args, **_kwargs):
+            clock["now"] += seconds
+            return result() if callable(result) else result
+
+        return spent
+
+    def shot():
+        found = measurement()
+        found.to_dict = lambda: {"ball_found": True}
+        return found
+
+    monkeypatch.setattr(worker, "current_club", spend(0.02, "7-iron"))
+    monkeypatch.setattr(shot_module, "process_dump", spend(0.09, shot))
+    monkeypatch.setattr(worker, "measure_launch", spend(0.11, None))
+    monkeypatch.setattr(worker, "camera_saw_no_ball", spend(0.2, False))
+    monkeypatch.setattr(worker, "add_club_speed", spend(0.4, {"ball_speed_mph": 101.4}))
+
+    worker.handle(capture_for_handle())
+
+    logged = json.loads((tmp_path / "radar.jsonl").read_text())
+    assert logged["analysis_stages_s"] == {
+        "queued": 0.0,
+        "setup": pytest.approx(0.02),
+        "ball": pytest.approx(0.09),
+        "launch": pytest.approx(0.11),
+        "camera": pytest.approx(0.2),
+        "club_speed": pytest.approx(0.4),
+    }
+    assert logged["analysis_s"] == pytest.approx(0.82)
+
+
+def test_an_analysis_that_fails_still_logs_its_time(tmp_path, monkeypatch):
+    import openflight.iwr6843.shot as shot_module
+
+    worker, _used = worker_for_handle(tmp_path, None, monkeypatch)
+
+    def boom(raw, calibration, **kwargs):
+        raise ValueError("bad dump")
+
+    monkeypatch.setattr(shot_module, "process_dump", boom)
+
+    worker.handle(capture_for_handle())
+
+    logged = json.loads((tmp_path / "radar.jsonl").read_text())
+    assert logged["error"] == "analysis: bad dump"
+    assert set(logged["analysis_stages_s"]) == {"queued", "setup", "ball"}
+    assert logged["analysis_s"] >= 0.0
+
+
+def test_a_failed_capture_logs_no_analysis_time(tmp_path, monkeypatch):
+    worker, _used = worker_for_handle(tmp_path, None, monkeypatch)
+    capture = capture_for_handle()
+    capture.valid = False
+    capture.error = "short IWR6843 dump: 190106 bytes, expected 244364"
+
+    worker.handle(capture)
+
+    logged = json.loads((tmp_path / "radar.jsonl").read_text())
+    assert logged["error"].startswith("short IWR6843 dump")
+    assert "analysis_s" not in logged and "analysis_stages_s" not in logged
+
+
+def decodable_dump() -> bytes:
+    from openflight.iwr6843.dump import pack_dump
+
+    return pack_dump(np.ones((4, 9, 4, 16), dtype=complex), n_tx=3, version=3)
+
+
+def test_the_dump_is_decoded_once_for_the_speed_and_the_launch(tmp_path, monkeypatch):
+    """Both analyses decoded the dump and searched it for the ball: half of
+    each swing's 1.8 s wait on 2026-11-19 was the second search."""
+    import openflight.iwr6843.lcmf as lcmf_module
+    import openflight.iwr6843.shot as shot_module
+    from openflight.iwr6843.shot import TX2_LOOP_PERIOD_S, TX2_VERTICAL_TDM_TAU_S
+
+    worker, _used = worker_for_handle(tmp_path, None, monkeypatch)
+    worker.calibration.tee_range_m = 1.5
+    seen = {}
+
+    def fake_dump(raw, calibration, **kwargs):
+        seen["speed"] = kwargs
+        shot = measurement()
+        shot.to_dict = lambda: {"ball_found": True}
+        return shot
+
+    def fake_launch(raw, calibration, **kwargs):
+        seen["launch"] = kwargs
+        return None
+
+    monkeypatch.setattr(shot_module, "process_dump", fake_dump)
+    monkeypatch.setattr(lcmf_module, "estimate_lcmf_v1", fake_launch)
+    capture = capture_for_handle()
+    capture.raw = decodable_dump()
+
+    worker.handle(capture)
+
+    prepared = seen["launch"]["prepared"]
+    assert seen["speed"]["prepared"] is prepared.vertical
+    assert seen["speed"]["loop_period_s"] == TX2_LOOP_PERIOD_S == prepared.loop_period_s
+    assert seen["speed"]["tdm_tau_s"] == TX2_VERTICAL_TDM_TAU_S == prepared.tdm_tau_s
+    assert prepared.full_metadata["n_tx"] == 3 and prepared.vertical.metadata["n_tx"] == 2
+
+
+def test_a_dump_that_does_not_decode_is_left_to_the_analysis_to_report(tmp_path, monkeypatch):
+    import openflight.iwr6843.shot as shot_module
+
+    worker, _used = worker_for_handle(tmp_path, None, monkeypatch)
+    seen = {}
+
+    def fake_dump(raw, calibration, **kwargs):
+        seen.update(kwargs)
+        raise ValueError("bad magic b'dump' (expected b'ILD1')")
+
+    monkeypatch.setattr(shot_module, "process_dump", fake_dump)
+
+    worker.handle(capture_for_handle())
+
+    assert worker.decode(b"dump") is None
+    assert set(seen) == {"club", "net_range_m", "tx_order"}
+    logged = json.loads((tmp_path / "radar.jsonl").read_text())
+    assert logged["error"] == "analysis: bad magic b'dump' (expected b'ILD1')"

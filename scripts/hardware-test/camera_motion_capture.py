@@ -1028,7 +1028,11 @@ UART_BAUD = 1_041_667
 UART_BITS_PER_BYTE = 10  # start + 8 data + stop
 RADAR_RX_CHANNELS = 4
 RADAR_RESET_HINT = "press RESET on the red radar board (keep the case still)"
-ANALYSIS_S = 0.5  # ball speed plus launch angles on the Pi 5
+# From the end of the readout to the shot on the screen, before any shot has
+# been timed (RadarWorker then teaches the countdown its real analysis time).
+# Pi 5, replay of the 82 camera-read shots of 2026-11-19: 0.32 s median, 0.38 s
+# worst, before the kiosk calls and the live camera loop's share of the CPU.
+ANALYSIS_S = 0.5
 
 
 def dump_seconds_from_config(path: Path) -> float | None:
@@ -1110,10 +1114,12 @@ class KioskStatus(threading.Thread):
         """The recorder runs but the TI radar does not answer: it needs its RESET."""
         self._reports.put({"state": "no_radar"})
 
-    def learn_wait(self, dump_s: float) -> None:
-        """Use the last dump's real duration for the next countdown."""
+    def learn_wait(self, dump_s: float, analysis_s: float = ANALYSIS_S) -> None:
+        """Set the next countdown from the last dump's real duration plus the
+        time recent shots took from the end of the readout to the screen
+        (``RadarWorker.expected_analysis_s``; ANALYSIS_S until one is measured)."""
         if 0.5 <= dump_s <= 30.0:
-            self.expected_s = dump_s + ANALYSIS_S
+            self.expected_s = dump_s + analysis_s
 
     def post(self, report: dict) -> bool:
         """Send one report; False when the kiosk did not take it."""
@@ -1158,6 +1164,41 @@ class KioskStatus(threading.Thread):
 class RadarWorker(threading.Thread):
     """Analyze each TI dump with the radar-only pipeline as it arrives."""
 
+    # The kiosk's countdown allows for the analysis what the last few shots
+    # took (their median, so one late clip or slow post does not move it).
+    ANALYSIS_KEEP = 5
+    ANALYSIS_MAX_S = 10.0
+
+    class Stages:
+        """Where one swing's time went, from the end of its readout on.
+
+        Laps are back to back, so the stages add up to the whole wait.
+        """
+
+        def __init__(self, capture):
+            self._mark = time.monotonic()
+            # The readout ended when the capture completed; the time it then
+            # sat queued (a previous swing still being logged) is waited too.
+            completed = getattr(capture, "completed_timestamp", None)
+            queued_s = 0.0 if completed is None else max(0.0, time.time() - completed)
+            self.seconds: dict[str, float] = {"queued": queued_s}
+
+        def lap(self, name: str) -> float:
+            """Charge the time since the last lap to ``name``; returns that time."""
+            now = time.monotonic()
+            spent = now - self._mark
+            self._mark = now
+            self.seconds[name] = self.seconds.get(name, 0.0) + spent
+            return spent
+
+        def total(self) -> float:
+            """Seconds from the end of the readout to the last lap."""
+            return sum(self.seconds.values())
+
+        def rounded(self) -> dict[str, float]:
+            """The stages for the swing's record."""
+            return {name: round(seconds, 3) for name, seconds in self.seconds.items()}
+
     def __init__(
         self,
         monitor,
@@ -1187,12 +1228,44 @@ class RadarWorker(threading.Thread):
         self.tx_order = tx_order_from_config(args.iwr6843_config)
         self.results_path = outdir / "radar.jsonl"
         self.stop_event = threading.Event()
+        self.recent_analysis_s: deque[float] = deque(maxlen=self.ANALYSIS_KEEP)
 
     def run(self) -> None:
         while not self.stop_event.is_set():
             capture = self.monitor.capture_for_shot(None, timeout_s=0.5)
             if capture is not None:
                 self.handle(capture)
+
+    def learn_analysis(self, seconds: float) -> None:
+        """Remember how long a shot took from the end of its readout to the screen."""
+        if not 0.0 < seconds <= self.ANALYSIS_MAX_S:
+            return
+        if getattr(self, "recent_analysis_s", None) is None:
+            self.recent_analysis_s = deque(maxlen=self.ANALYSIS_KEEP)
+        self.recent_analysis_s.append(seconds)
+
+    def expected_analysis_s(self) -> float:
+        """What the next countdown should allow after the readout: the median
+        of the last few shots, or ANALYSIS_S before the first one."""
+        recent = getattr(self, "recent_analysis_s", None)
+        return statistics.median(recent) if recent else ANALYSIS_S
+
+    def decode(self, raw: bytes):
+        """The capture decoded once, shared by the ball track and the launch analysis.
+
+        Both used to decode it, filter it and search it for the ball on their
+        own: the same answer twice, and the larger half of each swing's wait.
+        None when it does not decode; the analysis then runs unshared and
+        reports the problem itself.
+        """
+        from openflight.iwr6843.lcmf import (  # pylint: disable=import-outside-toplevel
+            prepare_lcmf_capture,
+        )
+
+        try:
+            return prepare_lcmf_capture(raw)
+        except Exception:  # pylint: disable=broad-exception-caught
+            return None
 
     def camera_saw_no_ball(self, capture, *, sleep=time.sleep, clock=time.monotonic) -> bool:
         """True when this swing's clip shows the resting ball never left.
@@ -1280,14 +1353,23 @@ class RadarWorker(threading.Thread):
         )
 
     def measure_launch(
-        self, capture, measurement, *, club, calibration, net_m, horizontal_zero_rad=None
+        self,
+        capture,
+        measurement,
+        *,
+        club,
+        calibration,
+        net_m,
+        horizontal_zero_rad=None,
+        prepared=None,
     ):
         """LCMF-v1, the live kiosk's launch method, fed the radar's own ball speed.
 
         The live path feeds it the OPS243's radial speed; the range walk's
         radial speed stands in. None without a tee range or a credible ball.
         ``horizontal_zero_rad`` is the rig's straight line for the configured
-        horizontal method.
+        horizontal method. ``prepared`` is the capture as ``decode`` gave it,
+        so the ball track found for the speed is not searched for again.
         """
         if calibration.tee_range_m is None or not credible_ball(measurement):
             return None
@@ -1306,6 +1388,7 @@ class RadarWorker(threading.Thread):
                 horizontal_method=self.args.horizontal_method,
                 horizontal_phase_reference_rad=horizontal_zero_rad,
                 horizontal_coherence_min=getattr(self.args, "horizontal_coherence_min", 0.90),
+                **({} if prepared is None else {"prepared": prepared}),
             )
         except Exception as error:  # pylint: disable=broad-exception-caught
             print(f"RADAR #{capture.sequence}: launch analysis failed: {error}")
@@ -1345,7 +1428,9 @@ class RadarWorker(threading.Thread):
         finally:
             if self.kiosk_status is not None:
                 if capture.valid:
-                    self.kiosk_status.learn_wait(capture.dump_duration_s)
+                    self.kiosk_status.learn_wait(
+                        capture.dump_duration_s, self.expected_analysis_s()
+                    )
                 self.kiosk_status.ready(result)
 
     def measure(self, capture) -> str:
@@ -1353,6 +1438,7 @@ class RadarWorker(threading.Thread):
         from openflight.iwr6843.shot import process_dump  # pylint: disable=import-outside-toplevel
 
         result = "failed"
+        stages = self.Stages(capture)
         club = self.current_club()
         record = {
             "sequence": capture.sequence,
@@ -1370,6 +1456,17 @@ class RadarWorker(threading.Thread):
             calibration = self.calibration_for(geometry)
             net_m = self.args.net_m if geometry is None else geometry.get("net_range_m")
             record["rig"] = geometry
+            stages.lap("setup")
+            prepared = self.decode(capture.raw)
+            shared = (
+                {}
+                if prepared is None
+                else {
+                    "prepared": prepared.vertical,
+                    "loop_period_s": prepared.loop_period_s,
+                    "tdm_tau_s": prepared.tdm_tau_s,
+                }
+            )
             try:
                 measurement = process_dump(
                     capture.raw,
@@ -1377,16 +1474,19 @@ class RadarWorker(threading.Thread):
                     club=club,
                     net_range_m=net_m,
                     tx_order=self.tx_order,
+                    **shared,
                 )
             except Exception as error:  # pylint: disable=broad-exception-caught
                 print(f"RADAR #{capture.sequence}: analysis failed: {error}")
                 record["error"] = f"analysis: {error}"
+                stages.lap("ball")
             else:
                 if self.keep_short_track(capture, measurement):
                     print(
                         f"RADAR #{capture.sequence}: short track kept, the camera saw the ball leave"
                     )
                     record["camera"] = "short track kept"
+                stages.lap("ball")
                 horizontal_zero = (
                     None if geometry is None else geometry.get("horizontal_phase_reference_rad")
                 )
@@ -1397,6 +1497,7 @@ class RadarWorker(threading.Thread):
                     calibration=calibration,
                     net_m=net_m,
                     horizontal_zero_rad=horizontal_zero,
+                    prepared=prepared,
                 )
                 tee_known = calibration.tee_range_m is not None
                 # The colocated method reads about 15 degrees off until it is zeroed.
@@ -1409,6 +1510,7 @@ class RadarWorker(threading.Thread):
                 if launch is not None:
                     record["lcmf"] = launch.to_dict()
                 payload = shot_payload(measurement, launch=launch, horizontal_zeroed=zeroed)
+                stages.lap("launch")
                 if payload is not None and self.camera_saw_no_ball(capture):
                     print(f"RADAR #{capture.sequence}: held back, the camera saw no ball leave")
                     record["camera"] = "no ball left"
@@ -1418,14 +1520,27 @@ class RadarWorker(threading.Thread):
                     payload = camera_launch.apply(
                         capture, measurement, launch, payload, geometry, record
                     )
+                stages.lap("camera")
                 payload = self.add_club_speed(capture, measurement, payload, club, record)
+                stages.lap("club_speed")
                 result = "no_ball" if payload is None else "shot"
+                shown_s = stages.total()
                 if self.args.post_to and payload is not None:
+                    posting = time.monotonic()
                     status = post_shot(self.args.post_to, payload)
+                    post_s = time.monotonic() - posting
                     print(f"RADAR #{capture.sequence}: {status}")
                     record["kiosk"] = status
+                    record["post_s"] = round(post_s, 3)
+                    shown_s += post_s
+                if payload is not None:
+                    self.learn_analysis(shown_s)
                 if camera_launch is not None:
                     camera_launch.log_club(capture, record)
+            # From the end of the readout to the measured result, and where it
+            # went. Posting it to the kiosk (post_s) and the club log come after.
+            record["analysis_s"] = round(stages.total(), 3)
+            record["analysis_stages_s"] = stages.rounded()
         with self.results_path.open("a", encoding="utf-8") as handle:
             handle.write(json.dumps(record, default=str) + "\n")
         return result
