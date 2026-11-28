@@ -425,12 +425,10 @@ def main():
         print("game state player:", game_state().get("player"))
         tail = (root / "game.log").read_text().splitlines()[-25:]
         print("--- game log tail\n" + "\n".join(tail))
-        ktail = [
-            l
-            for l in (root / "kiosk.log").read_text().splitlines()
-            if "[sim]" in l or "player" in l.lower()
+        ktail = [line for line in (root / "kiosk.log").read_text().splitlines()
+            if "[sim]" in line or "player" in line.lower()
         ][-25:]
-        print("--- kiosk sim lines\n" + "\n".join(l[-200:] for l in ktail))
+        print("--- kiosk sim lines\n" + "\n".join(line[-200:] for line in ktail))
     finally:
         for proc in procs:
             try:
