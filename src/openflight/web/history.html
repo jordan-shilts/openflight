@@ -1,0 +1,1283 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<!-- standalone-preamble-end: embed.py drops this line and everything above it for the artifact build -->
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="claude:viewport-fit-sides" content="cover">
+<title>OpenFlight Shot History</title>
+<style>
+/* Layout: one ruled column (max 1080px) on a single paper plane; a sticky filter band scopes
+   everything under it; no cards. Colour is reserved for clubs (the eight chart slots plus a
+   marker shape per club family); the interface itself is ink on paper. System fonts only, so
+   the page needs no network when the launch monitor serves it on its own hotspot. */
+:root {
+  color-scheme: light;
+  --bg: #f8f9f6;      /* paper: page and chart surface */
+  --band: #eef0eb;    /* tinted rows, pills, pressed controls */
+  --ink: #141815;
+  --ink-2: #4a514b;
+  --muted: #656d66;
+  --line: #dfe3dc;    /* hairlines and gridlines */
+  --axis: #bcc3b9;    /* baselines and control borders */
+  --focus: #2a78d6;
+  --ok: #0ca30c;
+  --alert: #d03b3b;
+  /* categorical slots, fixed order, validated on --bg in both themes */
+  --s1: #2a78d6; --s2: #eb6834; --s3: #1baf7a; --s4: #eda100;
+  --s5: #e87ba4; --s6: #008300; --s7: #6250d6; --s8: #e34948;
+  --s0: #8a918a;      /* a club with no name */
+  --font: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
+    --bg: #131614; --band: #1c201d; --ink: #edf0ea; --ink-2: #bfc6be; --muted: #8e968e;
+    --line: #2a2f2b; --axis: #3d443e; --focus: #3987e5; --ok: #0ca30c; --alert: #e66767;
+    --s1: #3987e5; --s2: #d95926; --s3: #199e70; --s4: #c98500;
+    --s5: #d55181; --s6: #0ca30c; --s7: #9085e9; --s8: #e66767; --s0: #7b837c;
+  }
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #131614; --band: #1c201d; --ink: #edf0ea; --ink-2: #bfc6be; --muted: #8e968e;
+  --line: #2a2f2b; --axis: #3d443e; --focus: #3987e5; --ok: #0ca30c; --alert: #e66767;
+  --s1: #3987e5; --s2: #d95926; --s3: #199e70; --s4: #c98500;
+  --s5: #d55181; --s6: #0ca30c; --s7: #9085e9; --s8: #e66767; --s0: #7b837c;
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+:root {
+  padding-top: env(safe-area-inset-top, 0px);
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+  -webkit-text-size-adjust: 100%; text-size-adjust: 100%;
+}
+body { margin: 0; background: var(--bg); color: var(--ink); font: 15px/1.45 var(--font); }
+body::before {
+  content: ""; position: fixed; inset: 0 0 auto; height: env(safe-area-inset-top, 0px);
+  z-index: 10; background: var(--bg);
+}
+[hidden] { display: none !important; }
+h1, h2, h3, p, dl, dd, figure { margin: 0; }
+button, select { font: inherit; color: inherit; }
+table { font: inherit; color: inherit; border-collapse: collapse; }
+:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.wrap {
+  max-width: 1080px; margin-left: auto; margin-right: auto;
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+}
+
+/* header and status */
+.head .wrap { padding-top: 18px; padding-bottom: 10px; }
+.head-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 40px; }
+h1 { font-size: 21px; font-weight: 650; letter-spacing: -0.01em; text-wrap: balance; }
+.status { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; margin-top: 2px; font-size: 13px; color: var(--ink-2); }
+.pill { padding: 2px 8px; border-radius: 999px; background: var(--band); font-size: 11.5px; font-weight: 600; white-space: nowrap; }
+.pill.live::before { content: ""; display: inline-block; width: 6px; height: 6px; margin-right: 5px; border-radius: 50%; background: var(--ok); vertical-align: 1px; }
+.pill.bad { box-shadow: inset 0 0 0 1px var(--alert); }
+.pill.bad::before { content: "!"; margin-right: 4px; font-weight: 700; color: var(--alert); }
+.btn { min-height: 40px; padding: 0 14px; border: 1px solid var(--axis); border-radius: 8px; background: var(--bg); font-size: 14px; font-weight: 550; cursor: pointer; }
+.btn:hover { background: var(--band); }
+.btn:disabled { opacity: .55; cursor: default; }
+
+/* filters: one row above everything they scope */
+.filters { position: sticky; top: env(safe-area-inset-top, 0px); z-index: 5; background: var(--bg); border-bottom: 1px solid var(--line); }
+.filter-row { display: grid; grid-template-columns: minmax(0, 1.05fr) minmax(0, .95fr) minmax(0, 1.3fr); gap: 4px 8px; padding-top: 8px; padding-bottom: 4px; }
+.misreads { grid-column: 1 / -1; display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 34px; }
+.check { display: inline-flex; align-items: center; gap: 8px; min-height: 34px; font-size: 14px; cursor: pointer; }
+.check input { flex: none; width: 18px; height: 18px; margin: 0; accent-color: var(--ink); cursor: pointer; }
+.count { font-size: 13px; color: var(--muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.sel { position: relative; display: block; min-width: 0; }
+.sel select {
+  width: 100%; height: 40px; padding: 0 20px 0 9px; border: 1px solid var(--axis); border-radius: 8px;
+  background: var(--bg); -webkit-appearance: none; appearance: none; font-size: 16px; text-overflow: ellipsis; cursor: pointer;
+}
+.sel::after {
+  content: ""; position: absolute; right: 9px; top: 15px; width: 6px; height: 6px; pointer-events: none;
+  border: solid var(--muted); border-width: 0 1.5px 1.5px 0; transform: rotate(45deg);
+}
+
+/* headline numbers */
+.facts { display: flex; flex-wrap: wrap; gap: 10px 30px; padding-top: 18px; }
+.fact { display: flex; flex-direction: column-reverse; }
+.fact dd { font-size: 26px; font-weight: 650; line-height: 1.15; letter-spacing: -0.015em; }
+.fact dt { font-size: 12.5px; color: var(--muted); }
+.players { display: flex; flex-wrap: wrap; gap: 4px 18px; margin-top: 10px; font-size: 14px; color: var(--ink-2); }
+.players b { margin-left: 5px; color: var(--ink); font-weight: 650; font-variant-numeric: tabular-nums; }
+
+/* sections */
+.sec { padding-top: 28px; }
+.sec-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; }
+h2 { font-size: 17px; font-weight: 650; letter-spacing: -0.005em; }
+h3 { font-size: 15px; font-weight: 600; }
+.note { max-width: 68ch; margin-top: 2px; font-size: 13px; color: var(--muted); }
+.note b { color: var(--ink); font-weight: 600; }
+.mk { stroke: var(--bg); stroke-width: 1.5; }
+.c0 { fill: var(--s0); } .c1 { fill: var(--s1); } .c2 { fill: var(--s2); } .c3 { fill: var(--s3); } .c4 { fill: var(--s4); }
+.c5 { fill: var(--s5); } .c6 { fill: var(--s6); } .c7 { fill: var(--s7); } .c8 { fill: var(--s8); }
+.key { flex: none; width: 12px; height: 12px; overflow: visible; }
+
+/* bag: a table when wide, one ruled block per club when narrow */
+.bag-wrap { margin-top: 10px; overflow-x: auto; }
+.bag { width: 100%; font-size: 14px; }
+.bag th, .bag td { padding: 9px 0 9px 16px; text-align: right; white-space: nowrap; font-weight: 400; font-variant-numeric: tabular-nums; }
+.bag thead th { padding-top: 3px; padding-bottom: 5px; font-size: 12px; color: var(--muted); vertical-align: bottom; }
+.bag thead th.grp { text-align: center; }
+.bag thead th.grp span { display: block; margin-left: 16px; padding-bottom: 3px; border-bottom: 1px solid var(--line); }
+.bag thead th.grp { padding-left: 0; padding-bottom: 0; }
+.bag tbody tr { border-top: 1px solid var(--line); }
+.bag th[scope="row"], .bag thead th.clubcol { padding-left: 0; text-align: left; }
+.bag th[scope="row"] { font-size: 15px; font-weight: 600; }
+.clubname { display: inline-flex; align-items: center; gap: 8px; }
+@media (max-width: 759.98px) {
+  .bag-wrap { overflow: visible; }
+  .bag, .bag tbody { display: block; }
+  .bag thead { display: none; }
+  .bag tbody tr { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px 10px; padding: 11px 0 12px; }
+  .bag th[scope="row"] { grid-column: 1 / -1; padding: 0; }
+  .bag td { display: flex; flex-direction: column; padding: 0; text-align: left; font-size: 15px; }
+  .bag td::before { content: attr(data-label); font-size: 11.5px; color: var(--muted); font-variant-numeric: normal; }
+  .bag td.brk { grid-column-start: 1; }
+  .bag td.empty { display: none; }
+}
+
+/* charts */
+.charts { display: grid; grid-template-columns: minmax(0, 1fr); gap: 30px 40px; align-items: start; margin-top: 14px; }
+.chart { min-width: 0; }
+.plot { position: relative; margin-top: 10px; touch-action: pan-y; }
+.plot svg { display: block; width: 100%; height: auto; overflow: visible; }
+.plot text { font-family: var(--font); }
+.hit { fill: transparent; }
+.grid { stroke: var(--line); stroke-width: 1; fill: none; }
+.axis-line { stroke: var(--axis); stroke-width: 1; fill: none; }
+.tick { fill: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; }
+.lbl { fill: var(--ink-2); font-size: 12.5px; }
+.target { stroke: var(--ink-2); stroke-width: 1.5; fill: none; }
+.box { stroke: var(--ink-2); stroke-width: 3; stroke-linecap: round; fill: none; }
+.median { stroke: var(--ink); stroke-width: 2; fill: none; }
+.sess-med { stroke: var(--ink-2); stroke-width: 2; stroke-linecap: round; fill: none; }
+.cross { stroke: var(--axis); stroke-width: 1; fill: none; }
+.hi { stroke: var(--ink); stroke-width: 2; fill: none; pointer-events: none; }
+.dim { opacity: .13; }
+.tip {
+  position: absolute; left: 0; top: 0; z-index: 2; padding: 6px 9px; border-radius: 6px; pointer-events: none;
+  background: var(--ink); color: var(--bg); font-size: 12.5px; line-height: 1.35; white-space: nowrap;
+}
+.tip b { display: block; font-size: 14px; font-weight: 650; font-variant-numeric: tabular-nums; }
+.legend { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+.chip {
+  display: inline-flex; align-items: center; gap: 7px; min-height: 36px; padding: 0 12px 0 10px;
+  border: 1px solid var(--line); border-radius: 999px; background: none; font-size: 13px; color: var(--ink-2); cursor: pointer;
+}
+.chip:hover { border-color: var(--axis); }
+.chip[aria-pressed="true"] { border-color: var(--ink); background: var(--band); color: var(--ink); }
+
+/* shot list */
+.sort { display: inline-flex; border: 1px solid var(--axis); border-radius: 8px; overflow: hidden; }
+.sort button { display: inline-flex; align-items: center; gap: 5px; min-height: 36px; padding: 0 12px; border: 0; background: none; font-size: 13.5px; cursor: pointer; }
+.sort button + button { border-left: 1px solid var(--axis); }
+.sort button[aria-pressed="true"] { background: var(--ink); color: var(--bg); }
+.sort button:focus-visible { outline-offset: -3px; }
+.sort .dir { width: 8px; height: 10px; overflow: visible; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+.shots { margin-top: 12px; }
+.cols, .row { display: grid; grid-template-columns: var(--cols-n); column-gap: 10px; }
+.cols { align-items: end; padding-bottom: 2px; font-size: 11.5px; line-height: 1.3; color: var(--muted); }
+.group-h { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; margin-top: 12px; padding: 7px 10px; border-radius: 6px; background: var(--band); font-size: 13.5px; font-weight: 600; }
+.group-h .g-time, .group-h .g-n { font-weight: 400; color: var(--ink-2); font-variant-numeric: tabular-nums; }
+.group-h .g-n { margin-left: auto; }
+.row { width: 100%; padding: 9px 0 10px; border: 0; border-bottom: 1px solid var(--line); border-radius: 0; background: none; text-align: left; align-items: baseline; row-gap: 1px; cursor: pointer; }
+.row > *, .cols > * { grid-row: 1; min-width: 0; }
+.c-club { grid-column: club; font-weight: 600; overflow-wrap: anywhere; }
+.cols .c-club { font-weight: 400; }
+.c-ball { grid-column: ball; }
+.c-launch { grid-column: launch; }
+.c-carry { grid-column: carry; font-weight: 600; }
+.cols .c-carry { font-weight: 400; }
+.c-chev { grid-column: chev; }
+.row .c-chev::before {
+  content: ""; display: block; width: 6px; height: 6px; margin-top: -8px; border: solid var(--muted); border-width: 0 1.5px 1.5px 0;
+  transform: rotate(45deg); transition: transform .15s;
+}
+.row[aria-expanded="true"] .c-chev::before { transform: translateY(3px) rotate(-135deg); }
+.row[aria-expanded="true"] { border-bottom-color: transparent; }
+.row:hover .c-club { text-decoration: underline; text-decoration-color: var(--axis); text-underline-offset: 3px; }
+.num { text-align: right; font-variant-numeric: tabular-nums; }
+.row .num { font-size: 14px; }
+.row > .c-meta, .cols > .c-meta { grid-column: 1 / -1; grid-row: 2; }
+.row .c-meta { font-size: 12.5px; color: var(--muted); }
+.row .c-src { margin-left: 6px; }
+.wide-only { display: none; }
+.tag { display: inline-block; padding: 3px 6px; border-radius: 4px; background: var(--band); font-size: 11px; line-height: 1; color: var(--ink-2); vertical-align: 1px; }
+.tag.est { background: none; box-shadow: inset 0 0 0 1px var(--axis); color: var(--muted); }
+.tag.flag { background: none; box-shadow: inset 0 0 0 1px var(--alert); color: var(--ink); }
+.row .c-flag { margin-left: 6px; }
+.detail { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 12px 16px; padding: 4px 0 16px; border-bottom: 1px solid var(--line); }
+.detail div { min-width: 0; }
+.detail dt { font-size: 11.5px; color: var(--muted); }
+.detail dd { font-size: 14px; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+.detail .ids { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 0 8px; font: 11.5px/1.5 var(--mono); color: var(--muted); }
+.detail .ids dt, .detail .ids dd { font: inherit; color: inherit; }
+.more { display: block; margin: 16px auto 0; }
+@media (min-width: 760px) {
+  .cols, .row { grid-template-columns: var(--cols-w); column-gap: 14px; }
+  .row > .c-meta, .cols > .c-meta, .c-launch { display: contents; }
+  .sep { display: none; }
+  .wide-only { display: inline; }
+  .c-meta > *, .c-launch > * { grid-row: 1; min-width: 0; }
+  .c-time { grid-column: time; }
+  .c-player { grid-column: player; overflow-wrap: anywhere; }
+  .c-up { grid-column: up; }
+  .c-side { grid-column: side; }
+  .c-src { grid-column: src; justify-self: start; }
+  .c-flag { grid-column: flag; justify-self: start; }
+  .row .c-time, .row .c-player { font-size: 14px; color: var(--ink-2); font-variant-numeric: tabular-nums; }
+  .row .c-src, .row .c-flag { margin-left: 0; }
+  .cols span::first-letter { text-transform: uppercase; }
+  .row .c-chev::before { margin-top: -6px; }
+}
+@media (min-width: 900px) {
+  .charts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .chart.wide { grid-column: 1 / -1; }
+  .filter-row { grid-template-columns: repeat(3, minmax(0, 220px)) minmax(0, 1fr); padding-bottom: 8px; }
+  .misreads { grid-column: auto; justify-content: flex-start; min-height: 40px; padding-left: 10px; }
+  .sel select { font-size: 14px; }
+}
+
+/* empty, loading and error states */
+.state { max-width: 46ch; padding: 56px 0 40px; }
+.state h2 { font-size: 20px; }
+.state p { margin-top: 6px; color: var(--ink-2); }
+.state .btn { margin-top: 16px; }
+.foot { padding-top: 30px; padding-bottom: 36px; font-size: 12.5px; color: var(--muted); }
+.foot p { max-width: 68ch; }
+.foot p + p { margin-top: 4px; }
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+</style>
+
+<header class="head">
+  <div class="wrap">
+    <div class="head-row">
+      <h1>Shot history</h1>
+      <button class="btn" id="refresh" type="button" hidden>Refresh</button>
+    </div>
+    <p class="status" id="status" role="status" aria-live="polite"><span class="pill" id="status-pill" hidden></span><span id="status-text"></span></p>
+  </div>
+</header>
+
+<div class="filters" id="filters" hidden>
+  <div class="wrap filter-row">
+    <label class="sel"><select id="f-player" aria-label="Player"></select></label>
+    <label class="sel"><select id="f-club" aria-label="Club"></select></label>
+    <label class="sel"><select id="f-when" aria-label="Day or session"></select></label>
+    <div class="misreads">
+      <label class="check"><input type="checkbox" id="f-misreads" aria-describedby="misread-count" checked><span>Hide likely misreads</span></label>
+      <span class="count" id="misread-count"></span>
+    </div>
+  </div>
+</div>
+
+<main class="wrap" id="main">
+  <section class="state" id="state" hidden>
+    <h2 id="state-title"></h2>
+    <p id="state-text"></p>
+    <button class="btn" id="state-action" type="button" hidden></button>
+  </section>
+
+  <div id="content" hidden>
+    <section aria-label="Totals for the current filters">
+      <dl class="facts" id="facts"></dl>
+      <p class="players" id="players" hidden></p>
+    </section>
+
+    <section class="sec" id="bag-sec">
+      <h2>Bag</h2>
+      <p class="note" id="bag-note"></p>
+      <div class="bag-wrap"><table class="bag" id="bag"></table></div>
+    </section>
+
+    <section class="sec" id="charts-sec">
+      <h2>Charts</h2>
+      <div class="charts" id="charts">
+        <figure class="chart" id="chart-carry">
+          <h3>Carry by club</h3>
+          <p class="note">Yards. Each dot is one shot. For clubs with five or more shots, the bar under the dots spans the middle half and the tick marks the median.</p>
+          <div class="plot"><div class="tip" hidden></div></div>
+        </figure>
+        <figure class="chart" id="chart-disp">
+          <h3>Dispersion from above</h3>
+          <p class="note" id="disp-note"></p>
+          <div class="plot"><div class="tip" hidden></div></div>
+          <div class="legend" id="disp-legend" hidden></div>
+        </figure>
+        <figure class="chart wide" id="chart-speed">
+          <h3>Ball speed over time</h3>
+          <p class="note" id="speed-note"></p>
+          <div class="plot"><div class="tip" hidden></div></div>
+        </figure>
+      </div>
+    </section>
+
+    <section class="sec" id="shots-sec">
+      <div class="sec-head">
+        <h2>Shots</h2>
+        <div class="sort" id="sort" role="group" aria-label="Sort shots"></div>
+      </div>
+      <div class="shots" id="shot-list"></div>
+      <button class="btn more" id="more" type="button" hidden>Show more shots</button>
+    </section>
+  </div>
+</main>
+
+<footer class="wrap foot"><p id="misread-rule"></p><p id="tz"></p></footer>
+
+<script id="shot-data" type="application/json"></script>
+<script>
+(function () {
+  'use strict';
+
+  var POLL_MS = 15000, TIMEOUT_MS = 10000, PAGE = 60;
+  var DOT = ' \u00b7 ', DEG = '\u00b0', DASH = '\u2013', MINUS = '\u2212';
+  var SVGNS = 'http://www.w3.org/2000/svg';
+
+  /* ---------- DOM helpers: text always goes in through textContent ---------- */
+
+  function $(id) { return document.getElementById(id); }
+  function build(node, attrs, kids) {
+    if (attrs) Object.keys(attrs).forEach(function (k) {
+      var v = attrs[k];
+      if (v == null || v === false) return;
+      if (k === 'text') node.textContent = v; else node.setAttribute(k, v === true ? '' : v);
+    });
+    (function add(list) {
+      for (var i = 0; i < list.length; i++) {
+        var c = list[i];
+        if (c == null || c === false) continue;
+        if (Array.isArray(c)) add(c);
+        else node.appendChild(typeof c === 'string' ? document.createTextNode(c) : c);
+      }
+    })(kids);
+    return node;
+  }
+  function el(tag, attrs) { return build(document.createElement(tag), attrs, Array.prototype.slice.call(arguments, 2)); }
+  function sv(tag, attrs) { return build(document.createElementNS(SVGNS, tag), attrs, Array.prototype.slice.call(arguments, 2)); }
+  function r1(v) { return Math.round(v * 10) / 10; }
+
+  /* ---------- formatting: viewer's locale and time zone ---------- */
+
+  var n0 = new Intl.NumberFormat(undefined, { maximumFractionDigits: 0 });
+  var n1 = new Intl.NumberFormat(undefined, { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+  var n2 = new Intl.NumberFormat(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  function dtf(o) { return new Intl.DateTimeFormat(undefined, o); }
+  var fTime = dtf({ hour: 'numeric', minute: '2-digit' });
+  var fTimeS = dtf({ hour: 'numeric', minute: '2-digit', second: '2-digit' });
+  var fDay = dtf({ weekday: 'short', month: 'short', day: 'numeric' });
+  var fDayY = dtf({ weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' });
+  var fDate = dtf({ month: 'short', day: 'numeric' });
+  var fDateY = dtf({ month: 'short', day: 'numeric', year: 'numeric' });
+  var fStamp = dtf({ month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+  var fStampY = dtf({ month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' });
+  var fFull = dtf({ weekday: 'short', month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit', second: '2-digit' });
+  function range(f, a, b) {
+    if (a === b) return f.format(a);
+    try { if (typeof f.formatRange === 'function') return f.formatRange(a, b); } catch (e) { /* fall through */ }
+    return f.format(a) + ' ' + DASH + ' ' + f.format(b);
+  }
+  function num(v) {
+    if (typeof v === 'number') return isFinite(v) ? v : null;
+    if (typeof v === 'string' && v.trim() !== '' && isFinite(Number(v))) return Number(v);
+    return null;
+  }
+  function parseTime(v) {
+    if (typeof v === 'number') return isFinite(v) ? v : NaN;
+    if (typeof v !== 'string') return NaN;
+    /* trim fractional seconds to milliseconds: not every engine reads microseconds */
+    return Date.parse(v.trim().replace(' ', 'T').replace(/(\.\d{3})\d+/, '$1'));
+  }
+  function dayKey(t) {
+    var d = new Date(t), m = d.getMonth() + 1, day = d.getDate();
+    return d.getFullYear() + '-' + (m < 10 ? '0' : '') + m + '-' + (day < 10 ? '0' : '') + day;
+  }
+  function sideAngle(v) {
+    if (Math.abs(v) < 0.05) return n1.format(0) + DEG;
+    return n1.format(Math.abs(v)) + DEG + ' ' + (v < 0 ? 'L' : 'R');
+  }
+  function sideYards(v) {
+    if (Math.abs(v) < 0.05) return 'on the target line';
+    return n1.format(Math.abs(v)) + ' yd ' + (v < 0 ? 'left' : 'right');
+  }
+  function signedDeg(v) { return (v > 0 ? '+' : v < 0 ? MINUS : '') + n1.format(Math.abs(v)) + DEG; }
+  function words(key) { var s = String(key).replace(/[_-]+/g, ' ').trim(); return s.charAt(0).toUpperCase() + s.slice(1); }
+  function plural(n, one, many) { return n0.format(n) + ' ' + (n === 1 ? one : many); }
+  function cmp(a, b) { return a === b ? 0 : a < b ? -1 : 1; }
+
+  /* ---------- clubs: bag order, names, marker shape per family ---------- */
+
+  var WEDGES = {
+    'pw': ['PW', 446], 'pitching-wedge': ['PW', 446], 'gw': ['GW', 451], 'gap-wedge': ['GW', 451],
+    'aw': ['AW', 451], 'approach-wedge': ['AW', 451], 'sw': ['SW', 455], 'sand-wedge': ['SW', 455],
+    'lw': ['LW', 459], 'lob-wedge': ['LW', 459]
+  };
+  var SHAPE = { wood: 'circle', hybrid: 'square', iron: 'diamond', wedge: 'triangle' };
+  var clubCache = {};
+  function clubInfo(raw) {
+    var key = (raw == null ? '' : String(raw)).trim().toLowerCase().replace(/[\s_]+/g, '-');
+    if (!key || key === 'unknown' || key === 'none') key = 'unknown';
+    if (clubCache[key]) return clubCache[key];
+    var c, m;
+    if (key === 'unknown') c = { label: 'Unknown club', family: 'unknown', rank: 9000 };
+    else if (key === 'driver' || key === 'dr' || key === '1-wood') c = { label: 'Driver', family: 'wood', rank: 100 };
+    else if ((m = /^(\d{1,2})-?(?:wood|w)$/.exec(key))) c = { label: m[1] + ' wood', family: 'wood', rank: 100 + Number(m[1]) };
+    else if ((m = /^(\d{1,2})-?(?:hybrid|h|rescue)$/.exec(key))) c = { label: m[1] + ' hybrid', family: 'hybrid', rank: 200 + Number(m[1]) };
+    else if ((m = /^(\d{1,2})-?(?:iron|i)$/.exec(key))) c = { label: m[1] + ' iron', family: 'iron', rank: 300 + Number(m[1]) };
+    else if (WEDGES[key]) c = { label: WEDGES[key][0], family: 'wedge', rank: WEDGES[key][1] };
+    else if ((m = /^(\d{2})-?(?:deg|degree|wedge)?$/.exec(key))) c = { label: m[1] + DEG + ' wedge', family: 'wedge', rank: 400 + Number(m[1]) };
+    else if (key === 'putter') c = { label: 'Putter', family: 'putter', rank: 500 };
+    else c = { label: words(String(raw).trim()), family: 'other', rank: 600 };
+    c.key = key; c.slot = 0; c.shape = SHAPE[c.family] || 'circle';
+    clubCache[key] = c;
+    return c;
+  }
+  function clubOrder(a, b) { return a.rank - b.rank || cmp(a.label, b.label); }
+  /* Colour follows the club, not the filter: slots are dealt in bag order over every club in the
+     data, so neighbours in the bag get neighbouring (validated) hues. Past eight clubs the hues
+     repeat and the family shape tells them apart. */
+  function assignSlots(clubs) {
+    var i = 0;
+    clubs.forEach(function (c) { c.slot = c.family === 'unknown' ? 0 : (i++ % 8) + 1; });
+  }
+  function marker(c, x, y, r, extra) {
+    var cls = 'mk c' + c.slot + (extra ? ' ' + extra : ''), d;
+    x = r1(x); y = r1(y);
+    if (c.shape === 'square') return sv('rect', { x: r1(x - r * 0.88), y: r1(y - r * 0.88), width: r1(r * 1.76), height: r1(r * 1.76), rx: 1, 'class': cls });
+    if (c.shape === 'diamond') { d = r1(r * 1.22); return sv('path', { d: 'M' + x + ' ' + r1(y - d) + 'l' + d + ' ' + d + 'l' + (-d) + ' ' + d + 'l' + (-d) + ' ' + (-d) + 'z', 'class': cls }); }
+    if (c.shape === 'triangle') { d = r1(r * 1.25); return sv('path', { d: 'M' + x + ' ' + r1(y - d) + 'l' + d + ' ' + r1(d * 1.75) + 'h' + r1(-2 * d) + 'z', 'class': cls }); }
+    return sv('circle', { cx: x, cy: y, r: r, 'class': cls });
+  }
+  function keySwatch(c) { return sv('svg', { 'class': 'key', viewBox: '0 0 12 12', 'aria-hidden': 'true' }, marker(c, 6, 6, 4.4)); }
+
+  /* ---------- likely misreads ---------- */
+
+  var MISREAD_RATIO = 0.6;       /* a ball speed under this share of the player's median for the club ... */
+  var MISREAD_MIN_SHOTS = 5;     /* ... judged only where the player has at least this many shots with it */
+  /* The whole rule. Sets shot.misread on every shot; the median is taken over all of that
+     player's shots with that club, so no filter changes what counts as a misread. */
+  function markLikelyMisreads(shots) {
+    var groups = {};
+    shots.forEach(function (s) {
+      s.misread = false;
+      if (s.ball == null) return;
+      var key = JSON.stringify([s.player, s.club.key]);
+      (groups[key] || (groups[key] = [])).push(s);
+    });
+    Object.keys(groups).forEach(function (key) {
+      var group = groups[key];
+      if (group.length < MISREAD_MIN_SHOTS) return;
+      var limit = MISREAD_RATIO * median(group.map(function (s) { return s.ball; }));
+      group.forEach(function (s) { s.misread = s.ball < limit; });
+    });
+  }
+
+  /* ---------- data ---------- */
+
+  var state = {
+    data: null, embedded: false, generatedAt: NaN, view: [], misreads: 0,
+    filter: { player: '', club: '', when: '' }, hideMisreads: true,
+    sort: { key: 'time', dir: -1 },
+    limit: PAGE, open: {}, focusClub: '', chartW: 0
+  };
+  var live = { enabled: false, polling: false, loading: false, ok: false, lastOk: 0, lastTry: 0, lastErr: '', source: '', pending: null, sig: null, timer: 0 };
+
+  function normalise(payload) {
+    var sessions = {};
+    (Array.isArray(payload.sessions) ? payload.sessions : []).forEach(function (s) {
+      if (s && s.id != null) sessions[String(s.id)] = { started: parseTime(s.started_at), info: s.info && typeof s.info === 'object' ? s.info : null };
+    });
+    var shots = [], clubs = {};
+    payload.shots.forEach(function (r, i) {
+      if (!r || typeof r !== 'object') return;
+      var t = parseTime(r.shot_at), carry = num(r.carry_yards), lh = num(r.launch_h_deg), club = clubInfo(r.club);
+      clubs[club.key] = club;
+      shots.push({
+        raw: r, id: r.id != null ? String(r.id) : 'row-' + i, sid: r.session_id != null ? String(r.session_id) : '',
+        n: num(r.shot_number), t: t, day: isNaN(t) ? '' : dayKey(t), club: club,
+        player: r.profile_name != null ? String(r.profile_name).trim() : '',
+        ball: num(r.ball_speed_mph), lv: num(r.launch_v_deg), lh: lh, spin: num(r.spin_rpm), carry: carry,
+        side: carry != null && lh != null ? carry * Math.sin(lh * Math.PI / 180) : null,
+        lsrc: r.launch_source != null ? String(r.launch_source).trim() : ''
+      });
+    });
+    markLikelyMisreads(shots);
+    var clubList = Object.keys(clubs).map(function (k) { return clubs[k]; }).sort(clubOrder);
+    assignSlots(clubList);
+    var years = {};
+    shots.forEach(function (s) { if (!isNaN(s.t)) years[new Date(s.t).getFullYear()] = 1; });
+    return { shots: shots, sessions: sessions, clubs: clubList, manyYears: Object.keys(years).length > 1 };
+  }
+
+  function setData(payload, embedded) {
+    state.data = normalise(payload);
+    state.embedded = embedded;
+    if (embedded) state.generatedAt = parseTime(payload.generated_at);
+    buildFilters();
+    render();
+  }
+
+  function filtered() {
+    var f = state.filter, w = f.when.slice(2), byDay = f.when.charAt(0) === 'd';
+    return state.data.shots.filter(function (s) {
+      return (!f.player || s.player === f.player.slice(2)) && (!f.club || s.club.key === f.club.slice(2)) &&
+        (!f.when || (byDay ? s.day === w : s.sid === w));
+    });
+  }
+
+  /* ---------- statistics ---------- */
+
+  function vals(shots, key) { var out = []; shots.forEach(function (s) { if (s[key] != null) out.push(s[key]); }); return out; }
+  function mean(a) { if (!a.length) return null; var t = 0; a.forEach(function (v) { t += v; }); return t / a.length; }
+  function quantile(sorted, q) {
+    if (!sorted.length) return null;
+    var p = (sorted.length - 1) * q, lo = Math.floor(p), hi = Math.ceil(p);
+    return sorted[lo] + (sorted[hi] - sorted[lo]) * (p - lo);
+  }
+  function median(a) { return quantile(a.slice().sort(cmp), 0.5); }
+  function sd(a) {   /* sample standard deviation */
+    if (a.length < 2) return null;
+    var m = mean(a), t = 0;
+    a.forEach(function (v) { t += (v - m) * (v - m); });
+    return Math.sqrt(t / (a.length - 1));
+  }
+  function maxOf(a) { var m = null; a.forEach(function (v) { if (m == null || v > m) m = v; }); return m; }
+  function minOf(a) { var m = null; a.forEach(function (v) { if (m == null || v < m) m = v; }); return m; }
+  function byClub(shots) {
+    var map = {}, out = [];
+    shots.forEach(function (s) { (map[s.club.key] || (out.push(map[s.club.key] = { club: s.club, shots: [] }), map[s.club.key])).shots.push(s); });
+    return out.sort(function (a, b) { return clubOrder(a.club, b.club); });
+  }
+
+  /* ---------- filters ---------- */
+
+  function setOptions(select, groups, keep) {
+    select.textContent = '';
+    var found = false;
+    groups.forEach(function (g) {
+      var host = g.label ? select.appendChild(el('optgroup', { label: g.label })) : select;
+      g.items.forEach(function (it) {
+        if (it[0] === keep) found = true;
+        host.appendChild(el('option', { value: it[0], text: it[1] }));
+      });
+    });
+    select.value = found ? keep : '';
+    return found ? keep : '';
+  }
+  function buildFilters() {
+    var d = state.data, f = state.filter;
+    var players = {}, days = {}, sess = {};
+    d.shots.forEach(function (s) {
+      players[s.player] = 1;
+      if (!isNaN(s.t)) {
+        if (!(days[s.day] <= s.t)) days[s.day] = s.t;
+        if (!(sess[s.sid] <= s.t)) sess[s.sid] = s.t;
+      } else if (!(s.sid in sess)) sess[s.sid] = NaN;
+    });
+    var names = Object.keys(players).sort(function (a, b) { return a.localeCompare(b); });
+    var pItems = names.map(function (p) { return ['p:' + p, p || 'No name']; });
+    if (names.length === 1 && names[0]) pItems = [['', names[0]]]; else pItems.unshift(['', 'Everyone']);
+    f.player = setOptions($('f-player'), [{ items: pItems }], f.player);
+
+    var cItems = d.clubs.map(function (c) { return ['c:' + c.key, c.label]; });
+    cItems.unshift(['', 'All clubs']);
+    f.club = setOptions($('f-club'), [{ items: cItems }], f.club);
+
+    var fd = d.manyYears ? fDayY : fDay, fs = d.manyYears ? fStampY : fStamp;
+    var dayItems = Object.keys(days).sort().reverse().map(function (k) { return ['d:' + k, fd.format(days[k])]; });
+    var sessItems = Object.keys(sess).sort(function (a, b) { return cmp(isNaN(sess[b]) ? -Infinity : sess[b], isNaN(sess[a]) ? -Infinity : sess[a]); })
+      .map(function (k) { return ['s:' + k, isNaN(sess[k]) ? 'Session with no time' : fs.format(sess[k])]; });
+    f.when = setOptions($('f-when'), [{ items: [['', 'All time']] }, { label: 'One day', items: dayItems }, { label: 'One session, by first shot', items: sessItems }], f.when);
+  }
+  function clearFilters() {
+    state.filter = { player: '', club: '', when: '' };
+    ['f-player', 'f-club', 'f-when'].forEach(function (id) { $(id).value = ''; });
+    state.limit = PAGE;
+    render();
+  }
+
+  /* ---------- status line and whole-page states ---------- */
+
+  function sourceLabel() { return live.source === 'cloud' ? 'Cloud data' : live.source === 'device' ? 'Device data' : 'Launch monitor data'; }
+  function renderStatus() {
+    var pill = $('status-pill'), text = $('status-text'), cls = 'pill', label = '', msg = '';
+    if (live.ok && !live.lastErr) {
+      cls += ' live'; label = 'Live';
+      msg = sourceLabel() + DOT + 'updated ' + fTimeS.format(live.lastOk);
+      if (live.pending > 0) msg += DOT + plural(live.pending, 'shot', 'shots') + ' waiting to upload';
+    } else if (live.ok) {
+      cls += ' bad'; label = 'Not updating';
+      msg = live.lastErr + ' Showing ' + sourceLabel().toLowerCase() + ' from ' + fTimeS.format(live.lastOk) + '.';
+    } else if (state.data && state.embedded) {
+      label = 'Saved copy';
+      msg = isNaN(state.generatedAt) ? 'Not live data' : 'Shots as of ' + fStampY.format(state.generatedAt);
+    } else if (live.enabled && live.lastErr) {
+      cls += ' bad'; label = 'No data';
+      msg = live.lastErr;
+    } else if (live.enabled) {
+      label = 'Loading';
+      msg = 'Asking the launch monitor for shots' + '\u2026';
+    } else {
+      label = 'No data';
+    }
+    pill.className = cls; pill.textContent = label; pill.hidden = !label;
+    text.textContent = msg;
+    var btn = $('refresh');
+    btn.hidden = !(live.enabled && (live.ok || !state.embedded));
+    btn.disabled = live.loading;
+  }
+  function renderState() {
+    var d = state.data, t = '', m = '', a = '', fn = null;
+    if (!d) {
+      if (!live.enabled) { t = 'No shot data in this copy'; m = 'This file has no saved shots and cannot reach a launch monitor from here. Open the page from the launch monitor, or use a copy with saved shots.'; }
+      else if (live.lastErr) { t = 'Can\u2019t load shots'; m = live.lastErr + ' Trying again every 15 seconds while this page is open.'; a = 'Try again'; fn = function () { refresh(); }; }
+      else { t = 'Loading shots'; m = 'Asking the launch monitor for its shot history.'; }
+    } else if (!d.shots.length) {
+      t = 'No shots yet';
+      m = live.ok ? 'This page checks for new shots every 15 seconds.' : 'This saved copy has no shots in it.';
+    } else if (!state.view.length && state.misreads) {
+      t = 'Only likely misreads here'; m = 'Every shot that matches these filters is hidden as a likely misread.'; a = 'Show them';
+      fn = function () { state.hideMisreads = false; $('f-misreads').checked = false; render(); };
+    } else if (!state.view.length) {
+      t = 'No shots match these filters'; m = 'Try a different player, club or time.'; a = 'Clear filters'; fn = clearFilters;
+    }
+    $('state').hidden = !t;
+    $('state-title').textContent = t;
+    $('state-text').textContent = m;
+    var btn = $('state-action');
+    btn.hidden = !a; btn.textContent = a; btn.onclick = fn;
+  }
+
+  /* ---------- headline numbers ---------- */
+
+  function renderFacts(shots) {
+    var sids = {}, players = {}, times = [];
+    shots.forEach(function (s) { sids[s.sid] = 1; players[s.player] = (players[s.player] || 0) + 1; if (!isNaN(s.t)) times.push(s.t); });
+    var nS = Object.keys(sids).length, host = $('facts');
+    host.textContent = '';
+    function fact(value, label) { host.appendChild(el('div', { 'class': 'fact' }, el('dt', { text: label }), el('dd', { text: value }))); }
+    fact(n0.format(shots.length), shots.length === 1 ? 'shot' : 'shots');
+    fact(n0.format(nS), nS === 1 ? 'session' : 'sessions');
+    if (times.length) {
+      var a = minOf(times), b = maxOf(times), same = dayKey(a) === dayKey(b);
+      fact(same ? fDateY.format(a) : range(fDateY, a, b), same ? 'date' : 'first to last shot');
+    }
+    var names = Object.keys(players).sort(function (x, y) { return players[y] - players[x] || x.localeCompare(y); }), p = $('players');
+    p.textContent = '';
+    p.hidden = names.length < 2;
+    if (names.length > 1) names.forEach(function (nm) { p.appendChild(el('span', null, nm || 'No name', el('b', { text: n0.format(players[nm]) }))); });
+  }
+
+  /* ---------- bag ---------- */
+
+  function renderBag(shots) {
+    var rows = byClub(shots).map(function (g) {
+      var carry = vals(g.shots, 'carry'), ball = vals(g.shots, 'ball');
+      return { club: g.club, n: g.shots.length, cAvg: mean(carry), cMed: median(carry), cSd: sd(carry),
+        bAvg: mean(ball), bBest: maxOf(ball), lAvg: mean(vals(g.shots, 'lv')), sAvg: mean(vals(g.shots, 'spin')) };
+    });
+    function deg(v) { return n1.format(v) + DEG; }
+    function pm(v) { return '\u00b1' + n0.format(v); }
+    function whole(v) { return n0.format(v); }
+    function one(v) { return n1.format(v); }
+    /* a single club's shot count is already the headline number, so the column goes */
+    var cols = [
+      { k: 'n', head: 'Shots', label: 'Shots', f: whole, off: rows.length < 2 },
+      { k: 'cAvg', grp: 'Carry', head: 'Avg', label: 'Carry avg', f: whole },
+      { k: 'cMed', grp: 'Carry', head: 'Median', label: 'Carry median', f: whole },
+      { k: 'cSd', grp: 'Carry', head: 'Spread', label: 'Carry spread', f: pm },
+      { k: 'bAvg', grp: 'Ball speed', head: 'Avg', label: 'Ball avg', f: one, brk: true },
+      { k: 'bBest', grp: 'Ball speed', head: 'Best', label: 'Ball best', f: one },
+      { k: 'lAvg', head: 'Launch avg', label: 'Launch avg', f: deg },
+      { k: 'sAvg', head: 'Spin avg (est.)', label: 'Spin est.', f: whole }
+    ].filter(function (c) { return !c.off && rows.some(function (r) { return r[c.k] != null; }); });
+    var has = {};
+    cols.forEach(function (c) { has[c.k] = true; });
+
+    var parts = [];
+    if (has.cAvg) parts.push('Carry in yards');
+    if (has.bAvg) parts.push('ball speed in mph');
+    var note = parts.join(', ');
+    note = note ? note.charAt(0).toUpperCase() + note.slice(1) + '.' : '';
+    if (has.cSd) note += ' Spread is one standard deviation of carry.';
+    if (has.sAvg) note += ' Spin is in rpm and is an estimate from the club and launch, not a measurement.';
+    $('bag-note').textContent = note.trim();
+    $('bag-sec').hidden = !cols.length;
+
+    var top = el('tr', null, el('th', { scope: 'col', rowspan: 2, 'class': 'clubcol', text: 'Club' })), sub = el('tr');
+    cols.forEach(function (c, i) {
+      if (!c.grp) { top.appendChild(el('th', { scope: 'col', rowspan: 2, text: c.head })); return; }
+      if (i === 0 || cols[i - 1].grp !== c.grp) {
+        var span = cols.filter(function (x) { return x.grp === c.grp; }).length;
+        top.appendChild(el('th', { scope: 'colgroup', colspan: span, 'class': 'grp' }, el('span', { text: c.grp })));
+      }
+      sub.appendChild(el('th', { scope: 'col', text: c.head }));
+    });
+    var body = el('tbody');
+    rows.forEach(function (r) {
+      var tr = el('tr', null, el('th', { scope: 'row' }, el('span', { 'class': 'clubname' }, keySwatch(r.club), r.club.label)));
+      cols.forEach(function (c) {
+        var v = r[c.k];
+        tr.appendChild(el('td', { 'data-label': c.label, 'class': (v == null ? 'empty' : '') + (c.brk ? ' brk' : ''), text: v == null ? '' : c.f(v) }));
+      });
+      body.appendChild(tr);
+    });
+    var table = $('bag');
+    table.textContent = '';
+    table.appendChild(el('thead', null, top, sub));
+    table.appendChild(body);
+  }
+
+  /* ---------- charts ---------- */
+
+  function niceStep(span, maxTicks) {
+    var raw = span / Math.max(1, maxTicks), p = Math.pow(10, Math.floor(Math.log(raw) / Math.LN10)), f = raw / p;
+    return (f <= 1 ? 1 : f <= 2 ? 2 : f <= 2.5 ? 2.5 : f <= 5 ? 5 : 10) * p;
+  }
+  function tickList(lo, hi, step) {
+    var out = [];
+    for (var v = Math.ceil(lo / step - 1e-9) * step; v <= hi + step * 1e-9; v += step) out.push(Math.round(v * 1e6) / 1e6 + 0);   /* + 0 turns -0 into 0 */
+    return out;
+  }
+  function plotOf(fig) { return fig.querySelector('.plot'); }
+  function startPlot(fig, W, H, label) {
+    var plot = plotOf(fig), old = plot.querySelector('svg');
+    if (old) plot.removeChild(old);
+    plot.querySelector('.tip').hidden = true;
+    var svg = sv('svg', { viewBox: '0 0 ' + W + ' ' + H, width: W, height: H, role: 'img', 'aria-label': label });
+    svg.appendChild(sv('rect', { 'class': 'hit', x: 0, y: 0, width: W, height: H }));
+    plot.insertBefore(svg, plot.firstChild);
+    return svg;
+  }
+  function stamp(s) { return isNaN(s.t) ? '' : fStamp.format(s.t); }
+  /* Hover and tap: the nearest mark answers, so nobody has to land on an 8px dot. */
+  function attachHover(fig, svg, W, pts, mode, crossY) {
+    var plot = plotOf(fig), tip = plot.querySelector('.tip');
+    var ring = svg.appendChild(sv('circle', { 'class': 'hi', r: 7, cx: 0, cy: 0, visibility: 'hidden' }));
+    var cross = crossY ? svg.insertBefore(sv('line', { 'class': 'cross', y1: crossY[0], y2: crossY[1], x1: 0, x2: 0, visibility: 'hidden' }), svg.childNodes[1]) : null;
+    function hide() { tip.hidden = true; ring.setAttribute('visibility', 'hidden'); if (cross) cross.setAttribute('visibility', 'hidden'); }
+    function show(e) {
+      var box = svg.getBoundingClientRect();
+      if (!box.width) return;
+      var k = W / box.width, px = (e.clientX - box.left) * k, py = (e.clientY - box.top) * k, best = null, bd = Infinity;
+      pts.forEach(function (p) {
+        var dx = p.x - px, dy = p.y - py, d = mode === 'x' ? Math.abs(dx) : dx * dx + dy * dy;
+        if (d < bd) { bd = d; best = p; }
+      });
+      if (!best || (mode !== 'x' && bd > 34 * 34)) { hide(); return; }
+      ring.setAttribute('cx', best.x); ring.setAttribute('cy', best.y); ring.setAttribute('visibility', 'visible');
+      if (cross) { cross.setAttribute('x1', best.x); cross.setAttribute('x2', best.x); cross.setAttribute('visibility', 'visible'); }
+      tip.textContent = '';
+      tip.appendChild(el('b', { text: best.lines[0] }));
+      best.lines.slice(1).forEach(function (line) { if (line) tip.appendChild(el('div', { text: line })); });
+      tip.hidden = false;
+      var tw = tip.offsetWidth, th = tip.offsetHeight, x = best.x / k, y = best.y / k;
+      var left = Math.max(0, Math.min(box.width - tw, x - tw / 2)), top = y - th - 12;
+      if (top < -6) top = y + 14;
+      tip.style.left = Math.round(left) + 'px'; tip.style.top = Math.round(top) + 'px';
+    }
+    svg.addEventListener('pointermove', show);
+    svg.addEventListener('pointerdown', show);
+    svg.addEventListener('pointerleave', function (e) { if (e.pointerType === 'mouse') hide(); });
+    plot._hide = hide;
+  }
+  function hideTips(except) {
+    Array.prototype.forEach.call(document.querySelectorAll('.plot'), function (p) { if (p !== except && p._hide) p._hide(); });
+  }
+
+  /* dots stacked sideways-free: each dot takes the nearest free offset from the row's centre line */
+  function swarm(xs, r, maxOff) {
+    var placed = [], out = [], gap = 2 * r + 0.6, stepY = r * 0.9, cands = [0], k, i, j, c, ok, dx, dy, pick;
+    for (k = 1; k * stepY <= maxOff; k++) cands.push(k * stepY, -k * stepY);
+    for (i = 0; i < xs.length; i++) {
+      pick = null;
+      for (c = 0; c < cands.length && pick == null; c++) {
+        ok = true;
+        for (j = placed.length - 1; j >= 0; j--) {
+          dx = xs[i] - placed[j][0];
+          if (dx > gap) break;
+          dy = cands[c] - placed[j][1];
+          if (dx * dx + dy * dy < gap * gap) { ok = false; break; }
+        }
+        if (ok) pick = cands[c];
+      }
+      if (pick == null) pick = (((i * 0.618034) % 1) - 0.5) * 2 * maxOff;   /* row is full: overlap, spread evenly */
+      out.push(pick); placed.push([xs[i], pick]);
+    }
+    return out;
+  }
+
+  function drawCarry(shots) {
+    var fig = $('chart-carry');
+    var rows = byClub(shots).map(function (g) {
+      return { club: g.club, pts: g.shots.filter(function (s) { return s.carry != null; }).sort(function (a, b) { return a.carry - b.carry; }) };
+    }).filter(function (r) { return r.pts.length; });
+    fig.hidden = !rows.length;
+    if (!rows.length) return false;
+    var W = plotOf(fig).clientWidth;
+    if (!W) return true;
+    var longest = 0, top = 0, total = 0;
+    rows.forEach(function (r) { longest = Math.max(longest, r.club.label.length); top = Math.max(top, r.pts[r.pts.length - 1].carry); total += r.pts.length; });
+    var m = { l: Math.round(Math.min(104, longest * 7 + 14)), r: 12, t: 4, b: 24 };
+    var step = niceStep(top || 1, W < 520 ? 5 : 8), hi = Math.max(step, Math.ceil(top / step) * step);
+    function x(v) { return m.l + v / hi * (W - m.l - m.r); }
+    /* each row is as tall as its own swarm needs, so a crowded club shows its shape instead of a smear */
+    var rad = total > 120 ? 3.2 : 3.6, H = m.t;
+    rows.forEach(function (row) {
+      row.xs = row.pts.map(function (s) { return x(s.carry); });
+      row.off = swarm(row.xs, rad, 30);
+      row.ext = rad;
+      row.off.forEach(function (o) { row.ext = Math.max(row.ext, Math.abs(o) + rad); });
+      row.h = Math.max(40, 2 * row.ext + 26);
+      row.y = H;
+      H += row.h;
+    });
+    H = Math.round(H + m.b);
+    var svg = startPlot(fig, W, H, 'Carry by club in yards, a dot for each of ' + total + ' shots across ' + rows.length + ' clubs');
+    tickList(0, hi, step).forEach(function (v) {
+      svg.appendChild(sv('line', { 'class': v === 0 ? 'axis-line' : 'grid', x1: r1(x(v)), x2: r1(x(v)), y1: m.t, y2: H - m.b }));
+      svg.appendChild(sv('text', { 'class': 'tick', x: r1(x(v)), y: H - 7, 'text-anchor': 'middle', text: n0.format(v) }));
+    });
+    var pts = [];
+    rows.forEach(function (row) {
+      var cy = row.y + (row.h - 2 * row.ext - 14) / 2 + row.ext, by = cy + row.ext + 8;
+      svg.appendChild(sv('text', { 'class': 'lbl', x: m.l - 10, y: r1(cy + 4), 'text-anchor': 'end', text: row.club.label }));
+      row.pts.forEach(function (s, j) {
+        svg.appendChild(marker(row.club, row.xs[j], cy + row.off[j], rad));
+        pts.push({ x: r1(row.xs[j]), y: r1(cy + row.off[j]), lines: [n0.format(s.carry) + ' yd', row.club.label + (stamp(s) ? DOT + stamp(s) : ''), s.misread ? 'Likely misread' : ''] });
+      });
+      if (row.pts.length >= 5) {
+        var sorted = row.pts.map(function (s) { return s.carry; });
+        svg.appendChild(sv('line', { 'class': 'box', x1: r1(x(quantile(sorted, 0.25))), x2: r1(x(quantile(sorted, 0.75))), y1: r1(by), y2: r1(by) }));
+        var mx = r1(x(quantile(sorted, 0.5)));
+        svg.appendChild(sv('line', { 'class': 'median', x1: mx, x2: mx, y1: r1(by - 5), y2: r1(by + 5) }));
+      }
+    });
+    attachHover(fig, svg, W, pts, 'xy');
+    return true;
+  }
+
+  function drawDispersion(shots) {
+    var fig = $('chart-disp');
+    var list = shots.filter(function (s) { return s.side != null; });
+    fig.hidden = !list.length;
+    if (!list.length) return false;
+    var W = plotOf(fig).clientWidth;
+    if (!W) return true;
+    var clubs = byClub(list).map(function (g) { return g.club; });
+    if (state.focusClub && !clubs.some(function (c) { return c.key === state.focusClub; })) state.focusClub = '';
+    var H = Math.round(Math.min(460, Math.max(300, W * 0.9))), m = { l: 38, r: 14, t: 16, b: 40 };
+    var topC = 0, wide = 0, onLine = 0;
+    list.forEach(function (s) { topC = Math.max(topC, s.carry); wide = Math.max(wide, Math.abs(s.side)); if (s.lh === 0) onLine++; });
+    var stepY = niceStep(topC || 1, 5), hiY = Math.max(stepY, Math.ceil(topC / stepY) * stepY);
+    var half = Math.max(20, Math.ceil(wide / 10) * 10), stepX = niceStep(2 * half, W < 520 ? 4 : 8);
+    var kx = (W - m.l - m.r) / (2 * half), ky = (H - m.t - m.b) / hiY;
+    function x(v) { return m.l + (v + half) * kx; }
+    function y(v) { return H - m.b - v * ky; }
+    var svg = startPlot(fig, W, H, 'Shots seen from above: carry in yards up the chart, yards left or right of the target line across it, ' + list.length + ' shots');
+    tickList(0, hiY, stepY).forEach(function (v) {
+      svg.appendChild(sv('line', { 'class': v === 0 ? 'axis-line' : 'grid', x1: m.l, x2: W - m.r, y1: r1(y(v)), y2: r1(y(v)) }));
+      svg.appendChild(sv('text', { 'class': 'tick', x: m.l - 8, y: r1(y(v)) + 4, 'text-anchor': 'end', text: n0.format(v) }));
+    });
+    tickList(-half, half, stepX).forEach(function (v) {
+      if (v !== 0) svg.appendChild(sv('line', { 'class': 'grid', x1: r1(x(v)), x2: r1(x(v)), y1: m.t, y2: H - m.b }));
+      svg.appendChild(sv('text', { 'class': 'tick', x: r1(x(v)), y: H - m.b + 15, 'text-anchor': 'middle', text: n0.format(Math.abs(v)) }));
+    });
+    svg.appendChild(sv('text', { 'class': 'tick', x: m.l, y: H - 6, 'text-anchor': 'start', text: '\u2190 left' }));
+    svg.appendChild(sv('text', { 'class': 'tick', x: W - m.r, y: H - 6, 'text-anchor': 'end', text: 'right \u2192' }));
+    svg.appendChild(sv('line', { 'class': 'target', x1: r1(x(0)), x2: r1(x(0)), y1: m.t - 8, y2: H - m.b }));
+    svg.appendChild(sv('text', { 'class': 'tick', x: r1(x(0)) + 6, y: m.t - 1, 'text-anchor': 'start', text: 'target line' }));
+    var pts = [], rad = list.length > 600 ? 3.2 : 4, pick = state.focusClub;
+    if (pick) list = list.filter(function (s) { return s.club.key !== pick; }).concat(list.filter(function (s) { return s.club.key === pick; }));
+    list.forEach(function (s) {
+      var off = state.focusClub && s.club.key !== state.focusClub, px = x(s.side), py = y(s.carry);
+      svg.appendChild(marker(s.club, px, py, rad, off ? 'dim' : ''));
+      if (!off) pts.push({ x: r1(px), y: r1(py), lines: [n0.format(s.carry) + ' yd carry, ' + sideYards(s.side), s.club.label + (stamp(s) ? DOT + stamp(s) : ''), s.misread ? 'Likely misread' : ''] });
+    });
+    attachHover(fig, svg, W, pts, 'xy');
+
+    var note = 'Yards. Tee at the bottom, target line straight up.';
+    var ratio = Math.round(kx / ky);
+    if (ratio >= 2) note += ' Sideways is drawn about ' + ratio + '\u00d7 wider than carry.';
+    if (onLine === list.length) note += ' Every shot here has a sideways launch of exactly 0' + DEG + ' and sits on the line.';
+    else if (onLine > list.length / 2) note += ' Most shots here have a sideways launch of exactly 0' + DEG + ' and sit on the line.';
+    if (clubs.length > 1) note += ' Tap a club to pick it out.';
+    $('disp-note').textContent = note;
+
+    var legend = $('disp-legend');
+    legend.textContent = '';
+    legend.hidden = clubs.length < 2;
+    if (clubs.length > 1) clubs.forEach(function (c) {
+      var chip = el('button', { type: 'button', 'class': 'chip', 'aria-pressed': state.focusClub === c.key ? 'true' : 'false' }, keySwatch(c), c.label);
+      chip.addEventListener('click', function () { state.focusClub = state.focusClub === c.key ? '' : c.key; drawDispersion(state.view); });
+      legend.appendChild(chip);
+    });
+    return true;
+  }
+
+  function drawSpeed(shots) {
+    var fig = $('chart-speed'), picked = state.filter.club ? state.filter.club.slice(2) : '', auto = !picked;
+    var usable = shots.filter(function (s) { return s.ball != null && !isNaN(s.t); });
+    if (auto) {   /* no club chosen: show the one with the most shots in this view */
+      var best = 0;
+      byClub(usable).forEach(function (g) { if (g.shots.length > best) { best = g.shots.length; picked = g.club.key; } });
+    }
+    var list = usable.filter(function (s) { return s.club.key === picked; }).sort(function (a, b) { return a.t - b.t || cmp(a.n, b.n); });
+    fig.hidden = list.length < 2;
+    if (list.length < 2) return false;
+    var club = list[0].club, note = $('speed-note');
+    note.textContent = '';
+    note.appendChild(el('b', { text: club.label }));
+    note.appendChild(document.createTextNode((auto ? ', the club with the most shots in this view. Choose a club above to see another. ' : '. ') +
+      'Mph. Dots are shots in order, oldest on the left; short bars are session medians and vertical lines separate sessions.'));
+    var W = plotOf(fig).clientWidth;
+    if (!W) return true;
+    var H = 250, m = { l: 38, r: 12, t: 12, b: 30 }, n = list.length, pad = 9;
+    var lo = list[0].ball, hi = lo;
+    list.forEach(function (s) { lo = Math.min(lo, s.ball); hi = Math.max(hi, s.ball); });
+    var step = niceStep((hi - lo) || 10, 4);
+    lo = Math.floor(lo / step) * step; hi = Math.ceil(hi / step) * step;
+    if (hi === lo) hi = lo + step;
+    function x(i) { return m.l + pad + i * (W - m.l - m.r - 2 * pad) / (n - 1); }
+    function y(v) { return H - m.b - (v - lo) / (hi - lo) * (H - m.t - m.b); }
+    var svg = startPlot(fig, W, H, 'Ball speed in mph for each ' + club.label + ' shot in time order, ' + n + ' shots');
+    tickList(lo, hi, step).forEach(function (v) {
+      svg.appendChild(sv('line', { 'class': 'grid', x1: m.l, x2: W - m.r, y1: r1(y(v)), y2: r1(y(v)) }));
+      svg.appendChild(sv('text', { 'class': 'tick', x: m.l - 8, y: r1(y(v)) + 4, 'text-anchor': 'end', text: n0.format(v) }));
+    });
+    svg.appendChild(sv('line', { 'class': 'axis-line', x1: m.l, x2: W - m.r, y1: H - m.b, y2: H - m.b }));
+    var runs = [];
+    list.forEach(function (s, i) {
+      var last = runs[runs.length - 1];
+      if (last && last.sid === s.sid) last.to = i; else runs.push({ sid: s.sid, from: i, to: i });
+    });
+    var labelEnd = -Infinity, lastDay = '', fd = state.data.manyYears ? fDateY : fDate;
+    runs.forEach(function (run, r) {
+      if (r > 0) { var sx = r1((x(run.from - 1) + x(run.from)) / 2); svg.appendChild(sv('line', { 'class': 'grid', x1: sx, x2: sx, y1: m.t, y2: H - m.b })); }
+      var first = list[run.from], text = fd.format(first.t), w = text.length * 6.2, tx = x(run.from) - 4;
+      if (tx + w > W) tx = W - w;
+      if (first.day !== lastDay && tx > labelEnd + 10) {
+        svg.appendChild(sv('text', { 'class': 'tick', x: r1(tx), y: H - 9, 'text-anchor': 'start', text: text }));
+        labelEnd = tx + w; lastDay = first.day;
+      }
+      if (run.to > run.from) {
+        var med = y(median(list.slice(run.from, run.to + 1).map(function (s) { return s.ball; })));
+        svg.appendChild(sv('line', { 'class': 'sess-med', x1: r1(x(run.from) - 3), x2: r1(x(run.to) + 3), y1: r1(med), y2: r1(med) }));
+      }
+    });
+    var pts = [], rad = n > 300 ? 2.8 : 3.6;
+    list.forEach(function (s, i) {
+      svg.appendChild(marker(club, x(i), y(s.ball), rad));
+      pts.push({ x: r1(x(i)), y: r1(y(s.ball)), lines: [n1.format(s.ball) + ' mph', stamp(s), s.misread ? 'Likely misread' : ''] });
+    });
+    attachHover(fig, svg, W, pts, 'x', [m.t, H - m.b]);
+    return true;
+  }
+
+  function renderCharts(shots) {
+    var any = [drawCarry(shots), drawDispersion(shots), drawSpeed(shots)].some(Boolean);
+    $('charts-sec').hidden = !any;
+    state.chartW = $('charts').clientWidth;
+  }
+
+  /* ---------- shot list ---------- */
+
+  var SORTS = [['time', 'Time', 'newest first', 'oldest first'], ['carry', 'Carry', 'longest first', 'shortest first'], ['ball', 'Ball speed', 'fastest first', 'slowest first']];
+  function renderSort() {
+    var host = $('sort');
+    host.textContent = '';
+    SORTS.forEach(function (s) {
+      var on = state.sort.key === s[0], down = state.sort.dir < 0;
+      var b = el('button', { type: 'button', 'aria-pressed': on ? 'true' : 'false', 'aria-label': 'Sort by ' + s[1].toLowerCase() + (on ? ', ' + (down ? s[2] : s[3]) : '') }, s[1],
+        on ? sv('svg', { 'class': 'dir', viewBox: '0 0 8 10', 'aria-hidden': 'true' }, sv('path', { d: down ? 'M4 1v8M1 6l3 3 3-3' : 'M4 9V1M1 4l3-3 3 3' })) : null);
+      b.addEventListener('click', function () {
+        state.sort = on ? { key: s[0], dir: -state.sort.dir } : { key: s[0], dir: -1 };
+        state.limit = PAGE;
+        renderSort(); renderList(state.view);
+      });
+      host.appendChild(b);
+    });
+  }
+  function srcTag(v) {
+    var est = /^est/i.test(v);
+    return el('span', { 'class': 'c-src tag' + (est ? ' est' : ''), title: 'Launch angles: ' + v, text: est ? 'est.' : v });
+  }
+  var DETAIL = [
+    ['shot_number', 'Shot in session', function (v) { return '#' + v; }],
+    ['shot_at', 'Recorded', function (v, s) { return isNaN(s.t) ? String(v) : fFull.format(s.t); }],
+    ['club_speed_mph', 'Club speed', function (v) { return n1.format(v) + ' mph'; }],
+    ['smash_factor', 'Smash factor', function (v) { return n2.format(v); }],
+    ['spin_rpm', 'Spin (est.)', function (v) { return n0.format(v) + ' rpm'; }],
+    ['spin_axis_deg', 'Spin axis', signedDeg],
+    ['face_angle_deg', 'Face angle', signedDeg],
+    ['club_path_deg', 'Club path', signedDeg],
+    ['attack_angle_deg', 'Attack angle', signedDeg],
+    ['dynamic_loft_deg', 'Dynamic loft', function (v) { return n1.format(v) + DEG; }],
+    ['source', 'Shot data', function (v) { return String(v); }]
+  ];
+  /* already on the row itself, so the panel does not print them a second time */
+  var ON_ROW = { club: 1, profile_name: 1, ball_speed_mph: 1, launch_v_deg: 1, launch_h_deg: 1, carry_yards: 1, launch_source: 1, id: 1, session_id: 1 };
+  function plain(v) {
+    if (typeof v === 'number') return isFinite(v) ? String(Math.round(v * 100) / 100) : '';
+    if (typeof v === 'object') { try { return JSON.stringify(v); } catch (e) { return ''; } }
+    return String(v);
+  }
+  function fillDetail(dl, s) {
+    var raw = s.raw, known = {};
+    function item(label, value) { if (value !== '' && value != null) dl.appendChild(el('div', null, el('dt', { text: label }), el('dd', { text: value }))); }
+    DETAIL.forEach(function (d) {
+      known[d[0]] = 1;
+      var v = raw[d[0]];
+      if (v == null || v === '') return;
+      var isNum = d[0] !== 'shot_at' && d[0] !== 'source';
+      if (isNum) { v = num(v); if (v == null) return; }
+      item(d[1], d[2](v, s));
+    });
+    Object.keys(raw).forEach(function (k) {   /* fields this page does not know yet still show up */
+      if (!known[k] && !ON_ROW[k] && raw[k] != null && raw[k] !== '') item(words(k), plain(raw[k]));
+    });
+    var sess = state.data.sessions[s.sid];
+    if (sess) {
+      if (!isNaN(sess.started)) item('Session started', fStampY.format(sess.started));
+      if (sess.info) Object.keys(sess.info).forEach(function (k) {
+        var v = sess.info[k];
+        if (v != null && v !== '') item(words(k.indexOf('session') === 0 ? k : 'session ' + k), plain(v));
+      });
+    }
+    var ids = el('div', { 'class': 'ids' });
+    if (raw.id != null) { ids.appendChild(el('dt', { text: 'id' })); ids.appendChild(el('dd', { text: String(raw.id) })); }
+    if (raw.session_id != null) { ids.appendChild(el('dt', { text: 'session_id' })); ids.appendChild(el('dd', { text: String(raw.session_id) })); }
+    if (ids.firstChild) dl.appendChild(ids);
+  }
+  function renderList(shots) {
+    var host = $('shot-list'), flat = state.sort.key !== 'time', dir = state.sort.dir;
+    host.textContent = '';
+    var has = { ball: false, up: false, side: false, carry: false, player: false, src: false, flag: false };
+    shots.forEach(function (s) {
+      if (s.ball != null) has.ball = true; if (s.lv != null) has.up = true; if (s.lh != null) has.side = true;
+      if (s.carry != null) has.carry = true; if (s.player) has.player = true; if (s.lsrc) has.src = true;
+      if (s.misread) has.flag = true;
+    });
+    /* only the columns that have data get a track */
+    var narrow = ['[club] minmax(0,1fr)'], wide = ['[time] ' + (flat ? '150px' : '84px'), '[club] minmax(84px,1.2fr)'];
+    if (has.player) wide.push('[player] minmax(72px,1fr)');
+    if (has.ball) { narrow.push('[ball] 46px'); wide.push('[ball] 96px'); }
+    if (has.up || has.side) narrow.push('[launch] ' + (has.up && has.side ? '104px' : '54px'));
+    if (has.up) wide.push('[up] 84px');
+    if (has.side) wide.push('[side] 90px');
+    if (has.src) wide.push('[src] 96px');
+    if (has.carry) { narrow.push('[carry] 36px'); wide.push('[carry] 72px'); }
+    if (has.flag) wide.push('[flag] 100px');
+    narrow.push('[chev] 8px'); wide.push('[chev] 8px');
+    host.style.setProperty('--cols-n', narrow.join(' '));
+    host.style.setProperty('--cols-w', wide.join(' '));
+
+    function sep() { return el('span', { 'class': 'sep', text: DOT }); }
+    host.appendChild(el('div', { 'class': 'cols', 'aria-hidden': 'true' },
+      el('span', { 'class': 'c-club', text: 'Club' }),
+      has.ball ? el('span', { 'class': 'c-ball num', text: 'Ball mph' }) : null,
+      has.up || has.side ? el('span', { 'class': 'c-launch num' },
+        has.up ? el('span', { 'class': 'c-up num', text: 'Launch up' }) : null,
+        has.up && has.side ? sep() : null,
+        has.side ? el('span', { 'class': 'c-side num' }, has.up ? el('span', { 'class': 'wide-only', text: 'Launch ' }) : 'Launch ', 'side') : null) : null,
+      has.carry ? el('span', { 'class': 'c-carry num', text: 'Carry yd' }) : null,
+      el('span', { 'class': 'c-chev' }),
+      el('span', { 'class': 'c-meta' },
+        el('span', { 'class': 'c-time', text: flat ? 'Date and time' : 'Time' }),
+        has.player ? [sep(), el('span', { 'class': 'c-player', text: 'player' })] : null,
+        has.src ? [sep(), el('span', { 'class': 'c-src', text: 'launch source' })] : null)));
+
+    function timeOrder(a, b) {
+      var ta = isNaN(a.t) ? Infinity * dir : a.t, tb = isNaN(b.t) ? Infinity * dir : b.t;   /* no time: always last */
+      return dir * cmp(ta, tb) || dir * cmp(a.n == null ? 0 : a.n, b.n == null ? 0 : b.n);
+    }
+    var groups;
+    if (flat) {
+      var k = state.sort.key;
+      groups = [{ shots: shots.slice().sort(function (a, b) {
+        if (a[k] == null || b[k] == null) return (a[k] == null) - (b[k] == null);
+        return dir * cmp(a[k], b[k]) || cmp(b.t, a.t);
+      }) }];
+    } else {
+      var map = {};
+      groups = [];
+      shots.forEach(function (s) {
+        var g = map[s.sid] || (groups.push(map[s.sid] = { shots: [], first: Infinity, last: -Infinity }), map[s.sid]);
+        g.shots.push(s);
+        if (!isNaN(s.t)) { g.first = Math.min(g.first, s.t); g.last = Math.max(g.last, s.t); }
+      });
+      groups.forEach(function (g) { g.shots.sort(timeOrder); });
+      groups.sort(function (a, b) { return dir < 0 ? cmp(b.last, a.last) : cmp(a.first, b.first); });
+    }
+    var fd = state.data.manyYears ? fDayY : fDay, shown = 0, rowNo = 0;
+    groups.forEach(function (g) {
+      if (shown >= state.limit) return;
+      if (!flat) {
+        var timed = g.first !== Infinity;
+        host.appendChild(el('h3', { 'class': 'group-h' },
+          el('span', { text: timed ? range(fd, g.first, dayKey(g.first) === dayKey(g.last) ? g.first : g.last) : 'Session with no time' }),
+          timed ? el('span', { 'class': 'g-time', text: range(fTime, g.first, g.last) }) : null,
+          groups.length > 1 ? el('span', { 'class': 'g-n', text: plural(g.shots.length, 'shot', 'shots') }) : null));
+      }
+      g.shots.forEach(function (s) {
+        if (shown >= state.limit) return;
+        shown++;
+        host.appendChild(shotRow(s, flat, has, rowNo++));
+        host.appendChild(el('dl', { 'class': 'detail', id: 'shot-detail-' + (rowNo - 1), hidden: true }));
+        if (state.open[s.id]) { var dl = host.lastChild; fillDetail(dl, s); dl.hidden = false; }
+      });
+    });
+    $('more').hidden = shots.length <= state.limit;
+  }
+  function shotRow(s, flat, has, i) {
+    var open = !!state.open[s.id];
+    var time = isNaN(s.t) ? 'No time' : (flat ? (state.data.manyYears ? fStampY : fStamp) : fTime).format(s.t);
+    var said = [s.club.label, time];
+    if (s.player) said.push(s.player);
+    if (s.ball != null) said.push('ball speed ' + n1.format(s.ball) + ' mph');
+    if (s.lv != null) said.push('launch ' + n1.format(s.lv) + ' degrees up');
+    if (s.lh != null) said.push(Math.abs(s.lh) < 0.05 ? 'no sideways launch' : n1.format(Math.abs(s.lh)) + ' degrees ' + (s.lh < 0 ? 'left' : 'right'));
+    if (s.carry != null) said.push('carry ' + n0.format(s.carry) + ' yards');
+    if (s.lsrc) said.push('launch angles ' + s.lsrc);
+    if (s.misread) said.push('likely misread');
+    var both = s.lv != null && s.lh != null;
+    var row = el('button', { type: 'button', 'class': 'row', 'aria-expanded': open ? 'true' : 'false', 'aria-controls': 'shot-detail-' + i, 'aria-label': said.join(', ') + '. More detail' },
+      el('span', { 'class': 'c-club', text: s.club.label }),
+      has.ball ? el('span', { 'class': 'c-ball num', text: s.ball != null ? n1.format(s.ball) : '' }) : null,
+      has.up || has.side ? el('span', { 'class': 'c-launch num' },
+        has.up ? el('span', { 'class': 'c-up num', text: s.lv != null ? n1.format(s.lv) + DEG : '' }) : null,
+        both ? el('span', { 'class': 'sep', text: DOT }) : null,
+        has.side ? el('span', { 'class': 'c-side num', text: s.lh != null ? sideAngle(s.lh) : '' }) : null) : null,
+      has.carry ? el('span', { 'class': 'c-carry num', text: s.carry != null ? n0.format(s.carry) : '' }) : null,
+      el('span', { 'class': 'c-chev', 'aria-hidden': 'true' }),
+      el('span', { 'class': 'c-meta' },
+        el('span', { 'class': 'c-time', text: time }),
+        s.player ? [el('span', { 'class': 'sep', text: DOT }), el('span', { 'class': 'c-player', text: s.player })] : null,
+        s.lsrc ? srcTag(s.lsrc) : null,
+        s.misread ? el('span', { 'class': 'c-flag tag flag', text: 'likely misread' }) : null));
+    row.addEventListener('click', function () {
+      var dl = row.nextSibling, now = row.getAttribute('aria-expanded') !== 'true';
+      if (now) { state.open[s.id] = 1; if (!dl.firstChild) fillDetail(dl, s); } else delete state.open[s.id];
+      row.setAttribute('aria-expanded', now ? 'true' : 'false');
+      dl.hidden = !now;
+    });
+    return row;
+  }
+
+  /* ---------- render ---------- */
+
+  function render() {
+    var d = state.data, has = !!(d && d.shots.length);
+    $('filters').hidden = !has;
+    var matched = has ? filtered() : [];
+    state.misreads = matched.filter(function (s) { return s.misread; }).length;
+    state.view = state.hideMisreads ? matched.filter(function (s) { return !s.misread; }) : matched;
+    $('misread-count').textContent = !state.misreads ? 'none in this view'
+      : state.hideMisreads ? n0.format(state.misreads) + ' hidden' : n0.format(state.misreads) + ' tagged in the list';
+    var show = state.view.length > 0;
+    $('content').hidden = !show;
+    renderStatus();
+    renderState();
+    if (!show) return;
+    renderFacts(state.view);
+    renderBag(state.view);
+    renderCharts(state.view);
+    renderSort();
+    renderList(state.view);
+  }
+
+  /* ---------- live data ---------- */
+
+  function schedule() {
+    clearTimeout(live.timer);
+    if (live.polling && !document.hidden) live.timer = setTimeout(refresh, POLL_MS);
+  }
+  function refresh() {
+    if (live.loading || !live.enabled) return;
+    live.loading = true; live.lastTry = Date.now();
+    clearTimeout(live.timer);
+    renderStatus();
+    var ctl = typeof AbortController === 'function' ? new AbortController() : null;
+    var kill = setTimeout(function () { if (ctl) ctl.abort(); }, TIMEOUT_MS);
+    var notData = 'The launch monitor answered, but not with shot data.';
+    fetch('api/history', { cache: 'no-store', headers: { Accept: 'application/json' }, signal: ctl ? ctl.signal : undefined })
+      .then(function (res) {
+        if (!res.ok) throw new Error('The launch monitor answered with an error (HTTP ' + res.status + ').');
+        return res.text();
+      })
+      .then(function (text) {
+        var payload;
+        try { payload = JSON.parse(text); } catch (e) { throw new Error(notData); }
+        if (!payload || !Array.isArray(payload.shots)) throw new Error(notData);
+        live.source = typeof payload.source === 'string' ? payload.source.toLowerCase() : '';
+        live.pending = num(payload.pending);
+        if (text !== live.sig) {   /* unchanged data keeps the page exactly as it is */
+          try { setData(payload, false); } catch (e) { throw new Error(notData); }
+          live.sig = text;
+        }
+        live.ok = true; live.polling = true; live.lastOk = Date.now(); live.lastErr = '';
+      })
+      .catch(function (e) {
+        live.lastErr = e && e.name === 'AbortError' ? 'The launch monitor took too long to answer.'
+          : e instanceof TypeError ? 'Can\u2019t reach the launch monitor.' : (e && e.message) || 'Something went wrong loading shots.';
+      })
+      .then(function () {
+        clearTimeout(kill);
+        live.loading = false;
+        renderStatus();
+        if (!state.data || !state.data.shots.length) renderState();
+        schedule();
+      });
+  }
+
+  /* ---------- start ---------- */
+
+  function readEmbedded() {
+    var node = $('shot-data'), text = node ? node.textContent.trim() : '';
+    if (!text) return null;
+    try { var d = JSON.parse(text); return d && Array.isArray(d.shots) ? d : null; } catch (e) { return null; }
+  }
+
+  $('f-player').addEventListener('change', function (e) { state.filter.player = e.target.value; state.limit = PAGE; render(); });
+  $('f-club').addEventListener('change', function (e) { state.filter.club = e.target.value; state.limit = PAGE; render(); });
+  $('f-when').addEventListener('change', function (e) { state.filter.when = e.target.value; state.limit = PAGE; render(); });
+  $('f-misreads').addEventListener('change', function (e) { state.hideMisreads = e.target.checked; state.limit = PAGE; render(); });
+  state.hideMisreads = $('f-misreads').checked;
+  $('misread-rule').textContent = 'A likely misread is a shot whose ball speed is under ' + Math.round(MISREAD_RATIO * 100) +
+    '% of that player\u2019s median for the club. It is only judged where the player has ' + MISREAD_MIN_SHOTS + ' or more shots with that club.';
+  $('more').addEventListener('click', function () { state.limit += PAGE * 2; renderList(state.view); });
+  $('refresh').addEventListener('click', refresh);
+  document.addEventListener('pointerdown', function (e) { hideTips(e.target.closest ? e.target.closest('.plot') : null); });
+  document.addEventListener('visibilitychange', function () {
+    if (document.hidden) { clearTimeout(live.timer); return; }   /* no fetching in a background tab */
+    if (!live.polling) return;
+    if (Date.now() - live.lastTry >= POLL_MS) refresh(); else schedule();
+  });
+  var redraw = 0;
+  function onResize() {
+    clearTimeout(redraw);
+    redraw = setTimeout(function () {
+      var w = $('charts').clientWidth;
+      if (w && w !== state.chartW && state.view.length) renderCharts(state.view);
+    }, 120);
+  }
+  if (typeof ResizeObserver === 'function') new ResizeObserver(onResize).observe($('charts')); else window.addEventListener('resize', onResize);
+
+  try { $('tz').textContent = 'Times are in your local time zone (' + Intl.DateTimeFormat().resolvedOptions().timeZone.replace(/_/g, ' ') + ').'; } catch (e) { /* older engines */ }
+
+  var saved = readEmbedded();
+  if (saved) setData(saved, true);
+  /* Live data needs a server: from file:// the saved copy is all there is. With a saved copy on
+     board the page asks once and only starts polling if the launch monitor answers. */
+  live.enabled = /^https?:$/.test(location.protocol);
+  live.polling = live.enabled && !saved;
+  if (!saved) render();
+  if (live.enabled) refresh();
+})();
+</script>
