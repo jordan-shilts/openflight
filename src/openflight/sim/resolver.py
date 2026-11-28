@@ -116,7 +116,10 @@ def resolve_shot(shot: Shot, player_state: PlayerState) -> ResolvedShot:
     # its confidence tier is high or medium (low and withheld stay home), so a sim
     # that shows club delivery (Open-Birdie's club card) can show attack and loft.
     attack = shot.experimental_fused_attack_angle_deg
-    if attack is not None and shot.experimental_fused_attack_angle_confidence in SENDABLE_ATTACK_TIERS:
+    if (
+        attack is not None
+        and shot.experimental_fused_attack_angle_confidence in SENDABLE_ATTACK_TIERS
+    ):
         attack_angle = float(attack)
         provenance["attack_angle"] = "measured"
     else:

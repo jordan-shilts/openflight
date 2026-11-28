@@ -1,11 +1,6 @@
 import './SimShotBadges.css';
 import type { SimShotInfo } from '../types/socket';
-
-const DISPLAY_NAMES: Record<string, string> = {
-  gspro: 'GSPro',
-  opengolfsim: 'OpenGolfSim',
-  partee: 'PAR-TEE',
-};
+import { simTargetLabel } from '../utils/simTarget';
 
 // Human labels for the logical field keys shared by all connectors.
 const FIELD_LABELS: Record<string, string> = {
@@ -46,7 +41,7 @@ export function SimShotBadges({ latestSimShots }: SimShotBadgesProps) {
         return (
           <div key={sim.target} className="sim-shot-badges__card">
             <div className="sim-shot-badges__header">
-              <span className="sim-shot-badges__title">{`Sent to ${DISPLAY_NAMES[sim.target] ?? sim.target}`}</span>
+              <span className="sim-shot-badges__title">{`Sent to ${simTargetLabel(sim.target)}`}</span>
               <span className="sim-shot-badges__shot">{`#${sim.shot_number}`}</span>
             </div>
             <div className="sim-shot-badges__grid">

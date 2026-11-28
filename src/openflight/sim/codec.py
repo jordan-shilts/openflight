@@ -32,9 +32,12 @@ class SimConnector:
         on_status: Optional[Callable[[str, StatusEvent], None]] = None,
         on_inbound: Optional[Callable[[str, InboundEvent], None]] = None,
         backoff_seconds=DEFAULT_BACKOFF,
+        name: Optional[str] = None,
     ):
         self.codec = codec
-        self.name = codec.name
+        # The codec's name is the protocol; two sims on one protocol need their
+        # own names, or one's status overwrites the other's on the screen.
+        self.name = name or codec.name
         self.host = host
         self.port = port
         self._on_status_user = on_status
@@ -44,7 +47,7 @@ class SimConnector:
             port=port,
             codec=codec,
             heartbeat_interval_s=heartbeat_interval_s,
-            name=codec.name,
+            name=self.name,
             on_inbound=self._handle_inbound,
             on_status=self._handle_status,
             backoff_seconds=backoff_seconds,
@@ -72,6 +75,12 @@ class SimConnector:
         share = getattr(self.codec, "share_club", None)
         if share is not None:
             share(club)
+
+    def share_player(self, name: Optional[str]) -> None:
+        """Tell the codec who is playing, for codecs that pass it on."""
+        share = getattr(self.codec, "share_player", None)
+        if share is not None:
+            share(name)
 
     @property
     def state(self):
@@ -116,10 +125,12 @@ def build_connector(
     on_status: Optional[Callable[[str, StatusEvent], None]] = None,
     on_inbound: Optional[Callable[[str, InboundEvent], None]] = None,
     backoff_seconds=DEFAULT_BACKOFF,
+    name: Optional[str] = None,
 ) -> SimConnector:
     """Build a single connector from a resolved ConnectorConfig."""
     codec = _codec_for(cfg)
     return SimConnector(
+        name=name,
         codec=codec,
         host=cfg.host,
         port=cfg.port,
@@ -136,10 +147,23 @@ def build_connectors(
     on_inbound: Optional[Callable[[str, InboundEvent], None]] = None,
     backoff_seconds=DEFAULT_BACKOFF,
 ) -> List[SimConnector]:
-    """Build every connector in a resolved config list."""
-    return [
-        build_connector(
-            cfg, on_status=on_status, on_inbound=on_inbound, backoff_seconds=backoff_seconds
+    """Build every connector in a resolved config list.
+
+    The first connector of a type keeps the type as its name ("gspro"); later
+    ones get "gspro-2", "gspro-3", so each has its own status and shot badge.
+    """
+    seen: dict = {}
+    connectors = []
+    for cfg in cfgs:
+        seen[cfg.type] = seen.get(cfg.type, 0) + 1
+        name = cfg.type if seen[cfg.type] == 1 else f"{cfg.type}-{seen[cfg.type]}"
+        connectors.append(
+            build_connector(
+                cfg,
+                on_status=on_status,
+                on_inbound=on_inbound,
+                backoff_seconds=backoff_seconds,
+                name=name,
+            )
         )
-        for cfg in cfgs
-    ]
+    return connectors

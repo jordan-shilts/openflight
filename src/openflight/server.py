@@ -1271,6 +1271,40 @@ def current_club_selection(_payload=None):
     return {"status": "current", "club": club_value}, 200
 
 
+def _share_player_with_sims() -> None:
+    """Pass who is playing (the active profile) to the simulator connectors."""
+    try:
+        name = get_profile_store().get_active().name
+    except Exception:  # pylint: disable=broad-exception-caught
+        logger.warning("[SERVER] No active profile to share with simulators", exc_info=True)
+        return
+    for connector in sim_connectors:
+        share = getattr(connector, "share_player", None)
+        if share is not None:
+            share(name)
+
+
+def _follow_sim_player(target: str, name: str) -> None:
+    """Make the profile the simulator named the active one, adding it if new.
+
+    The game and the monitor always show the same player, as they do the same
+    club. Names match without regard to case; a name-less update never gets here.
+    """
+    store = get_profile_store()
+    if store.get_active().name.casefold() == name.casefold():
+        return
+    match = next((p for p in store.list() if p.name.casefold() == name.casefold()), None)
+    if match is not None:
+        store.set_active(match.id)
+        logger.info("[sim] ← %s player: %s", target, match.name)
+    elif store.add(name) is not None:
+        logger.info("[sim] ← %s player: %s (new profile)", target, name)
+    else:
+        logger.warning("[sim] ← %s player %r could not be added as a profile", target, name)
+        return
+    _emit_profiles()
+
+
 def _share_club_with_sims(club: ClubType) -> None:
     """Pass the club in play to the simulator connectors (see GSProCodec.share_club)."""
     for connector in sim_connectors:
@@ -1815,6 +1849,37 @@ def init_kld7(
             exc=e,
         )
         return False
+
+
+HISTORY_PAGE = Path(__file__).resolve().parent / "web" / "history.html"
+
+
+@app.route("/history")
+@app.route("/history/")
+def shot_history_page():
+    """The shot history web app (every measured shot, by player, club and day)."""
+    if not HISTORY_PAGE.exists():
+        return "The shot history page is not installed", 404
+    return send_file(HISTORY_PAGE, mimetype="text/html", max_age=0)
+
+
+@app.route("/api/history")
+@app.route("/history/api/history")
+def shot_history_data():
+    """Every measured shot: from Supabase when it answers, else this device's logs."""
+    from . import cloud_shots  # pylint: disable=import-outside-toplevel
+    from .history import load_history  # pylint: disable=import-outside-toplevel
+
+    session_log = get_session_logger()
+    log_dir = getattr(session_log, "log_dir", None) or (Path.home() / "openflight_sessions")
+    try:
+        config = cloud_shots.CloudConfig.load()
+    except (KeyError, ValueError):
+        config = None
+    history = load_history(
+        Path(log_dir), config=config, outbox=cloud_shots.Outbox() if config is not None else None
+    )
+    return jsonify(history), 200, {"Cache-Control": "no-store"}
 
 
 def _recorder_camera(path: str):
@@ -2656,6 +2721,7 @@ def _emit_profiles() -> None:
     snapshot = get_profile_store().snapshot()
     socketio.emit("profiles", snapshot)
     _publish_phone_event(build_profiles_event(snapshot))
+    _share_player_with_sims()
 
 
 def request_profiles(_payload=None):
@@ -3148,6 +3214,8 @@ def _sim_on_inbound(target: str, event) -> None:
     """Apply an inbound simulator event (player/club update, error, ack)."""
     global active_club  # pylint: disable=global-statement
     if isinstance(event, PlayerUpdate):
+        if event.name:
+            _follow_sim_player(target, event.name)
         sim_player_state.apply(event)
         club_value = sim_player_state.club.value
         if event.club is None:
@@ -6636,6 +6704,7 @@ def main():
         sim_cfgs, on_status=_sim_on_status, on_inbound=_sim_on_inbound
     )
     _share_club_with_sims(active_club)
+    _share_player_with_sims()
     for connector in sim_connectors:
         connector.start()
         print(f"Simulator connector enabled: {connector.name} -> {connector.host}:{connector.port}")

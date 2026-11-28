@@ -43,6 +43,16 @@ _GSPRO_FIELDS = [
 ]
 
 
+PLAYER_NAME_MAX = 40  # profiles.MAX_NAME_LENGTH
+
+
+def _player_name_from(raw) -> Optional[str]:
+    """A sim's Player.Name as a usable name, or None."""
+    if not isinstance(raw, str):
+        return None
+    return raw.strip()[:PLAYER_NAME_MAX] or None
+
+
 class GSProCodec:
     """OpenConnect V1 wire format (used by GSPro and by OpenGolfSim's
     OpenConnect plugin, and by PAR-TEE). ``name`` is the connector/display
@@ -50,9 +60,7 @@ class GSProCodec:
     OpenConnect plugin, "partee" when it drives the PAR-TEE app.
     """
 
-    def __init__(
-        self, device_id: str = "OpenFlight", units: str = "Yards", name: str = "gspro"
-    ):
+    def __init__(self, device_id: str = "OpenFlight", units: str = "Yards", name: str = "gspro"):
         self.name = name
         self.device_id = device_id
         self.units = units
@@ -61,10 +69,20 @@ class GSProCodec:
         # names itself and keeps receiving the spec payload.
         self._peer_named = False
         self._club: Optional[ClubType] = None
+        self._player: Optional[str] = None
 
     def share_club(self, club: Optional[ClubType]) -> None:
         """Remember the club in play for the heartbeat to carry."""
         self._club = club
+
+    def share_player(self, name: Optional[str]) -> None:
+        """Remember who is playing (the active profile) for heartbeats and shots."""
+        cleaned = name.strip()[:PLAYER_NAME_MAX] if isinstance(name, str) else ""
+        self._player = cleaned or None
+
+    def _player_name(self) -> Optional[str]:
+        # Like the club: only for a sim that named itself, never for GSPro.
+        return self._player if self._peer_named else None
 
     def _club_name(self, club: Optional[ClubType]) -> Optional[str]:
         if not self._peer_named or club is None:
@@ -76,6 +94,10 @@ class GSProCodec:
         has_attack = resolved.attack_angle_deg is not None
         has_face = resolved.face_angle_deg is not None
         has_loft = resolved.dynamic_loft_deg is not None
+        # Path is always a number on the wire (0.0 when not measured), so only a
+        # measured one counts; without it a path-only shot's ClubData was dropped
+        # by sims that honour ContainsClubData.
+        has_path = resolved.provenance.get("club_path") == "measured"
         payload = ShotPayload(
             DeviceID=self.device_id,
             Units=self.units,
@@ -100,12 +122,13 @@ class GSProCodec:
             ),
             ShotDataOptions=ShotDataOptions(
                 ContainsBallData=True,
-                ContainsClubData=has_club_speed or has_attack or has_face or has_loft,
+                ContainsClubData=has_club_speed or has_attack or has_face or has_loft or has_path,
                 LaunchMonitorIsReady=True,
                 LaunchMonitorBallDetected=True,
                 IsHeartBeat=False,
             ),
             ClubName=self._club_name(resolved.club),
+            PlayerName=self._player_name(),
         )
         return serialize_payload(payload)
 
@@ -122,6 +145,7 @@ class GSProCodec:
                     club=gspro_code_to_club(str(resp.Player["Club"]))
                     if "Club" in resp.Player
                     else None,
+                    name=_player_name_from(resp.Player.get("Name")),
                 )
             )
         elif resp.Code >= 500:
@@ -132,7 +156,11 @@ class GSProCodec:
 
     def heartbeat_bytes(self) -> Optional[bytes]:
         return build_heartbeat(
-            self.device_id, self.units, shot_number=0, club_name=self._club_name(self._club)
+            self.device_id,
+            self.units,
+            shot_number=0,
+            club_name=self._club_name(self._club),
+            player_name=self._player_name(),
         )
 
     def on_connect_bytes(self) -> Optional[bytes]:

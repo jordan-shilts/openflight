@@ -52,6 +52,8 @@ class ShotPayload:
     # Not part of the GSPro spec: the club in play as a GSPro code ("I7"), sent
     # only to a simulator that names itself (Open-Birdie), never to GSPro.
     ClubName: Optional[str] = None
+    # Likewise not in the spec: who is playing (the monitor's active profile).
+    PlayerName: Optional[str] = None
 
 
 @dataclass
@@ -67,13 +69,18 @@ class GSProResponse:
 
 def serialize_payload(payload: ShotPayload) -> bytes:
     body = asdict(payload)
-    if body.get("ClubName") is None:
-        body.pop("ClubName", None)  # the spec payload, byte for byte
+    for extra in ("ClubName", "PlayerName"):
+        if body.get(extra) is None:
+            body.pop(extra, None)  # the spec payload, byte for byte
     return json.dumps(body, separators=(",", ":")).encode("utf-8")
 
 
 def build_heartbeat(
-    device_id: str, units: str, shot_number: int, club_name: Optional[str] = None
+    device_id: str,
+    units: str,
+    shot_number: int,
+    club_name: Optional[str] = None,
+    player_name: Optional[str] = None,
 ) -> bytes:
     payload = ShotPayload(
         DeviceID=device_id,
@@ -81,6 +88,7 @@ def build_heartbeat(
         ShotNumber=shot_number,
         APIversion="1",
         ClubName=club_name,
+        PlayerName=player_name,
         ShotDataOptions=ShotDataOptions(
             ContainsBallData=False,
             ContainsClubData=False,

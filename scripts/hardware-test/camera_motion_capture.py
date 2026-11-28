@@ -1004,24 +1004,58 @@ def kiosk_club(url: str, *, opener=urllib.request.urlopen) -> str | None:
     return club if isinstance(club, str) and club.strip() else None
 
 
-def post_shot(url: str, payload: dict, *, opener=urllib.request.urlopen) -> str:
-    """Send one swing to the kiosk; return a short status for the log."""
+# A kiosk that is restarting refuses connections for a few seconds; 9 of 115 real
+# swings on 2026-11-19 were lost to that. A refused connection means the kiosk
+# never saw the shot, so sending it again cannot play it twice.
+POST_RETRY_S = 10.0
+POST_RETRY_EVERY_S = 0.5
+
+
+def _connection_refused(error: BaseException) -> bool:
+    reason = getattr(error, "reason", error)
+    return isinstance(reason, ConnectionRefusedError)
+
+
+def post_shot(
+    url: str,
+    payload: dict,
+    *,
+    opener=urllib.request.urlopen,
+    retry_s: float = POST_RETRY_S,
+    sleep: Callable[[float], None] = time.sleep,
+    clock: Callable[[], float] = time.monotonic,
+) -> str:
+    """Send one swing to the kiosk; return a short status for the log.
+
+    A refused connection (the kiosk is restarting) is tried again for up to
+    ``retry_s``. Nothing else is: after a timeout the kiosk may already have
+    the shot.
+    """
     request = urllib.request.Request(
         url,
         data=json.dumps(payload).encode(),
         headers={"Content-Type": "application/json"},
         method="POST",
     )
-    try:
-        with opener(request, timeout=3.0) as response:
-            body = json.loads(response.read() or b"{}")
-    except urllib.error.HTTPError as error:
-        return f"kiosk refused it ({error.code}: {error.read()[:160].decode(errors='replace')})"
-    except (urllib.error.URLError, OSError) as error:
-        return f"kiosk unreachable ({error})"
-    except ValueError as error:
-        return f"kiosk reply unreadable ({error})"
-    return f"on screen as shot {body.get('shot_number')}"
+    give_up_at = clock() + retry_s
+    tries = 0
+    while True:
+        tries += 1
+        try:
+            with opener(request, timeout=3.0) as response:
+                body = json.loads(response.read() or b"{}")
+        except urllib.error.HTTPError as error:
+            return f"kiosk refused it ({error.code}: {error.read()[:160].decode(errors='replace')})"
+        except (urllib.error.URLError, OSError) as error:
+            if _connection_refused(error) and clock() < give_up_at:
+                sleep(POST_RETRY_EVERY_S)
+                continue
+            waited = f" after {tries} tries" if tries > 1 else ""
+            return f"kiosk unreachable{waited} ({error})"
+        except ValueError as error:
+            return f"kiosk reply unreadable ({error})"
+        again = f" (kiosk was restarting: try {tries})" if tries > 1 else ""
+        return f"on screen as shot {body.get('shot_number')}{again}"
 
 
 UART_BAUD = 1_041_667

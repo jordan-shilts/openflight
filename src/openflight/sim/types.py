@@ -71,6 +71,9 @@ class PlayerUpdate:
 
     handed: Optional[str] = None
     club: Optional[ClubType] = None
+    # Who is playing, when the sim says (Open-Birdie's Player.Name); None leaves
+    # the monitor's active profile alone.
+    name: Optional[str] = None
 
 
 @dataclass

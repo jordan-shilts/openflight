@@ -28,6 +28,14 @@ logger = logging.getLogger(__name__)
 # Wi-Fi to the Pi's own hotspot) waits up to half a minute for its shots.
 DEFAULT_BACKOFF: Tuple[float, ...] = (0.5, 1.0, 2.0, 3.0)
 
+# A sim that keeps refusing is away (its computer is off, asleep or on another
+# network). After this many failed attempts in a row it is tried at the slower
+# pace, quietly: 2026-11-19..28 a sim that was never there cost 32,000 connects,
+# as many log lines and 11,000 session-log rows. A shot to send still retries at
+# the shortest interval, and a sim that comes back is found within AWAY_RETRY_S.
+AWAY_AFTER_ATTEMPTS = 8
+AWAY_RETRY_S = 10.0
+
 # A shot that can't go out right away (no connection yet, or the link died under
 # it) waits this long for a connection before it is given up. Long enough to
 # ride out a network switch, short enough that a stale shot never lands later
@@ -164,6 +172,7 @@ class TcpSimClient:
         on_inbound: Optional[Callable[[InboundEvent], None]] = None,
         on_status: Optional[Callable[[StatusEvent], None]] = None,
         backoff_seconds: Tuple[float, ...] = DEFAULT_BACKOFF,
+        away_retry_s: Optional[float] = None,
     ):
         self._host = host
         self._port = port
@@ -173,6 +182,13 @@ class TcpSimClient:
         self.on_inbound = on_inbound
         self.on_status = on_status
         self._backoff = backoff_seconds
+        # A caller with its own (test) backoff keeps it unless it asks for the slow pace.
+        if away_retry_s is None:
+            away_retry_s = (
+                AWAY_RETRY_S if backoff_seconds == DEFAULT_BACKOFF else backoff_seconds[-1]
+            )
+        self._away_retry_s = max(away_retry_s, backoff_seconds[-1])
+        self._last_connect_error = ""
         self._state = ConnectionState.DISABLED
         self._state_lock = threading.Lock()
         self._peer = ""  # the sim's own name, once it has said (PeerInfo)
@@ -319,11 +335,7 @@ class TcpSimClient:
         if item is None:
             return
         if time.monotonic() > item.deadline:
-            logger.warning(
-                "[%s] dropping a shot that waited %.0f s for the sim",
-                self._name,
-                PENDING_SHOT_TTL_S,
-            )
+            self._log_dropped()
             return
         try:
             self._send_shot(item)
@@ -334,6 +346,20 @@ class TcpSimClient:
                 if self._pending is None:
                     self._pending = item
             self._close_socket()
+
+    def _log_dropped(self) -> None:
+        logger.warning(
+            "[%s] dropping a shot that waited %.0f s for the sim", self._name, PENDING_SHOT_TTL_S
+        )
+
+    def _drop_expired_pending(self) -> None:
+        """Give up a held shot whose time is up, so its fast retries stop too."""
+        with self._shot_lock:
+            item = self._pending
+            if item is None or time.monotonic() <= item.deadline:
+                return
+            self._pending = None
+        self._log_dropped()
 
     def _requeue_unacked(self) -> None:
         """After a connection ends, put a shot the sim never acked back in line."""
@@ -447,8 +473,12 @@ class TcpSimClient:
                 s.close()
             except OSError:
                 pass
-            logger.info("[%s] connect failed: %s", self._name, e)
+            # Once per reason: an absent sim fails the same way every time.
+            if str(e) != self._last_connect_error:
+                self._last_connect_error = str(e)
+                logger.info("[%s] connect failed: %s", self._name, e)
             return False
+        self._last_connect_error = ""
         with self._sock_lock:
             self._sock = s
         # Some protocols (e.g. OpenGolfSim) want a hello/device-ready frame.
@@ -461,17 +491,24 @@ class TcpSimClient:
         return True
 
     def _backoff_for_attempt(self, attempt: int) -> float:
+        if attempt >= AWAY_AFTER_ATTEMPTS:
+            return self._away_retry_s
         idx = min(attempt, len(self._backoff) - 1)
         return self._backoff[idx]
 
     def _connection_loop(self) -> None:
         attempt = 0
         ever_connected = False
+        last_report = None
         while not self._stop_event.is_set():
             reconnect_reason = ""
-            self._set_state(ConnectionState.CONNECTING)
+            if attempt < AWAY_AFTER_ATTEMPTS:
+                # An away sim keeps its waiting state through each quick try,
+                # rather than flipping (and reporting) twice per attempt.
+                self._set_state(ConnectionState.CONNECTING)
             if self._try_connect():
                 attempt = 0
+                last_report = None
                 ever_connected = True
                 self._peer = ""  # whoever answers this connection names itself afresh
                 self._set_state(ConnectionState.CONNECTED)
@@ -490,13 +527,18 @@ class TcpSimClient:
             backoff_state = (
                 ConnectionState.RECONNECT_BACKOFF if ever_connected else ConnectionState.CONNECTING
             )
-            self._set_state(
-                backoff_state,
-                attempt=attempt + 1,
-                next_retry_in_s=wait,
-                message=reconnect_reason,
-            )
+            # Tell the screen and the log when something changed, not every try.
+            report = (backoff_state, wait, reconnect_reason)
+            if report != last_report:
+                last_report = report
+                self._set_state(
+                    backoff_state,
+                    attempt=attempt + 1,
+                    next_retry_in_s=wait,
+                    message=reconnect_reason,
+                )
             attempt += 1
+            self._drop_expired_pending()
             with self._shot_lock:
                 shot_waiting = self._pending is not None
             if shot_waiting and attempt > 1:
