@@ -380,6 +380,47 @@ def test_a_numpy_that_draws_differently_falls_back_to_choice_itself(monkeypatch)
         tracking._pairs_at_once_match.cache_clear()
 
 
+def reference_candidates(times, bins, res, rng, iterations, speed_bounds_ms, tol):
+    """Every draw worth scoring, one at a time: (slope, intercept, inliers)."""
+    candidates = []
+    for _ in range(iterations):
+        i, j = rng.choice(times.size, 2, replace=False)
+        d_t = times[i] - times[j]
+        if abs(d_t) < 3e-3:
+            continue
+        slope = (bins[i] - bins[j]) / d_t
+        if not speed_bounds_ms[0] <= slope * res <= speed_bounds_ms[1]:
+            continue
+        icpt = bins[i] - slope * times[i]
+        inliers = np.abs(bins - (slope * times + icpt)) < tol
+        candidates.append((slope, icpt, int(inliers.sum())))
+    return candidates
+
+
+@pytest.mark.parametrize("seed", range(4))
+@pytest.mark.parametrize("speed_bounds_ms", [SPEED_BOUNDS_MS, (15.0, 60.0)])
+def test_every_scored_draw_is_the_draw_the_loop_scored(seed, speed_bounds_ms):
+    """Which draws are scored (3 ms apart, inside the speed bounds), their
+    lines and their inlier counts, in draw order."""
+    mti, geo = scene(seed)
+    power = tracking.loop_power(mti)
+    loops_idx, bins = reference_detections(power, geo, peaks_per_gate=BALL_PEAKS_PER_GATE)
+    times = reference_times(geo, loops_idx)
+    res = geo.range_res_m
+
+    slopes, icpts, counts = tracking._line_candidates(
+        times, bins, res, np.random.default_rng(seed), 2500, speed_bounds_ms, 0.8
+    )
+
+    reference = reference_candidates(
+        times, bins, res, np.random.default_rng(seed), 2500, speed_bounds_ms, 0.8
+    )
+    assert len(reference) > 200
+    assert slopes.tolist() == [slope for slope, _icpt, _count in reference]
+    assert icpts.tolist() == [icpt for _slope, icpt, _count in reference]
+    assert counts.tolist() == [count for _slope, _icpt, count in reference]
+
+
 # --- detections -------------------------------------------------------------
 
 

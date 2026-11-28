@@ -1064,7 +1064,7 @@ RADAR_RX_CHANNELS = 4
 RADAR_RESET_HINT = "press RESET on the red radar board (keep the case still)"
 # From the end of the readout to the shot on the screen, before any shot has
 # been timed (RadarWorker then teaches the countdown its real analysis time).
-# Pi 5, replay of the 82 camera-read shots of 2026-11-19: 0.32 s median, 0.38 s
+# Pi 5, replay of the 82 camera-read shots of 2026-11-19: 0.32 s median, 0.42 s
 # worst, before the kiosk calls and the live camera loop's share of the CPU.
 ANALYSIS_S = 0.5
 
