@@ -2,6 +2,7 @@ import { renderToString } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
 import type { CameraCaptureSettings } from '../stores/useCameraStore';
 import { verticalViewTargets } from '../utils/cameraView';
+import { previewFailureMessage, previewSource } from '../utils/cameraPreview';
 import { CameraFeed } from './CameraFeed';
 
 const captureSettings: CameraCaptureSettings = {
@@ -103,5 +104,23 @@ describe('CameraFeed', () => {
     expect(html).toContain('Radar fallback active');
     expect(html).toContain('Preview and raw clips continue recording');
     expect(html).toContain('Armed');
+  });
+
+  it('knows when the swing recorder serves the picture', () => {
+    expect(previewSource('recorder')).toBe('recorder');
+    expect(previewSource(null)).toBe('server');
+    expect(previewSource('something-else')).toBe('server');
+  });
+
+  it("shows the server's reason when the recorder cannot send a picture", () => {
+    const body = { reason: 'radar_not_answering', error: 'The radar is not answering. Press RESET.' };
+    expect(previewFailureMessage(503, body)).toBe('The radar is not answering. Press RESET.');
+  });
+
+  it('keeps waiting quietly for other failures', () => {
+    expect(previewFailureMessage(502, { error: 'Recorder preview answered 500' })).toBeNull();
+    expect(previewFailureMessage(503, null)).toBeNull();
+    expect(previewFailureMessage(503, { error: '  ' })).toBeNull();
+    expect(previewFailureMessage(503, 'Camera not running')).toBeNull();
   });
 });

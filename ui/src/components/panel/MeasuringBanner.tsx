@@ -29,6 +29,16 @@ export function MeasuringBannerView({ state, expectedS, elapsedS, waitId, notice
   const { t } = useI18n();
   if (state === 'offline') return null;
 
+  if (state === 'no_radar') {
+    return (
+      <div className="measuring-banner measuring-banner--no-radar" role="alert">
+        <span className="measuring-banner__dot" aria-hidden="true" />
+        <span className="measuring-banner__label">{t('measuring.noRadar')}</span>
+        <span className="measuring-banner__detail">{t('measuring.noRadarDetail')}</span>
+      </div>
+    );
+  }
+
   if (state === 'measuring') {
     const total = expectedS && expectedS > 0 ? expectedS : DEFAULT_WAIT_S;
     const done = Math.min(Math.max(elapsedS / total, 0), 1);

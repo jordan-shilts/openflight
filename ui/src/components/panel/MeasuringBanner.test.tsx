@@ -15,6 +15,16 @@ describe('MeasuringBannerView', () => {
     expect(render({ state: 'offline' })).toBe('');
   });
 
+  it('asks for the radar RESET when the radar does not answer', () => {
+    const html = render({ state: 'no_radar' });
+
+    expect(html).toContain('measuring-banner--no-radar');
+    expect(html).toContain('Radar not answering');
+    expect(html).toContain('Press RESET on the red radar board');
+    expect(html).toContain('role="alert"');
+    expect(html).not.toContain('Ready');
+  });
+
   it('says Ready, and that the next swing can go', () => {
     const html = render();
 

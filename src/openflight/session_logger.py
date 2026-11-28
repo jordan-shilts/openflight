@@ -12,7 +12,7 @@ import uuid
 from dataclasses import asdict, dataclass
 from datetime import datetime
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Callable, Dict, List, Optional
 
 from . import __version__
 from .launch_monitor import Shot
@@ -89,6 +89,8 @@ class SessionLogger:
         # large entries' writes interleave (corrupting the JSONL replay
         # corpus) and a write can race end_session() closing the file.
         self._write_lock = threading.Lock()
+        # Called with each entry after it is written (cloud_shots sends shots on).
+        self._listeners: List[Callable[[Dict[str, Any]], None]] = []
 
         # Counters for session summary
         self._stats = {
@@ -281,13 +283,23 @@ class SessionLogger:
         if not self._session_file:
             return
 
-        line = json.dumps({"ts": datetime.now().isoformat(), "type": entry_type, **data}) + "\n"
+        entry = {"ts": datetime.now().isoformat(), "type": entry_type, **data}
+        line = json.dumps(entry) + "\n"
 
         with self._write_lock:
             if not self._session_file:
                 return
             self._session_file.write(line)
             self._session_file.flush()
+        for listener in list(self._listeners):
+            try:
+                listener(entry)
+            except Exception:  # pylint: disable=broad-exception-caught
+                logging.getLogger(__name__).warning("Session log listener failed", exc_info=True)
+
+    def add_listener(self, listener: Callable[[Dict[str, Any]], None]) -> None:
+        """Hear about every entry after it is written (never blocks the log on failure)."""
+        self._listeners.append(listener)
 
     def log_shot(
         self,

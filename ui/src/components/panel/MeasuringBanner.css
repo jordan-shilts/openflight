@@ -81,3 +81,20 @@
     padding-inline: 18px;
   }
 }
+
+.measuring-banner--no-radar {
+  border-top-color: var(--color-error, #e5484d);
+}
+
+.measuring-banner--no-radar .measuring-banner__dot {
+  background: var(--color-error, #e5484d);
+  box-shadow: 0 0 0.5rem var(--color-error, #e5484d);
+}
+
+.measuring-banner--no-radar .measuring-banner__label {
+  color: var(--color-error, #e5484d);
+}
+
+.measuring-banner--no-radar .measuring-banner__detail {
+  color: var(--color-text);
+}

@@ -3,7 +3,8 @@
 The camera-triggered recorder takes about seven seconds to pull a radar dump
 over UART, and a swing made in that window is not measured. It reports
 "measuring" when a swing freezes the radar and "ready" when it can take the
-next one, so the kiosk can say so. The recorder repeats its state every few
+next one, so the kiosk can say so ("no_radar" while it waits for a radar
+that does not answer). The recorder repeats its state every few
 seconds; when it goes quiet the status falls back to "offline", so the screen
 never shows Ready for a recorder that has stopped.
 """
@@ -18,7 +19,10 @@ from typing import Callable
 OFFLINE = "offline"
 READY = "ready"
 MEASURING = "measuring"
-STATES = (OFFLINE, READY, MEASURING)
+# The recorder runs but the TI radar does not answer (it needs its RESET
+# button after some power-ons); the screen asks for it.
+NO_RADAR = "no_radar"
+STATES = (OFFLINE, READY, MEASURING, NO_RADAR)
 # What the last wait ended with; sent once, alongside the "ready" that follows it.
 RESULTS = ("shot", "no_ball", "failed")
 STALE_AFTER_S = 30.0

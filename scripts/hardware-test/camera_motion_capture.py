@@ -42,6 +42,7 @@ import urllib.error
 import urllib.request
 from collections import deque
 from concurrent.futures import Future, ThreadPoolExecutor
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Callable, NamedTuple
 
@@ -123,6 +124,15 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     )
     parser.add_argument("--calibrate", action="store_true", help="Print trigger stats every second")
     parser.add_argument(
+        "--preview-port",
+        type=int,
+        default=8091,
+        help=(
+            "Serve the camera's latest frame on 127.0.0.1:PORT for the kiosk's Camera "
+            "tab (the recorder owns the camera, so the kiosk cannot open it); 0: off"
+        ),
+    )
+    parser.add_argument(
         "--outdir",
         type=Path,
         default=Path.home() / "openflight_sessions" / "camera_motion",
@@ -134,6 +144,15 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     )
     radar.add_argument("--iwr6843", action="store_true", help="Capture the TI radar on triggers")
     radar.add_argument("--iwr6843-port", default=None, help="TI CLI port (default: detect)")
+    radar.add_argument(
+        "--radar-retry-s",
+        type=float,
+        default=3.0,
+        help=(
+            "When the TI radar does not answer at start, try again this often "
+            "(and tell the kiosk to ask for its RESET) instead of exiting"
+        ),
+    )
     radar.add_argument(
         "--iwr6843-config",
         type=Path,
@@ -1008,6 +1027,7 @@ def post_shot(url: str, payload: dict, *, opener=urllib.request.urlopen) -> str:
 UART_BAUD = 1_041_667
 UART_BITS_PER_BYTE = 10  # start + 8 data + stop
 RADAR_RX_CHANNELS = 4
+RADAR_RESET_HINT = "press RESET on the red radar board (keep the case still)"
 ANALYSIS_S = 0.5  # ball speed plus launch angles on the Pi 5
 
 
@@ -1085,6 +1105,10 @@ class KioskStatus(threading.Thread):
     def offline(self) -> None:
         """The recorder is stopping."""
         self._reports.put({"state": "offline"})
+
+    def no_radar(self) -> None:
+        """The recorder runs but the TI radar does not answer: it needs its RESET."""
+        self._reports.put({"state": "no_radar"})
 
     def learn_wait(self, dump_s: float) -> None:
         """Use the last dump's real duration for the next countdown."""
@@ -1451,6 +1475,114 @@ def sound_trigger(
     return on_edge
 
 
+def wait_for_radar(
+    args: argparse.Namespace,
+    kiosk_status: KioskStatus | None,
+    *,
+    detect: Callable[[], str | None] | None = None,
+    sleep: Callable[[float], None] = time.sleep,
+    clock: Callable[[], float] = time.monotonic,
+    log: Callable[[str], None] = print,
+) -> str:
+    """Wait until the TI radar's CLI answers; return its port.
+
+    After the Pi powers on, the radar sometimes stays silent until its RESET
+    button is pressed (2026-11-14, 11-20, 11-28). Exiting made systemd restart
+    the recorder every few seconds, each try leaving an empty session folder,
+    while the kiosk said nothing. So wait here and have the kiosk ask for the
+    RESET; the recorder carries on by itself once the radar answers.
+    """
+    if args.iwr6843_port:
+        return args.iwr6843_port
+    if detect is None:
+        from openflight.iwr6843.driver import IWR6843Radar  # pylint: disable=import-outside-toplevel
+
+        detect = IWR6843Radar.detect_port
+    started = clock()
+    warned = False
+    while True:
+        port = detect()
+        if port:
+            if warned:
+                log(f"TI radar answered on {port} after {clock() - started:.0f} s")
+            return port
+        if not warned:
+            log(f"TI radar not answering on /dev/ttyUSB*: {RADAR_RESET_HINT}. Waiting for it...")
+            if kiosk_status is not None:
+                kiosk_status.no_radar()
+            warned = True
+        sleep(max(args.radar_retry_s, 0.5))
+
+
+class PreviewServer(threading.Thread):
+    """Serves the camera's latest frame to the kiosk's Camera tab, loopback only.
+
+    The recorder owns the camera, so the kiosk cannot open it; the kiosk asks
+    here instead (``--recorder-camera-url``). A JPEG is made only when asked,
+    and the tab polls every few seconds, so this costs nothing between asks.
+    """
+
+    def __init__(self, runtime, port: int, host: str = "127.0.0.1"):
+        super().__init__(name="camera-preview", daemon=True)
+        self.runtime = runtime
+        self.httpd = ThreadingHTTPServer((host, port), self._handler())
+        self.httpd.daemon_threads = True
+        self.port = self.httpd.server_address[1]
+
+    def _handler(self):
+        runtime = self.runtime
+
+        class Handler(BaseHTTPRequestHandler):
+            def do_GET(self):  # noqa: N802 (http.server's name)
+                path = self.path.split("?", 1)[0]
+                if path == "/preview.jpg":
+                    jpeg = runtime.capture_preview_jpeg()
+                    if jpeg is None:
+                        self._send(503, b"Camera not running", "text/plain")
+                    else:
+                        self._send(200, jpeg, "image/jpeg")
+                elif path == "/exposure-quality":
+                    quality = dict(runtime.exposure_quality())
+                    quality["auto_exposure"] = runtime.auto_exposure_status()
+                    self._send(200, json.dumps(quality).encode(), "application/json")
+                else:
+                    self._send(404, b"Not found", "text/plain")
+
+            def _send(self, status: int, body: bytes, content_type: str) -> None:
+                self.send_response(status)
+                self.send_header("Content-Type", content_type)
+                self.send_header("Content-Length", str(len(body)))
+                self.send_header("Cache-Control", "no-store")
+                self.end_headers()
+                self.wfile.write(body)
+
+            def log_message(self, *_args):  # quiet: the tab polls every few seconds
+                return
+
+        return Handler
+
+    def run(self) -> None:
+        self.httpd.serve_forever(poll_interval=0.5)
+
+    def close(self) -> None:
+        self.httpd.shutdown()
+        self.httpd.server_close()
+
+
+def start_preview_server(runtime, port: int) -> PreviewServer | None:
+    """The preview server, or None (with one line why) when it cannot listen."""
+    if port <= 0:
+        return None
+    try:
+        server = PreviewServer(runtime, port)
+    except OSError as error:
+        print(f"Camera preview for the kiosk unavailable on port {port}: {error}")
+        return None
+    server.start()
+    print(f"Camera preview for the kiosk on http://127.0.0.1:{server.port}/preview.jpg")
+    return server
+
+
 def start_radar(
     args: argparse.Namespace,
     session_dir: Path,
@@ -1524,6 +1656,20 @@ def describe(capture) -> str:
 def main(argv: list[str] | None = None) -> int:
     """Run until the clip count, the duration or Ctrl-C."""
     args = parse_args(argv)
+    kiosk_status = None
+    if args.iwr6843 and args.status_to:
+        kiosk_status = KioskStatus(
+            args.status_to, dump_s=dump_seconds_from_config(args.iwr6843_config)
+        )
+        kiosk_status.start()
+    if args.iwr6843:
+        try:
+            args.iwr6843_port = wait_for_radar(args, kiosk_status)
+        except KeyboardInterrupt:
+            if kiosk_status is not None:
+                kiosk_status.close()
+            return 0
+    # Named after the wait, so a session folder holds what was recorded.
     session_dir = args.outdir / time.strftime("%Y%m%d_%H%M%S")
     session_dir.mkdir(parents=True, exist_ok=True)
     settings = CameraCaptureSettings(
@@ -1548,15 +1694,11 @@ def main(argv: list[str] | None = None) -> int:
         trigger = BallLeavesTrigger(motion_settings)
     else:
         trigger = MotionTrigger(motion_settings)
-    radar_monitor = radar_worker = ball_sizes = kiosk_status = ops_club_speed = None
+    radar_monitor = radar_worker = ball_sizes = ops_club_speed = preview = None
     camera_launch = None
     worker_holder: dict[str, TriggerWorker] = {}
     sound = args.trigger == "sound"
     if args.iwr6843:
-        if args.status_to:
-            kiosk_status = KioskStatus(
-                args.status_to, dump_s=dump_seconds_from_config(args.iwr6843_config)
-            )
         if args.ops243_club_speed:
             ops_club_speed = start_ops243(args, session_dir)
         radar_monitor, calibration = start_radar(
@@ -1630,10 +1772,10 @@ def main(argv: list[str] | None = None) -> int:
         f"{runtime.settings.exposure_us}us x{runtime.settings.gain:g} "
         f"({status.get('status')}: {status.get('message')})"
     )
+    preview = start_preview_server(runtime, args.preview_port)
     print(f"Swing away. Clips go to {session_dir}; Ctrl-C to stop.")
     worker.start()
     if kiosk_status is not None:
-        kiosk_status.start()
         kiosk_status.ready()
     started = time.monotonic()
     saved = 0
@@ -1668,6 +1810,8 @@ def main(argv: list[str] | None = None) -> int:
         pass
     finally:
         worker.stop_event.set()
+        if preview is not None:
+            preview.close()
         runtime.stop()
         if radar_worker is not None:
             radar_worker.stop_event.set()

@@ -2,9 +2,11 @@ import { create } from 'zustand';
 
 /**
  * Whether the camera-triggered radar recorder can take a swing. `offline`
- * means no recorder is reporting, so the screen says nothing about it.
+ * means no recorder is reporting, so the screen says nothing about it;
+ * `no_radar` means the recorder runs but the TI radar does not answer (it
+ * needs its RESET button after some power-ons).
  */
-export type MeasuringState = 'offline' | 'ready' | 'measuring';
+export type MeasuringState = 'offline' | 'ready' | 'measuring' | 'no_radar';
 
 /** How the last wait ended, when that is worth telling the golfer. */
 export type MeasuringNotice = 'no_ball' | 'failed';

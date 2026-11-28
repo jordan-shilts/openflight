@@ -54,6 +54,7 @@ from .d_plane import estimate_club_delivery
 from .launch_monitor import SPIN_CONFIDENCE_HIGH, SPIN_CONFIDENCE_RELIABLE, Shot, summarize_shots
 from .measured_shot import ClubDelivery, parse_measured_shot
 from .measuring_status import (
+    NO_RADAR as MEASURING_NO_RADAR,
     OFFLINE,
     READY,
     MeasuringStatus,
@@ -185,6 +186,10 @@ iwr6843_runtime = None
 iwr6843_runtime_config: dict = {"enabled": False}
 camera_capture_runtime = None
 camera_capture_config: dict = {"enabled": False}
+# The swing recorder's camera preview (scripts/hardware-test/camera_motion_capture.py
+# --preview-port): the recorder owns the camera, so the Camera tab shows its frames.
+recorder_camera_url: str | None = None
+RECORDER_CAMERA_TIMEOUT_S = 2.0
 camera_replay_manager = None
 camera_reference_ball_tracker = None
 camera_ball_flight_reference_tracker = None
@@ -1380,8 +1385,6 @@ def api_screen_sleep():
         return jsonify({"error": "Unable to control backlight"}), 500
 
 
-
-
 @app.route("/api/shutdown", methods=["POST"])
 def api_shutdown():
     """Cleanly shut down the server via REST API."""
@@ -1814,6 +1817,58 @@ def init_kld7(
         return False
 
 
+def _recorder_camera(path: str):
+    """Pass one Camera-tab request on to the swing recorder's preview server.
+
+    When the recorder does not answer, a 503 says why in words the tab shows:
+    it is waiting for the radar's RESET, or it is not running at all.
+    """
+    import urllib.error  # pylint: disable=import-outside-toplevel
+    import urllib.request  # pylint: disable=import-outside-toplevel
+
+    url = f"{recorder_camera_url.rstrip('/')}{path}"
+    try:
+        with urllib.request.urlopen(url, timeout=RECORDER_CAMERA_TIMEOUT_S) as reply:
+            body = reply.read()
+            content_type = reply.headers.get("Content-Type", "application/octet-stream")
+    except urllib.error.HTTPError as error:
+        if error.code == 503:
+            return _recorder_camera_unavailable("camera_starting")
+        return jsonify({"error": f"Recorder preview answered {error.code}"}), 502
+    except (urllib.error.URLError, OSError, TimeoutError):
+        reason = (
+            "radar_not_answering"
+            if measuring_status.snapshot().get("state") == MEASURING_NO_RADAR
+            else "recorder_offline"
+        )
+        return _recorder_camera_unavailable(reason)
+    return Response(
+        body,
+        mimetype=content_type.split(";")[0],
+        headers={"Cache-Control": "no-store", "X-Camera-Source": "recorder"},
+    )
+
+
+RECORDER_CAMERA_MESSAGES = {
+    "radar_not_answering": (
+        "The radar is not answering. Press RESET on the red radar board "
+        "(keep the case still); the camera starts once the radar answers."
+    ),
+    "recorder_offline": "The swing recorder is not running, so there is no camera picture.",
+    "camera_starting": "The camera is starting.",
+}
+
+
+def _recorder_camera_unavailable(reason: str):
+    return (
+        jsonify(
+            {"reason": reason, "error": RECORDER_CAMERA_MESSAGES[reason], "source": "recorder"}
+        ),
+        503,
+        {"Cache-Control": "no-store", "X-Camera-Source": "recorder"},
+    )
+
+
 @app.route("/api/camera/preview.jpg")
 def camera_capture_preview():
     """Single still from the capture runtime's concurrent main stream.
@@ -1822,6 +1877,8 @@ def camera_capture_preview():
     running, so shots are never missed while the camera tab polls this.
     """
     if camera_capture_runtime is None:
+        if recorder_camera_url:
+            return _recorder_camera("/preview.jpg")
         return "Camera capture not enabled", 404
     jpeg = camera_capture_runtime.capture_preview_jpeg()
     if jpeg is None:
@@ -1833,6 +1890,8 @@ def camera_capture_preview():
 def camera_capture_exposure_quality():
     """Automatic exposure state derived from the latest impact-zone pixels."""
     if camera_capture_runtime is None:
+        if recorder_camera_url:
+            return _recorder_camera("/exposure-quality")
         return jsonify({"sample_available": False, "status": "unavailable"}), 404
     quality = camera_capture_runtime.exposure_quality()
     quality["auto_exposure"] = camera_capture_runtime.auto_exposure_status()
@@ -3031,8 +3090,11 @@ def _forward_shot_to_simulators(shot: Shot) -> None:
             socketio.emit("sim_send_failed", {"target": connector.name, "reason": str(e)})
             continue
         if not sent_now:
-            logger.info("[sim] %s not connected; holding shot #%d for its reconnect",
-                        connector.name, resolved.shot_number)
+            logger.info(
+                "[sim] %s not connected; holding shot #%d for its reconnect",
+                connector.name,
+                resolved.shot_number,
+            )
             socketio.emit(
                 "sim_shot_waiting",
                 {"target": connector.name, "shot_number": resolved.shot_number},
@@ -3240,6 +3302,7 @@ ANGLE_CONFIDENCE_FLOOR = 0.55
 ANGLE_CONFIDENCE_CEILING = 0.95
 VERTICAL_SPREAD_FULL_CONFIDENCE_DEG = 2.0
 VERTICAL_SPREAD_ZERO_CONFIDENCE_DEG = 10.0
+
 
 def vertical_confidence(measurement) -> float:
     """Vertical launch confidence from channel agreement and corroboration.
@@ -5691,6 +5754,14 @@ def main():
         ),
     )
     parser.add_argument(
+        "--recorder-camera-url",
+        default=None,
+        help=(
+            "Show the swing recorder's camera on the Camera tab (its --preview-port, "
+            "for example http://127.0.0.1:8091) when this server does not run the camera"
+        ),
+    )
+    parser.add_argument(
         "--camera-shot-analysis",
         action="store_true",
         help=(
@@ -6291,6 +6362,13 @@ def main():
     if not args.no_logging:
         log_dir = Path(args.log_dir) if args.log_dir else None
         init_session_logger(log_dir=log_dir, location=args.session_location, enabled=True)
+        # Every measured shot also goes to the player's Supabase, when one is
+        # linked (~/.config/openflight/supabase.json); offline it waits on disk.
+        from .cloud_shots import start_from_config  # pylint: disable=import-outside-toplevel
+
+        cloud_uploader = start_from_config()
+        if cloud_uploader is not None:
+            get_session_logger().add_listener(cloud_uploader.observe)
         print(f"Session logging enabled (location: {args.session_location})")
     else:
         init_session_logger(enabled=False)
@@ -6345,6 +6423,8 @@ def main():
         "rejected_cooldown_ms": args.swing_speed_rejected_cooldown_ms,
     }
 
+    global recorder_camera_url  # pylint: disable=global-statement
+    recorder_camera_url = args.recorder_camera_url
     if args.camera_capture:
         startup_status.start("camera", "Connecting high-speed camera")
         camera_capture_base = (

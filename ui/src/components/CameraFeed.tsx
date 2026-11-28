@@ -2,6 +2,7 @@ import { useEffect, useState, type CSSProperties } from 'react';
 import { useCameraPointerDragScroll } from '../hooks/useCameraPointerDragScroll';
 import type { CameraAutoExposureStatus, CameraCaptureSettings } from '../stores/useCameraStore';
 import { verticalViewTargets } from '../utils/cameraView';
+import { previewFailureMessage, previewSource } from '../utils/cameraPreview';
 import { getServerOrigin } from '../utils/serverOrigin';
 import './CameraFeed.css';
 
@@ -202,6 +203,8 @@ function CaptureSettingsPanel({ settings, exposureQuality, error, onUpdate }: Ca
  * When the high-speed capture runtime is active (--camera-capture), shows a
  * still refreshed every 5 s from the concurrent preview stream. The raw
  * rolling buffer keeps running, so shots are never missed while viewing.
+ * With --recorder-camera-url the still comes from the swing recorder, which
+ * owns the camera; when it cannot send one, the server's reason is shown.
  */
 export function CameraFeed({ captureSettings, captureSettingsError, onUpdateCaptureSettings }: CameraFeedProps) {
   useCameraPointerDragScroll();
@@ -209,6 +212,10 @@ export function CameraFeed({ captureSettings, captureSettingsError, onUpdateCapt
   const [previewSrc, setPreviewSrc] = useState<string | null>(null);
   const [lastUpdated, setLastUpdated] = useState<Date | null>(null);
   const [exposureQuality, setExposureQuality] = useState<ExposureQuality | null>(null);
+  // 'recorder' when the swing recorder serves the picture (it owns the camera);
+  // its capture controls are not this server's, so the panel is left out.
+  const [source, setSource] = useState<'server' | 'recorder'>('server');
+  const [waitingMessage, setWaitingMessage] = useState<string | null>(null);
   const crosshairStyle = {
     '--camera-crosshair-x': `${BALL_GUIDE_X_PCT}%`,
     '--camera-crosshair-y': `${BALL_GUIDE_Y_PCT}%`,
@@ -228,7 +235,20 @@ export function CameraFeed({ captureSettings, captureSettingsError, onUpdateCapt
           if (timer) clearInterval(timer);
           return;
         }
-        if (!response.ok) return;
+        setSource(previewSource(response.headers.get('X-Camera-Source')));
+        if (!response.ok) {
+          // The recorder says why there is no picture (the radar needs its RESET,
+          // or the recorder is not running); show that rather than a stale frame.
+          const body = response.status === 503 ? await response.json().catch(() => null) : null;
+          if (cancelled) return;
+          const message = previewFailureMessage(response.status, body);
+          if (message) {
+            setWaitingMessage(message);
+            setPreviewSrc(null);
+          }
+          return;
+        }
+        setWaitingMessage(null);
         const blob = await response.blob();
         if (cancelled) return;
         const nextUrl = URL.createObjectURL(blob);
@@ -276,7 +296,7 @@ export function CameraFeed({ captureSettings, captureSettingsError, onUpdateCapt
         </div>
         <div className="camera-feed__workspace">
           <div className="camera-feed__preview-column">
-            {previewSrc ? (
+            {previewSrc && !waitingMessage ? (
               <div className="camera-feed__stream" style={crosshairStyle}>
                 <img src={previewSrc} alt="Camera preview" className="camera-feed__video" />
                 <svg
@@ -304,22 +324,26 @@ export function CameraFeed({ captureSettings, captureSettingsError, onUpdateCapt
                 </svg>
                 <div className="camera-feed__center-cross" aria-hidden="true" />
                 <div className="camera-feed__overlay">
-                  <div className="camera-feed__status">Rolling buffer remains armed</div>
+                  <div className="camera-feed__status">
+                    {source === 'recorder' ? 'Live from the swing recorder' : 'Rolling buffer remains armed'}
+                  </div>
                 </div>
               </div>
             ) : (
-              <div className="camera-feed__message camera-feed__message--preview">
-                <h3>Waiting for camera</h3>
-                <p>Fetching the first preview from the capture runtime</p>
+              <div className="camera-feed__message camera-feed__message--preview" role="status">
+                <h3>{waitingMessage ? 'No camera picture' : 'Waiting for camera'}</h3>
+                <p>{waitingMessage ?? 'Fetching the first preview from the capture runtime'}</p>
               </div>
             )}
           </div>
-          <CaptureSettingsPanel
-            settings={captureSettings}
-            exposureQuality={exposureQuality}
-            error={captureSettingsError}
-            onUpdate={onUpdateCaptureSettings}
-          />
+          {source === 'server' && (
+            <CaptureSettingsPanel
+              settings={captureSettings}
+              exposureQuality={exposureQuality}
+              error={captureSettingsError}
+              onUpdate={onUpdateCaptureSettings}
+            />
+          )}
         </div>
       </div>
     );

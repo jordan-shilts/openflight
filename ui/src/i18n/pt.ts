@@ -55,6 +55,8 @@ export const pt: Messages = {
   'measuring.busyDetail': 'Aguarde Pronto antes da próxima tacada',
   'measuring.noBall': 'Nenhuma bola detectada nessa tacada',
   'measuring.failed': 'A leitura do radar falhou nessa tacada',
+  'measuring.noRadar': 'O radar não responde',
+  'measuring.noRadarDetail': 'Aperte RESET na placa vermelha do radar',
   'measuring.firstSwing': 'Sua primeira tacada aparecerá aqui',
   'live.tiRadarFailed': 'Falha na captura do radar TI',
   'live.tiRadarDetail': 'Esta tacada usou um ângulo de saída estimado. {reason}',
