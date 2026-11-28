@@ -14,7 +14,8 @@ gives the true time order and is treated as authoritative.
 
 from __future__ import annotations
 
-from dataclasses import dataclass, replace
+import functools
+from dataclasses import dataclass, field, replace
 
 import numpy as np
 
@@ -75,6 +76,12 @@ BALL_SLOW_MIN_REACH_M = 0.85
 # A second single-peak search with a full-swing floor: a fast ball line the
 # slower clutter would outvote. A candidate generator, not a club rule.
 BALL_FULL_SWING_MS = 40.0
+# RANSAC scores its candidate lines against the detections a block at a time,
+# this many (lines x detections) values per block, so the temporaries stay in
+# the CPU caches. On the Pi 5 the search took the same time from 8k to 64k
+# values and 2-9% longer unblocked or at 2k.
+RANSAC_BLOCK_VALUES = 16_384
+RANSAC_MIN_INLIERS = 8
 # A ball is seen entering the gates (or is already in flight when the dump
 # starts); a streak first seen deep in the gate mid-dump is not one.
 BALL_ENTRY_MARGIN_M = 0.3
@@ -247,11 +254,8 @@ def loop_power(mti: np.ndarray) -> np.ndarray:
     return power.reshape(n_frames * n_loops, mti.shape[-1])
 
 
-def _gate_peaks(gate: np.ndarray, snr_min: float, count: int, min_sep: int) -> list[int]:
-    """Up to ``count`` local maxima above ``snr_min`` x the gate median, strongest first."""
-    base = float(np.median(gate)) + 1e-12
-    inner = gate[1:-1]
-    local = np.flatnonzero((inner >= gate[:-2]) & (inner >= gate[2:]) & (inner / base > snr_min)) + 1
+def _separate_peaks(gate: np.ndarray, local: np.ndarray, count: int, min_sep: int) -> list[int]:
+    """Up to ``count`` of the candidate peaks ``local``, strongest first, ``min_sep`` apart."""
     picked: list[int] = []
     for index in local[np.argsort(gate[local])[::-1]]:
         if all(abs(int(index) - other) >= min_sep for other in picked):
@@ -272,6 +276,80 @@ def _subbin(row: np.ndarray, j: int, lo: int, hi: int) -> float:
     return peak
 
 
+def _loops_by_window(power: np.ndarray, geo: Geometry) -> dict[tuple[int, int], np.ndarray]:
+    """Loop rows grouped by the range bins their frame stored: {(first bin, count): rows}.
+
+    A capture profile stores only a few different windows (three across the
+    ball profile's 16 frames), so a gate's median and peak tests can run on
+    every loop that shares a window at once.
+    """
+    if geo.range_bin_starts is None:
+        return {(geo.range_bin_start, power.shape[1]): np.arange(power.shape[0])}
+    n_loops = geo.n_loops
+    groups: dict[tuple[int, int], list[int]] = {}
+    for row in range(power.shape[0]):
+        frame = row // n_loops
+        window = (geo.frame_bin_start(frame), geo.frame_bin_count(frame))
+        groups.setdefault(window, []).append(row)
+    return {window: np.asarray(rows) for window, rows in groups.items()}
+
+
+def _detections_by_loop(
+    power: np.ndarray,
+    geo: Geometry,
+    snr_min: float,
+    max_range_m: float | None,
+    gates_m: tuple[tuple[float, float], ...],
+    peaks_per_gate: int,
+) -> tuple[np.ndarray, np.ndarray]:
+    """Sub-bin peaks in loop order, then gate order, then strongest first.
+
+    The RANSAC draws index into this order, so it is kept exactly as walking
+    the loops one at a time gave it. Only the bookkeeping is shared: gate
+    medians and peak tests run per stored window (see ``_loops_by_window``),
+    and a loop is visited on its own only when it holds a peak.
+    """
+    res = geo.range_res_m
+    found: list[list[float]] = [[] for _ in range(power.shape[0])]
+    windows = _loops_by_window(power, geo)
+    for lo_m, hi_m in gates_m:
+        if max_range_m is not None:
+            hi_m = min(hi_m, max_range_m)
+        if hi_m <= lo_m:
+            continue
+        for (start, count), rows in windows.items():
+            g_lo = max(int(lo_m / res) - start, 0)
+            g_hi = min(int(hi_m / res) - start, count - 2)
+            if g_hi - g_lo < 3:
+                continue
+            gates = power[rows, g_lo:g_hi]
+            base = np.median(gates, axis=1) + 1e-12
+            if peaks_per_gate > 1:
+                inner = gates[:, 1:-1]
+                peaks = (
+                    (inner >= gates[:, :-2])
+                    & (inner >= gates[:, 2:])
+                    & (inner / base[:, None] > snr_min)
+                )
+                for k in np.flatnonzero(peaks.any(axis=1)):
+                    row = int(rows[k])
+                    local = np.flatnonzero(peaks[k]) + 1
+                    for index in _separate_peaks(
+                        gates[k], local, peaks_per_gate, BALL_PEAK_MIN_SEP_BINS
+                    ):
+                        found[row].append(start + _subbin(power[row], g_lo + index, g_lo, g_hi))
+            else:
+                strongest = np.argmax(gates, axis=1)
+                snr = gates[np.arange(rows.size), strongest] / base
+                for k in np.flatnonzero(~(snr <= snr_min)):
+                    row = int(rows[k])
+                    peak = g_lo + int(strongest[k])
+                    found[row].append(start + _subbin(power[row], peak, g_lo, g_hi))
+    loops_idx = [row for row, values in enumerate(found) for _ in values]
+    bins = [value for values in found for value in values]
+    return np.asarray(loops_idx), np.asarray(bins)
+
+
 def _detections(
     power: np.ndarray,
     geo: Geometry,
@@ -287,45 +365,12 @@ def _detections(
     ``peaks_per_gate`` above 1 keeps that many separate peaks per gate per
     loop, so a weaker mover (the ball) is not hidden by a stronger one.
     """
-    if peaks_per_gate > 1:
-        return _multi_detections(power, geo, snr_min, max_range_m, gates_m, peaks_per_gate)
+    if peaks_per_gate > 1 or geo.range_bin_starts is not None:
+        return _detections_by_loop(power, geo, snr_min, max_range_m, gates_m, peaks_per_gate)
     n_samples = power.shape[1]
     res = geo.range_res_m
     loops_idx: list[int] = []
     bins: list[float] = []
-    if geo.range_bin_starts is not None:
-        n_loops = geo.n_loops
-        for row_index, row in enumerate(power):
-            frame = row_index // n_loops
-            frame_start = geo.frame_bin_start(frame)
-            frame_count = geo.frame_bin_count(frame)
-            for lo_m, hi_m in gates_m:
-                if max_range_m is not None:
-                    hi_m = min(hi_m, max_range_m)
-                if hi_m <= lo_m:
-                    continue
-                abs_lo = int(lo_m / res)
-                abs_hi = int(hi_m / res)
-                g_lo = max(abs_lo - frame_start, 0)
-                g_hi = min(abs_hi - frame_start, frame_count - 2)
-                if g_hi - g_lo < 3:
-                    continue
-                gate = row[g_lo:g_hi]
-                base = np.median(gate) + 1e-12
-                idx = int(np.argmax(gate))
-                if gate[idx] / base <= snr_min:
-                    continue
-                peak_local = float(g_lo + idx)
-                j = int(peak_local)
-                if g_lo < j < g_hi - 1:
-                    y_0, y_1, y_2 = row[j - 1], row[j], row[j + 1]
-                    den = y_0 - 2 * y_1 + y_2
-                    if den < 0 and abs((y_0 - y_2) / (2 * den)) < 1:
-                        peak_local += (y_0 - y_2) / (2 * den)
-                loops_idx.append(row_index)
-                bins.append(frame_start + peak_local)
-        return np.asarray(loops_idx), np.asarray(bins)
-
     for lo_m, hi_m in gates_m:
         if max_range_m is not None:
             hi_m = min(hi_m, max_range_m)
@@ -354,38 +399,10 @@ def _detections(
     return np.asarray(loops_idx), np.asarray(bins)
 
 
-def _multi_detections(
-    power: np.ndarray,
-    geo: Geometry,
-    snr_min: float,
-    max_range_m: float | None,
-    gates_m: tuple[tuple[float, float], ...],
-    peaks_per_gate: int,
-) -> tuple[np.ndarray, np.ndarray]:
-    """``_detections`` keeping several separate peaks per gate per loop."""
-    res = geo.range_res_m
+def _loop_times(geo: Geometry, n_rows: int) -> np.ndarray:
+    """Seconds from window start for each loop row of a power map."""
     n_loops = geo.n_loops
-    loops_idx: list[int] = []
-    bins: list[float] = []
-    for row_index, row in enumerate(power):
-        if geo.range_bin_starts is not None:
-            frame = row_index // n_loops
-            start, count = geo.frame_bin_start(frame), geo.frame_bin_count(frame)
-        else:
-            start, count = geo.range_bin_start, power.shape[1]
-        for lo_m, hi_m in gates_m:
-            if max_range_m is not None:
-                hi_m = min(hi_m, max_range_m)
-            if hi_m <= lo_m:
-                continue
-            g_lo = max(int(lo_m / res) - start, 0)
-            g_hi = min(int(hi_m / res) - start, count - 2)
-            if g_hi - g_lo < 3:
-                continue
-            for local in _gate_peaks(row[g_lo:g_hi], snr_min, peaks_per_gate, BALL_PEAK_MIN_SEP_BINS):
-                loops_idx.append(row_index)
-                bins.append(start + _subbin(row, g_lo + local, g_lo, g_hi))
-    return np.asarray(loops_idx), np.asarray(bins)
+    return np.array([geo.loop_time(row // n_loops, row % n_loops) for row in range(n_rows)])
 
 
 def _leaves_first(fast: tuple, slow: tuple) -> bool:
@@ -398,6 +415,237 @@ def _leaves_first(fast: tuple, slow: tuple) -> bool:
         and t_last - t_first >= LEADING_FAST_MIN_SPAN_S
         and t_first < slow[4]
     )
+
+
+def _draw_pairs_one_by_one(
+    rng: np.random.Generator, n: int, count: int
+) -> tuple[np.ndarray, np.ndarray]:
+    """``count`` index pairs, each from ``rng.choice(n, 2, replace=False)``: the reference."""
+    pairs = np.empty((count, 2), dtype=np.int64)
+    for row in range(count):
+        pairs[row] = rng.choice(n, 2, replace=False)
+    return pairs[:, 0], pairs[:, 1]
+
+
+def _draw_pairs_at_once(
+    rng: np.random.Generator, n: int, count: int
+) -> tuple[np.ndarray, np.ndarray]:
+    """The same pairs as ``_draw_pairs_one_by_one``, and the same generator state after.
+
+    ``Generator.choice(n, 2, replace=False)`` is Floyd's sampling and a
+    shuffle: a draw below n - 1, a draw below n (n - 1 itself when it repeats
+    the first), then a coin that swaps the two on 0. ``Generator.integers``
+    with those three bounds makes the same bounded draws from the same stream
+    in one call. One ``choice`` took 11 us on the Pi 5, more than half of the
+    whole track search at 2500 draws per line.
+    """
+    draws = rng.integers(0, (n - 1, n, 2), size=(count, 3))
+    first = draws[:, 0]
+    second = np.where(draws[:, 1] == first, n - 1, draws[:, 1])
+    swap = draws[:, 2] == 0
+    return np.where(swap, second, first), np.where(swap, first, second)
+
+
+@functools.lru_cache(maxsize=1)
+def _pairs_at_once_match() -> bool:
+    """Whether this NumPy's ``choice`` still draws the way ``_draw_pairs_at_once`` assumes.
+
+    Checked once per process against ``choice`` itself (pairs and generator
+    state), so a NumPy that changes its sampling makes the search slower,
+    never different: the tracks, and every number read off them, depend on
+    the exact draws.
+    """
+    for n in (8, 9, 31, 257, 1500):
+        reference, batched = np.random.default_rng(n), np.random.default_rng(n)
+        one_by_one = _draw_pairs_one_by_one(reference, n, 48)
+        at_once = _draw_pairs_at_once(batched, n, 48)
+        same_pairs = all(np.array_equal(a, b) for a, b in zip(one_by_one, at_once))
+        if not same_pairs or reference.bit_generator.state != batched.bit_generator.state:
+            return False
+    return True
+
+
+def _draw_pairs(rng: np.random.Generator, n: int, count: int) -> tuple[np.ndarray, np.ndarray]:
+    """``count`` RANSAC index pairs out of ``n`` detections."""
+    draw = _draw_pairs_at_once if _pairs_at_once_match() else _draw_pairs_one_by_one
+    return draw(rng, n, count)
+
+
+def _line_candidates(
+    times: np.ndarray,
+    bins: np.ndarray,
+    res: float,
+    rng: np.random.Generator,
+    iterations: int,
+    speed_bounds_ms: tuple[float, float],
+    tol: float,
+) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Every RANSAC draw's line and inlier count: (slope, intercept, inliers).
+
+    In draw order, for the draws whose two detections are at least 3 ms apart
+    and whose line is inside the speed bounds. Each value is computed with
+    the same operations as drawing and scoring one line at a time, only on
+    arrays, a cache-sized block of lines at a time.
+    """
+    first, second = _draw_pairs(rng, times.size, iterations)
+    d_t = times[first] - times[second]
+    apart = ~(np.abs(d_t) < 3e-3)
+    first, second, d_t = first[apart], second[apart], d_t[apart]
+    slope = (bins[first] - bins[second]) / d_t
+    speed = slope * res
+    in_bounds = (speed_bounds_ms[0] <= speed) & (speed <= speed_bounds_ms[1])
+    first, slope = first[in_bounds], slope[in_bounds]
+    icpt = bins[first] - slope * times[first]
+    counts = np.empty(slope.size, dtype=np.int64)
+    block = max(1, RANSAC_BLOCK_VALUES // times.size)
+    for start in range(0, slope.size, block):
+        stop = start + block
+        predicted = slope[start:stop, None] * times + icpt[start:stop, None]
+        counts[start:stop] = np.count_nonzero(np.abs(bins - predicted) < tol, axis=1)
+    return slope, icpt, counts
+
+
+def _refit(
+    times: np.ndarray,
+    bins: np.ndarray,
+    slope: float,
+    icpt: float,
+    res: float,
+    speed_bounds_ms: tuple[float, float],
+    tol: float,
+) -> tuple | None:
+    """Least-squares line through one candidate's inliers.
+
+    Returns (inliers, slope, intercept, rms, t_first, t_last), or None when
+    the refitted line leaves the speed bounds.
+    """
+    inliers = np.abs(bins - (slope * times + icpt)) < tol
+    n_new = int(inliers.sum())
+    design = np.vstack([times[inliers], np.ones(n_new)]).T
+    (sl2, ic2), *_ = np.linalg.lstsq(design, bins[inliers], rcond=None)
+    if not speed_bounds_ms[0] <= sl2 * res <= speed_bounds_ms[1]:
+        return None
+    resid = bins[inliers] - (sl2 * times[inliers] + ic2)
+    rms = float(np.sqrt((resid**2).mean()))
+    return (n_new, sl2, ic2, rms, float(times[inliers].min()), float(times[inliers].max()))
+
+
+def _quadratic(
+    times: np.ndarray, bins: np.ndarray, slope: float, icpt: float, res: float, tol: float
+) -> tuple[float, float, float] | None:
+    """Quadratic refit of a line's inliers (local radial speed), when it is sane."""
+    inl = np.abs(bins - (slope * times + icpt)) < tol
+    if inl.sum() >= 10:
+        q2, q1, q0 = np.polyfit(times[inl], bins[inl], 2)
+        if abs(2.0 * q2 * res) < MAX_RADIAL_ACCEL:
+            return (float(q2), float(q1), float(q0))
+    return None
+
+
+def _as_track(line, times, bins, res, tol) -> BallTrack:
+    n_inl, slope, icpt, rms, t_first, t_last = line
+    return BallTrack(
+        speed_ms=slope * res,
+        slope_bins=slope,
+        intercept_bins=icpt,
+        rms_bins=rms,
+        n_inliers=n_inl,
+        t_first=t_first,
+        t_last=t_last,
+        low_confidence=bool(rms >= 0.45 or (t_last - t_first) < 0.012),
+        quad_bins=_quadratic(times, bins, slope, icpt, res, tol),
+    )
+
+
+@dataclass
+class _SinglePeakSearch:
+    """One RANSAC pass over the strongest peak per gate, scored once.
+
+    The draws and their inlier counts do not depend on the speed floor, so
+    the ball search's two floors (``find_ball_any_club``) pick from one pass.
+    """
+
+    times: np.ndarray
+    bins: np.ndarray
+    res: float
+    tol: float
+    speed_bounds_ms: tuple[float, float]
+    slopes: np.ndarray
+    icpts: np.ndarray
+    counts: np.ndarray
+    _refits: dict[int, tuple | None] = field(default_factory=dict)
+
+    def refit(self, index: int) -> tuple | None:
+        """Candidate ``index`` refitted through its inliers, computed once."""
+        if index not in self._refits:
+            self._refits[index] = _refit(
+                self.times,
+                self.bins,
+                self.slopes[index],
+                self.icpts[index],
+                self.res,
+                self.speed_bounds_ms,
+                self.tol,
+            )
+        return self._refits[index]
+
+    def pick(self, min_ball_ms: float, leading_fast_wins: bool) -> BallTrack | None:
+        """The fastest-credible line for one speed floor (see ``find_ball``)."""
+        res = self.res
+        best = None  # most inliers at any speed
+        best_fast = None  # most inliers among fast candidates
+        worth = np.flatnonzero(self.counts >= RANSAC_MIN_INLIERS)
+        fast = self.slopes[worth] * res >= min_ball_ms
+        for index, n_new, is_fast in zip(worth.tolist(), self.counts[worth].tolist(), fast):
+            beats_best = best is None or n_new > best[0]
+            beats_fast = is_fast and (best_fast is None or n_new > best_fast[0])
+            if not (beats_best or beats_fast):
+                continue
+            cand = self.refit(index)
+            if cand is None:
+                continue
+            if beats_best:
+                best = cand
+            if cand[1] * res >= min_ball_ms and (best_fast is None or n_new > best_fast[0]):
+                best_fast = cand
+        if best is None:
+            return None
+        pick = best
+        if best_fast is not None and best[1] * res < min_ball_ms:
+            supported = best_fast[0] >= FAST_SUPPORT_FRAC * best[0]
+            if supported or (leading_fast_wins and _leaves_first(best_fast, best)):
+                pick = best_fast
+        return _as_track(pick, self.times, self.bins, res, self.tol)
+
+
+def _single_peak_search(
+    power: np.ndarray,
+    geo: Geometry,
+    *,
+    iterations: int = 2500,
+    seed: int = 1,
+    max_range_m: float | None = None,
+    gates_m: tuple[tuple[float, float], ...] = BALL_GATES_M,
+    speed_bounds_ms: tuple[float, float] = SPEED_BOUNDS_MS,
+    time_window_s: tuple[float, float] | None = None,
+) -> _SinglePeakSearch | None:
+    """Score ``find_ball``'s RANSAC draws; None with too few detections."""
+    loops_idx, bins = _detections(power, geo, max_range_m=max_range_m, gates_m=gates_m)
+    if loops_idx.size < RANSAC_MIN_INLIERS:
+        return None
+    res = geo.range_res_m
+    times = _loop_times(geo, power.shape[0])[loops_idx]
+    if time_window_s is not None:
+        keep = (times >= time_window_s[0]) & (times <= time_window_s[1])
+        if keep.sum() < RANSAC_MIN_INLIERS:
+            return None
+        times, bins = times[keep], bins[keep]
+    tol = 1.2 if geo.n_samples >= 128 else 0.8
+    rng = np.random.default_rng(seed)
+    slopes, icpts, counts = _line_candidates(
+        times, bins, res, rng, iterations, speed_bounds_ms, tol
+    )
+    return _SinglePeakSearch(times, bins, res, tol, speed_bounds_ms, slopes, icpts, counts)
 
 
 def find_ball(
@@ -434,132 +682,35 @@ def find_ball(
     restrict the search to pre-impact frames — otherwise this fitter will
     happily lock onto the ball instead of the club.
     """
-    power = loop_power(mti)
-    loops_idx, bins = _detections(power, geo, max_range_m=max_range_m, gates_m=gates_m)
-    if loops_idx.size < 8:
-        return None
-    res = geo.range_res_m
-    n_loops = geo.n_loops
-    times = np.array([geo.loop_time(i // n_loops, i % n_loops) for i in loops_idx])
-    if time_window_s is not None:
-        keep = (times >= time_window_s[0]) & (times <= time_window_s[1])
-        if keep.sum() < 8:
-            return None
-        times, bins, loops_idx = times[keep], bins[keep], loops_idx[keep]
-    tol = 1.2 if geo.n_samples >= 128 else 0.8
-    rng = np.random.default_rng(seed)
-    best = None  # most inliers at any speed
-    best_fast = None  # most inliers among fast candidates
-    for _ in range(iterations):
-        i, j = rng.choice(times.size, 2, replace=False)
-        d_t = times[i] - times[j]
-        if abs(d_t) < 3e-3:
-            continue
-        slope = (bins[i] - bins[j]) / d_t
-        if not speed_bounds_ms[0] <= slope * res <= speed_bounds_ms[1]:
-            continue
-        icpt = bins[i] - slope * times[i]
-        inliers = np.abs(bins - (slope * times + icpt)) < tol
-        n_new = int(inliers.sum())
-        if n_new < 8:
-            continue
-        beats_best = best is None or n_new > best[0]
-        beats_fast = slope * res >= min_ball_ms and (best_fast is None or n_new > best_fast[0])
-        if not (beats_best or beats_fast):
-            continue
-        design = np.vstack([times[inliers], np.ones(n_new)]).T
-        (sl2, ic2), *_ = np.linalg.lstsq(design, bins[inliers], rcond=None)
-        if not speed_bounds_ms[0] <= sl2 * res <= speed_bounds_ms[1]:
-            continue
-        resid = bins[inliers] - (sl2 * times[inliers] + ic2)
-        rms = float(np.sqrt((resid**2).mean()))
-        cand = (n_new, sl2, ic2, rms, float(times[inliers].min()), float(times[inliers].max()))
-        if beats_best:
-            best = cand
-        if sl2 * res >= min_ball_ms and (best_fast is None or n_new > best_fast[0]):
-            best_fast = cand
-    if best is None:
-        return None
-    pick = best
-    if best_fast is not None and best[1] * res < min_ball_ms:
-        supported = best_fast[0] >= FAST_SUPPORT_FRAC * best[0]
-        if supported or (leading_fast_wins and _leaves_first(best_fast, best)):
-            pick = best_fast
-    n_inl, slope, icpt, rms, t_first, t_last = pick
-    # quadratic refit of the picked track's inliers: local radial speed
-    inl = np.abs(bins - (slope * times + icpt)) < tol
-    quad = None
-    if inl.sum() >= 10:
-        q2, q1, q0 = np.polyfit(times[inl], bins[inl], 2)
-        if abs(2.0 * q2 * res) < MAX_RADIAL_ACCEL:
-            quad = (float(q2), float(q1), float(q0))
-    span_s = t_last - t_first
-    return BallTrack(
-        speed_ms=slope * res,
-        slope_bins=slope,
-        intercept_bins=icpt,
-        rms_bins=rms,
-        n_inliers=n_inl,
-        t_first=t_first,
-        t_last=t_last,
-        low_confidence=bool(rms >= 0.45 or span_s < 0.012),
-        quad_bins=quad,
+    search = _single_peak_search(
+        loop_power(mti),
+        geo,
+        iterations=iterations,
+        seed=seed,
+        max_range_m=max_range_m,
+        gates_m=gates_m,
+        speed_bounds_ms=speed_bounds_ms,
+        time_window_s=time_window_s,
     )
+    return None if search is None else search.pick(min_ball_ms, leading_fast_wins)
 
 
 def _best_line(times, bins, res, rng, iterations, speed_bounds_ms, tol):
     """Most-inliers RANSAC line inside the speed bounds, or None."""
-    best = None
-    if times.size < 8:
+    if times.size < RANSAC_MIN_INLIERS:
         return None
-    for _ in range(iterations):
-        i, j = rng.choice(times.size, 2, replace=False)
-        d_t = times[i] - times[j]
-        if abs(d_t) < 3e-3:
-            continue
-        slope = (bins[i] - bins[j]) / d_t
-        if not speed_bounds_ms[0] <= slope * res <= speed_bounds_ms[1]:
-            continue
-        icpt = bins[i] - slope * times[i]
-        inliers = np.abs(bins - (slope * times + icpt)) < tol
-        n_new = int(inliers.sum())
-        if n_new < 8 or (best is not None and n_new <= best[0]):
-            continue
-        design = np.vstack([times[inliers], np.ones(n_new)]).T
-        (sl2, ic2), *_ = np.linalg.lstsq(design, bins[inliers], rcond=None)
-        if not speed_bounds_ms[0] <= sl2 * res <= speed_bounds_ms[1]:
-            continue
-        resid = bins[inliers] - (sl2 * times[inliers] + ic2)
-        best = (
-            n_new,
-            float(sl2),
-            float(ic2),
-            float(np.sqrt((resid**2).mean())),
-            float(times[inliers].min()),
-            float(times[inliers].max()),
-        )
-    return best
-
-
-def _as_track(line, times, bins, res, tol) -> BallTrack:
-    n_inl, slope, icpt, rms, t_first, t_last = line
-    inl = np.abs(bins - (slope * times + icpt)) < tol
-    quad = None
-    if inl.sum() >= 10:
-        q2, q1, q0 = np.polyfit(times[inl], bins[inl], 2)
-        if abs(2.0 * q2 * res) < MAX_RADIAL_ACCEL:
-            quad = (float(q2), float(q1), float(q0))
-    return BallTrack(
-        speed_ms=slope * res,
-        slope_bins=slope,
-        intercept_bins=icpt,
-        rms_bins=rms,
-        n_inliers=n_inl,
-        t_first=t_first,
-        t_last=t_last,
-        low_confidence=bool(rms >= 0.45 or (t_last - t_first) < 0.012),
-        quad_bins=quad,
+    slopes, icpts, counts = _line_candidates(
+        times, bins, res, rng, iterations, speed_bounds_ms, tol
     )
+    best = None
+    worth = np.flatnonzero(counts >= RANSAC_MIN_INLIERS)
+    for index, n_new in zip(worth.tolist(), counts[worth].tolist()):
+        if best is not None and n_new <= best[0]:
+            continue
+        line = _refit(times, bins, slopes[index], icpts[index], res, speed_bounds_ms, tol)
+        if line is not None:
+            best = (line[0], float(line[1]), float(line[2]), *line[3:])
+    return best
 
 
 def find_lines(
@@ -573,21 +724,23 @@ def find_lines(
     speed_bounds_ms: tuple[float, float] = SPEED_BOUNDS_MS,
     max_lines: int = BALL_MAX_LINES,
     peaks_per_gate: int = BALL_PEAKS_PER_GATE,
+    power: np.ndarray | None = None,
 ) -> list[BallTrack]:
     """Every distinct range walk in the gates, most-supported first.
 
     Lines are taken one at a time, each from the detections the earlier
-    lines did not explain.
+    lines did not explain. ``power`` is ``loop_power(mti)`` when the caller
+    already has it.
     """
-    power = loop_power(mti)
+    if power is None:
+        power = loop_power(mti)
     loops_idx, bins = _detections(
         power, geo, max_range_m=max_range_m, gates_m=gates_m, peaks_per_gate=peaks_per_gate
     )
-    if loops_idx.size < 8:
+    if loops_idx.size < RANSAC_MIN_INLIERS:
         return []
     res = geo.range_res_m
-    n_loops = geo.n_loops
-    times = np.array([geo.loop_time(i // n_loops, i % n_loops) for i in loops_idx])
+    times = _loop_times(geo, power.shape[0])[loops_idx]
     tol = 1.2 if geo.n_samples >= 128 else 0.8
     rng = np.random.default_rng(seed)
     left = np.ones(times.size, dtype=bool)
@@ -665,12 +818,16 @@ def find_ball_any_club(
 
     The single-peak search (find_ball at the club-free floor) stays in as one
     more candidate: on some swings it holds the ball's line where the
-    several-peak lines are split up by the golfer's clutter.
+    several-peak lines are split up by the golfer's clutter. Its two speed
+    floors pick from one scored pass over the same draws.
     """
-    lines = find_lines(mti, geo, max_range_m=max_range_m, **kwargs)
-    for floor in (BALL_MIN_MS, BALL_FULL_SWING_MS):
-        single = find_ball(mti, geo, max_range_m=max_range_m, min_ball_ms=floor, leading_fast_wins=True)
-        if single is not None:
-            lines.append(single)
+    power = loop_power(mti)
+    lines = find_lines(mti, geo, max_range_m=max_range_m, power=power, **kwargs)
+    search = _single_peak_search(power, geo, max_range_m=max_range_m)
+    if search is not None:
+        for floor in (BALL_MIN_MS, BALL_FULL_SWING_MS):
+            single = search.pick(floor, leading_fast_wins=True)
+            if single is not None:
+                lines.append(single)
     gates = kwargs.get("gates_m", BALL_GATES_M)
     return pick_ball(lines, geo.range_res_m, gates[0][0])
