@@ -1837,11 +1837,15 @@ def average_still(
     pixels that changed by more than ``STILL_MOVING_LEVELS`` while the frames
     were taken; sensor noise never does, so anything above ~0.5% means
     something moved (someone in view) and the still should be taken again.
+    Each frame is scaled to the first one's brightness before that test:
+    LED lights flicker at 120 Hz and at 230 fps whole frames pulse ~10%
+    (measured on the Pi, 2026-11-28), which is not motion.
     None when the camera gives no frames.
     """
     seen: set[int] = set()
     total = None
     low = high = None
+    reference = None
     deadline = time.monotonic() + timeout_s
     while len(seen) < frames and time.monotonic() < deadline:
         frame = latest_frame()
@@ -1851,15 +1855,20 @@ def average_still(
             continue
         seen.add(stamp)
         image = np.asarray(frame.image, dtype=np.float32)
+        # The median (of a sparse grid: cheap) so someone walking in does not
+        # move it the way a flicker of the whole frame does.
+        brightness = float(np.median(image[::8, ::8]))
         if total is None:
             total = image.astype(np.float64)
+            reference = max(brightness, 1.0)
             low, high = image.copy(), image.copy()
         elif image.shape != total.shape:
             continue
         else:
             total += image
-            np.minimum(low, image, out=low)
-            np.maximum(high, image, out=high)
+            steady = image * (reference / max(brightness, 1.0))
+            np.minimum(low, steady, out=low)
+            np.maximum(high, steady, out=high)
     if total is None:
         return None
     mean = (total / len(seen)).astype(np.float32)

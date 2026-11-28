@@ -323,7 +323,7 @@ class Frames:
         self.count += 1
         image = self.base + self.rng.normal(0.0, 2.0, self.base.shape)
         if self.move_at is not None and self.count >= self.move_at:
-            image[:, :200] += 100.0  # someone walks into view
+            image[:, :100] += 100.0  # someone walks into a quarter of the view
         return SimpleNamespace(image=image.astype(np.float32), sensor_timestamp_ns=self.count)
 
 
@@ -334,7 +334,7 @@ def test_average_still_means_distinct_frames_and_flags_motion():
     assert np.abs(image - 60.0).max() < 2.0
     assert info["moving"] == 0.0
     _image, moved = recorder.average_still(Frames(base, move_at=25), 50, poll_s=0.0)
-    assert moved["moving"] == pytest.approx(0.5, abs=0.01)
+    assert moved["moving"] == pytest.approx(0.25, abs=0.01)
     assert recorder.average_still(lambda: None, 5, timeout_s=0.05) is None
 
 
@@ -546,3 +546,20 @@ def test_check_reads_the_lean_from_the_picture_too(tmp_path):
     assert result["picture_roll_deg"] == pytest.approx(1.0, abs=0.15)
     assert result["height_m"] == pytest.approx(0.04, abs=0.003)
     assert "leans" in lines[-1]
+
+
+def test_light_flicker_is_not_motion():
+    """LED lights pulse whole frames ~10% at 230 fps (measured on the Pi)."""
+    base = np.full((40, 400), 80.0)
+    base[10:30, 100:120] = 200.0  # something bright, so the pulse is large there
+    count = {"n": 0}
+
+    def flickering():
+        count["n"] += 1
+        gain = 1.0 + 0.12 * math.sin(count["n"] * 2.1)
+        return SimpleNamespace(
+            image=(base * gain).astype(np.float32), sensor_timestamp_ns=count["n"]
+        )
+
+    _image, info = recorder.average_still(flickering, 60, poll_s=0.0)
+    assert info["moving"] == 0.0
