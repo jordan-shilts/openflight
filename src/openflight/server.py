@@ -3143,7 +3143,16 @@ def _forward_shot_to_simulators(shot: Shot) -> None:
 
         return _on_delivered
 
+    # A shot plays in one place: a stand-in sim (config/sim.json "fallback", the
+    # launch monitor's own copy of the game) is fed only while no other is connected.
+    main_sim_up = any(
+        connector.is_connected()
+        for connector in sim_connectors
+        if not getattr(connector, "fallback", False)
+    )
     for connector in sim_connectors:
+        if main_sim_up and getattr(connector, "fallback", False):
+            continue
         # Sends are synchronous on this thread, in connector order. Local sims
         # ack in microseconds; a held shot goes out later on the connector's
         # own thread.
@@ -3197,6 +3206,7 @@ def _sim_on_status(target: str, event) -> None:
             "peer": event.peer,
             "place": event.place,
             "away": event.away,
+            "fallback": event.fallback,
         },
     )
     sl = get_session_logger()

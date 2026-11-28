@@ -34,9 +34,11 @@ class SimConnector:
         backoff_seconds=DEFAULT_BACKOFF,
         name: Optional[str] = None,
         label: str = "",
+        fallback: bool = False,
     ):
         self.codec = codec
         self.label = label
+        self.fallback = fallback
         # The codec's name is the protocol; two sims on one protocol need their
         # own names, or one's status overwrites the other's on the screen.
         self.name = name or codec.name
@@ -58,6 +60,7 @@ class SimConnector:
     def _handle_status(self, event: StatusEvent) -> None:
         if not event.place:
             event.place = self.label  # it has not said where it runs: use our own name for it
+        event.fallback = self.fallback
         if self._on_status_user is not None:
             self._on_status_user(self.name, event)
 
@@ -136,6 +139,7 @@ def build_connector(
     return SimConnector(
         name=name,
         label=cfg.label,
+        fallback=cfg.fallback,
         codec=codec,
         host=cfg.host,
         port=cfg.port,

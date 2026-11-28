@@ -21,6 +21,8 @@ export interface SimStatus {
   place?: string;
   /** It has refused long enough to count as off: a game that isn't running, not a fault. */
   away?: boolean;
+  /** A stand-in (the launch monitor's own game): fed only while no other simulator is connected. */
+  fallback?: boolean;
 }
 
 export interface SimShotInfo {

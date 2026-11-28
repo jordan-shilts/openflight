@@ -335,3 +335,59 @@ def test_forward_swallows_send_failure(server):
     assert len(failed) == 1 and failed[0][1]["target"] == "gspro"
     # a failed connector must not block delivery to the others
     assert len(other.sent) == 1
+
+
+# --- a stand-in sim (the launch monitor's own game) plays only when no other is up ---
+
+
+def _stand_in(name="gspro-3", connected=True):
+    connector = _FakeConnector(name, connected=connected)
+    connector.fallback = True
+    return connector
+
+
+def test_a_stand_in_is_skipped_while_a_main_sim_is_connected(server):
+    mac, pi = _FakeConnector("gspro", connected=True), _stand_in()
+    server.sim_connectors = [mac, pi]
+
+    server._forward_shot_to_simulators(_shot())
+
+    assert len(mac.sent) == 1
+    assert pi.sent == [] and pi.held == []
+
+
+def test_a_stand_in_plays_when_the_main_sim_is_off(server):
+    mac, pi = _FakeConnector("gspro", connected=False), _stand_in()
+    server.sim_connectors = [mac, pi]
+
+    server._forward_shot_to_simulators(_shot())
+
+    assert len(pi.sent) == 1
+    assert len(mac.held) == 1  # still held for the Mac, in case it is only reconnecting
+
+
+def test_a_stand_in_alone_gets_every_shot(server):
+    pi = _stand_in()
+    server.sim_connectors = [pi]
+
+    server._forward_shot_to_simulators(_shot())
+
+    assert len(pi.sent) == 1
+
+
+def test_sim_json_marks_a_stand_in(tmp_path):
+    import json
+
+    from openflight.sim.codec import build_connectors
+    from openflight.sim.config import load_sim_config
+
+    path = tmp_path / "sim.json"
+    path.write_text(json.dumps({"connectors": [
+        {"type": "gspro", "enabled": True, "host": "mac.local", "port": 921, "label": "Mac"},
+        {"type": "gspro", "enabled": True, "host": "127.0.0.1", "port": 9921, "label": "Pi", "fallback": True},
+        {"type": "gspro", "enabled": True, "host": "x", "port": 1, "fallback": "yes"},
+    ]}))
+
+    connectors = build_connectors(load_sim_config(path))
+
+    assert [c.fallback for c in connectors] == [False, True, False]  # only a real true counts

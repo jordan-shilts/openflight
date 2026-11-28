@@ -58,6 +58,10 @@ class ConnectorConfig:
     # What to call this sim on the screen ("Mac", "Pi"), for when it is off and
     # cannot say where it runs itself. Optional.
     label: str = ""
+    # A stand-in: it gets shots only while no other (non-fallback) sim is
+    # connected. The launch monitor's own copy of the game is one, so a shot
+    # plays in one place: on the Mac when its game is up, else on the Pi.
+    fallback: bool = False
 
 
 def _with_defaults(connector_type: str, data: dict) -> ConnectorConfig:
@@ -72,6 +76,7 @@ def _with_defaults(connector_type: str, data: dict) -> ConnectorConfig:
         device_id=str(base.get("device_id", "OpenFlight")),
         heartbeat_interval_s=float(base.get("heartbeat_interval_s", 5.0)),
         label=" ".join(str(base.get("label") or "").split())[:24],
+        fallback=base.get("fallback") is True,
     )
 
 

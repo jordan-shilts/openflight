@@ -66,6 +66,8 @@ class StatusEvent:
     # True once the sim has refused long enough to be treated as off (it is then
     # tried at the slow pace): a game that isn't running is not a fault.
     away: bool = False
+    # This sim is a stand-in (config/sim.json "fallback"): fed only while no other is connected.
+    fallback: bool = False
 
 
 # --- inbound events (simulator → OpenFlight), normalized across protocols ----

@@ -44,4 +44,13 @@ describe('which game is getting the shots', () => {
     expect(simsReceiving(sims)).toBe('Mac + Pi');
     expect(simsReceiving(sims.slice(1, 2))).toBe('');
   });
+
+  it('names a stand-in only while no other game is connected', () => {
+    const mac = { target: 'gspro', state: 'connected', place: 'Mac', port: 921 };
+    const pi = { target: 'gspro-3', state: 'connected', place: 'Pi', port: 9921, fallback: true };
+
+    expect(simsReceiving([mac, pi])).toBe('Mac');
+    expect(simsReceiving([{ ...mac, state: 'connecting' }, pi])).toBe('Pi');
+    expect(simsReceiving([pi])).toBe('Pi');
+  });
 });
