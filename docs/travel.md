@@ -43,11 +43,18 @@ lives on the Mac), and loading a course that was never downloaded.
   root on Linux). It runs at low priority (`Nice=10`) so the camera's 240
   frames a second and the shot fit come first; it idles at about 0% CPU and
   450 MB.
-- `~/openflight/config/sim.json` lists every game the kiosk sends shots to:
-  the Mac's two (`:921`, `:930`) and the Pi's own (`127.0.0.1:9921`). A game
-  that is away costs one quiet connection attempt every 10 s and is picked up
-  within 10 s of coming back; a shot hit while one is reconnecting waits up to
-  20 s for it.
+- `~/openflight/config/sim.json` lists every game the kiosk can send shots to,
+  each with a `label`: the Mac's two (`:921` "Mac", `:930` "Mac (for PC)") and
+  the Pi's own (`127.0.0.1:9921` "Pi", marked `"fallback": true`). A shot plays
+  in one place: a fallback game gets shots only while no other game is
+  connected, so at home with the Mac's game running it plays on the Mac, and
+  with no Mac it plays on the Pi. A game that is away costs one quiet
+  connection attempt every 10 s and is picked up within 10 s of coming back;
+  a shot hit while one is reconnecting waits up to 20 s for it.
+- Which one is it? The kiosk's Ready line ends with "Game: Mac" or "Game: Pi"
+  ("No game connected" when none is), and the game's own monitor badge and
+  browser tab lead with the place it runs on (`BIRDIE_PLACE`; the Pi's unit
+  sets "Pi", a Mac says "Mac" by itself).
 - The club and the player are picked on the kiosk; every connected game
   follows. A game that (re)starts takes the kiosk's club and player, never the
   other way round.
