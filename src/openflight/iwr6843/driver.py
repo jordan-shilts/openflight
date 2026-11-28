@@ -8,8 +8,8 @@ can share the pipe. Hardware-validated 2026-07-13 at 100% of wire rate.
 Gotchas baked in (each cost a debugging session):
 - DTR/RTS must be held low on open (TI EVMs tie them to reset/boot mode).
 - One serial handle only — two handles on one tty steal each other's bytes.
-- The CP2105 can stall a stream for seconds (cp210x -110 control timeouts)
-  and resume; the reader waits out gaps up to ``stall_tolerance_s``.
+- A dump that goes quiet has lost bytes, it is not late: the reader gives up
+  on it after ``STALL_TOLERANCE_S`` so the radar can take the next swing.
 """
 
 from __future__ import annotations
@@ -24,6 +24,25 @@ from openflight.iwr6843.dump import HEADER, MAGIC, parse_header, payload_nbytes
 
 BAUD = 1_041_667
 _PORT_GLOBS = ("/dev/ttyUSB*", "/dev/tty.SLAB_USBtoUART*")
+# How long a dump may go silent before the read gives up on it.
+#
+# The firmware sends a dump as one blocking write with no flow control, so a
+# byte that is not on the wire is lost, not late. Recorder sessions
+# 2026-11-10..19 (1096 complete dumps, 42 short):
+# - Every short dump with a logged duration (41) ended when a full one would
+#   have, to 0.01 s; the reader then sat out the old 4 s tolerance (4.2 s with
+#   the port's 0.3 s read timeout), so the radar took no swing for 6.6 s
+#   (8.5 s on the club profile).
+# - The only silence inside a complete dump is between the command echo and
+#   the header (post-trigger frames, sensor stop, temperature read): 0.06 s.
+#   1073 dumps finished within 0.07 s of pure wire time. The other 23 ran up
+#   to 1.47 s over, but the radar's own clock in the header puts each of them
+#   at the header within 3 ms of schedule: that time went after the payload
+#   (the RF restart, which ``_wait_for_dump_cli_ready`` waits for, not this).
+# - The firmware itself abandons the dump if the post-trigger frames take
+#   250 ms (``l3_freezeHwaAfterPostFrames``).
+# 1.0 s is four times that limit; a short dump now costs 1.2 s, not 4.2 s.
+STALL_TOLERANCE_S = 1.0
 
 logger = logging.getLogger(__name__)
 
@@ -166,11 +185,15 @@ class IWR6843Radar:
         else:
             raise RuntimeError(f"IWR6843 did not enter active capture mode: {health.strip()}")
 
-    def read_dump(self, timeout_s: float = 40.0, stall_tolerance_s: float = 4.0) -> bytes:
-        """Fire `l3dump` and return one complete dump (best effort on stalls).
+    def read_dump(
+        self, timeout_s: float = 40.0, stall_tolerance_s: float = STALL_TOLERANCE_S
+    ) -> bytes:
+        """Fire `l3dump` and return one dump: complete, or what arrived of it.
 
         Syncs on the ILD1 magic past the CLI echo and sizes the read from the
-        dump's own header, so any firmware geometry works.
+        dump's own header, so any firmware geometry works. A dump that goes
+        silent for ``stall_tolerance_s`` before its declared size is returned
+        short (see ``STALL_TOLERANCE_S``).
         """
         self.ser.reset_input_buffer()
         self.ser.write(b"l3dump\n")
