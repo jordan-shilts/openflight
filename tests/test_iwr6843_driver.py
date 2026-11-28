@@ -193,3 +193,107 @@ def test_read_dump_sizes_v5_header_extension():
 
     assert dump == raw
     assert serial.writes == [b"l3dump\n"]
+
+
+class FakeClock:
+    """Stands in for the driver's ``time`` module; only silent reads move it."""
+
+    def __init__(self):
+        self.now = 1000.0
+
+    def time(self):
+        return self.now
+
+    def monotonic(self):
+        return self.now
+
+
+class ScriptedSerial:
+    """A port that plays bytes and silences in order, on a fake clock.
+
+    ``script`` holds byte chunks and pauses in seconds. A read during a pause
+    waits like the real port: up to its 0.3 s timeout, returning nothing, or
+    until the pause ends and the next bytes are there. After the script the
+    line stays silent.
+    """
+
+    TIMEOUT_S = 0.3
+
+    def __init__(self, script, clock: FakeClock):
+        self.script = [bytearray(item) if isinstance(item, bytes) else item for item in script]
+        self.clock = clock
+        self.writes = []
+        self.last_byte_at = None
+
+    @property
+    def in_waiting(self):
+        return len(self.script[0]) if self.script and isinstance(self.script[0], bytearray) else 0
+
+    def reset_input_buffer(self):
+        return None
+
+    def write(self, value):
+        self.writes.append(value)
+
+    def read(self, count):
+        if not self.script:
+            self.clock.now += self.TIMEOUT_S
+            return b""
+        if not isinstance(self.script[0], bytearray):
+            if self.script[0] > self.TIMEOUT_S:
+                self.script[0] -= self.TIMEOUT_S
+                self.clock.now += self.TIMEOUT_S
+                return b""
+            self.clock.now += self.script.pop(0)
+            if not self.script:
+                return b""
+        chunk = self.script[0]
+        data = bytes(chunk[:count])
+        del chunk[:count]
+        if not chunk:
+            self.script.pop(0)
+        self.last_byte_at = self.clock.now
+        return data
+
+
+def scripted_radar(script, monkeypatch):
+    import openflight.iwr6843.driver as driver_module
+
+    clock = FakeClock()
+    monkeypatch.setattr(driver_module, "time", clock)
+    radar = IWR6843Radar.__new__(IWR6843Radar)
+    radar.ser = ScriptedSerial(script, clock)
+    return radar, clock
+
+
+def test_a_dump_that_lost_bytes_frees_the_radar_in_about_a_second(monkeypatch):
+    """A short dump is not a slow one: its bytes were lost, and no more come.
+
+    Recorder sessions 2026-11-10..19: all 41 short dumps with a logged
+    duration ended exactly when a full one would have (2.41 s; bytes went
+    missing in between), and the reader then sat out the old 4 s tolerance,
+    so the radar took no swing for 6.6 s (8.5 s on the larger club profile).
+    """
+    raw = pack_dump(np.ones((2, 6, 4, 64), dtype=complex), n_tx=3, version=3)
+    lost = 300
+    radar, clock = scripted_radar([b"l3dump\r\n" + raw[:-lost] + b"Done\r\n"], monkeypatch)
+
+    dump = radar.read_dump()
+
+    assert len(dump) < len(raw)
+    assert clock.now - radar.ser.last_byte_at <= 1.5
+
+
+@pytest.mark.parametrize("silence_s", [0.06, 0.5])
+def test_the_silence_before_the_payload_is_waited_out(monkeypatch, silence_s):
+    """The firmware goes quiet between the command echo and the header.
+
+    It finishes the post-trigger frames (a 250 ms limit in l3_dump.c), stops
+    the sensor and reads the temperature first: 0.06 s on every one of the
+    1096 complete dumps on record, by the header's own clock. Twice the
+    firmware's limit must still read as a normal dump.
+    """
+    raw = pack_dump(np.ones((2, 6, 4, 64), dtype=complex), n_tx=3, version=3)
+    radar, _clock = scripted_radar([b"l3dump\r\n", silence_s, raw + b"Done\r\n"], monkeypatch)
+
+    assert radar.read_dump() == raw
