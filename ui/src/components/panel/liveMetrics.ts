@@ -241,14 +241,22 @@ function buildSwingSpeedMetrics(shot: Shot, stats: SwingSpeedStats, unitSystem: 
  * entries for a ball-strike shot and {@link SWING_METRIC_COUNT} for a swing-speed
  * one; the two sets share no ids, so a selected-metric choice never leaks across
  * modes. A radar-only shot keeps the {@link RADAR_ONLY_METRIC_IDS} subset of the
- * ball-strike ten.
+ * ball-strike ten, unless `fullGrid` asks for all ten (the session has already
+ * shown club data, so the layout stays put from swing to swing).
  */
-export function buildLiveMetrics(shot: Shot, unitSystem: UnitSystem, swingStats: SwingSpeedStats): LiveMetric[] {
+export function buildLiveMetrics(
+  shot: Shot,
+  unitSystem: UnitSystem,
+  swingStats: SwingSpeedStats,
+  { fullGrid = false }: { fullGrid?: boolean } = {}
+): LiveMetric[] {
   if (isSwingSpeedShot(shot)) {
     return buildSwingSpeedMetrics(shot, swingStats, unitSystem);
   }
   const metrics = buildBallStrikeMetrics(shot, unitSystem);
-  return isRadarOnlyShot(shot) ? metrics.filter((metric) => RADAR_ONLY_METRIC_IDS.includes(metric.id)) : metrics;
+  return isRadarOnlyShot(shot) && !fullGrid
+    ? metrics.filter((metric) => RADAR_ONLY_METRIC_IDS.includes(metric.id))
+    : metrics;
 }
 
 /**

@@ -93,6 +93,12 @@ class RollingBufferProcessor:
     CLUB_TERMINAL_END_MS = 1.0
     CLUB_MAX_PLAUSIBLE_SPEED_MPH = 150.0
     CLUB_SMOOTH_MERGE_TYPES = frozenset({ClubType.SW, ClubType.LW})
+    # The processor's ball timestamp can come 20-30 ms after the ball first
+    # shows (garage 2026-11-29, 5-wood, OPS behind the ball). When no onset
+    # is found near it, walk the ball's own run of readings back this far;
+    # gaps of up to CLUB_BALL_RUN_GAP_STEPS FFT steps don't break the run.
+    CLUB_BALL_RUN_SEARCH_MS = 45.0
+    CLUB_BALL_RUN_GAP_STEPS = 2.5
 
     # Spin detection via amplitude envelope demodulation.
     # The ball seam modulates the radar return at 1x spin rate.
@@ -1506,12 +1512,15 @@ class RollingBufferProcessor:
         )
 
         history_ms = min(max_window_ms, self.CLUB_BRANCH_HISTORY_MS)
+        # Collected further back than the plateau needs, for a ball whose run
+        # starts early; the onset search and the plateau keep their own windows.
+        collect_ms = min(max_window_ms, history_ms + self.CLUB_BALL_RUN_SEARCH_MS)
         upper_by_timestamp: dict[float, SpeedReading] = {}
         for reading in timeline.readings:
             relative_ms = reading.timestamp_ms - ball_timestamp_ms
             if not reading.is_outbound:
                 continue
-            if not -history_ms <= relative_ms <= self.CLUB_TERMINAL_END_MS:
+            if not -collect_ms <= relative_ms <= self.CLUB_TERMINAL_END_MS:
                 continue
             if not 0 < reading.speed_mph <= self.CLUB_MAX_PLAUSIBLE_SPEED_MPH:
                 continue
@@ -1555,6 +1564,12 @@ class RollingBufferProcessor:
                 break
 
         if onset_timestamp_ms is None:
+            # A ball over CLUB_MAX_PLAUSIBLE_SPEED_MPH never enters the branch,
+            # and one can show well before the processor's timestamp.
+            onset_timestamp_ms = self._ball_run_onset_ms(
+                timeline, ball_speed_mph, ball_timestamp_ms, ball_tolerance_mph
+            )
+        if onset_timestamp_ms is None:
             # One overlapping FFT step before the mixed club/ball guard.
             onset_timestamp_ms = ball_timestamp_ms - 3.2
 
@@ -1573,6 +1588,36 @@ class RollingBufferProcessor:
             return legacy_speed, legacy_timestamp
 
         return plateau_pick.speed_mph, plateau_pick.timestamp_ms
+
+    def _ball_run_onset_ms(
+        self,
+        timeline: SpeedTimeline,
+        ball_speed_mph: float,
+        ball_timestamp_ms: float,
+        tolerance_mph: float,
+    ) -> Optional[float]:
+        """Where the ball's unbroken run of readings starts, walking back from its timestamp."""
+        times = sorted(
+            {
+                reading.timestamp_ms
+                for reading in timeline.readings
+                if reading.is_outbound
+                and abs(reading.speed_mph - ball_speed_mph) <= tolerance_mph
+                and ball_timestamp_ms - self.CLUB_BALL_RUN_SEARCH_MS
+                <= reading.timestamp_ms
+                <= ball_timestamp_ms
+            }
+        )
+        if not times:
+            return None
+        steps = [b - a for a, b in zip(times, times[1:]) if b > a]
+        step_ms = min(steps) if steps else self.WINDOW_SIZE / self.SAMPLE_RATE * 1000.0 / 4
+        onset = times[-1]
+        for earlier in reversed(times[:-1]):
+            if onset - earlier > self.CLUB_BALL_RUN_GAP_STEPS * step_ms:
+                break
+            onset = earlier
+        return onset
 
     @staticmethod
     def _quantile_reading(readings: list[SpeedReading], quantile: float) -> Optional[SpeedReading]:

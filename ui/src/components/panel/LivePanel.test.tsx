@@ -294,6 +294,25 @@ describe('LivePanel', () => {
     expect(html).not.toContain('Club speed');
   });
 
+  // Garage 2026-11-29: club speed came on six of nine swings, and Live jumped
+  // between two rows and one with every swing ("now it's just on one row when
+  // there used to be 2 rows"). Once the session has shown club data, a swing
+  // without it keeps the full grid, with dashes where the club numbers go.
+  it('keeps both rows for a radar-only shot once the session has had club data', () => {
+    const withClub = makeShot({ timestamp: '2026-11-29T13:43:36Z', club_speed_mph: 99.4 });
+    const radarOnly = makeShot({
+      timestamp: '2026-11-29T13:44:22Z',
+      mode: 'radar-only',
+      club_speed_mph: null,
+      smash_factor: null,
+    });
+    const html = render(radarOnly, [withClub, radarOnly]);
+
+    expect(html).not.toContain('live-panel__grid--of-5');
+    expect(tileLabels(html)).toContain('Club speed');
+    expect(html.match(/metric-card--interactive/g)).toHaveLength(10);
+  });
+
   describe('with the swing recorder reporting', () => {
     function renderWithBanner(shot: Shot | null, view: 'metrics' | 'flight' = 'metrics') {
       return text(

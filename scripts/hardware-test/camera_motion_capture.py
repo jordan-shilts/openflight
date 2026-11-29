@@ -81,6 +81,7 @@ from openflight.camera.self_geometry import (  # noqa: E402
     CalibrationFile,
     auto_height,
 )
+from openflight.ops243_club_speed import ball_tolerance_mph  # noqa: E402
 
 
 def parse_roi(value: str) -> tuple[float, float, float, float]:
@@ -530,14 +531,51 @@ OPS_RESULT_WAIT_S = 1.0
 SHORT_TRACK_MIN_SPAN_S = 0.008
 
 
+def phantom_reason(record: dict) -> str | None:
+    """Why this swing's radar ball is no strike, from the camera and the OPS243; None to post it.
+
+    The TI radar finds fast lines with no strike in them: on 2026-11-29 three
+    were posted from triggers at address (84, 99 and 95 mph) while the ball sat
+    still. The camera's fit then says the ball stayed, or that it saw no ball
+    leave. Only a speed radar that read the same ball overrules it (a strike the
+    camera missed). Without an OPS243 on the rig, only "stayed" holds a shot
+    back: "not seen" also covers a dark or hidden ball.
+    """
+    camera = record.get("camera_launch")
+    status = camera.get("status") if isinstance(camera, dict) else None
+    if status not in ("ball_stayed", "ball_not_seen"):
+        return None
+    camera_says = (
+        "the camera saw the ball stay put"
+        if status == "ball_stayed"
+        else "the camera saw no ball leave"
+    )
+    ops = record.get("ops243")
+    if not isinstance(ops, dict):
+        return camera_says if status == "ball_stayed" else None
+    ops_ball, ti_ball = ops.get("ops_ball_mph"), ops.get("ti_ball_mph")
+    if (
+        isinstance(ops_ball, (int, float))
+        and isinstance(ti_ball, (int, float))
+        and abs(ops_ball - ti_ball) <= ball_tolerance_mph(ti_ball)
+    ):
+        return None
+    return f"{camera_says} and the speed radar didn't read the same ball"
+
+
 def credible_ball(measurement) -> bool:
-    """A found, unrejected, confident ball track: the only swings worth showing."""
+    """A found, unrejected, confident ball track: the only swings worth showing.
+
+    A low-confidence track counts once the other two sensors confirmed it
+    (``RadarWorker.keep_confirmed_track``).
+    """
     track = measurement.track
+    confirmed = getattr(measurement, "confirmed_by", None) is not None
     return bool(
         measurement.ball_found
         and track is not None
         and measurement.quality != "reject"
-        and not track.low_confidence
+        and (confirmed or not track.low_confidence)
     )
 
 
@@ -659,7 +697,12 @@ def merge_camera_launch(
       target line; when the camera missed, the radar's, carried into the
       same frame by its learned offset from the camera; else none;
     * moved: none at all; the radar turned with the monitor too;
-    * unset: as before the camera aim existed (the radar's own zero).
+    * unset: the same, with the monitor's own axis as the straight line (no
+      target yaw). Garage 2026-11-29: the radar's own zero, the median shot of
+      an older session, read 7.3 deg left of the camera on every shot; the
+      camera turns with the monitor, so its axis is the better straight until
+      the line is set (the kiosk shows it as unaimed). With no camera reading
+      and no learned offset, the radar's own zero as before.
 
     The radar's replaced readings go along in ``radar_launch``.
     """
@@ -684,15 +727,16 @@ def merge_camera_launch(
 
     if aim.status == "moved":
         drop_horizontal()
-    elif aim.usable:
+    elif aim.usable or aim.status == "unset":
+        target_yaw = aim.target_yaw_deg if aim.usable else 0.0
         if camera.accepted and camera.hla_axis_deg is not None:
-            hla_target = camera.hla_axis_deg - aim.target_yaw_deg
+            hla_target = camera.hla_axis_deg - target_yaw
             drop_horizontal()
             if abs(hla_target) <= MAX_CAMERA_SIDEWAYS_DEG:
                 out["launch_angle_horizontal"] = round(hla_target, 2)
                 out["launch_angle_horizontal_source"] = "camera"
         elif radar_hla is not None and radar_offset_deg is not None:
-            pointed = radar_hla - radar_offset_deg - aim.target_yaw_deg
+            pointed = radar_hla - radar_offset_deg - target_yaw
             coherence = out.get("horizontal_coherence")
             drop_horizontal()
             if abs(pointed) <= MAX_SIDEWAYS_DEG:
@@ -700,7 +744,7 @@ def merge_camera_launch(
                 out["launch_angle_horizontal_source"] = "radar"
                 if coherence is not None:
                     out["horizontal_coherence"] = coherence
-        else:
+        elif aim.usable:
             # No camera direction and no way to carry the radar's into the
             # target frame yet: a radar reading on its own zero would disagree
             # with the camera's line, so none goes.
@@ -978,7 +1022,13 @@ def camera_line(payload: dict) -> str:
         return f"launch not read ({camera['status']}), radar angles kept"
     parts = [f"launch {camera['vla_deg']:.1f} deg up"]
     if payload.get("launch_angle_horizontal_source") == "camera":
-        parts.append(f"{payload['launch_angle_horizontal']:+.1f} deg from the target line")
+        if camera["aim_status"] == "unset":
+            parts.append(
+                f"{payload['launch_angle_horizontal']:+.1f} deg from the monitor's own line"
+                " (set the straight line with camera_aim.py)"
+            )
+        else:
+            parts.append(f"{payload['launch_angle_horizontal']:+.1f} deg from the target line")
     elif camera["aim_status"] == "unset":
         parts.append("sideways needs the straight line set (camera_aim.py)")
     elif camera["aim_status"] == "moved":
@@ -1492,6 +1542,47 @@ class RadarWorker(threading.Thread):
         measurement.quality = "low"
         return True
 
+    def keep_confirmed_track(self, capture, measurement, club: str | None) -> bool:
+        """Post a weak but clean radar track when the OPS243 read the same ball and the camera saw it go.
+
+        2026-11-29 13:41:32: a thin 5-wood strike gave a clean but short track
+        (62 points, rms 0.25, low confidence) at 63.0 mph; the OPS243 read the
+        ball at 66.7 mph and the camera saw it leave, yet nothing was shown. A
+        ragged or thin track is still refused, and so is any the camera saw no
+        strike in (a practice swing: both radars read ~60 mph off the club).
+        """
+        from openflight.iwr6843.shot import (  # pylint: disable=import-outside-toplevel
+            THIN_TRACK_MIN_INLIERS,
+        )
+        from openflight.iwr6843.tracking import (  # pylint: disable=import-outside-toplevel
+            BALL_LINE_MAX_RMS_BINS,
+        )
+
+        ops = getattr(self, "ops_club_speed", None)
+        track = measurement.track
+        if ops is None or not measurement.ball_found or track is None:
+            return False
+        if credible_ball(measurement):
+            return False
+        # As clean as the tracker asks of any ball line: a ragged one can be a stray.
+        if track.rms_bins >= BALL_LINE_MAX_RMS_BINS or track.n_inliers < THIN_TRACK_MIN_INLIERS:
+            return False
+        if self.camera_verdict(capture) is not True:
+            return False
+        ti_ball = ball_speed(measurement)
+        try:
+            verdict = ops.verdict_for(
+                capture.trigger_timestamp, ti_ball, club=club, wait_s=OPS_RESULT_WAIT_S
+            )
+        except Exception:  # pylint: disable=broad-exception-caught
+            return False
+        ops_ball = getattr(verdict, "ops_ball_mph", None)
+        if ops_ball is None or abs(ops_ball - ti_ball) > ball_tolerance_mph(ti_ball):
+            return False
+        measurement.quality = "low"
+        measurement.confirmed_by = "speed radar and camera"
+        return True
+
     def current_club(self) -> str | None:
         """The kiosk's selected club when it can be read, else --club."""
         if self.args.club_from:
@@ -1666,6 +1757,12 @@ class RadarWorker(threading.Thread):
                         f"RADAR #{capture.sequence}: short track kept, the camera saw the ball leave"
                     )
                     record["camera"] = "short track kept"
+                elif self.keep_confirmed_track(capture, measurement, club):
+                    print(
+                        f"RADAR #{capture.sequence}: weak track kept, the speed radar read"
+                        " the same ball and the camera saw it leave"
+                    )
+                    record["camera"] = "weak track kept: speed radar and camera agree"
                 stages.lap("ball")
                 horizontal_zero = (
                     None if geometry is None else geometry.get("horizontal_phase_reference_rad")
@@ -1710,6 +1807,11 @@ class RadarWorker(threading.Thread):
                 stages.lap("camera")
                 payload = self.add_club_speed(capture, measurement, payload, club, record)
                 stages.lap("club_speed")
+                held = phantom_reason(record) if payload is not None else None
+                if held:
+                    print(f"RADAR #{capture.sequence}: held back, {held}")
+                    record["held_back"] = held
+                    payload = None
                 result = "no_ball" if payload is None else "shot"
                 shown_s = stages.total()
                 if self.args.post_to and payload is not None:

@@ -1,6 +1,6 @@
 import { useMemo, type ReactNode } from 'react';
 import type { Shot } from '../../types/shot';
-import { computeSwingSpeedStats, filterShotsByProfile } from '../../types/shot';
+import { computeSwingSpeedStats, filterShotsByProfile, isRadarOnlyShot, isSwingSpeedShot } from '../../types/shot';
 import { useUnitPreference } from '../../state/useUnitPreference';
 import { useI18n } from '../../i18n/useI18n';
 import { useSharedFitFontSize } from '../../hooks/useFitFontSize';
@@ -64,13 +64,24 @@ export function LivePanel({
     () => computeSwingSpeedStats(profileShots, { profileId, trainingImplement: activeTrainingImplement }),
     [profileShots, profileId, activeTrainingImplement]
   );
+  // Once this session has shown club data, a swing without it keeps the full
+  // grid (dashes for the club numbers) instead of jumping to one row.
+  const clubDataSeen = useMemo(
+    () => profileShots.some((s) => !isSwingSpeedShot(s) && !isRadarOnlyShot(s)),
+    [profileShots]
+  );
   const metrics = useMemo(
     () =>
-      displayedShot ? pinSelectedMetric(buildLiveMetrics(displayedShot, unitSystem, swingStats), selectedMetricId) : [],
+      displayedShot
+        ? pinSelectedMetric(
+            buildLiveMetrics(displayedShot, unitSystem, swingStats, { fullGrid: clubDataSeen }),
+            selectedMetricId
+          )
+        : [],
     // locale is not read in the factory; t() is a stable import. Without it,
     // changing language would keep stale metric labels.
     // eslint-disable-next-line react-hooks/exhaustive-deps -- see above
-    [displayedShot, unitSystem, swingStats, selectedMetricId, locale]
+    [displayedShot, unitSystem, swingStats, selectedMetricId, locale, clubDataSeen]
   );
   const selected = metrics[0] ?? null;
   const leadIds = leadMetricIds(metrics);
