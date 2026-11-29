@@ -199,3 +199,60 @@ def test_strong_motion_is_held_after_a_shot_too():
     big[215:330, 150:500] = 200
 
     assert _feed(trigger, [scene(ball=None)] * 5 + [big], 4.0) == []
+
+
+# --- 2026-11-29 garage: the camera fired at address and on the light switch ---
+#
+# The camera sat a few cm above the mat with a lamp beside it. The lamp-lit
+# clubhead hovering behind the ball moved 0.5-4.5% of the zone frame after
+# frame, which set off "strong motion" and even "ball left", and each such
+# trigger cost a 2.5 s radar readout the real swing then fell into. Every real
+# strike that day came out of a still zone (mean motion under 0.15% for the
+# 90 ms before impact); every address trigger came out of a busy one.
+
+
+def waggle_scene(i, ball=(232, 320)):
+    """The club at address, moving a few pixels a frame beside the ball."""
+    return scene(ball=ball, club_x=330 + (i % 2))
+
+
+def test_a_jolt_out_of_a_busy_zone_does_not_fire():
+    still = [scene(club_x=330) for _ in range(30)]  # ball known, club soled beside it
+    waggle = [waggle_scene(i) for i in range(40)]  # busy, every frame a little
+    jolt = scene(ball=None)
+    jolt[215:330, 150:500] = 200  # a big change, as from strong motion
+
+    _trigger, fired = run(still + waggle + [jolt] + [scene(ball=None)] * 5)
+
+    assert fired == []
+
+
+def test_a_strike_after_the_zone_settles_still_fires():
+    still = [scene(club_x=330) for _ in range(30)]
+    waggle = [waggle_scene(i) for i in range(40)]
+    backswing = [scene() for _ in range(60)]  # club up and away: the zone is still
+    strike = [scene(ball=None, club_x=300), scene(ball=None, club_x=360)]
+
+    trigger, fired = run(still + waggle + backswing + strike + [scene(ball=None)] * 5)
+
+    assert fired == [len(still + waggle + backswing)]
+    assert trigger.last_reason == "ball left"
+
+
+def test_a_light_switched_off_does_not_fire():
+    still = [scene() for _ in range(40)]
+    dark = [(scene().astype(np.int16) - 60).clip(0, 255).astype(np.uint8) for _ in range(20)]
+
+    _trigger, fired = run(still + dark)
+
+    assert fired == []
+
+
+def test_the_still_zone_check_reads_only_recent_frames():
+    """A busy spell long ago (a shot, then a re-tee) says nothing about now."""
+    trigger = BallLeavesTrigger(MOTION, HOLD)
+    _feed(trigger, [waggle_scene(i) for i in range(40)], 0.0)
+
+    swing = [scene(ball=None)] * 5 + [scene(ball=None, club_x=300)]
+    fired = _feed(trigger, swing, 11.0)
+    assert [why for _t, why in fired] == ["motion (no resting ball seen)"]

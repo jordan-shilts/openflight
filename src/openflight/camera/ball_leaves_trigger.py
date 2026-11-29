@@ -23,11 +23,24 @@ hides the ball, the shaft's glints became tracked spots, and when the club moved
 they vanished and fired "ball left" on the takeaway. Shaft glints are thin
 streaks or specks; a ball is a compact blob. For the same reason a ball covered
 slowly is kept for several seconds, the length of an address, not one.
+
+A struck ball also comes out of a still zone. The clubhead reaches the strip
+at the ball's height only in the last few milliseconds of the downswing, so
+the zone is quiet for the backswing and most of the downswing before impact.
+At address it is the other way round: in the garage on 2026-11-29 (camera a few
+cm above the mat, a lamp beside it) the lamp-lit clubhead hovering behind the
+ball moved 0.5-4.5% of the zone frame after frame, and set off "strong motion"
+and even "ball left" there. So nothing fires unless the zone was still for
+the ~90 ms before. Every one of that day's real strikes passed that check
+(mean motion under 0.15% of the zone) and every address trigger failed it.
+A light switched on or off, or a door opened, moves the whole picture one
+way at once; that never fires either.
 """
 
 from __future__ import annotations
 
 import time
+from collections import deque
 from dataclasses import dataclass
 from typing import Callable
 
@@ -89,6 +102,22 @@ class BallLeavesSettings:
     # Motion this many times the motion trigger's threshold fires even when no
     # tracked spot vanished: a swing whose ball the tracker never picked up.
     strong_motion_factor: float = 3.0
+    # Still zone before a strike: between quiet_skip_s and quiet_window_s
+    # before this frame (the last frames may hold the club arriving), the
+    # zone's mean motion must stay at or under quiet_mean_share of
+    # min_fraction, and no more than quiet_active_share of those frames may
+    # reach motion_share of it. Garage 2026-11-29 at min_fraction 0.8%: strikes
+    # 0.05-0.14% mean, address triggers 0.33-3.1%.
+    quiet_window_s: float = 0.095
+    quiet_skip_s: float = 0.016
+    quiet_mean_share: float = 0.3
+    quiet_active_share: float = 0.2
+    # Every quarter of the picture brightening or darkening together, by this
+    # much on average from one frame to the next, is the light, not a club
+    # (the light switched off: 4.2 counts; LED flicker and swings at most
+    # 1.5); nothing fires for lighting_settle_s.
+    lighting_mean_counts: float = 2.0
+    lighting_settle_s: float = 0.25
 
 
 def _box_mean(image: np.ndarray, radius: int) -> np.ndarray:
@@ -139,6 +168,11 @@ class BallLeavesTrigger:
         self._last_ball_s = float("-inf")
         self._last_shot_s = float("-inf")
         self._started_s: float | None = None
+        self._motion_history: deque[tuple[float, float]] = deque(maxlen=256)
+        self._last_overview: np.ndarray | None = None
+        self._lighting_until = float("-inf")
+        self.held_busy = 0
+        self.held_lighting = 0
 
     @property
     def tracked(self) -> list[tuple[int, int]]:
@@ -153,7 +187,46 @@ class BallLeavesTrigger:
 
     def status(self) -> str:
         """Short note for the once-a-second stats line."""
-        return f"spots {len(self.tracked)}"
+        note = f"spots {len(self.tracked)}"
+        if self.held_busy or self.held_lighting:
+            note += f", held {self.held_busy} busy/{self.held_lighting} light"
+        return note
+
+    def _zone_was_still(self, now: float) -> bool:
+        """Whether the zone was quiet in the moments before this frame (see the module notes)."""
+        bs = self.ball_settings
+        recent = [
+            fraction
+            for at, fraction in self._motion_history
+            if bs.quiet_skip_s < now - at <= bs.quiet_window_s
+        ]
+        if not recent:
+            return True  # nothing seen lately (a gap in the frames): no evidence of a busy zone
+        min_fraction = self.settings.min_fraction
+        mean = sum(recent) / len(recent)
+        active = sum(1 for f in recent if f >= bs.motion_share * min_fraction) / len(recent)
+        return mean <= bs.quiet_mean_share * min_fraction and active <= bs.quiet_active_share
+
+    def _note_lighting(self, image: np.ndarray, now: float) -> None:
+        """Start the settle time when the whole picture brightens or darkens at once."""
+        overview = image[::8, ::8].astype(np.float32)
+        last = self._last_overview
+        self._last_overview = overview
+        if last is None or last.shape != overview.shape:
+            return
+        change = overview - last
+        half_h, half_w = change.shape[0] // 2, change.shape[1] // 2
+        quarters = [
+            float(change[:half_h, :half_w].mean()),
+            float(change[:half_h, half_w:].mean()),
+            float(change[half_h:, :half_w].mean()),
+            float(change[half_h:, half_w:].mean()),
+        ]
+        # The light moves every quarter of the picture the same way; a club or
+        # a golfer, however big, only the quarters it is in.
+        one_way = all(q > 0 for q in quarters) or all(q < 0 for q in quarters)
+        if one_way and abs(sum(quarters)) / 4 >= self.ball_settings.lighting_mean_counts:
+            self._lighting_until = now + self.ball_settings.lighting_settle_s
 
     def _is_established(self, spot: _Spot) -> bool:
         return spot.looks >= self.ball_settings.stable_looks
@@ -175,7 +248,9 @@ class BallLeavesTrigger:
         ring_count = ring_box.size - inner_box.size
         if ring_count <= 0:
             return False
-        ring = (float(ring_box.sum(dtype=np.float64)) - float(inner_box.sum(dtype=np.float64))) / ring_count
+        ring = (
+            float(ring_box.sum(dtype=np.float64)) - float(inner_box.sum(dtype=np.float64))
+        ) / ring_count
         core = patch[max(0, center[0] - 1) : center[0] + 2, max(0, center[1] - 1) : center[1] + 2]
         peak = float(core.max())
         if peak <= ring:
@@ -266,6 +341,12 @@ class BallLeavesTrigger:
         if self.tracked:
             self._last_ball_s = now
 
+    def _count_hold(self, lit_steady: bool) -> None:
+        if lit_steady:
+            self.held_busy += 1
+        else:
+            self.held_lighting += 1
+
     def _watch(self, spot: _Spot, image: np.ndarray, now: float, moving: bool, armed: bool):
         """Per-frame check of one established spot: 'fired', 'drop' or None."""
         bs = self.ball_settings
@@ -309,9 +390,14 @@ class BallLeavesTrigger:
             self._started_s = now
         self._frames += 1
         bs = self.ball_settings
+        self._note_lighting(image, now)
+        lit_steady = now >= self._lighting_until
+        zone_still = self._zone_was_still(now)
+        self._motion_history.append((now, sample.fraction))
         # Not the motion trigger's own armed flag: its cooldown after a waggle is
         # exactly the dead time this trigger exists to avoid.
         armed = self._frames > self.settings.warmup_frames and now >= self._cooldown_until
+        may_fire = armed and zone_still and lit_steady
         quiet = sample.fraction < self.settings.min_fraction / 4
         moving = sample.fraction >= bs.motion_share * self.settings.min_fraction
 
@@ -323,6 +409,9 @@ class BallLeavesTrigger:
                 keep.append(spot)
                 continue
             verdict = self._watch(spot, image, now, moving, armed)
+            if verdict == "fired" and not may_fire:
+                self._count_hold(lit_steady)
+                verdict = None
             if verdict == "fired":
                 fired, reason = True, "ball left"
             elif verdict != "drop":
@@ -343,6 +432,9 @@ class BallLeavesTrigger:
                 fired, reason = True, "motion (no resting ball seen)"
             elif sample.fraction >= bs.strong_motion_factor * self.settings.min_fraction:
                 fired, reason = True, "strong motion"
+            if fired and not may_fire:
+                self._count_hold(lit_steady)
+                fired, reason = False, ""
         if fired:
             self._cooldown_until = now + self.settings.cooldown_s
             self.last_reason = reason
