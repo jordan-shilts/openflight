@@ -702,10 +702,12 @@ def test_leading_fast_rule_is_opt_in():
 
 
 def test_fast_track_that_starts_after_the_slow_one_does_not_override(cal):
-    """Only a fast track that is already moving first may outrank support.
+    """A fast streak first seen deep in the gate mid-window is not a ball.
 
-    A fast streak that shows up after the slow object is not the ball leaving
-    the tee, so the most-supported track keeps the swing as before.
+    A ball is seen entering the gates (or is already flying when the dump
+    starts). Here neither mover is a ball: the slow object is under the
+    club-free ball floor, and the late streak never arrived, so nothing is
+    posted; the streak is shown as a low-confidence read at most.
     """
     raw = _ball_and_clubhead_cube(
         [
@@ -714,8 +716,7 @@ def test_fast_track_that_starts_after_the_slow_one_does_not_override(cal):
         ]
     )
     shot = process_dump(raw, cal, two_ray=False, club="3-hybrid")
-    assert shot.ball_found and shot.track is not None
-    assert shot.track.speed_ms == pytest.approx(23.0, abs=2.0)
+    assert shot.track is None or shot.track.low_confidence or shot.quality == "reject"
 
 
 def test_local_velocity_on_accelerating_ball(cal):
@@ -1223,3 +1224,81 @@ def test_horizontal_proxy_withholds_incoherent_frames(monkeypatch):
     assert angle_deg is None
     assert coherence is not None and coherence < HORIZONTAL_COHERENCE_MIN
     assert status == "hlcmf_v1_low_coherence"
+
+
+def _three_tx_shot():
+    return synth_shot(
+        speed_ms=45.0,
+        launch_deg=18.0,
+        n_loops=12,
+        n_tx=3,
+        frame_period_us=4000,
+        trigger_frame=0,
+    )
+
+
+def _sideways_reading(seen=None):
+    def colocated(*_args, min_coherence=None, **_kwargs):
+        if seen is not None:
+            seen["min_coherence"] = min_coherence
+        return 2.5, 0.93, "hlcmf_v2_accepted", -0.71
+
+    return colocated
+
+
+def test_lcmf_v1_keeps_the_horizontal_when_the_vertical_runs_out_of_snapshots(cal, monkeypatch):
+    """2026-11-19 garage: half the coherent sideways readings were thrown away this way."""
+
+    def no_snapshots(*_args, **_kwargs):
+        raise ValueError("insufficient channel snapshots")
+
+    monkeypatch.setattr(lcmf, "_tx2_colocated_horizontal", _sideways_reading())
+    monkeypatch.setattr(lcmf, "_snapshot_cache", no_snapshots)
+
+    result = estimate_lcmf_v1(
+        _three_tx_shot(),
+        cal,
+        ball_speed_mph=45.0 * 2.23694,
+        club="6i",
+        horizontal_method="colocated",
+    )
+
+    assert result.status == "insufficient_channel_snapshots"
+    assert result.angle_deg is None
+    assert not result.accepted
+    assert result.horizontal_deg == 2.5
+    assert result.horizontal_confidence == 0.93
+    assert result.horizontal_status == "hlcmf_v2_accepted"
+    assert result.horizontal_phase_rad == -0.71
+
+
+def test_lcmf_v1_keeps_the_horizontal_when_no_vertical_channel_is_conditioned(cal, monkeypatch):
+    monkeypatch.setattr(lcmf, "_tx2_colocated_horizontal", _sideways_reading())
+    monkeypatch.setattr(lcmf, "grid_curvature", lambda objective: None)
+
+    result = estimate_lcmf_v1(
+        _three_tx_shot(),
+        cal,
+        ball_speed_mph=45.0 * 2.23694,
+        club="6i",
+        horizontal_method="colocated",
+    )
+
+    assert result.status == "rejected_no_conditioned_channel"
+    assert result.horizontal_deg == 2.5
+
+
+def test_lcmf_v1_passes_the_horizontal_coherence_gate_through(cal, monkeypatch):
+    seen = {}
+    monkeypatch.setattr(lcmf, "_tx2_colocated_horizontal", _sideways_reading(seen))
+
+    estimate_lcmf_v1(
+        _three_tx_shot(),
+        cal,
+        ball_speed_mph=45.0 * 2.23694,
+        club="6i",
+        horizontal_method="colocated",
+        horizontal_coherence_min=0.8,
+    )
+
+    assert seen == {"min_coherence": 0.8}

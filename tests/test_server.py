@@ -4819,6 +4819,106 @@ class TestApplyCalculatedSpin:
         assert shot.spin_source == "calculated"
 
 
+class TestSingleChannelLaunchGate:
+    """--max-single-channel-spread withholds split single-channel launches."""
+
+    def _shot(self):
+        return Shot(ball_speed_mph=126.8, timestamp=datetime.now(), club=ClubType.IRON_6)
+
+    def _measurement(self, angle=31.1, single=True, spread=12.4):
+        return SimpleNamespace(
+            angle_deg=angle,
+            single_channel=single,
+            component_std_deg=spread,
+            horizontal_deg=-1.5,
+            horizontal_confidence=0.95,
+        )
+
+    def test_off_by_default_keeps_the_launch(self, monkeypatch):
+        monkeypatch.setattr(server_module, "single_channel_max_spread_deg", None)
+        shot = self._shot()
+        server_module._apply_radar_launch(shot, self._measurement())
+        assert shot.launch_angle_vertical == 31.1
+        assert shot.launch_angle_vertical_source == "radar"
+
+    def test_split_single_channel_launch_withheld_horizontal_kept(self, monkeypatch):
+        monkeypatch.setattr(server_module, "single_channel_max_spread_deg", 3.0)
+        shot = self._shot()
+        server_module._apply_radar_launch(shot, self._measurement())
+        assert shot.launch_angle_vertical is None
+        assert shot.launch_angle_vertical_source != "radar"
+        assert shot.launch_angle_horizontal == -1.5
+        assert shot.launch_angle_horizontal_source == "radar"
+
+    def test_estimate_fills_the_withheld_launch(self, monkeypatch):
+        monkeypatch.setattr(server_module, "single_channel_max_spread_deg", 3.0)
+        shot = self._shot()
+        server_module._apply_radar_launch(shot, self._measurement())
+        server_module._ensure_user_facing_launch_angles(shot)
+        assert shot.launch_angle_vertical_source == "estimated"
+        assert 5.0 < shot.launch_angle_vertical < 25.0
+
+    @pytest.mark.parametrize(
+        ("single", "spread"),
+        [(False, 12.4), (True, 2.0), (True, None)],
+    )
+    def test_agreeing_or_two_channel_launch_kept(self, monkeypatch, single, spread):
+        monkeypatch.setattr(server_module, "single_channel_max_spread_deg", 3.0)
+        shot = self._shot()
+        server_module._apply_radar_launch(shot, self._measurement(single=single, spread=spread))
+        assert shot.launch_angle_vertical == 31.1
+
+
+class TestApplyClubAnchoredSpin:
+    """--spin-model club-anchored: the club's typical spin, nudged."""
+
+    @pytest.fixture(autouse=True)
+    def _club_model(self, monkeypatch):
+        monkeypatch.setattr(server_module, "spin_model", server_module.SPIN_MODEL_CLUB_ANCHORED)
+
+    def _shot(self, club=ClubType.IRON_6, la=14.5, la_source="radar", ball_speed=115.0):
+        return Shot(
+            ball_speed_mph=ball_speed,
+            timestamp=datetime.now(),
+            club=club,
+            launch_angle_vertical=la,
+            launch_angle_vertical_source=la_source,
+            spin_rpm=None,
+        )
+
+    def test_rewrites_spin_from_club_speed_and_measured_launch(self):
+        shot = self._shot()
+        assert server_module._apply_calculated_spin(shot) is True
+        assert 5500 <= shot.spin_rpm <= 6800
+        assert shot.spin_source == "calculated"
+        assert shot.spin_confidence == pytest.approx(0.7)
+        assert shot.spin_rpm_measured is None
+
+    def test_estimated_launch_uses_speed_only(self):
+        from openflight.spin_estimate import club_anchored_spin_rpm
+
+        shot = self._shot(la=30.0, la_source="estimated")
+        assert server_module._apply_calculated_spin(shot) is True
+        assert shot.spin_rpm == pytest.approx(club_anchored_spin_rpm(ClubType.IRON_6, 115.0))
+
+    def test_runs_without_any_launch_angle(self):
+        shot = self._shot(la=None)
+        assert server_module._apply_calculated_spin(shot) is True
+        assert shot.spin_rpm > 0
+
+    def test_hybrid_spins_less_than_six_iron(self):
+        iron = self._shot(club=ClubType.IRON_6, la=14.0, ball_speed=115.0)
+        hybrid = self._shot(club=ClubType.HYBRID_3, la=14.0, ball_speed=115.0)
+        server_module._apply_calculated_spin(iron)
+        server_module._apply_calculated_spin(hybrid)
+        assert hybrid.spin_rpm < iron.spin_rpm
+
+    def test_unknown_club_left_alone(self):
+        shot = self._shot(club=ClubType.UNKNOWN)
+        assert server_module._apply_calculated_spin(shot) is False
+        assert shot.spin_rpm is None
+
+
 class TestVerticalGateBypass:
     """--kld7-vertical-raw: show the radar angle for every candidate."""
 
@@ -5076,6 +5176,7 @@ class TestMeasuredShots:
         [
             # A sideways-only radar post is valid since 2026-11-19 (the vertical
             # was withheld and the estimate fills it in), so it is not here.
+            ({"launch_angle_horizontal": 46}, "launch_angle_horizontal must be between"),
             (
                 {"launch_angle_vertical": 15, "launch_angle_horizontal": 46},
                 "launch_angle_horizontal must be between",
@@ -5102,6 +5203,27 @@ class TestMeasuredShots:
         assert response.status_code == 400
         assert message in response.get_json()["error"]
         assert recorded == []
+
+    def test_sideways_without_a_vertical_is_kept_and_the_vertical_estimated(self, monkeypatch):
+        """The recorder sends sideways when the radar's vertical was withheld."""
+        _mock, recorded = self._mock_monitor(monkeypatch)
+
+        response = self._post(
+            {"ball_speed_mph": 117.0, "launch_angle_horizontal": 2.4, "horizontal_coherence": 0.86}
+        )
+
+        assert response.status_code == 201
+        [shot] = recorded
+        assert shot.launch_angle_horizontal == pytest.approx(2.4)
+        assert shot.launch_angle_horizontal_source == "radar"
+        assert shot.launch_angle_horizontal_confidence == server_module.horizontal_confidence_from(
+            0.86
+        )
+        assert shot.launch_angle_vertical_source != "radar"
+        server_module._ensure_user_facing_launch_angles(shot)
+        assert shot.launch_angle_vertical_source == "estimated"
+        assert shot.launch_angle_vertical is not None
+        assert shot.launch_angle_horizontal == pytest.approx(2.4)
 
     def test_a_missing_angle_is_estimated_not_invented_as_measured(self, monkeypatch):
         _mock, recorded = self._mock_monitor(monkeypatch)

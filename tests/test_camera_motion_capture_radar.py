@@ -144,6 +144,40 @@ def test_a_withheld_launch_without_sideways_sends_speed_only():
     assert payload == {"ball_speed_mph": 101.4}
 
 
+def test_a_withheld_vertical_still_sends_its_sideways():
+    """2026-11-19: half the coherent sideways readings sat on withheld verticals."""
+    payload = recorder.shot_payload(
+        measurement(),
+        launch=lcmf(status="insufficient_channel_snapshots", angle=None, phase=-0.79),
+    )
+
+    assert payload == {
+        "ball_speed_mph": 101.4,
+        "horizontal_phase_rad": -0.79,
+        "launch_angle_horizontal": -2.3,
+        "horizontal_coherence": 0.8,
+    }
+
+
+@pytest.mark.parametrize("horizontal", [15.1, -16.0, -69.2])
+def test_an_implausible_sideways_is_dropped(horizontal):
+    payload = recorder.shot_payload(measurement(), launch=lcmf(horizontal=horizontal))
+
+    assert "launch_angle_horizontal" not in payload
+    assert payload["launch_angle_vertical"] == 16.4
+
+
+def test_the_log_line_shows_sideways_on_a_withheld_vertical():
+    line = recorder.radar_line(
+        measurement(),
+        launch=lcmf(status="insufficient_channel_snapshots", angle=None),
+        tee_known=True,
+    )
+
+    assert "launch withheld (insufficient_channel_snapshots)" in line
+    assert "-2.3 deg sideways" in line
+
+
 def test_missing_launch_evidence_is_left_out_not_invented():
     payload = recorder.shot_payload(
         measurement(), launch=lcmf(std=None, single=True, horizontal=None, coherence=None)
@@ -943,7 +977,10 @@ def test_a_zeroed_horizontal_is_sent_with_its_phase():
 def test_the_phase_goes_along_even_when_the_vertical_is_withheld():
     """The kiosk's Set straight averages raw phases, so every swing's goes up."""
     payload = recorder.shot_payload(
-        measurement(), launch=lcmf(status="rejected_track", angle=None, phase=-0.8)
+        measurement(),
+        launch=lcmf(
+            status="rejected_track", angle=None, horizontal=None, coherence=None, phase=-0.8
+        ),
     )
 
     assert payload["horizontal_phase_rad"] == pytest.approx(-0.8)
@@ -952,6 +989,22 @@ def test_the_phase_goes_along_even_when_the_vertical_is_withheld():
 
 def test_no_phase_is_sent_without_a_launch():
     assert recorder.shot_payload(measurement(), launch=None) == {"ball_speed_mph": 101.4}
+
+
+def test_the_coherence_gate_is_passed_to_the_launch_method(monkeypatch):
+    import openflight.iwr6843.lcmf as lcmf_module
+
+    seen = {}
+    monkeypatch.setattr(
+        lcmf_module,
+        "estimate_lcmf_v1",
+        lambda raw, cal, **kwargs: seen.update(kwargs) or lcmf(),
+    )
+    worker = radar_worker(1.4)
+    worker.args.horizontal_coherence_min = 0.8
+    launch_for(worker, SimpleNamespace(raw=b"dump", sequence=3), measurement())
+
+    assert seen["horizontal_coherence_min"] == 0.8
 
 
 def test_the_log_line_does_not_print_an_unzeroed_angle():
@@ -1085,8 +1138,14 @@ def test_the_clip_says_whether_a_ball_left_or_there_was_no_clip():
     assert sizes.left_near(150.0) is None
 
 
-def posted_with_clip(tmp_path, monkeypatch, clip_diameter, *, add_clip=True, no_confirm=False):
+def posted_with_clip(
+    tmp_path, monkeypatch, clip_diameter, *, add_clip=True, no_confirm=False, dump=None
+):
     worker, _used = worker_for_handle(tmp_path, GEOMETRY, monkeypatch)
+    if dump is not None:
+        import openflight.iwr6843.shot as shot_module
+
+        monkeypatch.setattr(shot_module, "process_dump", dump)
     worker.ball_sizes = recorder.BallSizes()
     if add_clip:
         worker.ball_sizes.add(10.0, clip_diameter)  # capture_for_handle() triggers at 10.0
@@ -1337,3 +1396,79 @@ def test_a_dump_that_does_not_decode_is_left_to_the_analysis_to_report(tmp_path,
     assert set(seen) == {"club", "net_range_m", "tx_order"}
     logged = json.loads((tmp_path / "radar.jsonl").read_text())
     assert logged["error"] == "analysis: bad magic b'dump' (expected b'ILD1')"
+
+
+# -- a soft swing's short radar track, kept on the camera's word -------------
+
+
+def rejected_short_track(*, rms=0.27, inliers=39, span_s=0.014, low=False):
+    """The radar's read of a 20% 5-iron: clean, but under its 15 ms span floor."""
+    track = SimpleNamespace(
+        n_inliers=inliers,
+        low_confidence=low,
+        speed_mph=61.6,
+        rms_bins=rms,
+        t_first=0.013,
+        t_last=0.013 + span_s,
+    )
+    shot = SimpleNamespace(
+        ball_found=True,
+        track=track,
+        ball_speed_mph=61.6,
+        ball_speed_corrected_mph=61.6,
+        quality="reject",
+    )
+    shot.to_dict = lambda: {"ball_found": True, "quality": shot.quality}
+    return shot
+
+
+def posted_soft_swing(tmp_path, monkeypatch, clip_diameter, *, add_clip=True, **track):
+    return posted_with_clip(
+        tmp_path,
+        monkeypatch,
+        clip_diameter,
+        add_clip=add_clip,
+        dump=lambda raw, calibration, **kwargs: rejected_short_track(**track),
+    )
+
+
+def test_a_soft_swing_reaches_the_screen_when_the_camera_saw_the_ball_leave(
+    tmp_path, monkeypatch, capsys
+):
+    posted, logged = posted_soft_swing(tmp_path, monkeypatch, 14.0)
+
+    assert posted == [{"ball_speed_mph": 61.6}]
+    assert logged["camera"] == "short track kept"
+    assert logged["quality"] == "low"
+    assert "short track kept, the camera saw the ball leave" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize(
+    ("clip_diameter", "add_clip"),
+    [(None, True), (None, False)],
+    ids=["camera saw the ball stay", "no clip"],
+)
+def test_a_short_track_stays_rejected_without_the_cameras_word(
+    tmp_path, monkeypatch, clip_diameter, add_clip
+):
+    posted, logged = posted_soft_swing(tmp_path, monkeypatch, clip_diameter, add_clip=add_clip)
+
+    assert posted == []
+    assert logged["quality"] == "reject"
+
+
+@pytest.mark.parametrize(
+    "track",
+    [
+        {"rms": 0.6},
+        {"inliers": 13},
+        {"span_s": 0.004},
+        {"low": True},
+    ],
+    ids=["ragged", "thin", "a blip", "low confidence"],
+)
+def test_a_bad_track_stays_rejected_even_when_the_ball_left(tmp_path, monkeypatch, track):
+    posted, logged = posted_soft_swing(tmp_path, monkeypatch, 14.0, **track)
+
+    assert posted == []
+    assert logged["quality"] == "reject"

@@ -98,3 +98,104 @@ def test_very_strong_motion_fires_even_when_no_spot_left():
 
     assert fired == [30]
     assert trigger.last_reason in ("strong motion", "motion (no resting ball seen)")
+
+
+def address_scene(club_dx=0, ball=(232, 320), with_ball=True):
+    """Camera behind the ball: the clubhead sits in front of it, the shaft glints."""
+    image = scene(ball=ball if with_ball else None).astype(np.int16)
+    row, column = ball[0], ball[1] + club_dx
+    image[row - 9 : row + 9, column - 10 : column + 10] = 60  # clubhead hides the ball
+    for k in range(60):  # a dim shaft running up and to the right
+        image[row - 10 - k, column + 4 + k // 2 : column + 6 + k // 2] = 70
+    for start in (8, 26, 44):  # three short, bright glints along it
+        for k in range(start, start + 8):
+            image[row - 10 - k, column + 4 + k // 2 : column + 6 + k // 2] = 255
+    return image.clip(0, 255).astype(np.uint8)
+
+
+def test_shaft_glints_at_address_do_not_fire_on_the_takeaway():
+    still = [scene() for _ in range(40)]  # ball placed, zone quiet
+    walk_in = [address_scene(club_dx=40 - i // 4) for i in range(161)]  # club soled slowly
+    address = [address_scene() for _ in range(300)]  # longer than a second at address
+    takeaway = [address_scene(club_dx=6 * i) for i in range(1, 16)]  # glints swept away
+    backswing = [scene() for _ in range(60)]  # club up and out of the zone
+    strike = [scene(ball=None, club_x=300), scene(ball=None, club_x=360)]
+    frames = still + walk_in + address + takeaway + backswing + strike + [scene(ball=None)] * 5
+
+    trigger, fired = run(frames)
+
+    impact = len(still + walk_in + address + takeaway + backswing)
+    assert fired == [impact]
+    assert trigger.last_reason == "ball left"
+
+
+def test_a_thin_streak_is_not_taken_for_the_ball():
+    def streak_scene():
+        image = scene()
+        image[250:252, 400:416] = 255  # a bright edge-on glint, 2 x 16 px
+        return image
+
+    trigger, _fired = run([streak_scene() for _ in range(40)])
+
+    assert len(trigger.tracked) == 1
+    row, column = trigger.tracked[0]
+    assert abs(row - 232) <= 1 and abs(column - 320) <= 1
+
+
+HOLD = BallLeavesSettings(
+    search_every=4, stable_looks=3, fallback_after_s=0.05, fallback_hold_after_shot_s=10.0
+)
+
+
+def _feed(trigger, frames, start_s):
+    fired = []
+    for index, image in enumerate(frames):
+        sample = trigger.feed(image, timestamp_s=start_s + index / FPS)
+        if sample is not None and sample.triggered:
+            fired.append((start_s + index / FPS, trigger.last_reason))
+    return fired
+
+
+def _shot(trigger):
+    still = [scene() for _ in range(30)]
+    strike = [scene(ball=None, club_x=300), scene(ball=None, club_x=360)]
+    return _feed(trigger, still + strike + [scene(ball=None)] * 5, 0.0)
+
+
+def test_stepping_in_to_re_tee_after_a_shot_does_not_fire():
+    """2026-11-19: the fallback fired on the golfer re-teeing ~5 s after a shot."""
+    trigger = BallLeavesTrigger(MOTION, HOLD)
+    assert [why for _t, why in _shot(trigger)] == ["ball left"]
+
+    re_tee = [scene(ball=None)] * 5 + [scene(ball=None, club_x=300), scene(ball=None, club_x=340)]
+    assert _feed(trigger, re_tee, 4.0) == []
+
+
+def test_after_the_hold_the_fallback_still_catches_an_unseen_ball():
+    trigger = BallLeavesTrigger(MOTION, HOLD)
+    _shot(trigger)
+
+    swing = [scene(ball=None)] * 5 + [scene(ball=None, club_x=300)]
+    fired = _feed(trigger, swing, 11.0)
+    assert [why for _t, why in fired] == ["motion (no resting ball seen)"]
+
+
+def test_a_newly_teed_ball_fires_inside_the_hold():
+    trigger = BallLeavesTrigger(MOTION, HOLD)
+    _shot(trigger)
+
+    next_ball = [scene() for _ in range(30)] + [
+        scene(ball=None, club_x=300),
+        scene(ball=None, club_x=360),
+    ]
+    fired = _feed(trigger, next_ball, 6.0)
+    assert [why for _t, why in fired] == ["ball left"]
+
+
+def test_strong_motion_is_held_after_a_shot_too():
+    trigger = BallLeavesTrigger(MOTION, HOLD)
+    _shot(trigger)
+    big = scene(ball=None)
+    big[215:330, 150:500] = 200
+
+    assert _feed(trigger, [scene(ball=None)] * 5 + [big], 4.0) == []
