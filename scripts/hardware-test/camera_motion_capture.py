@@ -81,7 +81,8 @@ from openflight.camera.self_geometry import (  # noqa: E402
     CalibrationFile,
     auto_height,
 )
-from openflight.ops243_club_speed import ball_tolerance_mph  # noqa: E402
+from openflight.clubs.physics import get_club_physics  # noqa: E402
+from openflight.ops243_club_speed import ball_tolerance_mph, club_type_of  # noqa: E402
 
 
 def parse_roi(value: str) -> tuple[float, float, float, float]:
@@ -529,6 +530,9 @@ OPS_RESULT_WAIT_S = 1.0
 # this span (the radar's own floor is 15 ms; the 20% 5-iron swings of
 # 2026-11-15 gave clean 39-point tracks of 13-14 ms).
 SHORT_TRACK_MIN_SPAN_S = 0.008
+# A strike no radar read is estimated from this many of the club's last
+# measured shots (their median), so one mishit or a new club moves it little.
+ESTIMATE_FROM_LAST = 5
 
 
 def phantom_reason(record: dict) -> str | None:
@@ -912,9 +916,12 @@ class CameraLaunchReader:
         *,
         case_pitch_deg: float | None = None,
         case_roll_deg: float | None = None,
+        speed_mph: float | None = None,
     ) -> dict:
         """The payload with the camera's launch merged in; unchanged on any failure,
-        so a camera problem never costs a shot."""
+        so a camera problem never costs a shot. The flight is fitted at the
+        radar's ball speed, or at ``speed_mph`` when the shot's speed came from
+        elsewhere (``RadarWorker.camera_strike``)."""
         clip = self.ball_sizes.clip_near(capture.trigger_timestamp)
         if clip is None or clip.clip_path is None:
             record["camera_launch"] = "no clip"
@@ -929,7 +936,7 @@ class CameraLaunchReader:
             geometry, record["camera_geometry"] = self.swing_geometry(
                 rig, prepared.ball, quiet_mean.shape, case_pitch_deg, case_roll_deg
             )
-            speed_mps = ball_speed(measurement) * 0.44704
+            speed_mps = (speed_mph if speed_mph is not None else ball_speed(measurement)) * 0.44704
             camera = finish_launch(prepared, speed_mps, geometry)
             if camera.accepted:
                 self._club_inputs = (
@@ -1688,6 +1695,109 @@ class RadarWorker(threading.Thread):
         print(f"OPS #{capture.sequence}: {verdict.line()}")
         return payload if payload is None else verdict.add_to(payload)
 
+    def camera_strike(
+        self,
+        capture,
+        measurement,
+        launch,
+        club: str | None,
+        record: dict,
+        *,
+        held_payload: dict | None = None,
+        geometry: dict | None = None,
+        case_pitch_deg: float | None = None,
+        case_roll_deg: float | None = None,
+    ) -> dict | None:
+        """A shot for a strike no radar ball got through; None when it was no strike.
+
+        Garage 2026-11-29 16:51:42: a 6-iron left low and left; the camera saw
+        it go and the OPS243 saw the club come through at ~87 mph, but the TI
+        read 60 mph at low confidence and the OPS's "ball" was the club's own
+        approach, so the swing was dropped. Every strike must reach the screen.
+        A strike is the camera seeing the ball leave (its clip check, not the
+        flight fit) and the OPS seeing a full swing: either alone also fires on
+        a waggle at address (the clip check, 13:28:23) or a practice swing (the
+        OPS). The speed is the OPS's ball when it read one faster than the club,
+        else the TI's credible ball held back on the camera's fit alone, else
+        an estimate (``estimated_ball_mph``), which the kiosk marks as such.
+        """
+        evidence_for = getattr(getattr(self, "ops_club_speed", None), "evidence_for", None)
+        if evidence_for is None or self.camera_verdict(capture) is not True:
+            return None
+        try:
+            evidence = evidence_for(capture.trigger_timestamp, wait_s=OPS_RESULT_WAIT_S)
+        except Exception as error:  # pylint: disable=broad-exception-caught
+            print(f"OPS #{capture.sequence}: swing check failed: {error}")
+            return None
+        check: dict = {"swing": None if evidence is None else evidence.to_record()}
+        record["camera_strike"] = check
+        if evidence is None or not evidence.full_swing:
+            return None
+        if evidence.ball_mph is not None:
+            speed, source, basis = evidence.ball_mph, "ops243", "the speed radar's ball"
+        elif held_payload is not None:
+            speed, source, basis = held_payload["ball_speed_mph"], "radar", "the TI radar's ball"
+        else:
+            speed, basis = self.estimated_ball_mph(club)
+            source = "estimated"
+        speed = round(speed, 1)
+        check.update({"ball_speed_mph": speed, "ball_speed_source": source, "basis": basis})
+        print(
+            f"RADAR #{capture.sequence}: strike kept, the camera saw the ball leave and the"
+            f" speed radar saw the swing: ball {speed:.1f} mph ({basis})"
+        )
+        if source == "radar":
+            return held_payload  # already carries the camera's reading
+        payload = {"ball_speed_mph": speed, "ball_speed_source": source}
+        camera_launch = getattr(self, "camera_launch", None)
+        if camera_launch is None:
+            return payload
+        return camera_launch.apply(
+            capture,
+            measurement,
+            None,  # no radar launch: it rests on a ball track the radar did not have
+            payload,
+            geometry,
+            record,
+            case_pitch_deg=case_pitch_deg,
+            case_roll_deg=case_roll_deg,
+            speed_mph=speed,
+        )
+
+    def remember_ball(self, club: str | None, speed_mph: float) -> None:
+        """Keep a measured ball speed for this club's estimate (``estimated_ball_mph``)."""
+        recent = getattr(self, "recent_ball_mph", None)
+        if recent is None:
+            recent = self.recent_ball_mph = {}
+        recent.setdefault(club, deque(maxlen=ESTIMATE_FROM_LAST)).append(speed_mph)
+
+    def estimated_ball_mph(self, club: str | None) -> tuple[float, str]:
+        """A ball speed for a strike no radar read, and what it rests on.
+
+        The median of this club's last few measured shots this session (never
+        an estimated one); before any, the club's typical amateur speed.
+        """
+        recent = (getattr(self, "recent_ball_mph", None) or {}).get(club)
+        if recent:
+            return statistics.median(recent), f"median of the last {len(recent)} {club} shots"
+        typical = get_club_physics(club_type_of(club)).average_ball_speed_mph
+        return typical, f"typical {club or 'unknown club'} speed"
+
+    def post(self, capture, payload: dict, club: str | None, record: dict, shown_s: float) -> str:
+        """Send one shot to the kiosk, log it and learn from it; returns "shot"."""
+        if self.args.post_to:
+            posting = time.monotonic()
+            status = post_shot(self.args.post_to, payload)
+            post_s = time.monotonic() - posting
+            print(f"RADAR #{capture.sequence}: {status}")
+            record["kiosk"] = status
+            record["post_s"] = round(post_s, 3)
+            shown_s += post_s
+        self.learn_analysis(shown_s)
+        if payload.get("ball_speed_source") != "estimated":
+            self.remember_ball(club, payload["ball_speed_mph"])
+        return "shot"
+
     def handle(self, capture) -> None:
         """Measure one capture, then tell the kiosk the radar is ready again."""
         result = "failed"
@@ -1708,6 +1818,7 @@ class RadarWorker(threading.Thread):
         result = "failed"
         stages = self.Stages(capture)
         club = self.current_club()
+        camera_launch = getattr(self, "camera_launch", None)
         record = {
             "sequence": capture.sequence,
             "trigger_timestamp": capture.trigger_timestamp,
@@ -1719,6 +1830,9 @@ class RadarWorker(threading.Thread):
         if not capture.valid:
             print(f"RADAR #{capture.sequence}: capture failed: {capture.error}")
             record["error"] = capture.error
+            payload = self.camera_strike(capture, None, None, club, record)
+            if payload is not None:
+                result = self.post(capture, payload, club, record, stages.total())
         else:
             case_pitch, case_roll = self.read_case_tilt()
             geometry = self.swing_geometry(capture, case_pitch)
@@ -1751,6 +1865,20 @@ class RadarWorker(threading.Thread):
                 print(f"RADAR #{capture.sequence}: analysis failed: {error}")
                 record["error"] = f"analysis: {error}"
                 stages.lap("ball")
+                payload = self.camera_strike(
+                    capture,
+                    None,
+                    None,
+                    club,
+                    record,
+                    geometry=geometry,
+                    case_pitch_deg=case_pitch,
+                    case_roll_deg=case_roll,
+                )
+                if "camera_strike" in record:
+                    stages.lap("strike")
+                if payload is not None:
+                    result = self.post(capture, payload, club, record, stages.total())
             else:
                 if self.keep_short_track(capture, measurement):
                     print(
@@ -1792,7 +1920,6 @@ class RadarWorker(threading.Thread):
                     print(f"RADAR #{capture.sequence}: held back, the camera saw no ball leave")
                     record["camera"] = "no ball left"
                     payload = None
-                camera_launch = getattr(self, "camera_launch", None)
                 if payload is not None and camera_launch is not None:
                     payload = camera_launch.apply(
                         capture,
@@ -1808,22 +1935,30 @@ class RadarWorker(threading.Thread):
                 payload = self.add_club_speed(capture, measurement, payload, club, record)
                 stages.lap("club_speed")
                 held = phantom_reason(record) if payload is not None else None
+                held_payload = None
                 if held:
                     print(f"RADAR #{capture.sequence}: held back, {held}")
                     record["held_back"] = held
-                    payload = None
-                result = "no_ball" if payload is None else "shot"
-                shown_s = stages.total()
-                if self.args.post_to and payload is not None:
-                    posting = time.monotonic()
-                    status = post_shot(self.args.post_to, payload)
-                    post_s = time.monotonic() - posting
-                    print(f"RADAR #{capture.sequence}: {status}")
-                    record["kiosk"] = status
-                    record["post_s"] = round(post_s, 3)
-                    shown_s += post_s
-                if payload is not None:
-                    self.learn_analysis(shown_s)
+                    held_payload, payload = payload, None
+                if payload is None:
+                    payload = self.camera_strike(
+                        capture,
+                        measurement,
+                        launch,
+                        club,
+                        record,
+                        held_payload=held_payload,
+                        geometry=geometry,
+                        case_pitch_deg=case_pitch,
+                        case_roll_deg=case_roll,
+                    )
+                    if "camera_strike" in record:
+                        stages.lap("strike")
+                result = (
+                    "no_ball"
+                    if payload is None
+                    else self.post(capture, payload, club, record, stages.total())
+                )
                 if camera_launch is not None:
                     camera_launch.log_club(capture, record)
             # From the end of the readout to the measured result, and where it

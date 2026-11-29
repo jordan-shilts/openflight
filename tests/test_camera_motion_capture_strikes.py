@@ -1,0 +1,277 @@
+"""Every ball strike reaches the screen.
+
+Garage 2026-11-29 16:51:42, 6-iron: the camera saw the ball leave (low and
+left) and the OPS243 saw the club come through at ~87 mph, but neither radar
+read the ball: the TI found a 60 mph line at low confidence, the OPS's pick
+was the club's approach (69 mph). The swing was dropped. A strike the camera
+saw leave and the speed radar saw swung at is now always posted: with the
+OPS's ball when it read one, the TI's when it had a credible one, else an
+estimate (this club's last few shots, or its typical speed), marked so the
+screen can say it was estimated. Address waggles, raked balls and practice
+swings still post nothing: the camera saw no ball leave, or the OPS saw no
+swing.
+"""
+
+from types import SimpleNamespace
+
+import pytest
+
+from openflight.clubs import ClubType
+from openflight.clubs.physics import get_club_physics
+from openflight.ops243_club_speed import ClubSpeedVerdict, SwingEvidence
+from tests.test_camera_motion_capture_ops243 import (
+    FakeOps,
+    logged,
+    measurement,
+    radar_worker,
+    recorder,
+    swing_capture,
+)
+
+TYPICAL_7_IRON = get_club_physics(ClubType("7-iron")).average_ball_speed_mph
+
+FULL_SWING_NO_BALL = SwingEvidence(fast_readings=23, fastest_clear_mph=88.6, ball_mph=None)
+FULL_SWING_WITH_BALL = SwingEvidence(fast_readings=13, fastest_clear_mph=84.5, ball_mph=102.3)
+NO_SWING = SwingEvidence(fast_readings=0, fastest_clear_mph=None, ball_mph=None)
+CLUB_TAKEN_FOR_BALL = ClubSpeedVerdict(
+    None, "no TI ball speed to check the OPS against", ops_ball_mph=69.45
+)
+
+
+class FakeSwingOps(FakeOps):
+    """The OPS fake, also telling what it saw of the swing."""
+
+    def __init__(self, evidence, verdict=CLUB_TAKEN_FOR_BALL):
+        super().__init__(verdict)
+        self.evidence = evidence
+        self.evidence_asked = []
+
+    def evidence_for(self, timestamp, *, wait_s=1.0):
+        self.evidence_asked.append({"timestamp": timestamp, "wait_s": wait_s})
+        return self.evidence
+
+
+class RecordingCameraLaunch:
+    """Stands in for CameraLaunchReader: notes the speed it was fitted at."""
+
+    def __init__(self):
+        self.speeds = []
+
+    def apply(self, capture, measurement, launch, payload, rig, record, **kw):
+        self.speeds.append(kw.get("speed_mph"))
+        record["camera_launch"] = {"accepted": True, "status": "ok"}
+        out = dict(payload)
+        out["launch_angle_vertical"] = -1.8
+        out["launch_angle_vertical_source"] = "camera"
+        return out
+
+    def log_club(self, capture, record):
+        pass
+
+
+def unread_strike():
+    """16:51:42: a low-confidence 60 mph TI line, short of a credible ball."""
+    shot = measurement(corrected=60.2, low=True, quality="low")
+    shot.track.rms_bins = 0.31
+    shot.track.n_inliers = 48
+    return shot
+
+
+def worker_for(tmp_path, monkeypatch, ops, *, shot=None, camera_left=True, camera=None):
+    tmp_path.mkdir(exist_ok=True)
+    worker, posted = radar_worker(tmp_path, monkeypatch, ops, shot=shot or unread_strike())
+    worker.ball_sizes = SimpleNamespace(left_near=lambda _t: camera_left)
+    worker.camera_launch = camera
+    return worker, posted
+
+
+def measure(worker, monkeypatch, shot=None, capture=None):
+    import openflight.iwr6843.shot as shot_module
+
+    if shot is not None:
+        monkeypatch.setattr(shot_module, "process_dump", lambda raw, calibration, **kw: shot)
+    return worker.measure(capture or swing_capture())
+
+
+def test_a_strike_neither_radar_read_is_posted_as_estimated(tmp_path, monkeypatch, capsys):
+    worker, posted = worker_for(tmp_path, monkeypatch, FakeSwingOps(FULL_SWING_NO_BALL))
+
+    result = measure(worker, monkeypatch)
+
+    assert result == "shot"
+    assert posted == [
+        {"ball_speed_mph": round(TYPICAL_7_IRON, 1), "ball_speed_source": "estimated"}
+    ]
+    record = logged(tmp_path)
+    assert record["camera_strike"]["ball_speed_source"] == "estimated"
+    assert record["camera_strike"]["swing"]["full_swing"] is True
+    assert "strike kept" in capsys.readouterr().out
+
+
+def test_the_estimate_is_this_clubs_last_few_measured_shots(tmp_path, monkeypatch):
+    worker, posted = worker_for(tmp_path, monkeypatch, FakeSwingOps(FULL_SWING_NO_BALL))
+    for speed in (106.4, 124.6, 121.0):
+        measure(worker, monkeypatch, shot=measurement(corrected=speed))
+
+    measure(worker, monkeypatch, shot=unread_strike())
+
+    assert [p["ball_speed_mph"] for p in posted] == [106.4, 124.6, 121.0, 121.0]
+    assert posted[-1]["ball_speed_source"] == "estimated"
+
+
+def test_estimated_shots_never_feed_the_next_estimate(tmp_path, monkeypatch):
+    worker, posted = worker_for(tmp_path, monkeypatch, FakeSwingOps(FULL_SWING_NO_BALL))
+    measure(worker, monkeypatch, shot=measurement(corrected=110.0))
+    measure(worker, monkeypatch, shot=unread_strike())
+    measure(worker, monkeypatch, shot=measurement(corrected=130.0))
+
+    measure(worker, monkeypatch, shot=unread_strike())
+
+    assert posted[-1]["ball_speed_mph"] == 120.0  # median of 110 and 130 only
+
+
+def test_the_estimate_follows_the_club_in_play(tmp_path, monkeypatch):
+    worker, posted = worker_for(tmp_path, monkeypatch, FakeSwingOps(FULL_SWING_NO_BALL))
+    measure(worker, monkeypatch, shot=measurement(corrected=150.0))  # with the 7-iron
+    worker.args.club = "5-wood"  # no 5-wood measured yet
+
+    measure(worker, monkeypatch, shot=unread_strike())
+
+    typical_5_wood = get_club_physics(ClubType("5-wood")).average_ball_speed_mph
+    assert posted[-1]["ball_speed_mph"] == round(typical_5_wood, 1)
+
+
+def test_a_ball_the_ops_read_faster_than_the_club_is_used(tmp_path, monkeypatch):
+    worker, posted = worker_for(tmp_path, monkeypatch, FakeSwingOps(FULL_SWING_WITH_BALL))
+
+    measure(worker, monkeypatch)
+
+    assert posted == [{"ball_speed_mph": 102.3, "ball_speed_source": "ops243"}]
+
+
+def test_the_camera_fits_its_angles_at_the_posted_speed(tmp_path, monkeypatch):
+    camera = RecordingCameraLaunch()
+    worker, posted = worker_for(
+        tmp_path, monkeypatch, FakeSwingOps(FULL_SWING_WITH_BALL), camera=camera
+    )
+
+    measure(worker, monkeypatch)
+
+    assert camera.speeds == [102.3]
+    assert posted[0]["launch_angle_vertical"] == -1.8
+    assert posted[0]["ball_speed_source"] == "ops243"
+
+
+def test_an_address_waggle_the_camera_called_a_departure_posts_nothing(tmp_path, monkeypatch):
+    """13:28:23 and 13:30:46: the camera's check said the ball left; the OPS saw no swing."""
+    worker, posted = worker_for(tmp_path, monkeypatch, FakeSwingOps(NO_SWING))
+
+    assert measure(worker, monkeypatch) == "no_ball"
+    assert posted == []
+    assert logged(tmp_path)["camera_strike"]["swing"]["full_swing"] is False
+
+
+def test_a_practice_swing_past_a_ball_that_stayed_posts_nothing(tmp_path, monkeypatch):
+    worker, posted = worker_for(
+        tmp_path, monkeypatch, FakeSwingOps(FULL_SWING_NO_BALL), camera_left=False
+    )
+
+    assert measure(worker, monkeypatch) == "no_ball"
+    assert posted == []
+
+
+def test_with_no_clip_nothing_is_guessed(tmp_path, monkeypatch):
+    worker, posted = worker_for(
+        tmp_path, monkeypatch, FakeSwingOps(FULL_SWING_NO_BALL), camera_left=None
+    )
+    monkeypatch.setattr(recorder, "CAMERA_CONFIRM_WAIT_S", 0.0)
+
+    assert measure(worker, monkeypatch) == "no_ball"
+    assert posted == []
+
+
+def test_without_the_speed_radar_nothing_is_guessed(tmp_path, monkeypatch):
+    worker, posted = worker_for(tmp_path, monkeypatch, None)
+
+    assert measure(worker, monkeypatch) == "no_ball"
+    assert posted == []
+
+
+def test_an_ops_without_swing_evidence_changes_nothing(tmp_path, monkeypatch):
+    worker, posted = worker_for(tmp_path, monkeypatch, FakeOps(CLUB_TAKEN_FOR_BALL))
+
+    assert measure(worker, monkeypatch) == "no_ball"
+    assert posted == []
+
+
+def test_a_failing_evidence_check_never_costs_more_than_the_shot(tmp_path, monkeypatch, capsys):
+    ops = FakeSwingOps(FULL_SWING_NO_BALL)
+
+    def broken(timestamp, *, wait_s=1.0):
+        raise OSError("serial gone")
+
+    ops.evidence_for = broken
+    worker, posted = worker_for(tmp_path, monkeypatch, ops)
+
+    assert measure(worker, monkeypatch) == "no_ball"
+    assert posted == []
+    assert "serial gone" in capsys.readouterr().out
+
+
+def test_a_ti_readout_that_failed_still_posts_a_strike(tmp_path, monkeypatch):
+    worker, posted = worker_for(tmp_path, monkeypatch, FakeSwingOps(FULL_SWING_WITH_BALL))
+    failed = swing_capture()
+    failed.valid = False
+    failed.error = "bad magic b'l3du'"
+
+    assert worker.measure(failed) == "shot"
+    assert posted == [{"ball_speed_mph": 102.3, "ball_speed_source": "ops243"}]
+    assert logged(tmp_path)["error"] == "bad magic b'l3du'"
+
+
+def test_a_clean_radar_shot_is_untouched(tmp_path, monkeypatch):
+    ops = FakeSwingOps(FULL_SWING_WITH_BALL)
+    worker, posted = worker_for(tmp_path, monkeypatch, ops, shot=measurement(corrected=121.0))
+
+    measure(worker, monkeypatch)
+
+    assert posted == [{"ball_speed_mph": 121.0}]
+    assert ops.evidence_asked == []  # no wait for evidence when the radar read the ball
+
+
+def test_a_held_back_radar_ball_the_camera_and_swing_confirm_is_posted(tmp_path, monkeypatch):
+    """A credible TI ball held back on the camera's fit alone: the departure and the swing win."""
+
+    class FitSawNothing(RecordingCameraLaunch):
+        def apply(self, capture, measurement, launch, payload, rig, record, **kw):
+            self.speeds.append(kw.get("speed_mph"))
+            record["camera_launch"] = {"accepted": False, "status": "ball_not_seen"}
+            return payload
+
+    ops = FakeSwingOps(
+        FULL_SWING_NO_BALL,
+        verdict=ClubSpeedVerdict(
+            None, "ball speeds disagree", ops_ball_mph=73.2, ti_ball_mph=118.0
+        ),
+    )
+    worker, posted = worker_for(
+        tmp_path, monkeypatch, ops, shot=measurement(corrected=118.0), camera=FitSawNothing()
+    )
+
+    assert measure(worker, monkeypatch) == "shot"
+    assert posted[0]["ball_speed_mph"] == 118.0
+    assert posted[0].get("ball_speed_source", "radar") == "radar"
+    record = logged(tmp_path)
+    assert "held_back" in record
+    assert record["camera_strike"]["ball_speed_source"] == "radar"
+
+
+@pytest.mark.parametrize("club", [None, "no-such-club"])
+def test_an_unknown_club_still_gets_an_estimate(tmp_path, monkeypatch, club):
+    worker, posted = worker_for(tmp_path, monkeypatch, FakeSwingOps(FULL_SWING_NO_BALL))
+    worker.args.club = club
+
+    measure(worker, monkeypatch)
+
+    typical = get_club_physics(ClubType.UNKNOWN).average_ball_speed_mph
+    assert posted == [{"ball_speed_mph": round(typical, 1), "ball_speed_source": "estimated"}]

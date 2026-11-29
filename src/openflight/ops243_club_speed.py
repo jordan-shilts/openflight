@@ -322,6 +322,77 @@ def judge_club_speed(  # pylint: disable=too-many-return-statements
     )
 
 
+# A full swing as the OPS sees it from behind the ball (garage 2026-11-29):
+# every strike, 6-iron and 5-wood, gave 9-49 strong outbound readings at 50+
+# mph (the club coming through, then the ball). Triggers at address, a ball
+# raked into place and a bumped camera gave none; practice swings 8-12, but in
+# those the camera saw no ball leave. Readings at 150+ mph are left out: the
+# club's own second harmonic sits there (~174 mph off an 87 mph club).
+SWING_FAST_MPH = 50.0
+SWING_MAX_MPH = 150.0
+SWING_STRONG_MAGNITUDE = 25.0
+SWING_MIN_FAST_READINGS = 5
+# The OPS's ball pick counts as the ball only when nothing clearly faster was
+# in the dump: on 16:51:42 its 69 mph "ball" was the club's approach, with the
+# club itself at 87-89 mph (the OPS's ~2% radial underread gives the slack).
+BALL_ABOVE_CLUB_SLACK_MPH = 3.0
+
+
+@dataclass(frozen=True)
+class SwingEvidence:
+    """What the OPS saw of one swing: was it a full swing, and did it read a ball.
+
+    ``fast_readings`` counts strong outbound readings between SWING_FAST_MPH
+    and SWING_MAX_MPH; ``fastest_clear_mph`` is the fastest of them (the club,
+    or the ball when the ball's line is strong); ``ball_mph`` is the OPS's ball
+    pick when it is at least as fast as everything else it saw clearly, else
+    None (then it was the club, not a ball).
+    """
+
+    fast_readings: int
+    fastest_clear_mph: Optional[float]
+    ball_mph: Optional[float]
+
+    @property
+    def full_swing(self) -> bool:
+        """Whether a club came through at speed."""
+        return self.fast_readings >= SWING_MIN_FAST_READINGS
+
+    def to_record(self) -> dict:
+        """The swing's ``radar.jsonl`` entry."""
+        return {
+            "full_swing": self.full_swing,
+            "fast_readings": self.fast_readings,
+            "fastest_clear_mph": _rounded(self.fastest_clear_mph),
+            "ball_mph": _rounded(self.ball_mph),
+        }
+
+
+def swing_evidence(capture: Optional[OPSCapture]) -> Optional[SwingEvidence]:
+    """What this swing's OPS dump shows; None when the OPS never read the swing."""
+    if capture is None or capture.status not in ("ok", "no_ball"):
+        return None
+    processed = capture.processed
+    if processed is None:
+        return SwingEvidence(0, None, None)
+    clear = [
+        reading.speed_mph
+        for reading in processed.timeline.readings
+        if reading.is_outbound
+        and SWING_FAST_MPH <= reading.speed_mph < SWING_MAX_MPH
+        and reading.magnitude >= SWING_STRONG_MAGNITUDE
+    ]
+    fastest = max(clear) if clear else None
+    ball = processed.ball_speed_mph
+    # With no swing there is no ball to read: the 73 mph pick at address on
+    # 13:28:23 was faint noise. A ball's own line can be faint (102 mph at
+    # magnitude <25 on 13:44:05), so only the club needs to be clear.
+    evidence = SwingEvidence(len(clear), fastest, None)
+    if evidence.full_swing and ball is not None and ball >= fastest - BALL_ABOVE_CLUB_SLACK_MPH:
+        return SwingEvidence(len(clear), fastest, ball)
+    return evidence
+
+
 def _default_radar(port: str):
     from .ops243 import OPS243Radar  # pylint: disable=import-outside-toplevel
 
@@ -481,6 +552,12 @@ class OPS243ClubSpeed(threading.Thread):
                 None, "OPS dump still in flight (waited too long)", ti_ball_mph=ti_ball_mph
             )
         return judge_club_speed(capture, ti_ball_mph, club=club, processor=self.processor)
+
+    def evidence_for(
+        self, timestamp: float, *, wait_s: float = RESULT_WAIT_S
+    ) -> Optional[SwingEvidence]:
+        """What the OPS saw of this swing (``swing_evidence``); None if it never read it."""
+        return swing_evidence(self.wait_near(timestamp, wait_s))
 
     def near_in_flight(self, timestamp: float) -> bool:
         """Whether this swing's capture is still being read from the OPS."""
