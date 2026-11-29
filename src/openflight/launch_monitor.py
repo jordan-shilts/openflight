@@ -218,6 +218,9 @@ class Shot:
         club_speed_source: What measured club_speed_mph on a recorder-posted
             swing ("ops243"); None on OPS-path shots, whose club speed is
             always the OPS243's
+        ball_speed_source: What gave ball_speed_mph on a recorder-posted swing:
+            "radar" (TI), "ops243", or "estimated" (a strike no radar read);
+            None on OPS-path shots
         camera_launch: The swing recorder's camera ball-flight fit for this
             shot (angles, aim, hits/frames, t0, fit score), kept for analysis
         radar_launch: The radar's own launch reading on a recorder-posted
@@ -231,6 +234,7 @@ class Shot:
     impact_timestamp_kld7: Optional[float] = None
     club_speed_mph: Optional[float] = None
     club_speed_source: Optional[str] = None  # "ops243" on a recorder-posted swing
+    ball_speed_source: Optional[str] = None  # "radar"/"ops243"/"estimated", recorder-posted
     # Raw OPS radial ball speed, kept when the cosine correction rewrites
     # ball_speed_mph (radar bin anchoring must keep using the radial value)
     ball_speed_raw_mph: Optional[float] = None
@@ -419,6 +423,7 @@ class Shot:
             "ball_speed_raw_mph": self.ball_speed_raw_mph,
             "club_speed_mph": self.club_speed_mph,
             "club_speed_source": self.club_speed_source,
+            "ball_speed_source": self.ball_speed_source,
             "smash_factor": self.smash_factor,
             "estimated_carry_yards": self.estimated_carry_yards,
             "carry_range": list(self.estimated_carry_range),

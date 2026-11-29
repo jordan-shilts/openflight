@@ -42,6 +42,10 @@ LAUNCH_SOURCES = ("radar", "camera")
 CLUB_DELIVERY_SOURCES = ("camera",)
 CLUB_DELIVERY_CONFIDENCES = ("high", "medium", "low")
 CLUB_SPEED_SOURCES = ("ops243",)
+# What measured the ball speed: the TI radar (the default), the OPS243, or
+# nothing ("estimated": a strike the camera saw leave and the OPS saw swung at,
+# but no radar read the ball; the recorder's camera_strike).
+BALL_SPEED_SOURCES = ("radar", "ops243", "estimated")
 CAMERA_LAUNCH_ANGLE_KEYS = ("vla_deg", "hla_deg", "hla_axis_deg", "aim_yaw_deg", "bump_yaw_deg")
 
 
@@ -169,6 +173,7 @@ class MeasuredSwing:
     club_delivery: ClubDelivery | None = None
     club_speed_mph: float | None = None
     club_speed_source: str | None = None
+    ball_speed_source: str = "radar"
 
 
 def parse_measured_shot(payload: object) -> MeasuredSwing:
@@ -176,6 +181,7 @@ def parse_measured_shot(payload: object) -> MeasuredSwing:
     if not isinstance(payload, dict):
         raise ValueError("Send a JSON object")
     ball_speed = _number(payload, "ball_speed_mph", BALL_SPEED_MPH, required=True)
+    ball_speed_source = _choice(payload, "ball_speed_source", BALL_SPEED_SOURCES, default="radar")
     launch = _launch(payload)
     horizontal_phase = _number(payload, "horizontal_phase_rad", PHASE_RAD)
     camera_launch = _camera_launch(payload)
@@ -197,6 +203,7 @@ def parse_measured_shot(payload: object) -> MeasuredSwing:
         club_delivery=club_delivery,
         club_speed_mph=club_speed,
         club_speed_source=club_speed_source,
+        ball_speed_source=ball_speed_source,
     )
 
 

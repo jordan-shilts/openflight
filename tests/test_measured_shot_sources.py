@@ -1020,6 +1020,51 @@ class TestClubSpeed:
         assert shot.smash_factor is None
 
 
+# --- ball speed source ------------------------------------------------------------------
+
+
+class TestBallSpeedSource:
+    """A strike no radar read (garage 2026-11-29 16:51:42) still reaches the screen and the sim."""
+
+    def test_an_estimated_strike_is_a_whole_shot_and_says_so(self, kiosk):
+        shot = kiosk.swing(camera_swing(ball_speed_mph=121.0, ball_speed_source="estimated"))
+
+        assert shot.ball_speed_mph == pytest.approx(121.0)
+        assert shot.ball_speed_source == "estimated"
+        assert shot_to_dict(shot)["ball_speed_source"] == "estimated"
+        [entry] = kiosk.logged_shots()
+        assert entry["ball_speed_source"] == "estimated"
+        assert kiosk.sim_shots[-1].ball_speed_mph == pytest.approx(121.0)
+        assert kiosk.phone_shots[-1]["ball_speed_mph"] == pytest.approx(121.0)
+
+    def test_a_speed_radar_ball_is_labelled_too(self, recorded):
+        assert post({"ball_speed_mph": 102.3, "ball_speed_source": "ops243"}).status_code == 201
+
+        [shot] = recorded
+        assert shot.ball_speed_source == "ops243"
+
+    def test_without_a_source_the_ti_radar_measured_it(self, recorded):
+        post({"ball_speed_mph": 118.0})
+
+        [shot] = recorded
+        assert shot.ball_speed_source == "radar"
+
+    def test_the_parser_reads_it(self):
+        swing = parse_measured_shot({"ball_speed_mph": 110, "ball_speed_source": "estimated"})
+
+        assert swing.ball_speed_source == "estimated"
+
+    def test_an_unknown_source_refuses_the_post(self, recorded):
+        response = post({"ball_speed_mph": 110, "ball_speed_source": "guess"})
+
+        assert response.status_code == 400
+        assert (
+            "ball_speed_source must be one of: radar, ops243, estimated"
+            in (response.get_json()["error"])
+        )
+        assert recorded == []
+
+
 # --- spin -------------------------------------------------------------------------------
 
 

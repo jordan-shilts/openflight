@@ -59,6 +59,16 @@ describe('DisplayMode', () => {
     expect(html).not.toContain('0 yds');
   });
 
+  it('says when a strike no radar read has an estimated ball speed', () => {
+    const render = (s: Shot) =>
+      renderToString(<DisplayMode connected captureSettings={captureSettings} latestShot={s} shots={[s]} />);
+    const estimated = render({ ...shot, ball_speed_source: 'estimated', carry_spin_adjusted: null });
+    const measured = render({ ...shot, ball_speed_source: 'radar', carry_spin_adjusted: null });
+
+    expect(estimated).toContain('Estimated');
+    expect(measured).not.toContain('Estimated');
+  });
+
   it('does not request a preview when camera capture is unavailable', () => {
     const html = renderToString(
       <DisplayMode connected captureSettings={{ available: false }} latestShot={shot} shots={[shot]} />

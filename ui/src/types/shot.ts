@@ -25,6 +25,8 @@ export interface Shot {
   mode?: 'rolling-buffer' | 'mock' | 'swing-speed' | 'radar-only';
   shot_number?: number | null;
   ball_speed_mph: number;
+  /** What gave the ball speed on a recorder-posted swing; `estimated`: a strike no radar read. */
+  ball_speed_source?: 'radar' | 'ops243' | 'estimated' | null;
   club_speed_mph: number | null;
   smash_factor: number | null;
   estimated_carry_yards: number;
