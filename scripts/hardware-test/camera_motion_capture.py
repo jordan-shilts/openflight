@@ -81,6 +81,7 @@ from openflight.camera.self_geometry import (  # noqa: E402
     CalibrationFile,
     auto_height,
 )
+from openflight.ops243_club_speed import ball_tolerance_mph  # noqa: E402
 
 
 def parse_roi(value: str) -> tuple[float, float, float, float]:
@@ -528,6 +529,38 @@ OPS_RESULT_WAIT_S = 1.0
 # this span (the radar's own floor is 15 ms; the 20% 5-iron swings of
 # 2026-11-15 gave clean 39-point tracks of 13-14 ms).
 SHORT_TRACK_MIN_SPAN_S = 0.008
+
+
+def phantom_reason(record: dict) -> str | None:
+    """Why this swing's radar ball is no strike, from the camera and the OPS243; None to post it.
+
+    The TI radar finds fast lines with no strike in them: on 2026-11-29 three
+    were posted from triggers at address (84, 99 and 95 mph) while the ball sat
+    still. The camera's fit then says the ball stayed, or that it saw no ball
+    leave. Only a speed radar that read the same ball overrules it (a strike the
+    camera missed). Without an OPS243 on the rig, only "stayed" holds a shot
+    back: "not seen" also covers a dark or hidden ball.
+    """
+    camera = record.get("camera_launch")
+    status = camera.get("status") if isinstance(camera, dict) else None
+    if status not in ("ball_stayed", "ball_not_seen"):
+        return None
+    camera_says = (
+        "the camera saw the ball stay put"
+        if status == "ball_stayed"
+        else "the camera saw no ball leave"
+    )
+    ops = record.get("ops243")
+    if not isinstance(ops, dict):
+        return camera_says if status == "ball_stayed" else None
+    ops_ball, ti_ball = ops.get("ops_ball_mph"), ops.get("ti_ball_mph")
+    if (
+        isinstance(ops_ball, (int, float))
+        and isinstance(ti_ball, (int, float))
+        and abs(ops_ball - ti_ball) <= ball_tolerance_mph(ti_ball)
+    ):
+        return None
+    return f"{camera_says} and the speed radar didn't read the same ball"
 
 
 def credible_ball(measurement) -> bool:
@@ -1722,6 +1755,11 @@ class RadarWorker(threading.Thread):
                 stages.lap("camera")
                 payload = self.add_club_speed(capture, measurement, payload, club, record)
                 stages.lap("club_speed")
+                held = phantom_reason(record) if payload is not None else None
+                if held:
+                    print(f"RADAR #{capture.sequence}: held back, {held}")
+                    record["held_back"] = held
+                    payload = None
                 result = "no_ball" if payload is None else "shot"
                 shown_s = stages.total()
                 if self.args.post_to and payload is not None:
