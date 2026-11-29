@@ -314,6 +314,13 @@ describe('buildLiveMetrics', () => {
       expect(byId(putt, 'carry').label).toBe('Roll');
     });
 
+    it('shows the full ten when asked to keep the grid steady', () => {
+      const metrics = buildLiveMetrics(radarOnly, 'imperial', emptySwingStats, { fullGrid: true });
+
+      expect(metrics).toHaveLength(LIVE_METRIC_COUNT);
+      expect(byId(metrics, 'club_speed').value).toBe(NO_VALUE);
+    });
+
     it('leaves every other mode on the full ten', () => {
       for (const mode of ['rolling-buffer', 'mock', undefined] as const) {
         expect(buildLiveMetrics(makeShot({ mode }), 'imperial', emptySwingStats)).toHaveLength(LIVE_METRIC_COUNT);
