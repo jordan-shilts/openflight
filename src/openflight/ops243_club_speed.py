@@ -322,13 +322,16 @@ def judge_club_speed(  # pylint: disable=too-many-return-statements
     )
 
 
-# A full swing as the OPS sees it from behind the ball (garage 2026-11-29):
-# every strike, 6-iron and 5-wood, gave 9-49 strong outbound readings at 50+
-# mph (the club coming through, then the ball). Triggers at address, a ball
-# raked into place and a bumped camera gave none; practice swings 8-12, but in
-# those the camera saw no ball leave. Readings at 150+ mph are left out: the
-# club's own second harmonic sits there (~174 mph off an 87 mph club).
-SWING_FAST_MPH = 50.0
+# A swing as the OPS sees it from behind the ball (garage 2026-11-29, 35
+# captures): every strike, 6-iron and 5-wood, gave 16-57 strong outbound
+# readings at 40+ mph (the club coming through, then the ball). Triggers at
+# address, a ball raked into place and a bumped camera gave none: nothing
+# strong above 32 mph. Practice swings gave 12-16, but in those the camera saw
+# no ball leave. The 40 mph floor, 8 mph over the fastest waggle, keeps half
+# swings, punches and chips with a 40+ mph club; it must stay above waggles.
+# Readings at 150+ mph are left out: the club's own second harmonic sits there
+# (~174 mph off an 87 mph club).
+SWING_FAST_MPH = 40.0
 SWING_MAX_MPH = 150.0
 SWING_STRONG_MAGNITUDE = 25.0
 SWING_MIN_FAST_READINGS = 5

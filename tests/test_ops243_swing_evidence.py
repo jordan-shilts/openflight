@@ -10,11 +10,13 @@ a ball raked into place or a bumped camera shows none.
 """
 
 from pathlib import Path
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
 
 from openflight.ops243_club_speed import (
+    SWING_FAST_MPH,
     SWING_MIN_FAST_READINGS,
     OPSCapture,
     swing_evidence,
@@ -71,6 +73,56 @@ def test_a_trigger_at_address_shows_no_swing():
 
     assert not evidence.full_swing
     assert evidence.fast_readings < SWING_MIN_FAST_READINGS
+    assert evidence.ball_mph is None
+
+
+def processed(readings, ball=None):
+    """A processed dump with just these (speed mph, magnitude) outbound readings."""
+    timeline = SimpleNamespace(
+        readings=[
+            SimpleNamespace(is_outbound=True, speed_mph=speed, magnitude=magnitude)
+            for speed, magnitude in readings
+        ]
+    )
+    return SimpleNamespace(timeline=timeline, ball_speed_mph=ball)
+
+
+def test_a_half_swing_or_chip_is_a_swing():
+    """Thin and soft shots must be seen too: a 42-46 mph club is a swing."""
+    chip = OPSCapture(
+        trigger_timestamp=0.0,
+        status="ok",
+        processed=processed([(42.0, 60), (43.5, 70), (44.8, 75), (45.6, 72), (46.1, 66)], 58.0),
+    )
+
+    evidence = swing_evidence(chip)
+
+    assert evidence.full_swing
+    assert evidence.ball_mph == 58.0
+
+
+def test_the_fastest_waggle_today_stays_below_the_swing_floor():
+    """The strongest motion at address on 2026-11-29 read 32 mph."""
+    waggle = OPSCapture(
+        trigger_timestamp=0.0,
+        status="ok",
+        processed=processed([(28.0, 40), (30.5, 38), (31.4, 35), (32.0, 38), (32.4, 30)] * 3),
+    )
+
+    assert not swing_evidence(waggle).full_swing
+    assert SWING_FAST_MPH > 32.4
+
+
+def test_faint_fast_readings_are_not_a_swing():
+    faint = OPSCapture(
+        trigger_timestamp=0.0,
+        status="ok",
+        processed=processed([(70.0, 9), (72.0, 11), (74.5, 8), (73.0, 12), (71.0, 10)], 73.2),
+    )
+
+    evidence = swing_evidence(faint)
+
+    assert not evidence.full_swing
     assert evidence.ball_mph is None
 
 
