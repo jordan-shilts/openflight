@@ -564,13 +564,18 @@ def phantom_reason(record: dict) -> str | None:
 
 
 def credible_ball(measurement) -> bool:
-    """A found, unrejected, confident ball track: the only swings worth showing."""
+    """A found, unrejected, confident ball track: the only swings worth showing.
+
+    A low-confidence track counts once the other two sensors confirmed it
+    (``RadarWorker.keep_confirmed_track``).
+    """
     track = measurement.track
+    confirmed = getattr(measurement, "confirmed_by", None) is not None
     return bool(
         measurement.ball_found
         and track is not None
         and measurement.quality != "reject"
-        and not track.low_confidence
+        and (confirmed or not track.low_confidence)
     )
 
 
@@ -1537,6 +1542,47 @@ class RadarWorker(threading.Thread):
         measurement.quality = "low"
         return True
 
+    def keep_confirmed_track(self, capture, measurement, club: str | None) -> bool:
+        """Post a weak but clean radar track when the OPS243 read the same ball and the camera saw it go.
+
+        2026-11-29 13:41:32: a thin 5-wood strike gave a clean but short track
+        (62 points, rms 0.25, low confidence) at 63.0 mph; the OPS243 read the
+        ball at 66.7 mph and the camera saw it leave, yet nothing was shown. A
+        ragged or thin track is still refused, and so is any the camera saw no
+        strike in (a practice swing: both radars read ~60 mph off the club).
+        """
+        from openflight.iwr6843.shot import (  # pylint: disable=import-outside-toplevel
+            THIN_TRACK_MIN_INLIERS,
+        )
+        from openflight.iwr6843.tracking import (  # pylint: disable=import-outside-toplevel
+            BALL_LINE_MAX_RMS_BINS,
+        )
+
+        ops = getattr(self, "ops_club_speed", None)
+        track = measurement.track
+        if ops is None or not measurement.ball_found or track is None:
+            return False
+        if credible_ball(measurement):
+            return False
+        # As clean as the tracker asks of any ball line: a ragged one can be a stray.
+        if track.rms_bins >= BALL_LINE_MAX_RMS_BINS or track.n_inliers < THIN_TRACK_MIN_INLIERS:
+            return False
+        if self.camera_verdict(capture) is not True:
+            return False
+        ti_ball = ball_speed(measurement)
+        try:
+            verdict = ops.verdict_for(
+                capture.trigger_timestamp, ti_ball, club=club, wait_s=OPS_RESULT_WAIT_S
+            )
+        except Exception:  # pylint: disable=broad-exception-caught
+            return False
+        ops_ball = getattr(verdict, "ops_ball_mph", None)
+        if ops_ball is None or abs(ops_ball - ti_ball) > ball_tolerance_mph(ti_ball):
+            return False
+        measurement.quality = "low"
+        measurement.confirmed_by = "speed radar and camera"
+        return True
+
     def current_club(self) -> str | None:
         """The kiosk's selected club when it can be read, else --club."""
         if self.args.club_from:
@@ -1711,6 +1757,12 @@ class RadarWorker(threading.Thread):
                         f"RADAR #{capture.sequence}: short track kept, the camera saw the ball leave"
                     )
                     record["camera"] = "short track kept"
+                elif self.keep_confirmed_track(capture, measurement, club):
+                    print(
+                        f"RADAR #{capture.sequence}: weak track kept, the speed radar read"
+                        " the same ball and the camera saw it leave"
+                    )
+                    record["camera"] = "weak track kept: speed radar and camera agree"
                 stages.lap("ball")
                 horizontal_zero = (
                     None if geometry is None else geometry.get("horizontal_phase_reference_rad")
