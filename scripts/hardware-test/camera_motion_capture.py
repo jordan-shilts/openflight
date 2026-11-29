@@ -659,7 +659,12 @@ def merge_camera_launch(
       target line; when the camera missed, the radar's, carried into the
       same frame by its learned offset from the camera; else none;
     * moved: none at all; the radar turned with the monitor too;
-    * unset: as before the camera aim existed (the radar's own zero).
+    * unset: the same, with the monitor's own axis as the straight line (no
+      target yaw). Garage 2026-11-29: the radar's own zero, the median shot of
+      an older session, read 7.3 deg left of the camera on every shot; the
+      camera turns with the monitor, so its axis is the better straight until
+      the line is set (the kiosk shows it as unaimed). With no camera reading
+      and no learned offset, the radar's own zero as before.
 
     The radar's replaced readings go along in ``radar_launch``.
     """
@@ -684,15 +689,16 @@ def merge_camera_launch(
 
     if aim.status == "moved":
         drop_horizontal()
-    elif aim.usable:
+    elif aim.usable or aim.status == "unset":
+        target_yaw = aim.target_yaw_deg if aim.usable else 0.0
         if camera.accepted and camera.hla_axis_deg is not None:
-            hla_target = camera.hla_axis_deg - aim.target_yaw_deg
+            hla_target = camera.hla_axis_deg - target_yaw
             drop_horizontal()
             if abs(hla_target) <= MAX_CAMERA_SIDEWAYS_DEG:
                 out["launch_angle_horizontal"] = round(hla_target, 2)
                 out["launch_angle_horizontal_source"] = "camera"
         elif radar_hla is not None and radar_offset_deg is not None:
-            pointed = radar_hla - radar_offset_deg - aim.target_yaw_deg
+            pointed = radar_hla - radar_offset_deg - target_yaw
             coherence = out.get("horizontal_coherence")
             drop_horizontal()
             if abs(pointed) <= MAX_SIDEWAYS_DEG:
@@ -700,7 +706,7 @@ def merge_camera_launch(
                 out["launch_angle_horizontal_source"] = "radar"
                 if coherence is not None:
                     out["horizontal_coherence"] = coherence
-        else:
+        elif aim.usable:
             # No camera direction and no way to carry the radar's into the
             # target frame yet: a radar reading on its own zero would disagree
             # with the camera's line, so none goes.
@@ -978,7 +984,13 @@ def camera_line(payload: dict) -> str:
         return f"launch not read ({camera['status']}), radar angles kept"
     parts = [f"launch {camera['vla_deg']:.1f} deg up"]
     if payload.get("launch_angle_horizontal_source") == "camera":
-        parts.append(f"{payload['launch_angle_horizontal']:+.1f} deg from the target line")
+        if camera["aim_status"] == "unset":
+            parts.append(
+                f"{payload['launch_angle_horizontal']:+.1f} deg from the monitor's own line"
+                " (set the straight line with camera_aim.py)"
+            )
+        else:
+            parts.append(f"{payload['launch_angle_horizontal']:+.1f} deg from the target line")
     elif camera["aim_status"] == "unset":
         parts.append("sideways needs the straight line set (camera_aim.py)")
     elif camera["aim_status"] == "moved":

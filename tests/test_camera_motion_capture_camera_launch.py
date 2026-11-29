@@ -96,13 +96,32 @@ def test_a_hidden_scene_uses_the_last_bump_like_set():
     assert out["camera_launch"]["aim_status"] == "scene_lost"
 
 
-def test_unset_line_keeps_the_radars_sideways():
+def test_unset_line_sends_the_cameras_own_direction():
+    """Garage 2026-11-29: with no straight line set, the radar's own zero (the
+    median shot of an older session) read 7.3 deg left of the camera on every
+    shot. The camera turns with the monitor, so its axis is the better
+    straight until the line is set; the kiosk shows it as unaimed."""
     out = merge(camera(), AIM_UNSET)
     assert out["launch_angle_vertical_source"] == "camera"
-    assert out["launch_angle_horizontal"] == -3.2
+    assert out["launch_angle_horizontal"] == 2.5  # the camera's axis, no target yaw
+    assert out["launch_angle_horizontal_source"] == "camera"
+    assert "horizontal_coherence" not in out
+    assert out["radar_launch"]["hla_deg"] == -3.2
+    assert out["camera_launch"]["hla_deg"] == pytest.approx(2.5)
+    assert out["camera_launch"]["aim_status"] == "unset"
+
+
+def test_unset_line_carries_the_radar_into_the_cameras_frame_when_the_camera_missed():
+    out = merge(camera(accepted=False, status="ball_not_seen"), AIM_UNSET, offset=-7.3)
+    assert out["launch_angle_horizontal"] == pytest.approx(4.1)  # -3.2 - (-7.3)
+    assert out["launch_angle_horizontal_source"] == "radar"
     assert out["horizontal_coherence"] == 0.85
+
+
+def test_unset_line_with_nothing_learned_keeps_the_radars_own_sideways():
+    out = merge(camera(accepted=False, status="ball_not_seen"), AIM_UNSET)
+    assert out["launch_angle_horizontal"] == -3.2
     assert "launch_angle_horizontal_source" not in out
-    assert out["camera_launch"]["hla_deg"] is None
 
 
 def test_moved_monitor_sends_no_sideways_at_all():
@@ -163,7 +182,8 @@ def test_radar_reading_that_was_gated_out_still_shows_in_radar_launch():
 
 def test_camera_line_describes_each_case():
     assert "from the target line" in recorder.camera_line(merge(camera(), AIM_SET))
-    assert "camera_aim.py" in recorder.camera_line(merge(camera(), AIM_UNSET))
+    unset = recorder.camera_line(merge(camera(), AIM_UNSET))
+    assert "monitor's own line" in unset and "camera_aim.py" in unset
     assert "moved" in recorder.camera_line(merge(camera(), AIM_MOVED))
     assert "not read" in recorder.camera_line(
         merge(camera(accepted=False, status="ball_stayed"), AIM_SET)
