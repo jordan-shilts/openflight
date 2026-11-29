@@ -82,6 +82,7 @@ function buildMetrics(shot: Shot | null, unitSystem: 'imperial' | 'metric', t: T
       label: t('display.ballSpeed'),
       value: formatSpeed(shot.ball_speed_mph, unitSystem, 1),
       unit: getSpeedUnit(unitSystem),
+      detail: shot.ball_speed_source === 'estimated' ? t('metric.estimated') : undefined,
     },
     isPuttShot(shot)
       ? {

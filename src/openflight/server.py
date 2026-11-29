@@ -2181,6 +2181,7 @@ def post_measured_shot():
         mode=MEASURED_SHOT_MODE,
         club_speed_mph=swing.club_speed_mph,
         club_speed_source=swing.club_speed_source,
+        ball_speed_source=swing.ball_speed_source,
         camera_launch=swing.camera_launch,
         radar_launch=swing.radar_launch,
     )
@@ -2216,10 +2217,12 @@ def _log_measured_shot_sources(shot: Shot) -> None:
     camera = shot.camera_launch or {}
     radar = shot.radar_launch or {}
     logger.info(
-        "[SERVER] Measured swing: vertical %s (%s), horizontal %s (%s); "
+        "[SERVER] Measured swing: ball %s mph (%s), vertical %s (%s), horizontal %s (%s); "
         "camera fit %s (accepted %s) vla=%s hla=%s hits=%s/%s aim=%s; "
         "radar read vla=%s hla=%s; "
         "club speed %s (%s); club path %s, attack %s (%s)",
+        shot.ball_speed_mph,
+        shot.ball_speed_source,
         shot.launch_angle_vertical,
         shot.launch_angle_vertical_source,
         shot.launch_angle_horizontal,

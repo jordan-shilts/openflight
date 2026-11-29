@@ -111,6 +111,23 @@ describe('buildLiveMetrics', () => {
     expect(byId(metric, 'carry')).toMatchObject({ value: '196', unit: 'm' });
   });
 
+  it('marks a ball speed no radar read as estimated', () => {
+    const estimated = byId(
+      buildLiveMetrics(makeShot({ ball_speed_source: 'estimated' }), 'imperial', emptySwingStats),
+      'ball_speed'
+    );
+    expect(estimated.value).toBe('92.0');
+    expect(estimated.estimated).toBe(true);
+
+    for (const source of ['radar', 'ops243', null, undefined] as const) {
+      const measured = byId(
+        buildLiveMetrics(makeShot({ ball_speed_source: source }), 'imperial', emptySwingStats),
+        'ball_speed'
+      );
+      expect(measured.estimated).toBeUndefined();
+    }
+  });
+
   it('prefers the spin-adjusted carry and marks model carry as estimated', () => {
     const adjusted = byId(buildLiveMetrics(makeShot(), 'imperial', emptySwingStats), 'carry');
     expect(adjusted.value).toBe('214');

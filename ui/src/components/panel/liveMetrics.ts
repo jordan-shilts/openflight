@@ -121,6 +121,7 @@ function buildBallStrikeMetrics(shot: Shot, unitSystem: UnitSystem): LiveMetric[
       label: t('metric.ballSpeed'),
       value: formatSpeed(shot.ball_speed_mph, unitSystem, 1),
       unit: speedUnit,
+      estimated: markEstimated(shot.ball_speed_source === 'estimated'),
     },
     distanceMetric(shot, unitSystem),
     {
