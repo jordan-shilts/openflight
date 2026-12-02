@@ -199,3 +199,82 @@ def test_every_club_with_a_gspro_code_round_trips():
     for code in ("DR", "W3", "H3", "I5", "I9", "PW", "SW", "PT"):
         assert club_to_gspro_code(gspro_code_to_club(code)) == code
     assert club_to_gspro_code(ClubType.UNKNOWN) is None
+
+
+# --- the club is picked on the monitor, not by the game (garage 2026-12-01) ------------
+#
+# The player hit a 6-iron all session. Open-Birdie's auto club picked a club for
+# the distance at each new lie and sent it as a 201: the kiosk went to driver at
+# 19:08:43 and to 5-iron at 19:09:32, and 16 of 17 shots were tagged with the wrong club.
+# A sim that names itself (Open-Birdie) now changes the club only for a club its
+# player picked there by hand (Player.ClubPickedBy "player"). GSPro is unchanged.
+
+OPEN_BIRDIE_DRIVER_GREETING = {
+    "Code": 201,
+    "Message": "GSPro Player Information",
+    "Player": {"Handed": "RH", "Club": "DR", "DistanceToTarget": 0},
+    "Simulator": "Open-Birdie",
+}
+
+
+def _talking_to_open_birdie():
+    codec = GSProCodec()
+    codec.parse_inbound(json.dumps(OPEN_BIRDIE_DRIVER_GREETING).encode())
+    codec.parse_inbound(
+        json.dumps({"Code": 200, "Message": "Heartbeat OK", "Simulator": "Open-Birdie"}).encode()
+    )
+    return codec
+
+
+def _player_update(codec, player):
+    frame = {"Code": 201, "Message": "GSPro Player Information", "Player": player}
+    frame["Simulator"] = "Open-Birdie"
+    events = codec.parse_inbound(json.dumps(frame).encode())
+    (update,) = [e for e in events if isinstance(e, PlayerUpdate)]
+    return update
+
+
+def test_the_games_own_club_pick_does_not_change_the_club():
+    update = _player_update(_talking_to_open_birdie(), {"Club": "I5"})
+
+    assert update.club is None
+    assert update.ignored_club is ClubType.IRON_5
+
+
+def test_a_club_the_player_picked_in_the_game_changes_the_club():
+    update = _player_update(_talking_to_open_birdie(), {"Club": "I7", "ClubPickedBy": "player"})
+
+    assert update.club is ClubType.IRON_7
+    assert update.ignored_club is None
+
+
+def test_the_pick_marker_is_read_without_regard_to_case_or_spaces():
+    update = _player_update(_talking_to_open_birdie(), {"Club": "PW", "ClubPickedBy": " Player "})
+
+    assert update.club is ClubType.PW
+
+
+def test_any_other_marker_is_not_the_player():
+    update = _player_update(_talking_to_open_birdie(), {"Club": "DR", "ClubPickedBy": "auto"})
+
+    assert update.club is None
+    assert update.ignored_club is ClubType.DRIVER
+
+
+def test_the_games_greeting_still_names_no_club():
+    codec = GSProCodec()
+    events = codec.parse_inbound(json.dumps(OPEN_BIRDIE_DRIVER_GREETING).encode())
+
+    (update,) = [e for e in events if isinstance(e, PlayerUpdate)]
+    assert update.club is None and update.ignored_club is None
+
+
+def test_gspro_still_hands_the_monitor_its_club():
+    """GSPro never names itself; its auto club is what its players expect to follow."""
+    codec = GSProCodec()
+    codec.parse_inbound(json.dumps({"Code": 200, "Message": "ok"}).encode())
+
+    (update,) = codec.parse_inbound(json.dumps({"Code": 201, "Player": {"Club": "I5"}}).encode())
+
+    assert update.club is ClubType.IRON_5
+    assert update.ignored_club is None

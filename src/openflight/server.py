@@ -3237,7 +3237,14 @@ def _sim_on_inbound(target: str, event) -> None:
             _follow_sim_player(target, event.name)
         sim_player_state.apply(event)
         club_value = sim_player_state.club.value
-        if event.club is None:
+        if event.ignored_club is not None:
+            logger.info(
+                "[sim] ← %s player update: club=%s ignored (the game's own pick; "
+                "clubs are picked on the monitor or by hand in the game)",
+                target,
+                event.ignored_club.value,
+            )
+        elif event.club is None:
             logger.info("[sim] ← %s player update without a club", target)
         else:
             logger.info("[sim] ← %s player update: club=%s", target, club_value)
