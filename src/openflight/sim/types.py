@@ -82,6 +82,10 @@ class PlayerUpdate:
     # Who is playing, when the sim says (Open-Birdie's Player.Name); None leaves
     # the monitor's active profile alone.
     name: Optional[str] = None
+    # A club the sim named but did not get from its player (Open-Birdie's auto
+    # club picking one for the distance): logged, never applied. The club is
+    # picked on the monitor (garage 2026-12-01).
+    ignored_club: Optional[ClubType] = None
 
 
 @dataclass

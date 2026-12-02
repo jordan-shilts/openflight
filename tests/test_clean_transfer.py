@@ -440,7 +440,9 @@ def test_a_first_time_post_reads_as_before():
 # --- the monitor is master when a link starts ---------------------------------------
 
 GREETING = b'{"Code":201,"Message":"player","Simulator":"Open-Birdie","Player":{"Handed":"RH","Club":"DR","Name":"Taylor"}}'
-PICK = b'{"Code":201,"Message":"player","Simulator":"Open-Birdie","Player":{"Club":"I7","Name":"Taylor"}}'
+# A club picked by hand in the game: Open-Birdie marks it ClubPickedBy "player"
+# (its auto club's picks carry no mark and are not followed, garage 2026-12-01).
+PICK = b'{"Code":201,"Message":"player","Simulator":"Open-Birdie","Player":{"Club":"I7","ClubPickedBy":"player","Name":"Taylor"}}'
 ACK = b'{"Code":200,"Message":"Heartbeat OK","Simulator":"Open-Birdie"}'
 
 

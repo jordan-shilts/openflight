@@ -188,6 +188,53 @@ def test_inbound_update_without_a_club_keeps_the_picked_club(server, monkeypatch
     assert set_clubs == [ClubType.HYBRID_3]
 
 
+def test_the_games_own_club_pick_leaves_the_club_picked_on_the_pi(server, monkeypatch, caplog):
+    """2026-12-01: Open-Birdie's auto club moved a 6-iron session to driver, then 5-iron."""
+    import logging
+
+    from openflight.gspro.codec import GSProCodec
+
+    set_clubs = []
+    fake_monitor = type("M", (), {"set_club": lambda self, c: set_clubs.append(c)})()
+    monkeypatch.setattr(server, "monitor", fake_monitor)
+    monkeypatch.setattr(server, "active_club", ClubType.IRON_6)  # picked on the kiosk
+    codec = GSProCodec()
+    frames = [
+        b'{"Code":201,"Message":"GSPro Player Information","Player":{"Handed":"RH","Club":"DR"},"Simulator":"Open-Birdie"}',
+        b'{"Code":200,"Message":"Shot received successfully","Simulator":"Open-Birdie"}',
+        b'{"Code":201,"Message":"GSPro Player Information","Player":{"Club":"DR"},"Simulator":"Open-Birdie"}',
+        b'{"Code":201,"Message":"GSPro Player Information","Player":{"Club":"I5"},"Simulator":"Open-Birdie"}',
+    ]
+    with caplog.at_level(logging.INFO, logger="openflight.server"):
+        for frame in frames:
+            for event in codec.parse_inbound(frame):
+                server._sim_on_inbound("gspro", event)
+
+    assert server.active_club is ClubType.IRON_6
+    assert set_clubs == []
+    assert [a_ for a_, k in server._emitted if a_[0] == "club_changed"] == []
+    assert "5-iron ignored" in caplog.text
+
+
+def test_a_club_picked_by_hand_in_the_game_still_reaches_the_pi(server, monkeypatch):
+    from openflight.gspro.codec import GSProCodec
+
+    set_clubs = []
+    fake_monitor = type("M", (), {"set_club": lambda self, c: set_clubs.append(c)})()
+    monkeypatch.setattr(server, "monitor", fake_monitor)
+    monkeypatch.setattr(server, "active_club", ClubType.IRON_6)
+    codec = GSProCodec()
+    for frame in (
+        b'{"Code":200,"Message":"Heartbeat OK","Simulator":"Open-Birdie"}',
+        b'{"Code":201,"Player":{"Club":"I7","ClubPickedBy":"player"},"Simulator":"Open-Birdie"}',
+    ):
+        for event in codec.parse_inbound(frame):
+            server._sim_on_inbound("gspro", event)
+
+    assert set_clubs == [ClubType.IRON_7]
+    assert server.active_club is ClubType.IRON_7
+
+
 class _ClubListener:
     def __init__(self):
         self.shared = []

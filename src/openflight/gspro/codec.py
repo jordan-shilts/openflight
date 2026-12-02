@@ -46,6 +46,12 @@ _GSPRO_FIELDS = [
 PLAYER_NAME_MAX = 40  # profiles.MAX_NAME_LENGTH
 
 
+def _picked_by_player(player: dict) -> bool:
+    """Whether a sim's 201 says its player picked this club by hand (Open-Birdie's
+    ``Player.ClubPickedBy`` "player"); anything else is the sim's own pick."""
+    return str(player.get("ClubPickedBy") or "").strip().lower() == "player"
+
+
 def _player_name_from(raw) -> Optional[str]:
     """A sim's Player.Name as a usable name, or None."""
     if not isinstance(raw, str):
@@ -148,13 +154,24 @@ class GSProCodec:
             self._peer_named = True
         if resp.Code == 201 and resp.Player:
             greeting = self._peer_named and not self._greeted
+            club = ignored = None
+            if "Club" in resp.Player and not greeting:
+                named = gspro_code_to_club(str(resp.Player["Club"]))
+                # A sim that names itself is followed only for a club its player
+                # picked there by hand. 2026-12-01: Open-Birdie's auto club picked
+                # driver, then 5-iron, for the distance left, and the kiosk took
+                # them over the 6-iron in play. GSPro never names itself and
+                # keeps setting the club, as its players expect.
+                if not self._peer_named or _picked_by_player(resp.Player):
+                    club = named
+                else:
+                    ignored = named
             events.append(
                 PlayerUpdate(
                     handed=str(resp.Player["Handed"]) if "Handed" in resp.Player else None,
-                    club=gspro_code_to_club(str(resp.Player["Club"]))
-                    if "Club" in resp.Player and not greeting
-                    else None,
+                    club=club,
                     name=None if greeting else _player_name_from(resp.Player.get("Name")),
+                    ignored_club=ignored,
                 )
             )
         elif resp.Code >= 500:
