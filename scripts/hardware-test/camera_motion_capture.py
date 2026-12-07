@@ -52,6 +52,7 @@ sys.path.insert(0, str(REPO_ROOT / "src"))
 
 import numpy as np  # noqa: E402
 
+from openflight.camera import lens as camera_lens  # noqa: E402
 from openflight.camera.aim import AimReading, CameraAim  # noqa: E402
 from openflight.camera.ball_leaves_trigger import BallLeavesTrigger  # noqa: E402
 from openflight.camera.ball_size import measure_ball_in_clip  # noqa: E402
@@ -270,6 +271,11 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         type=Path,
         default=Path.home() / ".config" / "openflight" / "camera-aim.json",
         help="Where the camera's straight line is kept",
+    )
+    camera.add_argument(
+        "--no-lens",
+        action="store_true",
+        help="Ignore camera-lens.json: fit with the ideal pinhole (the pre-Dec-6 behaviour)",
     )
     camera.add_argument(
         "--camera-geometry",
@@ -827,11 +833,17 @@ class CameraLaunchReader:
         (its distance along the floor when it has one, else its radar range)."""
         rig = rig or {}
         distance = rig.get("ball_distance_m") or rig.get("tee_range_m") or self.args.tee_m or 1.549
+        if not hasattr(self, "_lens"):  # the measured lens (camera-lens.json), once
+            self._lens = None if getattr(self.args, "no_lens", False) else camera_lens.load()
+            print(
+                f"CAMERA: lens {'measured ' + str(self._lens) if self._lens else 'ideal pinhole'}"
+            )
         return CameraGeometry(
             focal_px=self.args.camera_focal_px,
             height_above_ball_m=self.args.camera_height_above_ball_m,
             ball_distance_m=float(distance),
             roll_deg=self.args.camera_roll_deg,
+            lens=self._lens,
         )
 
     def swing_geometry(
@@ -882,6 +894,7 @@ class CameraLaunchReader:
                     float(case_pitch_deg),
                     calibration,
                     roll_reading_deg=case_roll_deg,
+                    lens=fixed.lens,
                 )
             except ValueError as error:
                 problem = str(error)
@@ -893,6 +906,7 @@ class CameraLaunchReader:
             height_above_ball_m=auto.height_m,
             ball_distance_m=auto.distance_m,
             roll_deg=auto.roll_deg,
+            lens=fixed.lens,
         )
         note = {
             "source": "auto",

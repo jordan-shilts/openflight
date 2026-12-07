@@ -44,6 +44,8 @@ from pathlib import Path
 import numpy as np
 from scipy import ndimage
 
+from openflight.camera.lens import Lens
+
 BALL_DIAMETER_M = 0.04267
 
 # The first frames of a clip, before the swing reaches the ball: the background
@@ -110,6 +112,8 @@ class CameraGeometry:
     height_above_ball_m: float = 0.08
     ball_distance_m: float = 1.549
     roll_deg: float = 0.0
+    # The measured lens (lens.py); None keeps the ideal pinhole.
+    lens: Lens | None = None
 
     def __post_init__(self) -> None:
         if not (math.isfinite(self.focal_px) and self.focal_px > 0):
@@ -206,8 +210,12 @@ class CameraModel:
         roll = math.radians(geometry.roll_deg)
         self.cos_roll = math.cos(roll)
         self.sin_roll = math.sin(roll)
+        self.lens = geometry.lens
+        ball_u, ball_v = ball.u, ball.v
+        if self.lens is not None:  # where the ball sits in the ideal camera
+            ball_u, ball_v = self.lens.point_to_ideal(ball_u, ball_v)
         # Undo the roll on the seen ball before reading pitch and lateral offset.
-        du, dv = self._unroll(ball.u - self.cx, ball.v - self.cy)
+        du, dv = self._unroll(ball_u - self.cx, ball_v - self.cy)
         dh = geometry.height_above_ball_m
         dist = geometry.ball_distance_m
         depression = math.atan2(dh, dist)
@@ -230,10 +238,11 @@ class CameraModel:
         up = -y * s + z * c
         du = self.f * x / depth
         dv = -self.f * up / depth
-        return (
-            self.cx + du * self.cos_roll - dv * self.sin_roll,
-            self.cy + du * self.sin_roll + dv * self.cos_roll,
-        )
+        u = self.cx + du * self.cos_roll - dv * self.sin_roll
+        v = self.cy + du * self.sin_roll + dv * self.cos_roll
+        if self.lens is not None:  # the ideal camera's pixel -> the real picture's
+            return self.lens.to_real(u, v)
+        return u, v
 
     def flight(self, hla, vla, impact_s, times_s, speed_mps):
         """Projected ball positions and distance travelled at ``times_s``."""

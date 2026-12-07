@@ -914,6 +914,7 @@ def auto_height(
     tilt_reading_deg: float,
     calibration: CameraCalibration,
     roll_reading_deg: float | None = None,
+    lens=None,
 ) -> AutoHeight:
     """The lens height above the ball centre for a ball seen at (u, v).
 
@@ -929,6 +930,8 @@ def auto_height(
         raise ValueError("the tilt reading must be a number")
     if roll_reading_deg is not None and not math.isfinite(roll_reading_deg):
         roll_reading_deg = None
+    if lens is not None:  # the calibration is in the ideal camera (lens.py)
+        ball_u, ball_v = lens.point_to_ideal(ball_u, ball_v)
     roll = calibration.camera_roll_deg(roll_reading_deg)
     if abs(roll) > AUTO_ROLL_LIMIT_DEG:
         raise ValueError(f"camera roll {roll:.1f} deg is outside +-{AUTO_ROLL_LIMIT_DEG:g}")
