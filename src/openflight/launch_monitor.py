@@ -324,6 +324,7 @@ class Shot:
     delivery_club_path_source: Optional[str] = None  # "measured" or "camera"
     delivery_attack_angle_source: Optional[str] = None  # "measured", "camera" or "typical"
     inclinometer: Optional[dict] = None  # Stable enclosure orientation used for this shot
+    air: Optional[dict] = None  # Air temperature/humidity at the monitor (openflight.air_meter)
     # Recorder diagnostics, both readings side by side (see /api/shots/measured).
     camera_launch: Optional[dict] = None
     radar_launch: Optional[dict] = None
@@ -478,6 +479,7 @@ class Shot:
             "delivery_club_path_source": self.delivery_club_path_source,
             "delivery_attack_angle_source": self.delivery_attack_angle_source,
             "inclinometer": self.inclinometer,
+            "air": dict(self.air) if self.air else None,
             "camera_launch": dict(self.camera_launch) if self.camera_launch else None,
             "radar_launch": dict(self.radar_launch) if self.radar_launch else None,
             "spin_rpm": self.spin_rpm,

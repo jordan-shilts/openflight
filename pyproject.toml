@@ -38,6 +38,8 @@ dependencies = [
     "gpiozero>=2.0.1; sys_platform == 'linux'",
     "lgpio>=0.2.2.0; sys_platform == 'linux'",
     "smbus2>=0.5.0; sys_platform == 'linux'",
+    # Govee H5075 air meter (openflight.air_meter): listens for its broadcasts.
+    "bleak>=1.0; sys_platform == 'linux'",
 ]
 
 [project.optional-dependencies]
