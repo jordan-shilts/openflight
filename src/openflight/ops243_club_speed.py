@@ -450,6 +450,28 @@ def _ops_ball_on_its_own(capture: OPSCapture) -> Optional[float]:
     return evidence.chip_ball_mph if evidence.chip else None
 
 
+def unseen_ti_ball(capture: Optional[OPSCapture], ti_ball_mph: Optional[float]) -> Optional[float]:
+    """The OPS's own ball when the TI's ball is faster than anything the OPS saw; else None.
+
+    Garage 2026-12-11 17:33: two sand wedge chips went up at 75 and 96 mph from
+    the TI (clean-looking tracks, 14 and 22 points). The OPS read 40 and 44 mph
+    balls off 27-31 mph clubs and nothing outbound above 57 mph. The OPS reads
+    the whole swing (to ~200 mph), so a ball faster than all of it, by more
+    than the two radars' agreement tolerance, was never there. Only when the
+    OPS's swing evidence names a ball of its own; a TI slower than the OPS is
+    ``credible_ball``'s question, not this one.
+    """
+    if capture is None or capture.processed is None or ti_ball_mph is None:
+        return None
+    own = _ops_ball_on_its_own(capture)
+    if own is None:
+        return None
+    outbound = [r.speed_mph for r in capture.processed.timeline.readings if r.is_outbound]
+    if not outbound or ti_ball_mph - max(outbound) <= ball_tolerance_mph(ti_ball_mph):
+        return None
+    return own
+
+
 def _default_radar(port: str):
     from .ops243 import OPS243Radar  # pylint: disable=import-outside-toplevel
 
@@ -609,6 +631,12 @@ class OPS243ClubSpeed(threading.Thread):
                 None, "OPS dump still in flight (waited too long)", ti_ball_mph=ti_ball_mph
             )
         return judge_club_speed(capture, ti_ball_mph, club=club, processor=self.processor)
+
+    def unseen_ti_ball_for(
+        self, timestamp: float, ti_ball_mph: Optional[float], *, wait_s: float = RESULT_WAIT_S
+    ) -> Optional[float]:
+        """``unseen_ti_ball`` for this swing's capture."""
+        return unseen_ti_ball(self.wait_near(timestamp, wait_s), ti_ball_mph)
 
     def evidence_for(
         self, timestamp: float, *, wait_s: float = RESULT_WAIT_S

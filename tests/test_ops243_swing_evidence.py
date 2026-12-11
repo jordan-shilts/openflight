@@ -18,9 +18,10 @@ import pytest
 from openflight.ops243_club_speed import (
     SWING_FAST_MPH,
     SWING_MIN_FAST_READINGS,
-    judge_club_speed,
     OPSCapture,
+    judge_club_speed,
     swing_evidence,
+    unseen_ti_ball,
 )
 from openflight.rolling_buffer.processor import RollingBufferProcessor
 from openflight.rolling_buffer.types import IQCapture
@@ -171,9 +172,7 @@ def chip_capture(name: str) -> OPSCapture:
     )
 
 
-@pytest.mark.parametrize(
-    ("name", "ball_mph"), [("chip_lw", 29.8), ("chip_sw", 37.6)]
-)
+@pytest.mark.parametrize(("name", "ball_mph"), [("chip_lw", 29.8), ("chip_sw", 37.6)])
 def test_the_chips_that_were_dropped_are_chips(name, ball_mph):
     """Garage 2026-12-11: lob and sand wedge chips, club 20-25 mph, no full swing."""
     evidence = swing_evidence(chip_capture(name))
@@ -230,3 +229,56 @@ def test_no_club_speed_when_the_ops_ball_may_be_the_club(name):
 
     assert verdict.club_speed_mph is None
     assert verdict.reason == "no TI ball speed to check the OPS against"
+
+
+TI_OVERRULE = Path(__file__).parent / "fixtures" / "ops243_ti_overrule_20261211.npz"
+
+
+def overrule_capture(name: str) -> OPSCapture:
+    with np.load(TI_OVERRULE) as data:
+        sample_time, trigger_time = data[f"{name}_times"]
+        iq = IQCapture(
+            sample_time=float(sample_time),
+            trigger_time=float(trigger_time),
+            i_samples=data[f"{name}_i"].astype(int).tolist(),
+            q_samples=data[f"{name}_q"].astype(int).tolist(),
+        )
+    processed = RollingBufferProcessor().process_capture(iq)
+    return OPSCapture(
+        trigger_timestamp=0.0,
+        status="ok",
+        ball_speed_mph=processed.ball_speed_mph,
+        processed=processed,
+    )
+
+
+@pytest.mark.parametrize(
+    ("name", "ti_ball", "ops_ball"),
+    [("chip_ti75", 75.3, 40.4), ("chip_ti96", 95.8, 44.1), ("wood3_ti153", 152.65, 141.0)],
+)
+def test_a_ti_ball_the_speed_radar_never_saw_gives_way_to_the_ops_ball(name, ti_ball, ops_ball):
+    """Dec 11 17:33: sand wedge chips went up at 75 and 96 mph from the TI; the OPS
+    read 40 and 44 mph balls and nothing outbound above 57 mph. 16:05 3-wood: TI 152.7,
+    the OPS's ball 141.0 and nothing faster."""
+    assert unseen_ti_ball(overrule_capture(name), ti_ball) == pytest.approx(ops_ball, abs=0.2)
+
+
+def test_a_ti_ball_the_speed_radar_also_saw_stands():
+    """Every clean shot: the OPS reads the TI's ball within a couple of mph."""
+    clean = overrule_capture("wood3_ti153")
+    assert unseen_ti_ball(clean, 141.9) is None
+    assert unseen_ti_ball(clean, 145.0) is None  # inside the 7 mph agreement
+
+
+def test_a_slow_ti_ball_is_not_this_rule():
+    """16:03 3-wood: TI 63.5 under the OPS's 148.4 (the OPS saw 60-66 mph too):
+    the TI being slow is credible_ball's call, not this one."""
+    assert unseen_ti_ball(overrule_capture("wood3_ti64"), 63.5) is None
+
+
+def test_no_overrule_without_an_ops_ball_of_its_own():
+    """A practice swing or a mistimed dump: the OPS has no ball, so it cannot overrule."""
+    assert unseen_ti_ball(capture("low_left_6iron"), 120.0) is None
+    assert unseen_ti_ball(None, 120.0) is None
+    assert unseen_ti_ball(capture("clean_6iron", status="no_dump"), 120.0) is None
+    assert unseen_ti_ball(overrule_capture("chip_ti96"), None) is None
