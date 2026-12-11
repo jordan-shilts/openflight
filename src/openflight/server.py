@@ -221,6 +221,7 @@ sim_player_state = SimPlayerState(shot_counter=initial_shot_counter())
 
 # Optional Bluetooth Low Energy publisher for the iOS app.
 ble_publisher = None
+air_meter = None  # AirMeter: the latest Govee reading, stamped on every shot
 
 # Optional front-panel status light (--status-led-gpio). None when not asked
 # for, or when the GPIO could not be driven. Each source below reports its own
@@ -4412,6 +4413,16 @@ def _enrich_shot_from_optional_hardware(shot: Shot) -> _ShotEnrichmentResult:
     )
 
 
+def _stamp_air(shot: Shot) -> None:
+    """Put the monitor's latest air reading on the shot (never blocks or fails it)."""
+    if air_meter is None or shot.air is not None:
+        return
+    try:
+        shot.air = air_meter.snapshot()
+    except Exception as error:  # pylint: disable=broad-exception-caught
+        logger.warning("[SERVER] Air reading unavailable: %s", error)
+
+
 def _finalize_shot_detected(
     shot: Shot,
     *,
@@ -4421,6 +4432,7 @@ def _finalize_shot_detected(
 ) -> None:
     """Apply required fallbacks, persist once, and publish the final shot."""
     enrichment = enrichment or _ShotEnrichmentResult()
+    _stamp_air(shot)
     iwr6843_ms = enrichment.iwr6843_ms
     kld7_ms = enrichment.kld7_ms
     camera_capture_ms = enrichment.camera_capture_ms
@@ -5959,6 +5971,16 @@ def main():
     )
     _add_ballistics_arguments(parser)
     parser.add_argument(
+        "--no-air-meter",
+        action="store_true",
+        help="Don't listen for the Govee H5075 air meter (on by default on Linux)",
+    )
+    parser.add_argument(
+        "--air-meter-address",
+        default=None,
+        help="Bluetooth address of the Govee meter (default: the first GVH5075 heard)",
+    )
+    parser.add_argument(
         "--ble",
         action="store_true",
         help="Advertise completed shots over Bluetooth LE for the OpenFlight iOS app",
@@ -6707,6 +6729,14 @@ def main():
         start_power_monitor(battery_provider)
         print(f"Battery monitoring: ENABLED ({battery_provider})")
         startup_status.ready("battery", "Power monitor ready")
+
+    global air_meter  # pylint: disable=global-statement
+    if not args.no_air_meter and sys.platform.startswith("linux"):
+        from .air_meter import AirMeter, GoveeScanner  # pylint: disable=import-outside-toplevel
+
+        air_meter = AirMeter()
+        GoveeScanner(air_meter, address=args.air_meter_address).start()
+        print("Air meter: listening for a Govee H5075 (temperature/humidity on each shot)")
 
     global ble_publisher  # pylint: disable=global-statement
     if args.ble:
