@@ -49,8 +49,8 @@ PHASE_LIMITS_RAD = (-math.pi, math.pi)
 # at the target line), "unset" (never aimed), "moved" (the monitor turned
 # since; set straight again) or "scene_lost" (background hidden for that clip,
 # the last good correction used, so still aimed).
-CAMERA_AIM_STATUSES = ("set", "unset", "moved", "scene_lost")
-CAMERA_AIMED_STATUSES = ("set", "scene_lost")
+CAMERA_AIM_STATUSES = ("set", "followed", "unverified", "unset", "moved", "scene_lost")
+CAMERA_AIMED_STATUSES = ("set", "followed", "unverified", "scene_lost")
 
 _UPDATE_KEYS = frozenset(
     {

@@ -140,12 +140,13 @@ def test_scene_lost_uses_last_bump_then_says_moved(tmp_path):
     aim = CameraAim.load(tmp_path / "aim.json")
     aim.set_straight(frame_from(scene, 0), 0.0, "clubs")
     first = aim.read(frame_from(scene, 20))
-    other = frame_from(garage(7), 0)
-    for _ in range(aim_mod.LOST_CLIPS_MEAN_MOVED - 1):
+    # the golfer in the way: a different view every clip, none agreeing
+    others = [frame_from(garage(7 + i), 0) for i in range(aim_mod.LOST_CLIPS_MEAN_MOVED)]
+    for other in others[:-1]:
         lost = aim.read(other)
         assert lost.status == "scene_lost" and lost.usable
         assert lost.target_yaw_deg == pytest.approx(first.target_yaw_deg)
-    assert aim.read(other).status == "moved"
+    assert aim.read(others[-1]).status == "moved"
     assert aim.read(frame_from(scene, 20)).status == "set"  # back in place: followed again
 
 
@@ -217,3 +218,77 @@ def test_a_new_radar_zero_starts_the_learning_over(tmp_path):
     assert aim.radar_pairs == [4.0]
     aim.save()
     assert CameraAim.load(tmp_path / "aim.json").radar_zero == -0.5
+
+
+YAW = aim_mod.shift_to_yaw_deg
+
+
+def test_a_stale_reference_is_followed_from_the_last_good_clip(tmp_path):
+    """Lights changed: the reference is not recognised, the clip before is."""
+    scene = garage()
+    aim = CameraAim.load(tmp_path / "aim.json")
+    aim.set_straight(frame_from(scene, 0), 1.0, "clubs")
+    assert aim.read(frame_from(scene, 10, seed=1)).status == "set"
+    aim.reference = scene_signature(frame_from(garage(7), 0))  # no longer recognised
+
+    followed = aim.read(frame_from(scene, 40, seed=2))
+
+    assert followed.status == "followed" and followed.usable
+    assert followed.bump_deg == pytest.approx(YAW(40, 535.0, WIDTH), abs=0.15)
+    assert followed.target_yaw_deg == pytest.approx(1.0 + followed.bump_deg)
+    # its scene is the reference now, at that bump
+    again = aim.read(frame_from(scene, 40, seed=3))
+    assert again.status == "set"
+    assert again.bump_deg == pytest.approx(followed.bump_deg, abs=0.15)
+    reloaded = CameraAim.load(tmp_path / "aim.json")
+    assert reloaded.reference_bump_deg == pytest.approx(followed.bump_deg)
+    assert reloaded.read(frame_from(scene, 40, seed=4)).bump_deg == pytest.approx(
+        followed.bump_deg, abs=0.15
+    )
+
+
+def test_the_dec_11_session_keeps_its_sideways(tmp_path):
+    """Garage 2026-12-11: the saved scene was never recognised, then the
+    monitor was turned 46 px mid-session. Sideways must carry on throughout."""
+    aim = CameraAim.load(tmp_path / "aim.json")
+    aim.set_straight(frame_from(garage(7), 0), 1.66, "clubs")
+    today = garage()
+    readings = [aim.read(frame_from(today, 0, seed=i)) for i in range(4)]
+    assert [r.status for r in readings[:2]] == ["scene_lost", "scene_lost"]
+    assert [r.status for r in readings[2:]] == ["unverified", "unverified"]
+    assert all(r.usable and r.target_yaw_deg == pytest.approx(1.66) for r in readings)
+
+    turned = aim.read(frame_from(today, -46, seed=9))
+
+    assert turned.status == "unverified" and turned.usable
+    assert turned.bump_deg == pytest.approx(YAW(-46, 535.0, WIDTH), abs=0.15)
+    assert turned.target_yaw_deg == pytest.approx(1.66 + turned.bump_deg)
+    assert CameraAim.load(tmp_path / "aim.json").unverified
+
+
+def test_setting_the_line_again_clears_unverified(tmp_path):
+    aim = CameraAim.load(tmp_path / "aim.json")
+    aim.set_straight(frame_from(garage(7), 0), 0.0, "clubs")
+    for i in range(3):
+        aim.read(frame_from(garage(), 0, seed=i))
+    assert aim.unverified
+
+    aim.set_straight(frame_from(garage(), 0), 0.5, "clubs")
+
+    assert not aim.unverified
+    reading = aim.read(frame_from(garage(), 0, seed=8))
+    assert reading.status == "set"
+    assert reading.target_yaw_deg == pytest.approx(0.5, abs=0.15)
+
+
+def test_a_followed_turn_too_large_still_says_moved(tmp_path):
+    scene = garage(width=WIDTH + 400)
+    aim = CameraAim.load(tmp_path / "aim.json")
+    aim.set_straight(frame_from(scene, 0), 0.0, "clubs")
+    assert aim.read(frame_from(scene, 40, seed=1)).status == "set"
+    aim.reference = scene_signature(frame_from(garage(7), 0))
+
+    reading = aim.read(frame_from(scene, 80, seed=2))
+
+    assert reading.status == "moved"
+    assert not reading.usable
