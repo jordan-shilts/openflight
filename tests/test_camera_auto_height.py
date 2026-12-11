@@ -299,7 +299,9 @@ def test_the_worker_reads_the_tilt_once_and_hands_it_to_the_camera(tmp_path, mon
     worker.args.no_camera_confirm = True
     worker.ball_sizes = None
     assert worker.measure(swing_capture()) == "shot"
-    assert camera.calls == [{"case_pitch_deg": -1.234567, "case_roll_deg": 0.4321}]
+    assert camera.calls == [
+        {"case_pitch_deg": -1.234567, "case_roll_deg": 0.4321, "speed_mph": None}
+    ]  # None: fitted at the radar's own ball speed
     assert FakePitch.reads == 1  # one burst gives both
     logged = json.loads((tmp_path / "radar.jsonl").read_text())
     assert logged["case_pitch_deg"] == -1.235

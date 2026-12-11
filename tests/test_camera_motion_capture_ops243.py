@@ -83,6 +83,11 @@ class FakeOps:
             raise self.error
         return self.verdict
 
+    unseen_ball = None  # the OPS's own ball when it never saw the TI's
+
+    def unseen_ti_ball_for(self, timestamp, ti_ball_mph, *, wait_s=1.0):
+        return self.unseen_ball
+
 
 def test_a_trigger_the_ti_takes_also_goes_to_the_ops():
     ops = FakeOps()

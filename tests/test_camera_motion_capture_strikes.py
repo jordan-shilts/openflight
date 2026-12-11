@@ -312,3 +312,36 @@ def test_an_unknown_club_still_gets_an_estimate(tmp_path, monkeypatch, club):
 
     typical = get_club_physics(ClubType.UNKNOWN).average_ball_speed_mph
     assert posted == [{"ball_speed_mph": round(typical, 1), "ball_speed_source": "estimated"}]
+
+
+def test_a_ti_ball_the_speed_radar_never_saw_is_replaced_by_its_ball(tmp_path, monkeypatch):
+    """Dec 11 17:33:48, sand wedge chip: the TI posted 95.8 mph; the OPS read a 44.1 mph
+    ball and nothing near 96. The OPS's ball goes up, the camera fits at it, and the club
+    speed is checked against it (not the TI's)."""
+    ops = FakeSwingOps(
+        FULL_SWING_WITH_BALL,
+        verdict=ClubSpeedVerdict(30.9, "ok", ops_ball_mph=44.1, ti_ball_mph=None, smash=1.43),
+    )
+    ops.unseen_ball = 44.09
+    camera = RecordingCameraLaunch()
+    worker, posted = worker_for(
+        tmp_path, monkeypatch, ops, shot=measurement(corrected=95.8), camera=camera
+    )
+
+    assert measure(worker, monkeypatch) == "shot"
+    assert posted[0]["ball_speed_mph"] == 44.1
+    assert posted[0]["ball_speed_source"] == "ops243"
+    assert posted[0]["club_speed_mph"] == 30.9
+    assert camera.speeds == [44.1]
+    assert ops.asked[-1]["ti_ball"] is None
+    assert logged(tmp_path)["ti_ball_overruled"] == {"ti_ball_mph": 95.8, "ops_ball_mph": 44.09}
+
+
+def test_a_ti_ball_the_speed_radar_saw_too_is_kept(tmp_path, monkeypatch):
+    ops = FakeSwingOps(FULL_SWING_WITH_BALL)
+    worker, posted = worker_for(tmp_path, monkeypatch, ops, shot=measurement(corrected=121.0))
+
+    measure(worker, monkeypatch)
+
+    assert posted == [{"ball_speed_mph": 121.0}]
+    assert "ti_ball_overruled" not in logged(tmp_path)

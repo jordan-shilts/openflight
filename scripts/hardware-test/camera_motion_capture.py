@@ -1683,6 +1683,34 @@ class RadarWorker(threading.Thread):
             print(f"RADAR #{capture.sequence}: launch analysis failed: {error}")
             return None
 
+    def overrule_unseen_ti_ball(self, capture, payload, record: dict):
+        """The OPS's ball in place of a TI ball the OPS never saw (``unseen_ti_ball``).
+
+        Dec 11 17:33: sand wedge chips went up at 75 and 96 mph from the TI while
+        the OPS read 40 and 44 mph and nothing faster than 57. The TI's angles
+        came from that same wrong track, so they go too; the camera fits its own
+        at the OPS's speed. Any failure keeps the TI's shot.
+        """
+        ops = getattr(self, "ops_club_speed", None)
+        if ops is None or payload is None:
+            return payload
+        ti_ball = payload["ball_speed_mph"]
+        try:
+            ball = ops.unseen_ti_ball_for(
+                capture.trigger_timestamp, ti_ball, wait_s=OPS_RESULT_WAIT_S
+            )
+        except Exception as error:  # pylint: disable=broad-exception-caught
+            print(f"RADAR #{capture.sequence}: speed radar cross-check failed: {error}")
+            return payload
+        if ball is None:
+            return payload
+        print(
+            f"RADAR #{capture.sequence}: the speed radar saw nothing near {ti_ball:.1f} mph;"
+            f" its own {ball:.1f} mph ball goes up"
+        )
+        record["ti_ball_overruled"] = {"ti_ball_mph": ti_ball, "ops_ball_mph": round(ball, 2)}
+        return {"ball_speed_mph": round(ball, 1), "ball_speed_source": "ops243"}
+
     def add_club_speed(self, capture, measurement, payload, club, record: dict):
         """The payload with the OPS243's club speed when its gates pass, else unchanged.
 
@@ -1693,7 +1721,11 @@ class RadarWorker(threading.Thread):
         ops = getattr(self, "ops_club_speed", None)
         if ops is None:
             return payload
-        ti_ball = ball_speed(measurement) if credible_ball(measurement) else None
+        ti_ball = (
+            ball_speed(measurement)
+            if credible_ball(measurement) and "ti_ball_overruled" not in record
+            else None
+        )
         try:
             verdict = ops.verdict_for(
                 capture.trigger_timestamp,
@@ -1753,7 +1785,11 @@ class RadarWorker(threading.Thread):
         if evidence.ball_mph is not None:
             speed, source, basis = evidence.ball_mph, "ops243", "the speed radar's ball"
         elif chip:
-            speed, source, basis = evidence.chip_ball_mph, "ops243", "the speed radar's ball, a chip"
+            speed, source, basis = (
+                evidence.chip_ball_mph,
+                "ops243",
+                "the speed radar's ball, a chip",
+            )
         elif held_payload is not None:
             speed, source, basis = held_payload["ball_speed_mph"], "radar", "the TI radar's ball"
         else:
@@ -1958,6 +1994,7 @@ class RadarWorker(threading.Thread):
                 if launch is not None:
                     record["lcmf"] = launch.to_dict()
                 payload = shot_payload(measurement, launch=launch, horizontal_zeroed=zeroed)
+                payload = self.overrule_unseen_ti_ball(capture, payload, record)
                 stages.lap("launch")
                 if payload is not None and self.camera_saw_no_ball(capture):
                     print(f"RADAR #{capture.sequence}: held back, the camera saw no ball leave")
@@ -1973,6 +2010,9 @@ class RadarWorker(threading.Thread):
                         record,
                         case_pitch_deg=case_pitch,
                         case_roll_deg=case_roll,
+                        speed_mph=(
+                            payload["ball_speed_mph"] if "ti_ball_overruled" in record else None
+                        ),
                     )
                 stages.lap("camera")
                 payload = self.add_club_speed(capture, measurement, payload, club, record)
