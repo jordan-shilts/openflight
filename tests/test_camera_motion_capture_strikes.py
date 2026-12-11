@@ -228,6 +228,25 @@ def test_a_chip_the_camera_saw_leave_is_posted(tmp_path, monkeypatch):
     assert posted == [{"ball_speed_mph": 29.8, "ball_speed_source": "ops243"}]
 
 
+def test_a_kept_chip_carries_the_ops_club_speed(tmp_path, monkeypatch):
+    """Dec 11: chips went out with no club speed; the OPS's own ball checks its club."""
+    chip_club = ClubSpeedVerdict(20.3, "ok", ops_ball_mph=29.8, ti_ball_mph=None, smash=1.47)
+    ops = FakeSwingOps(CHIP, verdict=chip_club)
+    worker, posted = worker_for(tmp_path, monkeypatch, ops)
+
+    assert measure(worker, monkeypatch) == "shot"
+    assert posted == [
+        {
+            "ball_speed_mph": 29.8,
+            "ball_speed_source": "ops243",
+            "club_speed_mph": 20.3,
+            "club_speed_source": "ops243",
+        }
+    ]
+    assert ops.asked[-1]["ti_ball"] is None  # checked against the OPS's own ball
+    assert logged(tmp_path)["ops243_strike"]["club_speed_mph"] == 20.3
+
+
 def test_a_chip_the_camera_did_not_see_is_not_posted(tmp_path, monkeypatch):
     worker, posted = worker_for(tmp_path, monkeypatch, FakeSwingOps(CHIP), camera_left=False)
     monkeypatch.setattr(recorder, "CAMERA_CONFIRM_WAIT_S", 0.0)

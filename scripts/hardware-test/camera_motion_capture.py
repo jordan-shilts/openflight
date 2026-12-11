@@ -1766,8 +1766,11 @@ class RadarWorker(threading.Thread):
             f" speed radar saw the swing: ball {speed:.1f} mph ({basis})"
         )
         if source == "radar":
-            return held_payload  # already carries the camera's reading
-        payload = {"ball_speed_mph": speed, "ball_speed_source": source}
+            # already carries the camera's reading
+            return self.strike_club_speed(capture, held_payload, speed, club, record)
+        payload = self.strike_club_speed(
+            capture, {"ball_speed_mph": speed, "ball_speed_source": source}, None, club, record
+        )
         camera_launch = getattr(self, "camera_launch", None)
         if camera_launch is None:
             return payload
@@ -1782,6 +1785,27 @@ class RadarWorker(threading.Thread):
             case_roll_deg=case_roll_deg,
             speed_mph=speed,
         )
+
+    def strike_club_speed(self, capture, payload: dict, ti_ball, club, record: dict) -> dict:
+        """A kept strike's payload with the OPS club speed when its gates pass.
+
+        The swing's first club check ran before the strike was kept, against
+        no TI ball; this one checks the club against the ball the strike went
+        out with (the TI's held one, else the OPS's own).
+        """
+        if "club_speed_mph" in payload:
+            return payload
+        ops = getattr(self, "ops_club_speed", None)
+        if ops is None:
+            return payload
+        try:
+            verdict = ops.verdict_for(capture.trigger_timestamp, ti_ball, club=club, wait_s=0.0)
+        except Exception as error:  # pylint: disable=broad-exception-caught
+            print(f"OPS #{capture.sequence}: strike club speed check failed: {error}")
+            return payload
+        record["ops243_strike"] = verdict.to_record()
+        print(f"OPS #{capture.sequence}: strike {verdict.line()}")
+        return verdict.add_to(payload)
 
     def remember_ball(self, club: str | None, speed_mph: float) -> None:
         """Keep a measured ball speed for this club's estimate (``estimated_ball_mph``)."""
