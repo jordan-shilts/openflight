@@ -33,6 +33,8 @@ TYPICAL_7_IRON = get_club_physics(ClubType("7-iron")).average_ball_speed_mph
 FULL_SWING_NO_BALL = SwingEvidence(fast_readings=23, fastest_clear_mph=88.6, ball_mph=None)
 FULL_SWING_WITH_BALL = SwingEvidence(fast_readings=13, fastest_clear_mph=84.5, ball_mph=102.3)
 NO_SWING = SwingEvidence(fast_readings=0, fastest_clear_mph=None, ball_mph=None)
+# garage 2026-12-11 15:57:06: a lob wedge chip, club 20 mph, ball 29.8 mph
+CHIP = SwingEvidence(fast_readings=0, fastest_clear_mph=None, ball_mph=None, chip_ball_mph=29.8)
 CLUB_TAKEN_FOR_BALL = ClubSpeedVerdict(
     None, "no TI ball speed to check the OPS against", ops_ball_mph=69.45
 )
@@ -216,6 +218,22 @@ def test_a_failing_evidence_check_never_costs_more_than_the_shot(tmp_path, monke
     assert measure(worker, monkeypatch) == "no_ball"
     assert posted == []
     assert "serial gone" in capsys.readouterr().out
+
+
+def test_a_chip_the_camera_saw_leave_is_posted(tmp_path, monkeypatch):
+    """No full swing on the OPS, but its slow club and faster ball: a chip, kept."""
+    worker, posted = worker_for(tmp_path, monkeypatch, FakeSwingOps(CHIP))
+
+    assert measure(worker, monkeypatch) == "shot"
+    assert posted == [{"ball_speed_mph": 29.8, "ball_speed_source": "ops243"}]
+
+
+def test_a_chip_the_camera_did_not_see_is_not_posted(tmp_path, monkeypatch):
+    worker, posted = worker_for(tmp_path, monkeypatch, FakeSwingOps(CHIP), camera_left=False)
+    monkeypatch.setattr(recorder, "CAMERA_CONFIRM_WAIT_S", 0.0)
+
+    assert measure(worker, monkeypatch) == "no_ball"
+    assert posted == []
 
 
 def test_a_ti_readout_that_failed_still_posts_a_strike(tmp_path, monkeypatch):

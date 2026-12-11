@@ -1734,6 +1734,8 @@ class RadarWorker(threading.Thread):
         OPS). The speed is the OPS's ball when it read one faster than the club,
         else the TI's credible ball held back on the camera's fit alone, else
         an estimate (``estimated_ball_mph``), which the kiosk marks as such.
+        A chip (2026-12-11) never shows a full swing: the OPS's slow club with
+        a faster ball (``SwingEvidence.chip``) stands in for it, at its ball.
         """
         evidence_for = getattr(getattr(self, "ops_club_speed", None), "evidence_for", None)
         if evidence_for is None or self.camera_verdict(capture) is not True:
@@ -1745,10 +1747,13 @@ class RadarWorker(threading.Thread):
             return None
         check: dict = {"swing": None if evidence is None else evidence.to_record()}
         record["camera_strike"] = check
-        if evidence is None or not evidence.full_swing:
+        chip = evidence is not None and getattr(evidence, "chip", False)
+        if evidence is None or not (evidence.full_swing or chip):
             return None
         if evidence.ball_mph is not None:
             speed, source, basis = evidence.ball_mph, "ops243", "the speed radar's ball"
+        elif chip:
+            speed, source, basis = evidence.chip_ball_mph, "ops243", "the speed radar's ball, a chip"
         elif held_payload is not None:
             speed, source, basis = held_payload["ball_speed_mph"], "radar", "the TI radar's ball"
         else:
