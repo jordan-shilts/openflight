@@ -339,6 +339,17 @@ SWING_MIN_FAST_READINGS = 5
 # in the dump: on 16:51:42 its 69 mph "ball" was the club's approach, with the
 # club itself at 87-89 mph (the OPS's ~2% radial underread gives the slack).
 BALL_ABOVE_CLUB_SLACK_MPH = 3.0
+# A chip never reaches SWING_FAST_MPH (garage 2026-12-11 15:52:50 and 15:57:06:
+# sand and lob wedge chips, club 20-25 mph, ball 30-38 mph, both seen leaving by
+# the camera and both dropped). Below the full-swing floor the OPS's own club and
+# ball picks count as a short swing when the ball is the faster of the two by a
+# wedge's smash factor. The waggle at address (13:28:23) read a 66 mph "club":
+# above CHIP_CLUB_MAX_MPH, so not a chip. The camera must also see the ball leave.
+CHIP_CLUB_MIN_MPH = 8.0
+CHIP_CLUB_MAX_MPH = SWING_FAST_MPH
+CHIP_BALL_MIN_MPH = 12.0
+CHIP_SMASH_MIN = 1.05
+CHIP_SMASH_MAX = 1.9
 
 
 @dataclass(frozen=True)
@@ -355,11 +366,18 @@ class SwingEvidence:
     fast_readings: int
     fastest_clear_mph: Optional[float]
     ball_mph: Optional[float]
+    # a chip (no full swing): the OPS's ball, faster than its club by a wedge's smash
+    chip_ball_mph: Optional[float] = None
 
     @property
     def full_swing(self) -> bool:
         """Whether a club came through at speed."""
         return self.fast_readings >= SWING_MIN_FAST_READINGS
+
+    @property
+    def chip(self) -> bool:
+        """Whether a short swing (a chip or a pitch) sent a ball away."""
+        return not self.full_swing and self.chip_ball_mph is not None
 
     def to_record(self) -> dict:
         """The swing's ``radar.jsonl`` entry."""
@@ -368,6 +386,7 @@ class SwingEvidence:
             "fast_readings": self.fast_readings,
             "fastest_clear_mph": _rounded(self.fastest_clear_mph),
             "ball_mph": _rounded(self.ball_mph),
+            "chip_ball_mph": _rounded(self.chip_ball_mph),
         }
 
 
@@ -393,7 +412,18 @@ def swing_evidence(capture: Optional[OPSCapture]) -> Optional[SwingEvidence]:
     evidence = SwingEvidence(len(clear), fastest, None)
     if evidence.full_swing and ball is not None and ball >= fastest - BALL_ABOVE_CLUB_SLACK_MPH:
         return SwingEvidence(len(clear), fastest, ball)
+    if not evidence.full_swing and _is_chip(ball, getattr(processed, "club_speed_mph", None)):
+        return SwingEvidence(len(clear), fastest, None, chip_ball_mph=ball)
     return evidence
+
+
+def _is_chip(ball: Optional[float], club: Optional[float]) -> bool:
+    """A short swing's club and ball: a slow club, a ball faster by a wedge's smash."""
+    if ball is None or club is None:
+        return False
+    if not CHIP_CLUB_MIN_MPH <= club < CHIP_CLUB_MAX_MPH or ball < CHIP_BALL_MIN_MPH:
+        return False
+    return CHIP_SMASH_MIN <= ball / club <= CHIP_SMASH_MAX
 
 
 def _default_radar(port: str):

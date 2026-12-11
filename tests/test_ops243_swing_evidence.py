@@ -147,3 +147,51 @@ def test_the_evidence_goes_into_the_swing_record():
     assert record["full_swing"] is True
     assert record["ball_mph"] is None
     assert isinstance(record["fast_readings"], int)
+
+
+CHIPS = Path(__file__).parent / "fixtures" / "ops243_chips_20261211.npz"
+
+
+def chip_capture(name: str) -> OPSCapture:
+    with np.load(CHIPS) as data:
+        sample_time, trigger_time = data[f"{name}_times"]
+        iq = IQCapture(
+            sample_time=float(sample_time),
+            trigger_time=float(trigger_time),
+            i_samples=data[f"{name}_i"].astype(int).tolist(),
+            q_samples=data[f"{name}_q"].astype(int).tolist(),
+        )
+    processed = RollingBufferProcessor().process_capture(iq)
+    return OPSCapture(
+        trigger_timestamp=0.0,
+        status="ok",
+        ball_speed_mph=processed.ball_speed_mph,
+        processed=processed,
+    )
+
+
+@pytest.mark.parametrize(
+    ("name", "ball_mph"), [("chip_lw", 29.8), ("chip_sw", 37.6)]
+)
+def test_the_chips_that_were_dropped_are_chips(name, ball_mph):
+    """Garage 2026-12-11: lob and sand wedge chips, club 20-25 mph, no full swing."""
+    evidence = swing_evidence(chip_capture(name))
+
+    assert not evidence.full_swing
+    assert evidence.chip
+    assert evidence.chip_ball_mph == pytest.approx(ball_mph, abs=0.3)
+    assert evidence.to_record()["chip_ball_mph"] == pytest.approx(ball_mph, abs=0.3)
+
+
+def test_a_waggle_at_address_is_not_a_chip():
+    """Its 'club' read 66 mph, above any chip's club."""
+    assert not swing_evidence(capture("address_waggle")).chip
+
+
+def test_no_chip_without_a_ball_faster_than_the_club():
+    slow = OPSCapture(trigger_timestamp=0.0, status="ok", processed=processed([], 18.0))
+    slow.processed.club_speed_mph = 20.0
+    assert not swing_evidence(slow).chip
+    no_club = OPSCapture(trigger_timestamp=0.0, status="ok", processed=processed([], 30.0))
+    no_club.processed.club_speed_mph = None
+    assert not swing_evidence(no_club).chip
