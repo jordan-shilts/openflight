@@ -348,7 +348,7 @@ class TestValidation:
             ),
             (
                 {"camera_launch": {"aim_status": "aimed"}},
-                "camera_launch.aim_status must be one of: set, unset, moved, scene_lost",
+                "camera_launch.aim_status must be one of: set, followed, unverified, unset, moved, scene_lost",
             ),
             ({"camera_launch": {"t0_ms": 1500}}, "camera_launch.t0_ms must be between"),
             ({"camera_launch": {"status": 3}}, "camera_launch.status must be a non-empty string"),

@@ -252,6 +252,11 @@ class ClubSpeedVerdict:
         """One log line."""
         if self.club_speed_mph is None:
             return f"no club speed ({self.reason})"
+        if self.ti_ball_mph is None:
+            return (
+                f"club {self.club_speed_mph:.1f} mph (OPS ball {self.ops_ball_mph:.1f} mph"
+                f" on its own, smash {self.smash:.2f})"
+            )
         return (
             f"club {self.club_speed_mph:.1f} mph (OPS ball {self.ops_ball_mph:.1f} vs TI "
             f"{self.ti_ball_mph:.1f} mph, smash {self.smash:.2f})"
@@ -291,19 +296,28 @@ def judge_club_speed(  # pylint: disable=too-many-return-statements
             f"OPS capture {capture.status}" + (f": {capture.detail}" if capture.detail else "")
         )
     if ti_ball_mph is None or ti_ball_mph <= 0:
-        return refuse("no TI ball speed to check the OPS against")
-    if ops_ball is None:
-        return refuse("OPS saw no ball")
-    tolerance = ball_tolerance_mph(ti_ball_mph)
-    if abs(ops_ball - ti_ball_mph) > tolerance:
-        return refuse(
-            f"ball speeds disagree: OPS {ops_ball:.1f} vs TI {ti_ball_mph:.1f} mph "
-            f"(more than {tolerance:.1f})"
-        )
+        # Dec 11: 10 of 31 swings had no TI ball, chips and thin strikes among
+        # them, and so no club speed. The OPS's own ball stands in when its
+        # swing evidence says it is the ball (faster than everything it saw
+        # clearly, or a chip's), never when the club was the fastest thing
+        # (16:51:42 on Nov 29: a 69 mph "ball" that was the club's approach).
+        reference_ball = _ops_ball_on_its_own(capture)
+        if reference_ball is None:
+            return refuse("no TI ball speed to check the OPS against")
+    else:
+        if ops_ball is None:
+            return refuse("OPS saw no ball")
+        tolerance = ball_tolerance_mph(ti_ball_mph)
+        if abs(ops_ball - ti_ball_mph) > tolerance:
+            return refuse(
+                f"ball speeds disagree: OPS {ops_ball:.1f} vs TI {ti_ball_mph:.1f} mph "
+                f"(more than {tolerance:.1f})"
+            )
+        reference_ball = ti_ball_mph
     club_speed = capture.club_speed_for(club, processor)
     if club_speed is None or club_speed <= 0:
         return refuse("OPS found no club")
-    smash = ti_ball_mph / club_speed
+    smash = reference_ball / club_speed
     low, high = SMASH_RANGE
     if not low <= smash <= high:
         return refuse(
@@ -424,6 +438,16 @@ def _is_chip(ball: Optional[float], club: Optional[float]) -> bool:
     if not CHIP_CLUB_MIN_MPH <= club < CHIP_CLUB_MAX_MPH or ball < CHIP_BALL_MIN_MPH:
         return False
     return CHIP_SMASH_MIN <= ball / club <= CHIP_SMASH_MAX
+
+
+def _ops_ball_on_its_own(capture: OPSCapture) -> Optional[float]:
+    """The OPS's ball speed when its swing evidence says it is the ball, else None."""
+    evidence = swing_evidence(capture)
+    if evidence is None:
+        return None
+    if evidence.ball_mph is not None:
+        return evidence.ball_mph
+    return evidence.chip_ball_mph if evidence.chip else None
 
 
 def _default_radar(port: str):
