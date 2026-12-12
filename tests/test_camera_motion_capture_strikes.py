@@ -6,7 +6,8 @@ read the ball: the TI found a 60 mph line at low confidence, the OPS's pick
 was the club's approach (69 mph). The swing was dropped. A strike the camera
 saw leave and the speed radar saw swung at is now always posted: with the
 OPS's ball when it read one, the TI's when it had a credible one, else an
-estimate (this club's last few shots, or its typical speed), marked so the
+estimate (this swing's club speed times the club's smash; without one, this
+club's last few shots, or its typical speed), marked so the
 screen can say it was estimated. Address waggles, raked balls and practice
 swings still post nothing: the camera saw no ball leave, or the OPS saw no
 swing.
@@ -33,6 +34,13 @@ TYPICAL_7_IRON = get_club_physics(ClubType("7-iron")).average_ball_speed_mph
 FULL_SWING_NO_BALL = SwingEvidence(fast_readings=23, fastest_clear_mph=88.6, ball_mph=None)
 FULL_SWING_WITH_BALL = SwingEvidence(fast_readings=13, fastest_clear_mph=84.5, ball_mph=102.3)
 NO_SWING = SwingEvidence(fast_readings=0, fastest_clear_mph=None, ball_mph=None)
+# a full swing the speed radar read no speed of at all (only its count of fast lines)
+FULL_SWING_NO_SPEED = SwingEvidence(fast_readings=23, fastest_clear_mph=None, ball_mph=None)
+# garage 2026-12-11 17:50:24, sand wedge, the recorder just restarted: the OPS saw the
+# club come through at 56.6 mph and read no ball; the screen got the typical 73 mph
+SW_PITCH_NO_BALL = SwingEvidence(fast_readings=19, fastest_clear_mph=56.6, ball_mph=None)
+SMASH_7_IRON = get_club_physics(ClubType("7-iron")).optimal_smash
+SMASH_SW = get_club_physics(ClubType("sw")).optimal_smash
 # garage 2026-12-11 15:57:06: a lob wedge chip, club 20 mph, ball 29.8 mph
 CHIP = SwingEvidence(fast_readings=0, fastest_clear_mph=None, ball_mph=None, chip_ball_mph=29.8)
 CLUB_TAKEN_FOR_BALL = ClubSpeedVerdict(
@@ -96,7 +104,7 @@ def measure(worker, monkeypatch, shot=None, capture=None):
 
 
 def test_a_strike_neither_radar_read_is_posted_as_estimated(tmp_path, monkeypatch, capsys):
-    worker, posted = worker_for(tmp_path, monkeypatch, FakeSwingOps(FULL_SWING_NO_BALL))
+    worker, posted = worker_for(tmp_path, monkeypatch, FakeSwingOps(FULL_SWING_NO_SPEED))
 
     result = measure(worker, monkeypatch)
 
@@ -110,8 +118,30 @@ def test_a_strike_neither_radar_read_is_posted_as_estimated(tmp_path, monkeypatc
     assert "strike kept" in capsys.readouterr().out
 
 
-def test_the_estimate_is_this_clubs_last_few_measured_shots(tmp_path, monkeypatch):
+def test_the_estimate_rests_on_this_swings_own_club_speed(tmp_path, monkeypatch):
+    worker, posted = worker_for(tmp_path, monkeypatch, FakeSwingOps(SW_PITCH_NO_BALL))
+    worker.args.club = "sw"
+
+    measure(worker, monkeypatch)
+
+    assert posted == [
+        {"ball_speed_mph": round(56.6 * SMASH_SW, 1), "ball_speed_source": "estimated"}
+    ]
+    assert logged(tmp_path)["camera_strike"]["basis"] == "the speed radar's club, 56.6 mph x 1.22"
+
+
+def test_the_swings_own_club_speed_beats_the_clubs_last_shots(tmp_path, monkeypatch):
     worker, posted = worker_for(tmp_path, monkeypatch, FakeSwingOps(FULL_SWING_NO_BALL))
+    for speed in (106.4, 124.6, 121.0):
+        measure(worker, monkeypatch, shot=measurement(corrected=speed))
+
+    measure(worker, monkeypatch, shot=unread_strike())
+
+    assert posted[-1]["ball_speed_mph"] == round(88.6 * SMASH_7_IRON, 1)
+
+
+def test_the_estimate_is_this_clubs_last_few_measured_shots(tmp_path, monkeypatch):
+    worker, posted = worker_for(tmp_path, monkeypatch, FakeSwingOps(FULL_SWING_NO_SPEED))
     for speed in (106.4, 124.6, 121.0):
         measure(worker, monkeypatch, shot=measurement(corrected=speed))
 
@@ -122,7 +152,7 @@ def test_the_estimate_is_this_clubs_last_few_measured_shots(tmp_path, monkeypatc
 
 
 def test_estimated_shots_never_feed_the_next_estimate(tmp_path, monkeypatch):
-    worker, posted = worker_for(tmp_path, monkeypatch, FakeSwingOps(FULL_SWING_NO_BALL))
+    worker, posted = worker_for(tmp_path, monkeypatch, FakeSwingOps(FULL_SWING_NO_SPEED))
     measure(worker, monkeypatch, shot=measurement(corrected=110.0))
     measure(worker, monkeypatch, shot=unread_strike())
     measure(worker, monkeypatch, shot=measurement(corrected=130.0))
@@ -133,7 +163,7 @@ def test_estimated_shots_never_feed_the_next_estimate(tmp_path, monkeypatch):
 
 
 def test_the_estimate_follows_the_club_in_play(tmp_path, monkeypatch):
-    worker, posted = worker_for(tmp_path, monkeypatch, FakeSwingOps(FULL_SWING_NO_BALL))
+    worker, posted = worker_for(tmp_path, monkeypatch, FakeSwingOps(FULL_SWING_NO_SPEED))
     measure(worker, monkeypatch, shot=measurement(corrected=150.0))  # with the 7-iron
     worker.args.club = "5-wood"  # no 5-wood measured yet
 
@@ -305,7 +335,7 @@ def test_a_held_back_radar_ball_the_camera_and_swing_confirm_is_posted(tmp_path,
 
 @pytest.mark.parametrize("club", [None, "no-such-club"])
 def test_an_unknown_club_still_gets_an_estimate(tmp_path, monkeypatch, club):
-    worker, posted = worker_for(tmp_path, monkeypatch, FakeSwingOps(FULL_SWING_NO_BALL))
+    worker, posted = worker_for(tmp_path, monkeypatch, FakeSwingOps(FULL_SWING_NO_SPEED))
     worker.args.club = club
 
     measure(worker, monkeypatch)
