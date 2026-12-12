@@ -1059,7 +1059,7 @@ class TestBallSpeedSource:
 
         assert response.status_code == 400
         assert (
-            "ball_speed_source must be one of: radar, ops243, estimated"
+            "ball_speed_source must be one of: radar, ops243, camera, estimated"
             in (response.get_json()["error"])
         )
         assert recorded == []
