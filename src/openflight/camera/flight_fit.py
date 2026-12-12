@@ -131,7 +131,6 @@ MPH = 0.44704  # m/s per mph
 # twice as coarse as the standard one and refined once more.
 SLOW_BALL_MAX_MPH = 50.0
 SLOW_FLIGHT_WINDOW_S = 0.105
-SLOW_RETRY_STATUSES = ("edge_of_search", "ball_not_seen", "too_few_frames")
 
 # The camera's own speed: the ball's centre in each frame along the fitted
 # track, once it is clear of its resting spot, and only where it looks like
