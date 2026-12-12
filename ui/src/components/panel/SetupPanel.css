@@ -1,10 +1,63 @@
 .setup-panel__body {
   display: flex;
   flex-direction: column;
-  justify-content: center;
+  /* safe: when the rows do not fit (800x400), start at the top and scroll. */
+  justify-content: safe center;
   gap: var(--space-sm);
   padding: var(--space-sm) var(--space-md);
-  overflow: hidden;
+  overflow-x: hidden;
+  overflow-y: auto;
+  touch-action: none;
+}
+
+.setup-panel__body button {
+  touch-action: none;
+}
+
+/* Square & level: one big line, read from the mat. */
+.square-level {
+  display: flex;
+  flex-direction: column;
+  flex-shrink: 0;
+  gap: 0.15rem;
+  padding: 0.35rem 0.75rem;
+  border: 1px solid var(--color-border);
+  border-radius: 10px;
+}
+
+.square-level__title {
+  color: var(--color-text-muted);
+  font-size: 0.65rem;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.square-level__line {
+  font-size: 1.2rem;
+  font-weight: 700;
+  line-height: 1.2;
+}
+
+.square-level__line--good {
+  color: var(--color-success);
+}
+
+.square-level__line--warn {
+  color: var(--color-warning);
+}
+
+.square-level__line--bad {
+  color: var(--color-error, #ef4444);
+}
+
+.square-level__line--muted {
+  color: var(--color-text-muted);
+}
+
+.square-level__level {
+  font-size: 0.85rem;
+  font-weight: 600;
 }
 
 .setup-panel .segmented-control__button {
@@ -12,6 +65,7 @@
 }
 
 .setup-panel__row {
+  flex-shrink: 0;
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 15rem) 6.5rem;
   align-items: center;
