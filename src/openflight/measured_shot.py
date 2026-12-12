@@ -42,10 +42,12 @@ LAUNCH_SOURCES = ("radar", "camera")
 CLUB_DELIVERY_SOURCES = ("camera",)
 CLUB_DELIVERY_CONFIDENCES = ("high", "medium", "low")
 CLUB_SPEED_SOURCES = ("ops243",)
-# What measured the ball speed: the TI radar (the default), the OPS243, or
-# nothing ("estimated": a strike the camera saw leave and the OPS saw swung at,
-# but no radar read the ball; the recorder's camera_strike).
-BALL_SPEED_SOURCES = ("radar", "ops243", "estimated")
+# What measured the ball speed: the TI radar (the default), the OPS243, the
+# camera ("camera": a slow strike neither radar read, timed by the camera's
+# own track of the ball), or nothing ("estimated": a strike the camera saw
+# leave and the OPS saw swung at, but no radar read the ball; the recorder's
+# camera_strike).
+BALL_SPEED_SOURCES = ("radar", "ops243", "camera", "estimated")
 CAMERA_LAUNCH_ANGLE_KEYS = ("vla_deg", "hla_deg", "hla_axis_deg", "aim_yaw_deg", "bump_yaw_deg")
 
 
