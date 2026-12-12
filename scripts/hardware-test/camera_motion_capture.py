@@ -53,7 +53,12 @@ sys.path.insert(0, str(REPO_ROOT / "src"))
 import numpy as np  # noqa: E402
 
 from openflight.camera import lens as camera_lens  # noqa: E402
-from openflight.camera.aim import AimReading, AimSetError, CameraAim  # noqa: E402
+from openflight.camera.aim import (  # noqa: E402
+    FULL_SWING_MIN_MPH,
+    AimReading,
+    AimSetError,
+    CameraAim,
+)
 from openflight.camera.ball_leaves_trigger import BallLeavesTrigger  # noqa: E402
 from openflight.camera.ball_size import measure_ball_in_clip  # noqa: E402
 from openflight.camera.capture_runtime import (  # noqa: E402
@@ -70,6 +75,7 @@ from openflight.camera.flight_fit import (  # noqa: E402
     CameraLaunch,
     PreparedClip,
     RestingBall,
+    find_resting_ball,
     finish_launch,
     finish_launch_without_speed,
     load_clip,
@@ -684,6 +690,7 @@ def camera_diagnostics(camera: CameraLaunch, aim: AimReading, hla_target: float 
         "aim_yaw_deg": _rounded(aim.target_yaw_deg),
         "bump_yaw_deg": _rounded(aim.bump_deg),
         "aim_status": aim.status,
+        "aim_source": aim.source,
         "hits": camera.hits,
         "frames": camera.moving_frames,
         "t0_ms": _rounded(camera.impact_ms),
@@ -932,13 +939,21 @@ class CameraLaunchReader:
         record: dict,
         case_pitch_deg: float | None,
         case_roll_deg: float | None,
+        *,
+        full_swing: bool = False,
     ) -> tuple[PreparedClip, AimReading, CameraGeometry]:
-        """This swing's prepared clip, aim reading and camera geometry."""
+        """This swing's prepared clip, aim reading and camera geometry.
+
+        Only a full swing's resting ball reads the monitor's turn: chips and
+        putts are often hit from elsewhere on the mat (garage 2026-12-11, three
+        sand-wedge chips in a minute rested 60 px apart, the monitor still)."""
         prepared = self._prepared_clip(clip)
         quiet_mean = prepared.quiet_mean
         if quiet_mean is None:  # a malformed clip; the fit says which way
             quiet_mean = prepared.frames[:QUIET_FRAMES].astype(np.float32).mean(axis=0)
-        aim = self.aim.read(quiet_mean)
+        ball = prepared.ball if full_swing else None
+        # the resting ball's spot measures a turn of the monitor the scene missed
+        aim = self.aim.read(quiet_mean, ball=None if ball is None else (ball.u, ball.v))
         geometry, record["camera_geometry"] = self.swing_geometry(
             rig, prepared.ball, quiet_mean.shape, case_pitch_deg, case_roll_deg
         )
@@ -966,10 +981,15 @@ class CameraLaunchReader:
             record["camera_launch"] = "no clip"
             return payload
         try:
-            prepared, aim, geometry = self._swing_inputs(
-                clip, rig, record, case_pitch_deg, case_roll_deg
-            )
             speed_mps = (speed_mph if speed_mph is not None else ball_speed(measurement)) * 0.44704
+            prepared, aim, geometry = self._swing_inputs(
+                clip,
+                rig,
+                record,
+                case_pitch_deg,
+                case_roll_deg,
+                full_swing=speed_mps / 0.44704 >= FULL_SWING_MIN_MPH,
+            )
             camera = finish_launch(prepared, speed_mps, geometry)
             if camera.accepted:  # for Setup's one-tap "Set straight"
                 self.aim.remember_swing(camera.hla_axis_deg, speed_mps / 0.44704, aim)
@@ -2437,7 +2457,11 @@ class AimCheck:
                 if age < AIM_READING_MAX_AGE_S or self._busy():
                     return {**body, "age_s": round(age, 2), "stale": age >= AIM_READING_MAX_AGE_S}
             still = self._idle_scene() if self._wait_until_idle() else None
-            reading = None if still is None else self.aim.peek(still[0])
+            reading = None
+            if still is not None:
+                resting = find_resting_ball(still[0])
+                ball = None if resting is None else (resting.u, resting.v)
+                reading = self.aim.peek(still[0], ball=ball)
             body = aim_report(self.aim, reading, None if still is None else still[1])
             body["level"] = self._level()
             self._cached = (now, body)

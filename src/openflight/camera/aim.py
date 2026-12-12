@@ -45,6 +45,19 @@ one tap (``set_from_swings``): the median start line of the recent full
 swings hit from where the monitor stands now, with the scene now as the
 reference.
 
+* From the resting ball: the ball is teed at the same spot on the mat, so
+  where it rests in the frame turns with the monitor too (1 deg = ~9 px).
+  Garage 2026-12-11/12: the monitor was turned ~6 deg left while the lights
+  had changed the scene (nothing recognised, so the last bump was carried
+  on), then ~5 deg right, which the scene did read. The line ended ~10 deg
+  off: a PW and an LW that started a little left were sent ~10 deg right.
+  The resting ball had moved 55 px right, then 46 px back. So while the
+  scene is recognised it decides and teaches the ball's spot at zero turn
+  (``ball_zeros``); when it is not (scene_lost, unverified, moved), the
+  ball's offset from that spot is the turn, and the scene now becomes the
+  reference at it. A ball teed at another spot reads as a turn: ~1 deg per
+  9 cm sideways, well under the errors it removes.
+
 The radar's sideways reading turns with the monitor too. Its offset from the
 camera, both in the monitor's own frame, is learned from shots both measured,
 so a shot the camera missed can still be given a target-relative direction.
@@ -97,6 +110,19 @@ FULL_SWING_MIN_MPH = 50.0
 RECENT_SWINGS_KEPT = 10
 # The fewest swings Setup's one-tap "Set straight" takes the median of.
 SWINGS_TO_SET = 3
+# The resting ball: its spot at zero turn is the median of this many clips
+# whose turn the scene measured. A spot more than BALL_ROW_PX rows off is not
+# the ball (a tee, a club head); one more than BALL_MAX_DEG of turn off is a
+# ball somewhere else on the mat. Garage 2026-12-06/12: the teed ball's
+# column scattered ~6 px (0.7 deg) from shot to shot, its row ~1 px.
+BALL_ZEROS_KEPT = 10
+BALL_ROW_PX = 10.0
+BALL_MAX_DEG = 12.0
+# Ball readings within this of the newest are the same placement; their
+# median is the turn.
+BALL_RUN_DEG = 1.5
+BALL_RUN_KEPT = 5
+
 # Swings whose scene bumps differ by more than this were hit with the
 # monitor standing differently; only the newest run of alike ones counts.
 SAME_PLACE_DEG = 1.0
@@ -253,6 +279,9 @@ class AimReading:
     target_yaw_deg: float | None = None
     bump_deg: float | None = None
     shift: SceneShift | None = None
+    # what measured the bump: "scene" (or none), or "ball" (the resting ball's
+    # spot, when the scene was not recognised)
+    source: str = "scene"
 
     @property
     def usable(self) -> bool:
@@ -263,6 +292,8 @@ class AimReading:
     def measured(self) -> bool:
         """Whether this scene itself was recognised, so its bump is a reading
         and not the last good one carried on (or none)."""
+        if self.source == "ball":
+            return self.bump_deg is not None
         return self.shift is not None and self.bump_deg is not None and self.status != "scene_lost"
 
     def to_dict(self) -> dict:
@@ -272,6 +303,7 @@ class AimReading:
             if self.target_yaw_deg is None
             else round(self.target_yaw_deg, 2),
             "bump_deg": None if self.bump_deg is None else round(self.bump_deg, 2),
+            "bump_source": self.source,
             "scene_dx_px": None if self.shift is None else self.shift.dx_px,
             "scene_dy_px": None if self.shift is None else self.shift.dy_px,
             "scene_match": None if self.shift is None else round(self.shift.match, 3),
@@ -306,6 +338,10 @@ class CameraAim:  # pylint: disable=too-many-instance-attributes
     last_lost: np.ndarray | None = field(default=None, repr=False)
     # {"hla_axis_deg", "bump_deg" (None when the scene was not measured), "at"}
     recent_swings: list[dict] = field(default_factory=list)
+    # the resting ball's (column, row) at zero turn, from clips the scene measured
+    ball_zeros: list[tuple[float, float]] = field(default_factory=list)
+    # the newest turns read from the ball
+    ball_run: list[float] = field(default_factory=list)
     # The swing recorder reads and learns on its radar thread while Setup
     # peeks and sets from the preview server's.
     lock: threading.RLock = field(default_factory=threading.RLock, repr=False, compare=False)
@@ -327,6 +363,10 @@ class CameraAim:  # pylint: disable=too-many-instance-attributes
             return aim
         # Swings hit before the line was ever set still count for setting it.
         aim.recent_swings = _swings_from(data.get("recent_swings"))
+        aim.ball_zeros = _ball_points(data.get("ball_zeros"))
+        aim.ball_run = [
+            b for b in (_finite_or(v, None) for v in data.get("ball_run") or []) if b is not None
+        ][-BALL_RUN_KEPT:]
         yaw = data.get("target_yaw_deg")
         if isinstance(yaw, bool) or not isinstance(yaw, (int, float)) or not math.isfinite(yaw):
             return aim
@@ -374,6 +414,8 @@ class CameraAim:  # pylint: disable=too-many-instance-attributes
             "radar_zero": self.radar_zero,
             "radar_pairs": self.radar_pairs[-RADAR_PAIRS_KEPT:],
             "recent_swings": self.recent_swings[-RECENT_SWINGS_KEPT:],
+            "ball_zeros": [list(point) for point in self.ball_zeros[-BALL_ZEROS_KEPT:]],
+            "ball_run": self.ball_run[-BALL_RUN_KEPT:],
             "focal_px": self.focal_px,
         }
         tmp = self.path.with_suffix(".tmp")
@@ -401,21 +443,109 @@ class CameraAim:  # pylint: disable=too-many-instance-attributes
             self.last_bump_deg = 0.0
             self.lost_streak = 0
             self.radar_pairs = []
+            # a new line: the ball's spot is learned again from the clips after it
+            self.ball_zeros = []
+            self.ball_run = []
             self._save()
 
-    def read(self, quiet_mean: np.ndarray) -> AimReading:
-        """The target direction for a clip whose quiet frames average to ``quiet_mean``."""
+    def read(self, quiet_mean: np.ndarray, ball: tuple[float, float] | None = None) -> AimReading:
+        """The target direction for a clip whose quiet frames average to
+        ``quiet_mean``; ``ball`` is the resting ball's (column, row) in it."""
+        signature = scene_signature(quiet_mean)
         with self.lock:
-            return self._read(quiet_mean)
+            reading = self._read(quiet_mean, signature)
+            return self._ball_checked(reading, signature, ball)
 
-    def peek(self, quiet_mean: np.ndarray) -> AimReading:
+    def ball_zero(self) -> tuple[float, float] | None:
+        """The resting ball's (column, row) at zero turn, once a clip taught it."""
+        with self.lock:
+            if not self.ball_zeros:
+                return None
+            return (
+                float(statistics.median(p[0] for p in self.ball_zeros)),
+                float(statistics.median(p[1] for p in self.ball_zeros)),
+            )
+
+    def _ball_turn(self, ball: tuple[float, float] | None) -> float | None:
+        """The turn the resting ball's spot says, or None when it says nothing."""
+        if ball is None or len(ball) != 2:
+            return None
+        u, v = (_finite_or(ball[0], None), _finite_or(ball[1], None))
+        zero = self.ball_zero()
+        if u is None or v is None or zero is None or abs(v - zero[1]) > BALL_ROW_PX:
+            return None
+        turn = math.degrees((u - zero[0]) / self.focal_px)
+        return turn if abs(turn) <= BALL_MAX_DEG else None
+
+    def _ball_checked(
+        self, reading: AimReading, signature: np.ndarray, ball: tuple[float, float] | None
+    ) -> AimReading:
+        """A recognised scene teaches the ball's spot; otherwise the ball's spot
+        gives the turn, and this scene becomes the reference at it."""
+        if self.target_yaw_deg is None or reading.status == "unset":
+            return reading
+        if reading.status in ("set", "followed") and reading.bump_deg is not None:
+            if ball is not None and len(ball) == 2:
+                u, v = _finite_or(ball[0], None), _finite_or(ball[1], None)
+                zero = self.ball_zero()
+                if (
+                    u is not None
+                    and v is not None
+                    and (zero is None or abs(v - zero[1]) <= BALL_ROW_PX)
+                ):
+                    u0 = u - self.focal_px * math.radians(reading.bump_deg)
+                    self.ball_zeros = (self.ball_zeros + [(u0, v)])[-BALL_ZEROS_KEPT:]
+                    self.ball_run = []
+                    self.save()
+            return reading
+        turn = self._ball_turn(ball)
+        if turn is None:
+            return reading
+        run = [b for b in self.ball_run if abs(b - turn) <= BALL_RUN_DEG] + [turn]
+        self.ball_run = run[-BALL_RUN_KEPT:]
+        bump = float(statistics.median(self.ball_run))
+        self.reference = signature
+        self.reference_pending = False
+        self.reference_bump_deg = bump
+        self.last_good = signature
+        self.last_lost = None
+        self.last_bump_deg = bump
+        self.lost_streak = 0
+        self.unverified = False
+        self.save()
+        return AimReading(
+            status="set",
+            target_yaw_deg=self.target_yaw_deg + bump,
+            bump_deg=bump,
+            shift=reading.shift,
+            source="ball",
+        )
+
+    def peek(self, quiet_mean: np.ndarray, ball: tuple[float, float] | None = None) -> AimReading:
         """What ``read`` would say of this scene, changing nothing: no save, no
         re-anchoring, no lost-clip count. For Setup's live view of the aim.
 
         A scene that is not recognised reads "scene_lost" at the last bump
-        (``measured`` is False): one look cannot tell a hidden scene from a
-        moved monitor, which only clips in a row can.
+        (``measured`` is False) unless a resting ``ball`` (column, row) gives
+        the turn: one look cannot tell a hidden scene from a moved monitor.
         """
+        reading = self._peek(quiet_mean)
+        if reading.status in ("set", "followed", "unset"):
+            return reading
+        with self.lock:
+            turn = self._ball_turn(ball)
+            if turn is None or self.target_yaw_deg is None:
+                return reading
+            return AimReading(
+                status="set",
+                target_yaw_deg=self.target_yaw_deg + turn,
+                bump_deg=turn,
+                shift=reading.shift,
+                source="ball",
+            )
+
+    def _peek(self, quiet_mean: np.ndarray) -> AimReading:
+        """``peek`` from the scene alone."""
         with self.lock:
             if self.target_yaw_deg is None:
                 return AimReading(status="unset")
@@ -523,10 +653,11 @@ class CameraAim:  # pylint: disable=too-many-instance-attributes
             status=status, target_yaw_deg=self.target_yaw_deg + bump, bump_deg=bump, shift=shift
         )
 
-    def _read(self, quiet_mean: np.ndarray) -> AimReading:  # pylint: disable=too-many-return-statements
+    def _read(  # pylint: disable=too-many-return-statements
+        self, quiet_mean: np.ndarray, signature: np.ndarray
+    ) -> AimReading:
         if self.target_yaw_deg is None:
             return AimReading(status="unset")
-        signature = scene_signature(quiet_mean)
         if self.reference_pending or self.reference is None:
             self.reference = signature
             self.reference_pending = False
@@ -658,6 +789,17 @@ def _swings_from(saved) -> list[dict]:
             }
         )
     return swings[-RECENT_SWINGS_KEPT:]
+
+
+def _ball_points(saved) -> list[tuple[float, float]]:
+    """The saved ball spots, skipping any that are not well formed."""
+    points = []
+    for point in saved if isinstance(saved, list) else []:
+        if isinstance(point, (list, tuple)) and len(point) == 2:
+            u, v = _finite_or(point[0], None), _finite_or(point[1], None)
+            if u is not None and v is not None:
+                points.append((u, v))
+    return points[-BALL_ZEROS_KEPT:]
 
 
 def _finite_or(value, default):
