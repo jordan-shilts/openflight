@@ -1793,7 +1793,7 @@ class RadarWorker(threading.Thread):
         elif held_payload is not None:
             speed, source, basis = held_payload["ball_speed_mph"], "radar", "the TI radar's ball"
         else:
-            speed, basis = self.estimated_ball_mph(club)
+            speed, basis = self.estimated_ball_mph(club, evidence.fastest_clear_mph)
             source = "estimated"
         speed = round(speed, 1)
         check.update({"ball_speed_mph": speed, "ball_speed_source": source, "basis": basis})
@@ -1850,12 +1850,25 @@ class RadarWorker(threading.Thread):
             recent = self.recent_ball_mph = {}
         recent.setdefault(club, deque(maxlen=ESTIMATE_FROM_LAST)).append(speed_mph)
 
-    def estimated_ball_mph(self, club: str | None) -> tuple[float, str]:
+    def estimated_ball_mph(
+        self, club: str | None, swing_club_mph: float | None = None
+    ) -> tuple[float, str]:
         """A ball speed for a strike no radar read, and what it rests on.
 
-        The median of this club's last few measured shots this session (never
-        an estimated one); before any, the club's typical amateur speed.
+        This swing's own club speed, the fastest clear line the OPS243 saw,
+        times the club's typical smash, when it read one: the swing that was
+        hit, not the ones before it (garage 2026-12-11 17:50:24, a sand wedge
+        the OPS saw come through at 56.6 mph went to the screen at the typical
+        73 mph, the recorder having just restarted). Without one, the median of
+        this club's last few measured shots this session (never an estimated
+        one); before any, the club's typical amateur speed.
         """
+        if swing_club_mph is not None and swing_club_mph > 0:
+            smash = get_club_physics(club_type_of(club)).optimal_smash
+            return (
+                swing_club_mph * smash,
+                f"the speed radar's club, {swing_club_mph:.1f} mph x {smash:.2f}",
+            )
         recent = (getattr(self, "recent_ball_mph", None) or {}).get(club)
         if recent:
             return statistics.median(recent), f"median of the last {len(recent)} {club} shots"
