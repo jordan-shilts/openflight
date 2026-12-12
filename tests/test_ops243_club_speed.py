@@ -910,3 +910,33 @@ def test_the_rolling_buffer_setup_takes_a_transmit_power():
 
     assert b"P5" in opened[-1].writes
     assert radar.rolling_buffer_armed
+
+
+def test_a_dump_at_the_wrong_sampling_rate_is_not_read_and_the_ops_is_set_up_again(stop_workers):
+    """Garage 2026-12-12 17:05-17:10: the board sampled at its 10 ksps default,
+    so its trigger sat 205 ms into the buffer (16 segments of 12.8 ms), not 68.
+    Read at 30 ksps that dump gave 25-65 mph "balls" and a 90 mph "club" that
+    sent a ~93 mph punch to the screen at 120 mph. Such a dump says nothing
+    about the swing; the board is configured again for the next one."""
+    wrong = synthetic_dump(85.0, 120.0).replace('"10.068"', '"10.205"')
+    radar = FakeRadar([wrong, synthetic_dump(85.0, 120.0)])
+    worker, logs = started(radar)
+    stop_workers(worker)
+    swing = time.time()
+    worker.trigger(swing)
+
+    verdict = worker.verdict_for(swing, 121.0, club="9-iron")
+
+    assert verdict.club_speed_mph is None
+    assert verdict.capture["status"] == "wrong_rate"
+    assert worker.evidence_for(swing) is None
+    assert wait_until(lambda: sum(1 for c in radar.calls if c[0] == "configure") == 2)
+    assert ("rearm", 16) not in radar.calls
+    assert any("not sampling at 30 ksps" in line for line in logs)
+
+    assert wait_until(lambda: worker.armed)
+    later = time.time() + 1.0
+    worker.trigger(later)
+    assert worker.verdict_for(later, 121.0, club="9-iron").club_speed_mph == pytest.approx(
+        85.0, abs=0.2
+    )

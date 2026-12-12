@@ -121,6 +121,10 @@ RESULT_WAIT_S = 1.0
 MATCH_TOLERANCE_S = 0.5
 # This many empty or unreadable dumps in a row and the OPS is presumed gone.
 MAX_CONSECUTIVE_FAILURES = 3
+# The board puts its trigger exactly S#n segments into the buffer (68.0 ms at
+# S#16, 30 ksps). Further off than this, it is not sampling at 30 ksps
+# (garage 2026-12-12: 205.0 ms, its 10 ksps default) and the dump is unreadable.
+TRIGGER_SPLIT_TOLERANCE_MS = 10.0
 
 
 def split_ms(pre_trigger_segments: int) -> tuple[float, float]:
@@ -152,7 +156,8 @@ class OPSCapture:
     outbound reading), "refused" (the OPS was starting, re-arming or still
     dumping), "late" (the trigger reached the OPS after the impact had left
     the buffer, so no ``S!`` was sent), "no_dump" (``S!`` got no or a short
-    reply) or "unparseable". Times: ``send_delay_ms`` is camera
+    reply), "unparseable" or "wrong_rate" (the board's trigger was not where
+    its split puts it at 30 ksps, so it sampled at another rate). Times: ``send_delay_ms`` is camera
     trigger to ``S!`` written; ``ops_trigger_lag_ms`` is ``S!`` written to the
     board's own trigger point, inferred from the dump's first byte (an upper
     bound: it includes the board's start of output); ``trigger_offset_ms``
@@ -792,7 +797,28 @@ class OPS243ClubSpeed(threading.Thread):
                 return
         else:
             self._failures = 0
+        if result.status == "wrong_rate":
+            self._configure_again(result.detail)
+            return
         self._rearm()
+
+    def _configure_again(self, why: str) -> None:
+        """Set the board up from scratch (rate included) instead of a plain re-arm."""
+        self.log(f"OPS243 dump discarded: {why}; setting the OPS243 up again")
+        logger.warning("[OPS-CLUB] %s; configuring again", why)
+        try:
+            self.radar.configure_for_rolling_buffer(
+                pre_trigger_segments=self.pre_trigger_segments,
+                sample_rate_ksps=SAMPLE_RATE_KSPS,
+                transmit_power=self.transmit_power,
+            )
+        except Exception as error:  # pylint: disable=broad-exception-caught
+            self._turn_off(f"could not set the OPS243 up again ({error})")
+            return
+        self._needs_rearm = False
+        with self._condition:
+            self._armed = True
+            self._condition.notify_all()
 
     def _process(self, timestamp: float, response: str, *, sent_by: float) -> OPSCapture:
         """Parse and process one S! reply into the swing's OPSCapture."""
@@ -816,6 +842,21 @@ class OPS243ClubSpeed(threading.Thread):
                 dump_s=dump_s,
                 response_bytes=len(response),
             )
+        offset_ms = capture.trigger_offset_ms
+        if abs(offset_ms - self.pre_ms) > TRIGGER_SPLIT_TOLERANCE_MS:
+            result = OPSCapture(
+                timestamp,
+                "wrong_rate",
+                detail=(
+                    f"its trigger sits {offset_ms:.0f} ms into the buffer, not "
+                    f"{self.pre_ms:.0f}: the OPS243 is not sampling at {SAMPLE_RATE_KSPS} ksps"
+                ),
+                dump_s=dump_s,
+                response_bytes=len(response),
+                trigger_offset_ms=offset_ms,
+            )
+            self._save(result, capture)
+            return result
         lag_ms = None
         if capture.trigger_timestamp is not None:
             lag_ms = (capture.trigger_timestamp - sent) * 1000.0

@@ -2044,8 +2044,46 @@ class OPS243Radar:
         self.enter_rolling_buffer_mode(
             pre_trigger_segments=pre_trigger_segments, sample_rate_ksps=sample_rate_ksps
         )
+        self._confirm_sample_rate(pre_trigger_segments, sample_rate_ksps)
 
         logger.info("[OPS] Rolling buffer mode configured")
+
+    # Garage 2026-12-12: after a power-on the board answered S=30 with
+    # {"SamplingRate":30000} and then sampled at its 10 ksps default all day
+    # (P3 is "deferred until BGT is turned on", and the PA that turns it on
+    # seems to bring the default back). The rate is checked, not assumed.
+    SAMPLE_RATE_SETS = 3
+
+    def read_sample_rate(self, wait_s: float = 0.3) -> Optional[int]:
+        """The board's own sampling rate from ``S?``; None when it says nothing."""
+        self.serial.reset_input_buffer()
+        self.serial.write(b"S?")
+        self.serial.flush()
+        time.sleep(wait_s)
+        waiting = self.serial.in_waiting
+        reply = self.serial.read(waiting) if waiting else b""
+        match = re.search(rb'"SamplingRate"\s*:\s*(\d+)', reply)
+        return int(match.group(1)) if match else None
+
+    def _confirm_sample_rate(self, pre_trigger_segments: int, sample_rate_ksps: int) -> None:
+        """Set the rolling buffer up again until the board samples at the rate asked for."""
+        wanted = sample_rate_ksps * 1000
+        rate = self.read_sample_rate()
+        sets = 0
+        while rate is not None and rate != wanted:
+            if sets >= self.SAMPLE_RATE_SETS:
+                raise ConnectionError(
+                    f"the OPS243 keeps sampling at {rate} sps after {sets} tries at {wanted}"
+                )
+            sets += 1
+            print(f"[RADAR] OPS243 is sampling at {rate} sps, not {wanted}; setting it again")
+            logger.warning("[OPS] sampling at %d sps, not %d; setting it again", rate, wanted)
+            self.enter_rolling_buffer_mode(
+                pre_trigger_segments=pre_trigger_segments, sample_rate_ksps=sample_rate_ksps
+            )
+            rate = self.read_sample_rate()
+        if rate is None:
+            logger.warning("[OPS] the board did not report its sampling rate")
 
     def configure_for_swing_speed_training(self, min_speed_mph: float = 20, num_reports: int = 1):
         """
