@@ -29,6 +29,19 @@ export interface RigSetupSnapshot {
     shots: number;
     shots_needed: number;
   };
+  /**
+   * The camera's straight line as the last swing reported it ("moved": the
+   * monitor turned, sideways is off until Set). Null until a swing reports.
+   */
+  camera_aim?: CameraAimStatus | null;
+}
+
+export type CameraAimStatus = 'set' | 'followed' | 'unverified' | 'unset' | 'moved' | 'scene_lost';
+
+/** How each half of "Set straight line" went (the camera's when a recorder runs). */
+export interface StraightResult {
+  radar: { ok: boolean; error?: string };
+  camera: { ok: boolean; reason?: string; needed?: number; error?: string };
 }
 
 interface RigSetupState {

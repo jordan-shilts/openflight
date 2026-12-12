@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useRigSetupStore, type RigSetupSnapshot } from '../stores/useRigSetupStore';
-import { changeRigSetup, refreshRigSetup } from './rigSetup';
+import { changeRigSetup, refreshRigSetup, setStraightLine } from './rigSetup';
 
 const snapshot = { active: 'course' } as RigSetupSnapshot;
 
@@ -62,5 +62,44 @@ describe('rig setup service', () => {
     await changeRigSetup({ auto_distance: true });
 
     expect(useRigSetupStore.getState().saveFailed).toBe(false);
+  });
+});
+
+describe('set straight line', () => {
+  beforeEach(() => useRigSetupStore.setState({ snapshot: null, saveFailed: false }));
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('sets both and keeps the snapshot without the result in the store', async () => {
+    const result = { radar: { ok: true }, camera: { ok: true } };
+    const fetchMock = respondWith(true, { ...snapshot, camera_aim: 'set', straight_result: result });
+
+    await expect(setStraightLine()).resolves.toEqual(result);
+
+    const [, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
+    expect(JSON.parse(init.body as string)).toEqual({ straight_line: 'set' });
+    expect(useRigSetupStore.getState().snapshot).toEqual({ ...snapshot, camera_aim: 'set' });
+  });
+
+  it('says why the camera line was not set while the radar was', async () => {
+    const result = { radar: { ok: true }, camera: { ok: false, reason: 'too_few_swings', needed: 2 } };
+    respondWith(true, { ...snapshot, straight_result: result });
+
+    await expect(setStraightLine()).resolves.toEqual(result);
+    expect(useRigSetupStore.getState().saveFailed).toBe(false);
+  });
+
+  it('gives both reasons when neither could be set, without flagging a failed save', async () => {
+    const result = { radar: { ok: false, error: 'hit 3 shots' }, camera: { ok: false, reason: 'moving' } };
+    respondWith(false, { error: 'hit 3 shots', straight_result: result });
+
+    await expect(setStraightLine()).resolves.toEqual(result);
+    expect(useRigSetupStore.getState().saveFailed).toBe(false);
+  });
+
+  it('flags a refusal that says nothing about the camera', async () => {
+    respondWith(false, { error: 'hit 3 shots' });
+
+    await expect(setStraightLine()).resolves.toBeNull();
+    expect(useRigSetupStore.getState().saveFailed).toBe(true);
   });
 });

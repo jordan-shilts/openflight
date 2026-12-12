@@ -1,16 +1,21 @@
-import { useEffect } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { useDragScroll } from '../../hooks/useDragScroll';
 import { useI18n } from '../../i18n/useI18n';
 import type { MessageKey } from '../../i18n/en';
-import { changeRigSetup, refreshRigSetup } from '../../services/rigSetup';
+import { useCameraAim, type CameraAimState } from '../../services/cameraAim';
+import { changeRigSetup, refreshRigSetup, setStraightLine } from '../../services/rigSetup';
 import { useUnitPreference } from '../../state/useUnitPreference';
 import {
   useRigSetupStore,
   type RigDistanceSource,
   type RigSetupId,
   type RigSetupSnapshot,
+  type StraightResult,
 } from '../../stores/useRigSetupStore';
 import { formatRigDistance, rigDistanceStepMeters, type UnitSystem } from '../../utils/units';
 import { SegmentedControl } from '../ui/SegmentedControl';
+import { cameraSetFailure } from './squareLevel';
+import { SquareLevelCard } from './SquareLevelCard';
 import { Stepper } from './Stepper';
 import './SetupPanel.css';
 
@@ -31,23 +36,52 @@ export function SetupPanel() {
   const { unitSystem } = useUnitPreference();
   const snapshot = useRigSetupStore((state) => state.snapshot);
   const saveFailed = useRigSetupStore((state) => state.saveFailed);
+  // Polled every second while Setup is open, never otherwise.
+  const aim = useCameraAim();
+  const [straightResult, setStraightResult] = useState<StraightResult | null>(null);
 
   useEffect(() => {
     void refreshRigSetup();
   }, []);
 
-  return <SetupPanelView snapshot={snapshot} saveFailed={saveFailed} unitSystem={unitSystem} />;
+  return (
+    <SetupPanelView
+      snapshot={snapshot}
+      saveFailed={saveFailed}
+      unitSystem={unitSystem}
+      aim={aim}
+      straightResult={straightResult}
+      onSetStraight={() => void setStraightLine().then(setStraightResult)}
+    />
+  );
 }
+
+/** Without a swing recorder there is no camera aim to show. */
+const NO_RECORDER: CameraAimState = { kind: 'unavailable', reason: 'no_recorder' };
 
 interface SetupPanelViewProps {
   snapshot: RigSetupSnapshot | null;
   saveFailed: boolean;
   unitSystem: UnitSystem;
+  /** The live "Square & level" reading from the swing recorder. */
+  aim?: CameraAimState;
+  /** How the last tap on Set went. */
+  straightResult?: StraightResult | null;
+  onSetStraight?: () => void;
 }
 
 /** The two saved locations, and everything that can be adjusted at each. */
-export function SetupPanelView({ snapshot, saveFailed, unitSystem }: SetupPanelViewProps) {
+export function SetupPanelView({
+  snapshot,
+  saveFailed,
+  unitSystem,
+  aim = NO_RECORDER,
+  straightResult = null,
+  onSetStraight = () => void changeRigSetup({ straight_line: 'set' }),
+}: SetupPanelViewProps) {
   const { t } = useI18n();
+  const bodyRef = useRef<HTMLDivElement>(null);
+  const dragScroll = useDragScroll(bodyRef);
 
   if (snapshot === null) {
     return (
@@ -73,15 +107,21 @@ export function SetupPanelView({ snapshot, saveFailed, unitSystem }: SetupPanelV
   const waitingForSwing = isCourse && setup.auto_distance && snapshot.camera_ready && source !== 'camera';
 
   const straight = snapshot.straight_line;
-  const straightReady = straight.shots_needed === 0;
+  // Set takes the radar's zero from its last shots and the camera's line from
+  // its last full swings: either one ready is enough to press it.
+  const cameraSwings = aim.kind === 'report' ? aim.report.swings : null;
+  const straightReady = straight.shots_needed === 0 || cameraSwings?.needed === 0;
   let straightStatus: string;
   if (straight.set) {
     straightStatus = t('setup.straightSet');
   } else if (straightReady) {
     straightStatus = t('setup.straightReady');
+  } else if (cameraSwings) {
+    straightStatus = t('setup.straightNeedSwings', { count: cameraSwings.needed });
   } else {
     straightStatus = t('setup.straightNeedShots', { count: straight.shots_needed });
   }
+  const cameraNotSet = cameraSetFailure(straightResult?.camera, t);
 
   let hint: string | null = null;
   if (!isCourse && setup.ball_distance_m === null) {
@@ -92,7 +132,17 @@ export function SetupPanelView({ snapshot, saveFailed, unitSystem }: SetupPanelV
 
   return (
     <div className="panel setup-panel">
-      <div className="panel__body setup-panel__body">
+      <div
+        ref={bodyRef}
+        className="panel__body setup-panel__body"
+        onPointerDown={dragScroll.onPointerDown}
+        onPointerMove={dragScroll.onPointerMove}
+        onPointerUp={dragScroll.onPointerUp}
+        onPointerCancel={dragScroll.onPointerCancel}
+        onClickCapture={dragScroll.onClickCapture}
+      >
+        <SquareLevelCard aim={aim} />
+
         <SegmentedControl<RigSetupId>
           ariaLabel={t('setup.location')}
           value={active}
@@ -183,12 +233,7 @@ export function SetupPanelView({ snapshot, saveFailed, unitSystem }: SetupPanelV
             <small>{straightStatus}</small>
           </div>
           <div className="setup-panel__actions">
-            <button
-              type="button"
-              className="setup-panel__button"
-              disabled={!straightReady}
-              onClick={() => void changeRigSetup({ straight_line: 'set' })}
-            >
+            <button type="button" className="setup-panel__button" disabled={!straightReady} onClick={onSetStraight}>
               {t('setup.straightSetAction')}
             </button>
             {straight.set ? (
@@ -206,6 +251,8 @@ export function SetupPanelView({ snapshot, saveFailed, unitSystem }: SetupPanelV
 
         {saveFailed ? (
           <p className="setup-panel__hint setup-panel__hint--error">{t('setup.saveFailed')}</p>
+        ) : cameraNotSet ? (
+          <p className="setup-panel__hint setup-panel__hint--error">{cameraNotSet}</p>
         ) : hint ? (
           <p className="setup-panel__hint">{hint}</p>
         ) : null}
