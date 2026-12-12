@@ -1302,3 +1302,23 @@ def test_lcmf_v1_passes_the_horizontal_coherence_gate_through(cal, monkeypatch):
     )
 
     assert seen == {"min_coherence": 0.8}
+
+
+def test_the_speed_correction_can_be_redone_at_the_cameras_launch_angle(cal):
+    """Garage 2026-12-12 17:10:26, a 9-iron punch: the radar's tee fit said
+    37.5 deg and raised the 104.2 mph track to 111.2; the camera saw 5 deg
+    (the radar's own lcmf 7.5). The correction at the camera's angle is what
+    the shot should carry."""
+    raw = windowed_range_snapshot_dump(
+        synth_shot(speed_ms=45.0, launch_deg=18.0, n_loops=10, trigger_frame=3),
+        starts_chronological=(20,) * 4 + (32,) * 4 + (47,) * 4,
+    )
+    shot = process_dump(raw, cal, coherent_loops=1, two_ray=False)
+
+    assert shot.corrected_speed_at(shot.launch_angle_deg) == pytest.approx(
+        shot.ball_speed_corrected_mph
+    )
+    low = shot.corrected_speed_at(5.0)
+    steep = shot.corrected_speed_at(37.5)
+    assert shot.ball_speed_mph <= low < shot.ball_speed_corrected_mph < steep
+    assert ShotMeasurement(geometry=None, ball_found=False).corrected_speed_at(5.0) is None

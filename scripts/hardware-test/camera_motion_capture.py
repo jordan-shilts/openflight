@@ -702,6 +702,30 @@ def camera_diagnostics(camera: CameraLaunch, aim: AimReading, hla_target: float 
     }
 
 
+def speed_at_camera_angle(payload: dict, measurement, vla_deg: float, record: dict) -> dict:
+    """The radar's ball speed with its cosine correction redone at the camera's angle.
+
+    The TI reads the ball's speed along its line of sight and corrects it for
+    the launch angle; the radar's own angle can be far off where the camera's
+    is not (garage 2026-12-12 17:10:26, a 9-iron punch: tee fit 37.5 deg, camera
+    5 deg; 104.2 mph went to the screen at 111.2). Only a speed that is the
+    radar's own corrected one is redone.
+    """
+    corrected_speed_at = getattr(measurement, "corrected_speed_at", None)
+    if corrected_speed_at is None:
+        return payload
+    shown = payload.get("ball_speed_mph")
+    if shown is None or round(ball_speed(measurement), 1) != shown:
+        return payload
+    speed = corrected_speed_at(vla_deg)
+    if speed is None:
+        return payload
+    out = dict(payload)
+    out["ball_speed_mph"] = round(speed, 1)
+    record["ball_speed_radar_angle_mph"] = shown
+    return out
+
+
 def merge_camera_launch(
     payload: dict,
     *,
@@ -1015,6 +1039,8 @@ class CameraLaunchReader:
                 aim=aim,
                 radar_offset_deg=self.aim.radar_offset_deg(zero),
             )
+            if camera.accepted and speed_mph is None and camera.vla_deg is not None:
+                merged = speed_at_camera_angle(merged, measurement, camera.vla_deg, record)
         except Exception as error:  # pylint: disable=broad-exception-caught
             print(f"CAMERA #{capture.sequence}: launch fit failed: {error}")
             record["camera_launch"] = f"failed: {error}"
@@ -1813,8 +1839,10 @@ class RadarWorker(threading.Thread):
         ops = getattr(self, "ops_club_speed", None)
         if ops is None:
             return payload
+        # the speed the shot carries: the TI's, its correction redone at the
+        # camera's angle when the camera saw the launch
         ti_ball = (
-            ball_speed(measurement)
+            payload.get("ball_speed_mph", ball_speed(measurement))
             if credible_ball(measurement) and "ti_ball_overruled" not in record
             else None
         )

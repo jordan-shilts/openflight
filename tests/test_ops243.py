@@ -1172,3 +1172,92 @@ class TestRollingBufferArmedFlag:
 
         assert radar.rearm_internal_speed_trigger() is armed
         assert radar.rolling_buffer_armed is armed
+
+
+class _SampleRateSerial:
+    """A board that answers ``S?`` and ``S=nn``; ``lost_sets`` of the first
+    ``S=nn`` writes are undone, as the garage board did on 2026-12-12 when its
+    deferred ``P3`` came into force (it then sampled at its 10 ksps default)."""
+
+    def __init__(self, rate=10000, lost_sets=0):
+        self.rate = rate
+        self.lost_sets = lost_sets
+        self.writes = []
+        self._pending = bytearray()
+        self.is_open = True
+
+    @property
+    def in_waiting(self):
+        return len(self._pending)
+
+    def read(self, n=1):
+        chunk = bytes(self._pending[:n])
+        del self._pending[:n]
+        return chunk
+
+    def reset_input_buffer(self):
+        self._pending.clear()
+
+    def flush(self):
+        pass
+
+    def write(self, data):
+        self.writes.append(data)
+        if data.startswith(b"S=") and data.endswith(b"\r"):
+            if self.lost_sets:
+                self.lost_sets -= 1
+            else:
+                self.rate = int(data[2:-1]) * 1000
+        elif data == b"S?":
+            self._pending.extend(b'{"SamplingRate":%d}\r\n{"SampleSize":1024}\r\n' % self.rate)
+        return len(data)
+
+
+class TestRollingBufferSampleRate:
+    """Garage 2026-12-12: the OPS243 kept its 10 ksps default after setup.
+
+    Its buffer then spans 410 ms, the camera trigger sits 205 ms in (not 68),
+    the impact is long gone and the processor, at 30 ksps, reads nonsense:
+    25-65 mph "balls" against 110-129 mph from the TI, so no club speed all
+    session. Setup must check the board's own rate and set it again.
+    """
+
+    @staticmethod
+    def _radar(serial_obj, monkeypatch):
+        radar = OPS243Radar.__new__(OPS243Radar)
+        radar.serial = serial_obj
+        monkeypatch.setattr(time, "sleep", lambda _seconds: None)
+        monkeypatch.setattr(radar, "set_units", lambda _unit: None)
+        monkeypatch.setattr(radar, "set_transmit_power", lambda _level: None)
+        return radar
+
+    def test_the_board_reports_its_own_sampling_rate(self, monkeypatch):
+        radar = self._radar(_SampleRateSerial(rate=10000), monkeypatch)
+
+        assert radar.read_sample_rate() == 10000
+
+    def test_a_rate_the_board_dropped_is_set_again(self, monkeypatch):
+        board = _SampleRateSerial(rate=10000, lost_sets=1)
+        radar = self._radar(board, monkeypatch)
+
+        radar.configure_for_rolling_buffer(pre_trigger_segments=16, sample_rate_ksps=30)
+
+        assert board.rate == 30000
+        assert board.writes.count(b"S=30\r") == 2
+        assert radar.rolling_buffer_armed is True
+
+    def test_a_board_that_never_takes_the_rate_is_refused(self, monkeypatch):
+        board = _SampleRateSerial(rate=10000, lost_sets=99)
+        radar = self._radar(board, monkeypatch)
+
+        with pytest.raises(ConnectionError, match="10000"):
+            radar.configure_for_rolling_buffer(pre_trigger_segments=16, sample_rate_ksps=30)
+
+    def test_a_board_that_does_not_answer_is_left_as_set(self, monkeypatch):
+        board = _SampleRateSerial(rate=30000)
+        board.write = lambda data: len(data)  # says nothing back
+        radar = self._radar(board, monkeypatch)
+
+        radar.configure_for_rolling_buffer(pre_trigger_segments=16, sample_rate_ksps=30)
+
+        assert radar.rolling_buffer_armed is True
