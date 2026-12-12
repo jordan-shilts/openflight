@@ -12,6 +12,7 @@ export { LiveViewToggle } from './LiveViewToggle';
 export { PlayerStrip } from './PlayerStrip';
 export { ProfilesPanel } from './ProfilesPanel';
 export { SetupPanel } from './SetupPanel';
+export { AimBanner } from './AimBanner';
 export { MeasuringBanner } from './MeasuringBanner';
 export { ProfileNameDialog } from './ProfileNameDialog';
 export { ClearSessionDialog } from './ClearSessionDialog';

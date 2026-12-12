@@ -95,6 +95,8 @@ export interface Shot {
   training_implement?: string;
   training_implement_label?: string;
   camera_replay?: CameraReplay | null;
+  /** The recorder's camera reading of this swing; `aim_status` "moved"/"unset": sideways not aimed. */
+  camera_launch?: { aim_status?: string | null } | null;
 }
 
 export interface SessionStats {

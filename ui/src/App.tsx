@@ -25,6 +25,7 @@ import {
   ProfilesPanel,
   ClearSessionDialog,
   SimulateBubble,
+  AimBanner,
   MeasuringBanner,
   MenuSheet,
   PanelFooter,
@@ -342,7 +343,12 @@ function AppContent() {
                 onSelectMetric={setHeroMetricId}
                 isNewShot={profileIsNewShot}
                 headerAction={liveHeaderActions}
-                statusBanner={<MeasuringBanner />}
+                statusBanner={
+                  <>
+                    <AimBanner />
+                    <MeasuringBanner />
+                  </>
+                }
                 recorderLive={recorderLive}
                 view={shownLiveView}
                 playerStrip={

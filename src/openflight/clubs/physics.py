@@ -111,9 +111,9 @@ CLUB_PHYSICS: Mapping[ClubType, ClubPhysics] = MappingProxyType(
         ClubType.IRON_8: ClubPhysics(38.0, 23.0, 94, 0.30, 7500, 1.33, 2.8),
         ClubType.IRON_9: ClubPhysics(42.0, 25.5, 88, 0.30, 8500, 1.33, 3.2),
         ClubType.PW: ClubPhysics(46.0, 28.0, 82, 0.30, 9000, 1.25, 3.6),
-        ClubType.GW: ClubPhysics(50.0, 30.0, 76, 0.30, 9500, 1.23, 4.1),
-        ClubType.SW: ClubPhysics(54.0, 32.0, 73, 0.30, 10000, 1.22, 4.3),
-        ClubType.LW: ClubPhysics(58.0, 35.0, 70, 0.30, 10500, 1.20, 4.6),
+        ClubType.GW: ClubPhysics(52.0, 30.0, 76, 0.30, 9500, 1.23, 4.1),
+        ClubType.SW: ClubPhysics(56.0, 32.0, 73, 0.30, 10000, 1.22, 4.3),
+        ClubType.LW: ClubPhysics(60.0, 35.0, 70, 0.30, 10500, 1.20, 4.6),
         ClubType.PUTTER: ClubPhysics(3.0, 1.5, 6.0, 0.10, 80, 1.45, 0.025),
         ClubType.UNKNOWN: ClubPhysics(34.0, 18.0, 120, 0.25, 5000, 1.35, 1.0),
     }

@@ -115,6 +115,13 @@ TOUR_LAUNCH_DEG: dict[ClubType, float] = {
 # misread cannot run away with it.
 CLUB_SPIN_SPEED_EXPONENT = 0.5
 CLUB_SPIN_SPEED_LIMITS = (0.85, 1.15)
+# Below the slowest full swing (the lower limit above, ~72% of the club's
+# average ball speed) the ball was not hit full: a chip or a pitch. Spin then
+# falls in proportion to ball speed (spin ~ v sin(spin loft) at a similar
+# loft), continuous with the full-swing curve at that edge. Garage
+# 2026-12-12: the lower limit alone gave every lob-wedge chip 8,925 rpm, and
+# a 10-yard chip spun back to the golfer; real chips spin ~2,000-4,000 rpm.
+_SLOWEST_FULL_SWING_RATIO = CLUB_SPIN_SPEED_LIMITS[0] ** (1 / CLUB_SPIN_SPEED_EXPONENT)
 # Higher launch at the same club means more spin loft; square-root and clamped
 # because the launch angle is the noisiest input.
 CLUB_SPIN_LAUNCH_EXPONENT = 0.5
@@ -146,8 +153,13 @@ def club_anchored_spin_rpm(
     if ball_speed_mph is None or not math.isfinite(ball_speed_mph) or ball_speed_mph <= 0:
         return None
 
-    speed_factor = (ball_speed_mph / physics.average_ball_speed_mph) ** CLUB_SPIN_SPEED_EXPONENT
-    spin = physics.typical_spin_rpm * _clamped(speed_factor, CLUB_SPIN_SPEED_LIMITS)
+    speed_ratio = ball_speed_mph / physics.average_ball_speed_mph
+    if speed_ratio < _SLOWEST_FULL_SWING_RATIO:
+        # a part swing: in proportion to speed from the slowest full swing
+        speed_factor = CLUB_SPIN_SPEED_LIMITS[0] * speed_ratio / _SLOWEST_FULL_SWING_RATIO
+    else:
+        speed_factor = _clamped(speed_ratio**CLUB_SPIN_SPEED_EXPONENT, CLUB_SPIN_SPEED_LIMITS)
+    spin = physics.typical_spin_rpm * speed_factor
 
     if (
         launch_angle_deg is not None

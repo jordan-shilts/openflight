@@ -309,6 +309,11 @@ class CameraCaptureRuntime:
             logger.warning("[CAMERA] Preview capture failed", exc_info=True)
             return None
 
+    @property
+    def capture_busy(self) -> bool:
+        """Whether a triggered swing's frames are still being collected."""
+        return self._ring.capture_busy
+
     def latest_frame(self):
         """The newest frame as the clips store it (upright), or None when not running."""
         if not self._running:

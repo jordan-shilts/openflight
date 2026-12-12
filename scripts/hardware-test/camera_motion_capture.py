@@ -53,7 +53,7 @@ sys.path.insert(0, str(REPO_ROOT / "src"))
 import numpy as np  # noqa: E402
 
 from openflight.camera import lens as camera_lens  # noqa: E402
-from openflight.camera.aim import AimReading, CameraAim  # noqa: E402
+from openflight.camera.aim import AimReading, AimSetError, CameraAim  # noqa: E402
 from openflight.camera.ball_leaves_trigger import BallLeavesTrigger  # noqa: E402
 from openflight.camera.ball_size import measure_ball_in_clip  # noqa: E402
 from openflight.camera.capture_runtime import (  # noqa: E402
@@ -83,6 +83,7 @@ from openflight.camera.self_geometry import (  # noqa: E402
     CalibrationFile,
     auto_height,
 )
+from openflight.camera.square_level import aim_report, level_report  # noqa: E402
 from openflight.clubs.physics import get_club_physics  # noqa: E402
 from openflight.ops243_club_speed import ball_tolerance_mph, club_type_of  # noqa: E402
 
@@ -970,6 +971,8 @@ class CameraLaunchReader:
             )
             speed_mps = (speed_mph if speed_mph is not None else ball_speed(measurement)) * 0.44704
             camera = finish_launch(prepared, speed_mps, geometry)
+            if camera.accepted:  # for Setup's one-tap "Set straight"
+                self.aim.remember_swing(camera.hla_axis_deg, speed_mps / 0.44704, aim)
             if camera.accepted:
                 self._club_inputs = (
                     prepared.frames,
@@ -2359,6 +2362,118 @@ def _query_int(query: str, name: str, default: int, limit: int) -> int:
     return default
 
 
+# Setup's "Square & level" (GET /aim, POST /aim/straight): the idle scene is
+# the mean of this many frames, read at most once a second.
+AIM_STILL_FRAMES = 24
+AIM_STILL_TIMEOUT_S = 2.0
+AIM_READING_MAX_AGE_S = 1.0
+# While a swing's frames are being captured the camera is left alone; a set
+# waits this long for it to finish.
+AIM_BUSY_WAIT_S = 0.5
+# The scene a set takes as its reference must be still: nobody walking through.
+AIM_SET_MAX_MOVING = 0.005
+
+
+class AimCheck:
+    """How square and level the monitor stands now, and the one-tap set straight.
+
+    ``report`` peeks at the camera's straight line from the idle scene
+    (``CameraAim.peek``: nothing saved or re-anchored) and reads the case tilt;
+    a reading under a second old is reused, and none is taken while a swing is
+    being captured. ``set_straight`` sets the line from the recent full swings
+    with the idle scene now as its reference.
+    """
+
+    def __init__(  # pylint: disable=too-many-arguments
+        self,
+        aim: CameraAim,
+        runtime,
+        *,
+        case_pitch: CasePitch | None = None,
+        calibration_file: CalibrationFile | None = None,
+        clock: Callable[[], float] = time.monotonic,
+        still_timeout_s: float = AIM_STILL_TIMEOUT_S,
+        busy_wait_s: float = AIM_BUSY_WAIT_S,
+    ):
+        self.aim = aim
+        self.runtime = runtime
+        self.case_pitch = case_pitch
+        self.calibration_file = calibration_file
+        self.clock = clock
+        self.still_timeout_s = still_timeout_s
+        self.busy_wait_s = busy_wait_s
+        self._lock = threading.Lock()
+        self._cached: tuple[float, dict] | None = None
+
+    def _busy(self) -> bool:
+        return bool(getattr(self.runtime, "capture_busy", False))
+
+    def _wait_until_idle(self) -> bool:
+        deadline = time.monotonic() + self.busy_wait_s
+        while self._busy():
+            if time.monotonic() >= deadline:
+                return False
+            time.sleep(0.02)
+        return True
+
+    def _idle_scene(self) -> tuple[np.ndarray, dict] | None:
+        latest = getattr(self.runtime, "latest_frame", None)
+        if latest is None:
+            return None
+        return average_still(latest, AIM_STILL_FRAMES, timeout_s=self.still_timeout_s)
+
+    def _level(self) -> dict | None:
+        pitch, roll = (None, None) if self.case_pitch is None else self.case_pitch.read_tilt()
+        calibration = None if self.calibration_file is None else self.calibration_file.get()
+        return level_report(pitch, roll, calibration)
+
+    def report(self) -> dict:
+        """The body of ``GET /aim``."""
+        with self._lock:
+            now = self.clock()
+            if self._cached is not None:
+                taken, body = self._cached
+                age = now - taken
+                if age < AIM_READING_MAX_AGE_S or self._busy():
+                    return {**body, "age_s": round(age, 2), "stale": age >= AIM_READING_MAX_AGE_S}
+            still = self._idle_scene() if self._wait_until_idle() else None
+            reading = None if still is None else self.aim.peek(still[0])
+            body = aim_report(self.aim, reading, None if still is None else still[1])
+            body["level"] = self._level()
+            self._cached = (now, body)
+            return {**body, "age_s": 0.0, "stale": False}
+
+    def set_straight(self) -> tuple[int, dict]:
+        """``POST /aim/straight``: (HTTP status, body)."""
+        with self._lock:
+            if not self._wait_until_idle():
+                return 409, _refused("busy", "A swing is being measured: press Set again")
+            still = self._idle_scene()
+            if still is None:
+                return 503, _refused("no_camera", "The camera is not running")
+            image, info = still
+            if info["moving"] > AIM_SET_MAX_MOVING:
+                return 409, _refused(
+                    "moving", "Something moved in the picture: step out of view and press Set again"
+                )
+            try:
+                yaw, count = self.aim.set_from_swings(image)
+            except AimSetError as error:
+                return 409, _refused(error.reason, str(error), needed=error.needed)
+            self._cached = None
+        print(f"AIM: straight line set from {count} swings, {yaw:+.2f} deg from the camera axis")
+        return 200, {
+            "ok": True,
+            "target_yaw_deg": round(yaw, 2),
+            "swings": count,
+            "method": "shots",
+        }
+
+
+def _refused(reason: str, message: str, **extra) -> dict:
+    return {"ok": False, "reason": reason, "error": message, **extra}
+
+
 class PreviewServer(threading.Thread):
     """Serves the camera's latest frame to the kiosk's Camera tab, loopback only.
 
@@ -2378,10 +2493,12 @@ class PreviewServer(threading.Thread):
         *,
         case_pitch=None,
         still_timeout_s: float = 8.0,
+        aim_check: AimCheck | None = None,
     ):
         super().__init__(name="camera-preview", daemon=True)
         self.runtime = runtime
         self.case_pitch = case_pitch
+        self.aim_check = aim_check
         self.still_timeout_s = still_timeout_s
         self.httpd = ThreadingHTTPServer((host, port), self._handler())
         self.httpd.daemon_threads = True
@@ -2391,11 +2508,14 @@ class PreviewServer(threading.Thread):
         runtime = self.runtime
         case_pitch = self.case_pitch
         still_timeout_s = self.still_timeout_s
+        aim_check = self.aim_check
 
         class Handler(BaseHTTPRequestHandler):
             def do_GET(self):  # noqa: N802 (http.server's name)
                 path, _, query = self.path.partition("?")
-                if path == "/still.npy":
+                if path == "/aim":
+                    self._aim(None if aim_check is None else (200, aim_check.report()))
+                elif path == "/still.npy":
                     self._still(query)
                 elif path == "/tilt.json":
                     self._tilt(query)
@@ -2411,6 +2531,21 @@ class PreviewServer(threading.Thread):
                     self._send(200, json.dumps(quality).encode(), "application/json")
                 else:
                     self._send(404, b"Not found", "text/plain")
+
+            def do_POST(self):  # noqa: N802 (http.server's name)
+                length = int(self.headers.get("Content-Length") or 0)
+                if length:
+                    self.rfile.read(min(length, 65536))
+                if self.path.partition("?")[0] == "/aim/straight":
+                    self._aim(None if aim_check is None else aim_check.set_straight())
+                else:
+                    self._send(404, b"Not found", "text/plain")
+
+            def _aim(self, answer: tuple[int, dict] | None) -> None:
+                if answer is None:
+                    answer = 404, _refused("camera_launch_off", "The camera launch is off")
+                status, body = answer
+                self._send(status, json.dumps(body).encode(), "application/json")
 
             def _still(self, query: str) -> None:
                 latest = getattr(runtime, "latest_frame", None)
@@ -2475,12 +2610,14 @@ class PreviewServer(threading.Thread):
         self.httpd.server_close()
 
 
-def start_preview_server(runtime, port: int, *, case_pitch=None) -> PreviewServer | None:
+def start_preview_server(
+    runtime, port: int, *, case_pitch=None, aim_check: AimCheck | None = None
+) -> PreviewServer | None:
     """The preview server, or None (with one line why) when it cannot listen."""
     if port <= 0:
         return None
     try:
-        server = PreviewServer(runtime, port, case_pitch=case_pitch)
+        server = PreviewServer(runtime, port, case_pitch=case_pitch, aim_check=aim_check)
     except OSError as error:
         print(f"Camera preview for the kiosk unavailable on port {port}: {error}")
         return None
@@ -2679,7 +2816,19 @@ def main(argv: list[str] | None = None) -> int:
         f"{runtime.settings.exposure_us}us x{runtime.settings.gain:g} "
         f"({status.get('status')}: {status.get('message')})"
     )
-    preview = start_preview_server(runtime, args.preview_port, case_pitch=case_pitch)
+    aim_check = (
+        None
+        if camera_launch is None
+        else AimCheck(
+            camera_launch.aim,
+            runtime,
+            case_pitch=case_pitch,
+            calibration_file=CalibrationFile(args.camera_geometry),
+        )
+    )
+    preview = start_preview_server(
+        runtime, args.preview_port, case_pitch=case_pitch, aim_check=aim_check
+    )
     print(f"Swing away. Clips go to {session_dir}; Ctrl-C to stop.")
     worker.start()
     if kiosk_status is not None:
