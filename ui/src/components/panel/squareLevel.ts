@@ -50,6 +50,18 @@ export function squareLine(state: CameraAimState, t: Translate): SquareLine | nu
       return turned ? { tone: 'bad', text: t('square.movedBy', turned) } : { tone: 'bad', text: t('square.moved') };
     case 'unset':
       return { tone: 'bad', text: t('square.unset') };
+    case 'behind_ball':
+      return { tone: 'good', text: t('square.behindBall') };
+    case 'slide': {
+      const line = report.ball_line;
+      const slide = {
+        inches: (line?.slide_in ?? 0).toFixed(1),
+        direction: t(line?.slide_direction === 'left' ? 'square.left' : 'square.right'),
+      };
+      return line?.used
+        ? { tone: 'warn', text: t('square.slide', slide) }
+        : { tone: 'bad', text: t('square.notBehind', slide) };
+    }
     case 'hidden':
       return { tone: 'muted', text: t('square.hidden') };
     case 'unknown':

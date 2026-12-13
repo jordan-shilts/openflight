@@ -10,6 +10,12 @@ set; negative = the scene slid left in the image = the monitor turned right
 to ``TURNED_DEG`` the line still follows the turn but the screen asks to turn
 it back or set it again, beyond that (or "moved"/"unset") sideways is off.
 
+Ball line (``CameraAim.ball_line``): the monitor stands behind the ball, so
+the line through the resting ball is straight and a turn costs nothing.
+``behind_ball`` while the ball is within ``SLIDE_IN`` of the camera's line,
+``slide`` (and by how much, which way) beyond it; past ``BALL_LINE_MAX_DEG``
+the ball line is not used at all.
+
 Level: the case tilt sensor now, and its change since the camera was
 calibrated (``camera-geometry.json``'s ``details``). Pitch + = tilted back
 (nose up), roll + = left side down as seen from behind facing the target
@@ -19,13 +25,17 @@ calibrated (``camera-geometry.json``'s ``details``). Pitch + = tilted back
 
 from __future__ import annotations
 
+import math
 import statistics
 
-from .aim import RECENT_SWINGS_KEPT, SWINGS_TO_SET, AimReading, CameraAim
+from .aim import BALL_LINE_MAX_DEG, RECENT_SWINGS_KEPT, SWINGS_TO_SET, AimReading, CameraAim
 from .self_geometry import CameraCalibration
 
 SQUARE_DEG = 1.0
 TURNED_DEG = 3.0
+# Behind the ball to within this many inches reads as behind it (~0.9 deg/in).
+SLIDE_IN = 1.0
+INCH_M = 0.0254
 
 # verdict: what Setup's big line says
 #   square / turned (amber) / off (red): the turn since the line was set
@@ -34,6 +44,7 @@ TURNED_DEG = 3.0
 #   hidden: the background is not recognised (someone in view?)
 #   unknown: a line set with clubs, waiting for its first swing's scene
 #   no_camera: no picture to read
+#   behind_ball (green) / slide (amber): the ball line, see above
 
 
 def verdict(reading: AimReading | None) -> str:
@@ -56,14 +67,48 @@ def _rounded(value: float | None, digits: int = 2) -> float | None:
     return None if value is None else round(value, digits)
 
 
-def aim_report(aim: CameraAim, reading: AimReading | None, still: dict | None) -> dict:
+def ball_line_report(
+    aim: CameraAim, bearing_deg: float | None, distance_m: float | None
+) -> dict | None:
+    """Where the monitor stands against the ball's line; None with the ball line off.
+
+    ``slide_in`` is how far to slide the monitor (toward ``slide_direction``,
+    as seen from behind it facing the target) to stand behind the ball.
+    """
+    if not aim.ball_line:
+        return None
+    if bearing_deg is None or distance_m is None:
+        return {"ball_seen": False, "used": False}
+    offset_in = math.tan(math.radians(bearing_deg)) * distance_m / INCH_M
+    return {
+        "ball_seen": True,
+        "used": abs(bearing_deg) <= BALL_LINE_MAX_DEG,
+        "bearing_deg": round(bearing_deg, 2),
+        "slide_in": round(abs(offset_in), 1),
+        "slide_direction": "right" if offset_in > 0 else "left",
+    }
+
+
+def aim_report(  # pylint: disable=too-many-arguments
+    aim: CameraAim,
+    reading: AimReading | None,
+    still: dict | None,
+    *,
+    ball_bearing_deg: float | None = None,
+    ball_distance_m: float | None = None,
+) -> dict:
     """The square half of ``GET /aim``: the reading of the idle scene now (None
     without a picture) and the swings "Set straight" would use."""
     swings = aim.placement_swings()
     bump = None if reading is None else reading.bump_deg
+    ball_line = ball_line_report(aim, ball_bearing_deg, ball_distance_m)
+    said = verdict(reading)
+    if ball_line is not None and ball_line["ball_seen"]:
+        said = "behind_ball" if ball_line["slide_in"] < SLIDE_IN else "slide"
     return {
         "status": None if reading is None else reading.status,
-        "verdict": verdict(reading),
+        "verdict": said,
+        "ball_line": ball_line,
         "usable": reading is not None and reading.usable,
         "bump_deg": _rounded(bump),
         "turn_deg": None if bump is None else round(abs(bump), 2),

@@ -5,7 +5,32 @@ import { getServerOrigin } from '../utils/serverOrigin';
  * Setup's "Square & level": how square to the target line and how level the
  * monitor stands, read live by the swing recorder (`GET /api/camera-aim`).
  */
-export type AimVerdict = 'square' | 'turned' | 'off' | 'moved' | 'unset' | 'hidden' | 'unknown' | 'no_camera';
+export type AimVerdict =
+  | 'square'
+  | 'turned'
+  | 'off'
+  | 'moved'
+  | 'unset'
+  | 'hidden'
+  | 'unknown'
+  | 'no_camera'
+  | 'behind_ball'
+  | 'slide';
+
+/**
+ * The ball line: with the monitor directly behind the ball, the line from the
+ * camera through the ball is straight however the monitor is turned. Null
+ * when it is off.
+ */
+export interface CameraAimBallLine {
+  ball_seen: boolean;
+  /** Whether shots use it now (the ball is within ~3 in of the camera's line). */
+  used: boolean;
+  bearing_deg?: number;
+  /** How far to slide the monitor, and which way (from behind it, facing the target). */
+  slide_in?: number;
+  slide_direction?: 'left' | 'right';
+}
 
 export interface CameraAimLevel {
   /** + = tilted back (nose up). */
@@ -28,6 +53,7 @@ export interface CameraAimReport {
   turn_direction: 'left' | 'right' | null;
   scene_match: number | null;
   target_yaw_deg: number | null;
+  ball_line?: CameraAimBallLine | null;
   swings: { count: number; needed: number; median_hla_axis_deg: number | null; kept: number };
   level: CameraAimLevel | null;
   stale?: boolean;
@@ -49,6 +75,20 @@ export async function fetchCameraAim(fetcher: typeof fetch = fetch): Promise<Cam
     return { kind: 'report', report: body as CameraAimReport };
   } catch {
     return { kind: 'unavailable', reason: 'unavailable' };
+  }
+}
+
+/** Turn the ball line on or off; true when the recorder took it. Never throws. */
+export async function setBallLine(on: boolean, fetcher: typeof fetch = fetch): Promise<boolean> {
+  try {
+    const response = await fetcher(`${cameraAimUrl()}/ball-line`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ on }),
+    });
+    return response.ok;
+  } catch {
+    return false;
   }
 }
 

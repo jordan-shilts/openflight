@@ -1939,7 +1939,9 @@ def _recorder_camera_unavailable(reason: str):
     )
 
 
-def _recorder_aim(path: str, *, method: str = "GET", timeout_s: float) -> tuple[int, dict]:
+def _recorder_aim(
+    path: str, *, method: str = "GET", timeout_s: float, body: dict | None = None
+) -> tuple[int, dict]:
     """Ask the swing recorder's aim check (``/aim``, ``/aim/straight``): (status, JSON).
 
     The recorder's own refusals come back as it sent them; when it does not
@@ -1956,7 +1958,7 @@ def _recorder_aim(path: str, *, method: str = "GET", timeout_s: float) -> tuple[
             "error": "No swing recorder is set up (--recorder-camera-url)",
         }
     url = f"{recorder_camera_url.rstrip('/')}{path}"
-    data = b"{}" if method == "POST" else None
+    data = json.dumps(body or {}).encode() if method == "POST" else None
     request_ = urllib.request.Request(url, data=data, method=method)
     try:
         with urllib.request.urlopen(request_, timeout=timeout_s) as reply:
@@ -1986,6 +1988,19 @@ def _recorder_aim(path: str, *, method: str = "GET", timeout_s: float) -> tuple[
 def api_camera_aim():
     """How square and level the monitor stands now (Setup's "Square & level")."""
     status, body = _recorder_aim("/aim", timeout_s=RECORDER_AIM_TIMEOUT_S)
+    return jsonify(body), status, {"Cache-Control": "no-store"}
+
+
+@app.route("/api/camera-aim/ball-line", methods=["POST"])
+def api_camera_aim_ball_line():
+    """Setup's ball line: straight is the line from the monitor through the ball."""
+    payload = request.get_json(silent=True)
+    on = payload.get("on") if isinstance(payload, dict) else None
+    if not isinstance(on, bool):
+        return jsonify({"ok": False, "error": 'Send {"on": true} or {"on": false}'}), 400
+    status, body = _recorder_aim(
+        "/aim/ball-line", method="POST", timeout_s=RECORDER_AIM_SET_TIMEOUT_S, body={"on": on}
+    )
     return jsonify(body), status, {"Cache-Control": "no-store"}
 
 

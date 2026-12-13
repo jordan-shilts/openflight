@@ -58,6 +58,7 @@ from openflight.camera.aim import (  # noqa: E402
     AimReading,
     AimSetError,
     CameraAim,
+    ball_bearing_deg,
 )
 from openflight.camera.ball_leaves_trigger import BallLeavesTrigger  # noqa: E402
 from openflight.camera.ball_size import measure_ball_in_clip  # noqa: E402
@@ -73,6 +74,7 @@ from openflight.camera.flight_fit import (  # noqa: E402
     QUIET_FRAMES,
     CameraGeometry,
     CameraLaunch,
+    CameraModel,
     PreparedClip,
     RestingBall,
     find_resting_ball,
@@ -981,6 +983,13 @@ class CameraLaunchReader:
         geometry, record["camera_geometry"] = self.swing_geometry(
             rig, prepared.ball, quiet_mean.shape, case_pitch_deg, case_roll_deg
         )
+        # standing behind the ball, the line through it is straight (aim.py)
+        bearing = resting_ball_bearing(geometry, quiet_mean.shape, prepared.ball)
+        if bearing is not None:
+            record["ball_bearing_deg"] = round(bearing, 2)
+        by_ball = self.aim.ball_line_reading(bearing, full_swing=full_swing)
+        if by_ball is not None:
+            aim = by_ball
         return prepared, aim, geometry
 
     def apply(
@@ -2422,6 +2431,18 @@ AIM_BUSY_WAIT_S = 0.5
 AIM_SET_MAX_MOVING = 0.005
 
 
+def resting_ball_bearing(
+    geometry: CameraGeometry, frame_shape: tuple[int, ...], ball: RestingBall | None
+) -> float | None:
+    """The resting ball's direction from the camera axis (deg, + right), or None."""
+    if ball is None or len(frame_shape) < 2:
+        return None
+    try:
+        return ball_bearing_deg(CameraModel(geometry, frame_shape[1], frame_shape[0], ball))
+    except (ValueError, ZeroDivisionError):
+        return None
+
+
 class AimCheck:
     """How square and level the monitor stands now, and the one-tap set straight.
 
@@ -2439,6 +2460,7 @@ class AimCheck:
         *,
         case_pitch: CasePitch | None = None,
         calibration_file: CalibrationFile | None = None,
+        geometry: Callable[[], CameraGeometry] | None = None,
         clock: Callable[[], float] = time.monotonic,
         still_timeout_s: float = AIM_STILL_TIMEOUT_S,
         busy_wait_s: float = AIM_BUSY_WAIT_S,
@@ -2447,6 +2469,7 @@ class AimCheck:
         self.runtime = runtime
         self.case_pitch = case_pitch
         self.calibration_file = calibration_file
+        self.geometry = geometry
         self.clock = clock
         self.still_timeout_s = still_timeout_s
         self.busy_wait_s = busy_wait_s
@@ -2486,14 +2509,42 @@ class AimCheck:
                     return {**body, "age_s": round(age, 2), "stale": age >= AIM_READING_MAX_AGE_S}
             still = self._idle_scene() if self._wait_until_idle() else None
             reading = None
+            bearing = None
+            distance = None
             if still is not None:
                 resting = find_resting_ball(still[0])
                 ball = None if resting is None else (resting.u, resting.v)
                 reading = self.aim.peek(still[0], ball=ball)
-            body = aim_report(self.aim, reading, None if still is None else still[1])
+                if self.geometry is not None:
+                    geometry = self.geometry()
+                    distance = geometry.ball_distance_m
+                    bearing = resting_ball_bearing(geometry, still[0].shape, resting)
+                by_ball = self.aim.ball_line_reading(bearing, full_swing=True, learn=False)
+                if by_ball is not None:
+                    reading = by_ball
+            body = aim_report(
+                self.aim,
+                reading,
+                None if still is None else still[1],
+                ball_bearing_deg=bearing,
+                ball_distance_m=distance,
+            )
             body["level"] = self._level()
             self._cached = (now, body)
             return {**body, "age_s": 0.0, "stale": False}
+
+    def set_ball_line(self, raw: bytes) -> tuple[int, dict]:
+        """``POST /aim/ball-line`` ``{"on": bool}``: (HTTP status, body). On, the
+        line through the resting ball is straight while the monitor stands
+        behind it (``CameraAim.ball_line``)."""
+        on = _ball_line_on(raw)
+        if on is None:
+            return 400, _refused("bad_request", 'Send {"on": true} or {"on": false}')
+        with self._lock:
+            self.aim.set_ball_line(on)
+            self._cached = None
+        print(f"AIM: ball line {'on' if on else 'off'}")
+        return 200, {"ok": True, "ball_line": on}
 
     def set_straight(self) -> tuple[int, dict]:
         """``POST /aim/straight``: (HTTP status, body)."""
@@ -2514,12 +2565,24 @@ class AimCheck:
                 return 409, _refused(error.reason, str(error), needed=error.needed)
             self._cached = None
         print(f"AIM: straight line set from {count} swings, {yaw:+.2f} deg from the camera axis")
+        if self.aim.ball_line:  # a line set by hand is the line: the ball's is off
+            self.aim.set_ball_line(False)
         return 200, {
             "ok": True,
             "target_yaw_deg": round(yaw, 2),
             "swings": count,
             "method": "shots",
         }
+
+
+def _ball_line_on(raw: bytes) -> bool | None:
+    """``{"on": true|false}`` from a request body, else None."""
+    try:
+        body = json.loads(raw or b"{}")
+    except ValueError:
+        return None
+    on = body.get("on") if isinstance(body, dict) else None
+    return on if isinstance(on, bool) else None
 
 
 def _refused(reason: str, message: str, **extra) -> dict:
@@ -2586,10 +2649,12 @@ class PreviewServer(threading.Thread):
 
             def do_POST(self):  # noqa: N802 (http.server's name)
                 length = int(self.headers.get("Content-Length") or 0)
-                if length:
-                    self.rfile.read(min(length, 65536))
-                if self.path.partition("?")[0] == "/aim/straight":
+                raw = self.rfile.read(min(length, 65536)) if length else b""
+                path = self.path.partition("?")[0]
+                if path == "/aim/straight":
                     self._aim(None if aim_check is None else aim_check.set_straight())
+                elif path == "/aim/ball-line":
+                    self._aim(None if aim_check is None else aim_check.set_ball_line(raw))
                 else:
                     self._send(404, b"Not found", "text/plain")
 
@@ -2876,6 +2941,7 @@ def main(argv: list[str] | None = None) -> int:
             runtime,
             case_pitch=case_pitch,
             calibration_file=CalibrationFile(args.camera_geometry),
+            geometry=lambda: camera_launch.geometry(None),
         )
     )
     preview = start_preview_server(
