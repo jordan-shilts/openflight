@@ -178,6 +178,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   9 ms, since the ball always leaves first. Replayed on 173 saved swings, 20
   change, all from half speed to 95-129 mph, and none get worse. The club
   estimator's searches are unchanged.
+- **The UI gets the current state when it connects, with python-socketio
+  5.19.1 too.** The server broadcast that state from its connect handler, and
+  that release no longer delivers a broadcast to a client whose connect handler
+  is still running. On a fresh install the UI then got no simulator or battery
+  status until the next update of each, and was not told that the server runs
+  in mock or debug mode. The state is now addressed to the connecting client.
 - **GSPro no longer shows unmeasured club fields as zero.** Shots send club speed,
   plus club path only when it was measured, instead of the full club schema with
   zero defaults.
