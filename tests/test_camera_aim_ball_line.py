@@ -41,17 +41,45 @@ def test_the_teed_balls_scatter_is_smoothed_and_a_turn_starts_afresh(tmp_path):
     for bearing in (1.0, 1.4, 0.8):
         reading = aim.ball_line_reading(bearing, full_swing=True)
     assert reading.target_yaw_deg == pytest.approx(1.0)
-    # the monitor turned ~2.5 deg: every ball moves with it
+    # the monitor turned ~2.5 deg: every ball moves with it, from the second on
     reading = aim.ball_line_reading(-1.5, full_swing=True)
-    assert reading.target_yaw_deg == pytest.approx(-1.5)
+    assert reading.target_yaw_deg == pytest.approx(1.0)
+    reading = aim.ball_line_reading(-1.3, full_swing=True)
+    assert reading.target_yaw_deg == pytest.approx(-1.4)
 
 
-def test_a_ball_far_off_the_axis_means_the_monitor_is_not_behind_it(tmp_path):
-    # garage 2026-12-12: the ball sat 20 deg right, the monitor ~21 in left of its line
+def test_one_tee_put_down_off_its_spot_leaves_the_line_alone(tmp_path):
+    aim = aim_at(tmp_path)
+    for bearing in (1.0, 1.2, 0.8):
+        aim.ball_line_reading(bearing, full_swing=True)
+    assert aim.ball_line_reading(3.0, full_swing=True).target_yaw_deg == pytest.approx(1.0)
+    assert aim.ball_line_reading(1.1, full_swing=True).target_yaw_deg == pytest.approx(1.05)
+    assert aim.ball_line_run == [1.0, 1.2, 0.8, 1.1]
+
+
+def test_balls_off_the_axis_mean_the_monitor_is_not_behind_them(tmp_path):
+    aim = aim_at(tmp_path)
+    assert aim.ball_line_reading(BALL_LINE_MAX_DEG + 0.1, full_swing=True) is None
+    assert aim.ball_line_run == [BALL_LINE_MAX_DEG + 0.1]
+
+
+def test_not_the_teed_ball_says_nothing(tmp_path):
+    # garage 2026-12-12: searched without a hint, the lit mat corner 20 deg right
     aim = aim_at(tmp_path)
     assert aim.ball_line_reading(19.9, full_swing=True) is None
-    assert aim.ball_line_reading(BALL_LINE_MAX_DEG + 0.1, full_swing=True) is None
     assert aim.ball_line_run == []
+
+
+def test_one_placement_is_on_the_ball_line_or_off_it_for_every_shot(tmp_path):
+    # the teed ball scatters ~1 deg either side; a ball past 3 deg still counts
+    aim = aim_at(tmp_path)
+    readings = [
+        aim.ball_line_reading(b, full_swing=True) for b in (1.6, 2.0, 3.2, 2.4, 1.7, 3.1, 2.0)
+    ]
+    assert all(r is not None for r in readings)
+    aim = aim_at(tmp_path / "off")
+    readings = [aim.ball_line_reading(b, full_swing=True) for b in (4.0, 2.9, 4.4, 3.6)]
+    assert readings == [None, None, None, None]
 
 
 def test_a_chip_uses_the_full_swings_line_not_its_own_ball(tmp_path):
@@ -66,6 +94,7 @@ def test_a_chip_before_any_full_swing_uses_its_own_ball(tmp_path):
     aim = aim_at(tmp_path)
     assert aim.ball_line_reading(0.4, full_swing=False).target_yaw_deg == pytest.approx(0.4)
     assert aim.ball_line_reading(8.0, full_swing=False) is None
+    assert aim.ball_line_reading(19.9, full_swing=False) is None
     assert aim.ball_line_reading(None, full_swing=False) is None
 
 
@@ -83,6 +112,8 @@ def test_it_is_saved_and_turning_it_off_forgets_the_run(tmp_path):
     again = CameraAim.load(tmp_path / "aim.json")
     assert again.ball_line is True
     assert again.ball_line_run == [0.6]
+    again.remember_ball_px((337.2, 239.8))
+    assert CameraAim.load(tmp_path / "aim.json").ball_px == (337.2, 239.8)
     again.set_ball_line(False)
     saved = json.loads((tmp_path / "aim.json").read_text())
     assert saved["ball_line"] is False and saved["ball_line_run"] == []

@@ -72,6 +72,7 @@ from openflight.camera.club_track import (  # noqa: E402
 )
 from openflight.camera.flight_fit import (  # noqa: E402
     QUIET_FRAMES,
+    REST_SEARCH,
     CameraGeometry,
     CameraLaunch,
     CameraModel,
@@ -990,6 +991,8 @@ class CameraLaunchReader:
         by_ball = self.aim.ball_line_reading(bearing, full_swing=full_swing)
         if by_ball is not None:
             aim = by_ball
+        if self.aim.ball_line and full_swing and prepared.ball is not None:
+            self.aim.remember_ball_px((prepared.ball.u, prepared.ball.v))
         return prepared, aim, geometry
 
     def apply(
@@ -2515,10 +2518,11 @@ class AimCheck:
                 resting = find_resting_ball(still[0])
                 ball = None if resting is None else (resting.u, resting.v)
                 reading = self.aim.peek(still[0], ball=ball)
-                if self.geometry is not None:
+                if self.geometry is not None and self.aim.ball_line:
                     geometry = self.geometry()
                     distance = geometry.ball_distance_m
-                    bearing = resting_ball_bearing(geometry, still[0].shape, resting)
+                    teed = find_resting_ball(still[0], hint=self._teed_ball_hint(still[0].shape))
+                    bearing = resting_ball_bearing(geometry, still[0].shape, teed)
                 by_ball = self.aim.ball_line_reading(bearing, full_swing=True, learn=False)
                 if by_ball is not None:
                     reading = by_ball
@@ -2532,6 +2536,14 @@ class AimCheck:
             body["level"] = self._level()
             self._cached = (now, body)
             return {**body, "age_s": 0.0, "stale": False}
+
+    def _teed_ball_hint(self, shape: tuple[int, ...]) -> tuple[float, float]:
+        """Where to look for the teed ball: where the newest full swing's rested,
+        else straight ahead. Searched unhinted, the lamp-lit mat corner outshines
+        it (garage 2026-12-12: found 20 deg right, the ball 3 deg right)."""
+        if self.aim.ball_px is not None:
+            return self.aim.ball_px
+        return shape[1] / 2.0, shape[0] * sum(REST_SEARCH[:2]) / 2.0
 
     def set_ball_line(self, raw: bytes) -> tuple[int, dict]:
         """``POST /aim/ball-line`` ``{"on": bool}``: (HTTP status, body). On, the
