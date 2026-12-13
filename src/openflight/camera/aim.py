@@ -58,6 +58,16 @@ reference.
   reference at it. A ball teed at another spot reads as a turn: ~1 deg per
   9 cm sideways, well under the errors it removes.
 
+* The ball line (``ball_line``): the monitor stands directly behind the
+  ball, on the target line, facing the target. The line from the camera
+  through the resting ball is then the target line, however the monitor is
+  turned, so nothing has to be set or followed; it holds wherever the monitor
+  is put down (travel). Only standing off that line costs anything: ~0.9 deg
+  per inch sideways at 5 ft. A ball more than ``BALL_LINE_MAX_DEG`` off the
+  camera's axis means the monitor is not behind it (garage 2026-12-12: the
+  ball sat 20 deg right, the monitor ~21 in left of its line); the line set
+  as above is used then, and Setup says which way to slide the monitor.
+
 The radar's sideways reading turns with the monitor too. Its offset from the
 camera, both in the monitor's own frame, is learned from shots both measured,
 so a shot the camera missed can still be given a target-relative direction.
@@ -122,6 +132,13 @@ BALL_MAX_DEG = 12.0
 # median is the turn.
 BALL_RUN_DEG = 1.5
 BALL_RUN_KEPT = 5
+
+# The ball line: a resting ball further than this off the camera's axis means
+# the monitor is not behind it (3 deg = ~3 in sideways at 5 ft).
+BALL_LINE_MAX_DEG = 3.0
+# Its direction is the median of the newest full swings' balls that agree to
+# within BALL_RUN_DEG (the teed ball's spot scatters ~0.7 deg, a turn of the
+# monitor moves them all together).
 
 # Swings whose scene bumps differ by more than this were hit with the
 # monitor standing differently; only the newest run of alike ones counts.
@@ -342,6 +359,9 @@ class CameraAim:  # pylint: disable=too-many-instance-attributes
     ball_zeros: list[tuple[float, float]] = field(default_factory=list)
     # the newest turns read from the ball
     ball_run: list[float] = field(default_factory=list)
+    # the ball line: on/off, and the newest full swings' ball directions
+    ball_line: bool = False
+    ball_line_run: list[float] = field(default_factory=list)
     # The swing recorder reads and learns on its radar thread while Setup
     # peeks and sets from the preview server's.
     lock: threading.RLock = field(default_factory=threading.RLock, repr=False, compare=False)
@@ -366,6 +386,12 @@ class CameraAim:  # pylint: disable=too-many-instance-attributes
         aim.ball_zeros = _ball_points(data.get("ball_zeros"))
         aim.ball_run = [
             b for b in (_finite_or(v, None) for v in data.get("ball_run") or []) if b is not None
+        ][-BALL_RUN_KEPT:]
+        aim.ball_line = data.get("ball_line") is True
+        aim.ball_line_run = [
+            b
+            for b in (_finite_or(v, None) for v in data.get("ball_line_run") or [])
+            if b is not None
         ][-BALL_RUN_KEPT:]
         yaw = data.get("target_yaw_deg")
         if isinstance(yaw, bool) or not isinstance(yaw, (int, float)) or not math.isfinite(yaw):
@@ -416,6 +442,8 @@ class CameraAim:  # pylint: disable=too-many-instance-attributes
             "recent_swings": self.recent_swings[-RECENT_SWINGS_KEPT:],
             "ball_zeros": [list(point) for point in self.ball_zeros[-BALL_ZEROS_KEPT:]],
             "ball_run": self.ball_run[-BALL_RUN_KEPT:],
+            "ball_line": self.ball_line,
+            "ball_line_run": self.ball_line_run[-BALL_RUN_KEPT:],
             "focal_px": self.focal_px,
         }
         tmp = self.path.with_suffix(".tmp")
@@ -573,6 +601,49 @@ class CameraAim:  # pylint: disable=too-many-instance-attributes
             bump_deg=last_bump,
             shift=shift,
         )
+
+    def set_ball_line(self, on: bool) -> None:
+        """Use (or stop using) the line through the resting ball as straight."""
+        with self.lock:
+            self.ball_line = bool(on)
+            self.ball_line_run = []
+            self._save()
+
+    def ball_line_reading(
+        self, bearing_deg: float | None, *, full_swing: bool, learn: bool = True
+    ) -> AimReading | None:
+        """The target direction from the ball line, or None when it is off or
+        the monitor is not behind the ball (the other line stands then).
+
+        ``bearing_deg`` is the resting ball's direction from the camera axis
+        (``ball_bearing_deg``). A full swing's ball joins the run that agrees
+        with it; a chip or putt, often hit from elsewhere on the mat, uses the
+        run (its own ball only when there is none yet). ``learn`` False (Setup's
+        live view) changes nothing.
+        """
+        with self.lock:
+            if not self.ball_line:
+                return None
+            bearing = _finite_or(bearing_deg, None)
+            run = list(self.ball_line_run)
+            if bearing is not None and full_swing:
+                if abs(bearing) > BALL_LINE_MAX_DEG:
+                    return None
+                run = [b for b in run if abs(b - bearing) <= BALL_RUN_DEG] + [bearing]
+                run = run[-BALL_RUN_KEPT:]
+                if learn:
+                    self.ball_line_run = run
+                    self._save()
+            elif not run:
+                if bearing is None or abs(bearing) > BALL_LINE_MAX_DEG:
+                    return None
+                run = [bearing]
+            return AimReading(
+                status="set",
+                target_yaw_deg=float(statistics.median(run)),
+                bump_deg=0.0,
+                source="ball_line",
+            )
 
     def remember_swing(
         self, hla_axis_deg: float | None, ball_mph: float | None, reading: AimReading
@@ -754,6 +825,13 @@ class CameraAim:  # pylint: disable=too-many-instance-attributes
         if radar_zero != self.radar_zero or len(self.radar_pairs) < RADAR_PAIRS_NEEDED:
             return None
         return float(statistics.median(self.radar_pairs))
+
+
+def ball_bearing_deg(camera_model) -> float:
+    """The resting ball's direction from the camera axis (deg, + right), level,
+    from ``flight_fit.CameraModel`` (which places the ball from its pixel, the
+    lens, the roll and the ball's distance)."""
+    return math.degrees(math.atan2(camera_model.ball_x, camera_model.ball_y))
 
 
 def _recognised(before: np.ndarray, signature: np.ndarray) -> SceneShift | None:

@@ -31,6 +31,30 @@ const LEVEL: CameraAimLevel = {
 };
 
 describe('squareLine', () => {
+  it('is green when the monitor stands behind the ball', () => {
+    const line = squareLine(report({ verdict: 'behind_ball', ball_line: { ball_seen: true, used: true } }), t);
+    expect(line).toEqual({ tone: 'good', text: 'Behind the ball ✓' });
+  });
+
+  it('says how far to slide the monitor to stand behind the ball', () => {
+    const near = squareLine(
+      report({
+        verdict: 'slide',
+        ball_line: { ball_seen: true, used: true, slide_in: 2.1, slide_direction: 'left' },
+      }),
+      t
+    );
+    expect(near).toEqual({ tone: 'warn', text: 'Behind the ball, 2.1 in off — slide it left' });
+    const far = squareLine(
+      report({
+        verdict: 'slide',
+        ball_line: { ball_seen: true, used: false, slide_in: 22, slide_direction: 'right' },
+      }),
+      t
+    );
+    expect(far).toEqual({ tone: 'bad', text: 'Not behind the ball — slide the monitor 22.0 in right' });
+  });
+
   it('is green when square', () => {
     expect(squareLine(report(), t)).toEqual({ tone: 'good', text: 'Square ✓' });
   });

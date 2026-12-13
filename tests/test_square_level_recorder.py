@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import math
 import urllib.error
 import urllib.request
 from pathlib import Path
@@ -19,6 +20,7 @@ import pytest
 
 from openflight.camera import aim as aim_mod
 from openflight.camera.aim import AimReading, CameraAim, SceneShift
+from openflight.camera.flight_fit import CameraGeometry, RestingBall
 from openflight.camera.self_geometry import CalibrationFile, CameraCalibration
 from tests.test_camera_aim import WIDTH, frame_from, garage
 
@@ -326,3 +328,67 @@ def test_the_runtime_says_when_a_swing_is_being_captured():
     runtime = CameraCaptureRuntime.__new__(CameraCaptureRuntime)
     runtime._ring = SimpleNamespace(capture_busy=True)  # pylint: disable=protected-access
     assert runtime.capture_busy is True
+
+
+# --- POST /aim/ball-line ----------------------------------------------------------------------
+
+
+def post_body(url, body):
+    request = urllib.request.Request(url, data=json.dumps(body).encode(), method="POST")
+    try:
+        with urllib.request.urlopen(request, timeout=10) as reply:
+            return reply.status, json.loads(reply.read())
+    except urllib.error.HTTPError as error:
+        return error.code, json.loads(error.read())
+
+
+def test_the_ball_line_is_turned_on_and_off_and_shows_in_the_report(tmp_path, scene):
+    camera = Camera(scene)
+    aim, check = make_check(tmp_path, camera)
+    server, url = serve(camera, check)
+    try:
+        assert post_body(f"{url}/aim/ball-line", {"on": "yes"})[0] == 400
+        status, body = post_body(f"{url}/aim/ball-line", {"on": True})
+        assert (status, body) == (200, {"ok": True, "ball_line": True})
+        assert aim.ball_line is True
+        _, report = get_json(f"{url}/aim")
+        assert report["ball_line"] is not None
+        post_body(f"{url}/aim/ball-line", {"on": False})
+        _, report = get_json(f"{url}/aim")
+    finally:
+        server.close()
+    assert aim.ball_line is False
+    assert report["ball_line"] is None
+    assert json.loads((tmp_path / "aim.json").read_text())["ball_line"] is False
+
+
+def test_setting_the_line_from_swings_turns_the_ball_line_off(tmp_path, scene):
+    camera = Camera(scene)
+    aim, check = make_check(tmp_path, camera)
+    aim.set_ball_line(True)
+    for hla in (1.0, 1.2, 0.8):
+        aim.remember_swing(hla, 100.0, AimReading(status="unset"))
+    status, _ = check.set_straight()
+    assert status == 200
+    assert aim.ball_line is False
+
+
+def test_the_idle_balls_bearing_reaches_the_report(tmp_path, scene, monkeypatch):
+    camera = Camera(scene)
+    aim, _ = make_check(tmp_path, camera)
+    aim.set_ball_line(True)
+    check = recorder.AimCheck(
+        aim,
+        camera,
+        clock=Clock(),
+        still_timeout_s=1.0,
+        geometry=lambda: CameraGeometry(focal_px=544.0, ball_distance_m=1.549),
+    )
+    monkeypatch.setattr(
+        recorder, "find_resting_ball", lambda image: RestingBall(324.0, 230.0, 8.0, 1.0)
+    )
+    report = check.report()
+    assert report["verdict"] == "behind_ball"
+    assert report["usable"] is True
+    assert report["ball_line"]["used"] is True
+    assert report["aimed_yaw_deg"] == pytest.approx(math.degrees(math.atan(4 / 544)), abs=0.1)
