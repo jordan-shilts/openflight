@@ -63,10 +63,13 @@ reference.
   through the resting ball is then the target line, however the monitor is
   turned, so nothing has to be set or followed; it holds wherever the monitor
   is put down (travel). Only standing off that line costs anything: ~0.9 deg
-  per inch sideways at 5 ft. A ball more than ``BALL_LINE_MAX_DEG`` off the
-  camera's axis means the monitor is not behind it (garage 2026-12-12: the
-  ball sat 20 deg right, the monitor ~21 in left of its line); the line set
-  as above is used then, and Setup says which way to slide the monitor.
+  per inch sideways at 5 ft. Balls whose median is more than
+  ``BALL_LINE_MAX_DEG`` off the camera's axis mean the monitor is not behind
+  them; the line set as above is used then, and Setup says which way to slide
+  the monitor. Garage 2026-12-12: the teed ball sat 2.2-4.6 deg right of the
+  axis (median 2.9: the monitor ~3 in left of its line), the tee spot moving
+  ~1 in from shot to shot. The decision is the run's, not each ball's, so a
+  placement is either on the ball line or off it for every shot.
 
 The radar's sideways reading turns with the monitor too. Its offset from the
 camera, both in the monitor's own frame, is learned from shots both measured,
@@ -134,11 +137,13 @@ BALL_RUN_DEG = 1.5
 BALL_RUN_KEPT = 5
 
 # The ball line: a resting ball further than this off the camera's axis means
-# the monitor is not behind it (3 deg = ~3 in sideways at 5 ft).
+# the monitor is not behind it (3 deg = ~3 in sideways at 5 ft). Decided on the
+# run's median, so one placement does not flip between two lines.
 BALL_LINE_MAX_DEG = 3.0
-# Its direction is the median of the newest full swings' balls that agree to
-# within BALL_RUN_DEG (the teed ball's spot scatters ~0.7 deg, a turn of the
-# monitor moves them all together).
+# Its direction is the median of the full swings' balls within BALL_RUN_DEG of
+# it (the teed ball's spot scatters ~0.7 deg). A ball further off starts a new
+# run only when the next one agrees with it: a turn of the monitor moves every
+# ball, a tee put down 2 in off moves one.
 
 # Swings whose scene bumps differ by more than this were hit with the
 # monitor standing differently; only the newest run of alike ones counts.
@@ -362,6 +367,11 @@ class CameraAim:  # pylint: disable=too-many-instance-attributes
     # the ball line: on/off, and the newest full swings' ball directions
     ball_line: bool = False
     ball_line_run: list[float] = field(default_factory=list)
+    # the newest full swing's resting ball (column, row), where Setup's live
+    # view looks for the ball (the lit mat corner outshines it elsewhere)
+    ball_px: tuple[float, float] | None = None
+    # a full swing's ball that disagreed with the run, waiting for the next
+    ball_line_pending: float | None = field(default=None, repr=False)
     # The swing recorder reads and learns on its radar thread while Setup
     # peeks and sets from the preview server's.
     lock: threading.RLock = field(default_factory=threading.RLock, repr=False, compare=False)
@@ -388,6 +398,8 @@ class CameraAim:  # pylint: disable=too-many-instance-attributes
             b for b in (_finite_or(v, None) for v in data.get("ball_run") or []) if b is not None
         ][-BALL_RUN_KEPT:]
         aim.ball_line = data.get("ball_line") is True
+        points = _ball_points([data.get("ball_px")])
+        aim.ball_px = points[0] if points else None
         aim.ball_line_run = [
             b
             for b in (_finite_or(v, None) for v in data.get("ball_line_run") or [])
@@ -444,6 +456,7 @@ class CameraAim:  # pylint: disable=too-many-instance-attributes
             "ball_run": self.ball_run[-BALL_RUN_KEPT:],
             "ball_line": self.ball_line,
             "ball_line_run": self.ball_line_run[-BALL_RUN_KEPT:],
+            "ball_px": None if self.ball_px is None else list(self.ball_px),
             "focal_px": self.focal_px,
         }
         tmp = self.path.with_suffix(".tmp")
@@ -607,6 +620,7 @@ class CameraAim:  # pylint: disable=too-many-instance-attributes
         with self.lock:
             self.ball_line = bool(on)
             self.ball_line_run = []
+            self.ball_line_pending = None
             self._save()
 
     def ball_line_reading(
@@ -618,32 +632,48 @@ class CameraAim:  # pylint: disable=too-many-instance-attributes
         ``bearing_deg`` is the resting ball's direction from the camera axis
         (``ball_bearing_deg``). A full swing's ball joins the run that agrees
         with it; a chip or putt, often hit from elsewhere on the mat, uses the
-        run (its own ball only when there is none yet). ``learn`` False (Setup's
-        live view) changes nothing.
+        run (its own ball only when there is none yet). The run's median is
+        straight while it is within ``BALL_LINE_MAX_DEG`` of the axis. A ball
+        more than ``BALL_MAX_DEG`` off is not the teed ball and says nothing.
+        ``learn`` False (Setup's live view) changes nothing.
         """
         with self.lock:
             if not self.ball_line:
                 return None
             bearing = _finite_or(bearing_deg, None)
+            if bearing is not None and abs(bearing) > BALL_MAX_DEG:
+                bearing = None
             run = list(self.ball_line_run)
             if bearing is not None and full_swing:
-                if abs(bearing) > BALL_LINE_MAX_DEG:
-                    return None
-                run = [b for b in run if abs(b - bearing) <= BALL_RUN_DEG] + [bearing]
-                run = run[-BALL_RUN_KEPT:]
+                pending = self.ball_line_pending
+                if not run or abs(bearing - statistics.median(run)) <= BALL_RUN_DEG:
+                    run, pending = (run + [bearing])[-BALL_RUN_KEPT:], None
+                elif pending is not None and abs(bearing - pending) <= BALL_RUN_DEG:
+                    run, pending = [pending, bearing], None  # the monitor was turned
+                else:
+                    pending = bearing  # one ball off: the line stands for now
                 if learn:
-                    self.ball_line_run = run
+                    self.ball_line_run, self.ball_line_pending = run, pending
                     self._save()
             elif not run:
-                if bearing is None or abs(bearing) > BALL_LINE_MAX_DEG:
+                if bearing is None:
                     return None
                 run = [bearing]
+            straight = float(statistics.median(run))
+            if abs(straight) > BALL_LINE_MAX_DEG:
+                return None
             return AimReading(
-                status="set",
-                target_yaw_deg=float(statistics.median(run)),
-                bump_deg=0.0,
-                source="ball_line",
+                status="set", target_yaw_deg=straight, bump_deg=0.0, source="ball_line"
             )
+
+    def remember_ball_px(self, ball: tuple[float, float] | None) -> None:
+        """Where the newest full swing's ball rested, for Setup's live view."""
+        points = _ball_points([ball])
+        if not points:
+            return
+        with self.lock:
+            self.ball_px = points[0]
+            self._save()
 
     def remember_swing(
         self, hla_axis_deg: float | None, ball_mph: float | None, reading: AimReading

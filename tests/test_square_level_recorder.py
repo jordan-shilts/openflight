@@ -384,10 +384,20 @@ def test_the_idle_balls_bearing_reaches_the_report(tmp_path, scene, monkeypatch)
         still_timeout_s=1.0,
         geometry=lambda: CameraGeometry(focal_px=544.0, ball_distance_m=1.549),
     )
-    monkeypatch.setattr(
-        recorder, "find_resting_ball", lambda image: RestingBall(324.0, 230.0, 8.0, 1.0)
-    )
+    hints = []
+
+    def found(image, hint=None):
+        hints.append(hint)
+        return RestingBall(324.0, 230.0, 8.0, 1.0)
+
+    monkeypatch.setattr(recorder, "find_resting_ball", found)
     report = check.report()
+    # the teed ball is looked for straight ahead until a swing shows where it rests
+    assert hints[-1] == pytest.approx((320.0, 400 * (0.50 + 0.655) / 2))
+    aim.remember_ball_px((337.0, 240.0))
+    check._cached = None  # pylint: disable=protected-access
+    check.report()
+    assert hints[-1] == (337.0, 240.0)
     assert report["verdict"] == "behind_ball"
     assert report["usable"] is True
     assert report["ball_line"]["used"] is True
