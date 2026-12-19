@@ -45,6 +45,8 @@ nav = [
     "build/inclinometer.md",
     "build/battery.md",
     "build/status-light.md",
+    "camera/README.md",
+    "camera-launch.md",
     "build/enclosure.md",
   ] },
 
@@ -52,8 +54,10 @@ nav = [
     "setup/index.md",
     "setup/raspberry-pi.md",
     "setup/rolling-buffer.md",
+    "hardware-trigger.md",
     "setup/auto-start.md",
     "setup/no-wifi.md",
+    "travel.md",
     "setup/splash-screen.md",
     "electron-kiosk-shell.md",
     "setup/diagnostic.md",
@@ -96,6 +100,8 @@ nav = [
     "reference/constants.md",
     "reference/cloud-uploader-spec.md",
     "reference/datasheets.md",
+    "radar/README.md",
+    "reference/ops243-firmware-history.md",
   ] },
 
   { "Troubleshooting" = [
@@ -104,6 +110,8 @@ nav = [
 
   { "Development" = [
     "development/index.md",
+    "development/help-needed.md",
+    "research/launch-monitor-methods-2026-11.md",
     "development/firmware.md",
     "development/spin-replay.md",
     "development/camera-yolo.md",
@@ -115,6 +123,7 @@ nav = [
     "legacy/troubleshooting.md",
     "legacy/ball-detection-theory.md",
     "legacy/launch-angle-explained.md",
+    "iwr6843_vs_kld7_comparison.md",
   ] },
 
   { "Archive" = [

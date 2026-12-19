@@ -54,11 +54,7 @@ export function PlayerStrip({ profiles, activeProfileId, shots, onSelectProfile,
       <div
         className="panel-chips player-strip__scroll"
         ref={scrollRef}
-        onPointerDown={dragScroll.onPointerDown}
-        onPointerMove={dragScroll.onPointerMove}
-        onPointerUp={dragScroll.onPointerUp}
-        onPointerCancel={dragScroll.onPointerCancel}
-        onClickCapture={dragScroll.onClickCapture}
+        {...dragScroll}
       >
         {profiles.map((profile) => (
           <PlayerChip

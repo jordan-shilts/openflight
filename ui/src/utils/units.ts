@@ -1,21 +1,41 @@
-export type UnitSystem = 'imperial' | 'metric';
+/**
+ * Display unit presets. `mphMeters` is the teaching-pro mix: speeds stay in
+ * mph (the industry standard even in metric countries) while carry is shown
+ * in meters.
+ */
+export type UnitSystem = 'imperial' | 'metric' | 'mphMeters';
+
+type SpeedUnit = 'mph' | 'km/h';
+type DistanceUnit = 'yds' | 'm';
+
+const UNIT_SYSTEMS: Record<UnitSystem, { speed: SpeedUnit; distance: DistanceUnit }> = {
+  imperial: { speed: 'mph', distance: 'yds' },
+  metric: { speed: 'km/h', distance: 'm' },
+  mphMeters: { speed: 'mph', distance: 'm' },
+};
+
+export const UNIT_SYSTEM_IDS = Object.keys(UNIT_SYSTEMS) as UnitSystem[];
 
 const MPH_TO_KMH = 1.60934;
 const YARDS_TO_METERS = 0.9144;
 const FEET_TO_METERS = 0.3048;
 const METERS_PER_INCH = 0.0254;
-const IMPERIAL_SPEED_UNIT = 'mph';
-const METRIC_SPEED_UNIT = 'km/h';
-const IMPERIAL_DISTANCE_UNIT = 'yds';
-const METRIC_DISTANCE_UNIT = 'm';
-const IMPERIAL_HEIGHT_UNIT = 'ft';
-const METRIC_HEIGHT_UNIT = 'm';
-const IMPERIAL_ROLL_UNIT = 'ft';
-const METRIC_ROLL_UNIT = 'm';
+
+export function isUnitSystem(value: unknown): value is UnitSystem {
+  return typeof value === 'string' && Object.hasOwn(UNIT_SYSTEMS, value);
+}
+
+/**
+ * Lengths other than carry (apex height, putt roll, rig setup) follow the
+ * preset's distance unit, so `mphMeters` shows them in metres like its carry.
+ */
+function usesMeters(unitSystem: UnitSystem): boolean {
+  return getDistanceUnit(unitSystem) === 'm';
+}
 
 /** A rig setup measurement: feet and inches, or metres to the centimetre. */
 export function formatRigDistance(meters: number, unitSystem: UnitSystem): string {
-  if (unitSystem === 'metric') {
+  if (usesMeters(unitSystem)) {
     return `${meters.toFixed(2)} m`;
   }
   const totalInches = Math.round(meters / METERS_PER_INCH);
@@ -26,11 +46,11 @@ export function formatRigDistance(meters: number, unitSystem: UnitSystem): strin
 
 /** One press of a setup stepper: an inch, or a centimetre. */
 export function rigDistanceStepMeters(unitSystem: UnitSystem): number {
-  return unitSystem === 'metric' ? 0.01 : METERS_PER_INCH;
+  return usesMeters(unitSystem) ? 0.01 : METERS_PER_INCH;
 }
 
 export function convertSpeedFromMph(speedMph: number, unitSystem: UnitSystem): number {
-  if (unitSystem === 'metric') {
+  if (getSpeedUnit(unitSystem) === 'km/h') {
     return speedMph * MPH_TO_KMH;
   }
 
@@ -38,7 +58,7 @@ export function convertSpeedFromMph(speedMph: number, unitSystem: UnitSystem): n
 }
 
 export function convertDistanceFromYards(distanceYards: number, unitSystem: UnitSystem): number {
-  if (unitSystem === 'metric') {
+  if (getDistanceUnit(unitSystem) === 'm') {
     return distanceYards * YARDS_TO_METERS;
   }
 
@@ -46,7 +66,7 @@ export function convertDistanceFromYards(distanceYards: number, unitSystem: Unit
 }
 
 export function convertHeightFromFeet(heightFeet: number, unitSystem: UnitSystem): number {
-  if (unitSystem === 'metric') {
+  if (usesMeters(unitSystem)) {
     return heightFeet * FEET_TO_METERS;
   }
 
@@ -63,23 +83,23 @@ export function formatDistance(distanceYards: number, unitSystem: UnitSystem, di
 
 /** Putt roll: whole feet, or meters to a tenth since a meter is over three feet. */
 export function formatRollDistance(distanceFeet: number, unitSystem: UnitSystem): string {
-  return unitSystem === 'metric' ? (distanceFeet * FEET_TO_METERS).toFixed(1) : distanceFeet.toFixed(0);
+  return usesMeters(unitSystem) ? (distanceFeet * FEET_TO_METERS).toFixed(1) : distanceFeet.toFixed(0);
 }
 
-export function getRollDistanceUnit(unitSystem: UnitSystem): string {
-  return unitSystem === 'metric' ? METRIC_ROLL_UNIT : IMPERIAL_ROLL_UNIT;
+export function getRollDistanceUnit(unitSystem: UnitSystem): 'ft' | 'm' {
+  return usesMeters(unitSystem) ? 'm' : 'ft';
 }
 
-export function getSpeedUnit(unitSystem: UnitSystem): string {
-  return unitSystem === 'metric' ? METRIC_SPEED_UNIT : IMPERIAL_SPEED_UNIT;
+export function getSpeedUnit(unitSystem: UnitSystem): SpeedUnit {
+  return UNIT_SYSTEMS[unitSystem].speed;
 }
 
-export function getDistanceUnit(unitSystem: UnitSystem): string {
-  return unitSystem === 'metric' ? METRIC_DISTANCE_UNIT : IMPERIAL_DISTANCE_UNIT;
+export function getDistanceUnit(unitSystem: UnitSystem): DistanceUnit {
+  return UNIT_SYSTEMS[unitSystem].distance;
 }
 
-export function getHeightUnit(unitSystem: UnitSystem): string {
-  return unitSystem === 'metric' ? METRIC_HEIGHT_UNIT : IMPERIAL_HEIGHT_UNIT;
+export function getHeightUnit(unitSystem: UnitSystem): 'ft' | 'm' {
+  return usesMeters(unitSystem) ? 'm' : 'ft';
 }
 
 export function getUnitsLabel(unitSystem: UnitSystem): string {

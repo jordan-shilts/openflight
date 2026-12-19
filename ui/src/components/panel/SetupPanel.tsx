@@ -135,11 +135,7 @@ export function SetupPanelView({
       <div
         ref={bodyRef}
         className="panel__body setup-panel__body"
-        onPointerDown={dragScroll.onPointerDown}
-        onPointerMove={dragScroll.onPointerMove}
-        onPointerUp={dragScroll.onPointerUp}
-        onPointerCancel={dragScroll.onPointerCancel}
-        onClickCapture={dragScroll.onClickCapture}
+        {...dragScroll}
       >
         <SquareLevelCard aim={aim} />
 

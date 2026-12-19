@@ -200,15 +200,7 @@ export function StatsPanel({
       >
         {t('stats.all', { count: scopeShots.length })}
       </button>
-      <div
-        className="panel-chips stats-panel__chip-scroll"
-        ref={chipRef}
-        onPointerDown={chipScroll.onPointerDown}
-        onPointerMove={chipScroll.onPointerMove}
-        onPointerUp={chipScroll.onPointerUp}
-        onPointerCancel={chipScroll.onPointerCancel}
-        onClickCapture={chipScroll.onClickCapture}
-      >
+      <div className="panel-chips stats-panel__chip-scroll" ref={chipRef} {...chipScroll}>
         {availableClubs.map((club) => (
           <button
             key={club}
@@ -234,11 +226,7 @@ export function StatsPanel({
     <div
       className="stats-leaderboard"
       ref={tableRef}
-      onPointerDown={tableScroll.onPointerDown}
-      onPointerMove={tableScroll.onPointerMove}
-      onPointerUp={tableScroll.onPointerUp}
-      onPointerCancel={tableScroll.onPointerCancel}
-      onClickCapture={tableScroll.onClickCapture}
+      {...tableScroll}
     >
       <table className="stats-leaderboard__table">
         <thead>

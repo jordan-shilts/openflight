@@ -125,11 +125,7 @@ export function PanelFooter({
           navProps={{
             ref: tabsRef,
             onScroll: measureOverflow,
-            onPointerDown: dragScroll.onPointerDown,
-            onPointerMove: dragScroll.onPointerMove,
-            onPointerUp: dragScroll.onPointerUp,
-            onPointerCancel: dragScroll.onPointerCancel,
-            onClickCapture: dragScroll.onClickCapture,
+            ...dragScroll,
           }}
         />
       </div>

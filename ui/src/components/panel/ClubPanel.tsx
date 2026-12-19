@@ -283,11 +283,7 @@ export function ClubPanel({ shots, profileId, profileName, clubLabel, headerActi
       <div
         ref={bodyRef}
         className="panel__body club-panel__body"
-        onPointerDown={dragScroll.onPointerDown}
-        onPointerMove={dragScroll.onPointerMove}
-        onPointerUp={dragScroll.onPointerUp}
-        onPointerCancel={dragScroll.onPointerCancel}
-        onClickCapture={dragScroll.onClickCapture}
+        {...dragScroll}
       >
         <div className="club-panel__cards">
           <ClubCard
