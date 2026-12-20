@@ -375,3 +375,42 @@ def test_a_lit_stick_beside_the_ball_is_not_taken_for_it():
     assert result.accepted, result.status
     assert result.ball_u == pytest.approx(BALL_UV[0], abs=2.0)
     assert result.hla_axis_deg == pytest.approx(4.0, abs=0.7)
+
+
+def _with_a_glint_on_a_downward_path(frames, stamps, trig):
+    """A very bright spot in four frames, where a ball launched 3 deg down would be."""
+    prepared = ff.prepare_launch(frames, stamps, trig, focal_px=CameraGeometry().focal_px)
+    camera = ff._camera_for(prepared, CameraGeometry())
+    times = (stamps.astype(np.int64) - int(stamps[trig])) / 1e9
+    u, v, _travel = camera.flight(
+        np.radians(-5.0), np.radians(-3.0), np.array(-0.005), times, SPEED_MPS
+    )
+    lit = frames.astype(np.float32)
+    for i in range(trig + 3, trig + 7):
+        _disc(lit[i], float(u[i]), float(v[i]), 5.0, 220.0)
+    return np.clip(lit, 0, 255).astype(np.uint8)
+
+
+def test_a_glint_on_a_downward_path_does_not_hide_the_ball(monkeypatch):
+    """2026-12-19: with the ball moved on the mat, fast shots fitted a glint at -3 deg."""
+    monkeypatch.setattr(ff, "_recover_launch", lambda *_args: None)
+    frames, stamps, trig = make_clip(2.0, 12.0)
+    dim = np.clip(frames.astype(np.float32) * 0.5, 0, 255).astype(np.uint8)
+    frames = _with_a_glint_on_a_downward_path(dim, stamps, trig)
+    prepared = ff.prepare_launch(frames, stamps, trig, focal_px=CameraGeometry().focal_px)
+    standard, _ = ff._search_launch(
+        prepared,
+        ff._camera_for(prepared, CameraGeometry()),
+        ff._standard_frames(prepared),
+        SPEED_MPS,
+        ff.STANDARD_SEARCH,
+    )
+    assert not standard.accepted
+    assert standard.vla_deg < -1.0
+
+    result = ff.measure_launch(frames, stamps, trig, SPEED_MPS, CameraGeometry())
+
+    assert result.accepted, result.status
+    assert result.method == "rising"
+    assert result.hla_axis_deg == pytest.approx(2.0, abs=0.7)
+    assert result.vla_deg == pytest.approx(12.0, abs=1.0)

@@ -162,6 +162,10 @@ RECOVERY_CAP_THRESHOLDS = 2.0
 # this share (on 2026-12-19 a shank read at 69% fitted three unlike directions).
 RECOVERY_MIN_SEEN = 0.75
 RECOVERABLE = ("edge_of_search", "ball_not_seen", "ball_stayed")
+# The last try: the standard search without downward paths. On 2026-12-19, once
+# the ball had moved on the mat, fast shots locked onto something bright at -3
+# deg vertical, seen in 0-3 frames. A ball on the ground cannot launch down.
+RISING_VLA_RANGE_DEG = (-1.0, 50.0)
 
 
 @dataclass(frozen=True)
@@ -487,6 +491,9 @@ RECOVERY_SEARCH = FlightSearch(
     coarse_step_s=0.001,
     refine_steps=((0.3, 0.0002), *REFINE_STEPS),
 )
+
+
+RISING_SEARCH = FlightSearch(vla_range_deg=RISING_VLA_RANGE_DEG)
 
 
 def fit_flight(  # pylint: disable=too-many-arguments
@@ -819,7 +826,7 @@ def _search_launch(
         ball_v=prepared.ball.v,
         pitch_deg=math.degrees(camera.pitch),
         ball_lateral_m=camera.ball_x,
-        method="standard" if search is STANDARD_SEARCH else "slow",
+        method="slow" if search is SLOW_SEARCH else "standard",
     )
     return launch, (hla, vla, impact)
 
@@ -852,6 +859,11 @@ def finish_launch(
         recovered = _recover_launch(prepared, geometry, ball_speed_mps)
         if recovered is not None:
             return recovered
+        rising, _params = _search_launch(
+            prepared, camera, _standard_frames(prepared), ball_speed_mps, RISING_SEARCH
+        )
+        if rising.accepted:
+            return replace(rising, method="rising")
     return standard
 
 

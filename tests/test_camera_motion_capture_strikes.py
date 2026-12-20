@@ -383,10 +383,15 @@ def test_a_ti_ball_the_speed_radar_saw_too_is_kept(tmp_path, monkeypatch):
 class FollowingCamera(RecordingCameraLaunch):
     """A camera that followed the ball (``camera_followed`` judges its fit)."""
 
-    def __init__(self, *, accepted=True, vla=14.0, hits=10, frames=12):
+    def __init__(self, *, accepted=True, vla=14.0, hits=10, frames=12, method="standard"):
         super().__init__()
         self.fit = SimpleNamespace(
-            accepted=accepted, vla_deg=vla, hits=hits, moving_frames=frames, status="ok"
+            accepted=accepted,
+            vla_deg=vla,
+            hits=hits,
+            moving_frames=frames,
+            method=method,
+            status="ok",
         )
 
     def follow_ball(self, capture, speed_mph, record, **_rig):
@@ -431,8 +436,13 @@ def test_with_the_speed_radar_off_the_clip_check_is_enough(tmp_path, monkeypatch
 
 @pytest.mark.parametrize(
     "fit",
-    [{"vla": -2.7, "hits": 7, "frames": 11}, {"hits": 11, "frames": 23}, {"accepted": False}],
-    ids=["into the ground", "seen in half its frames", "not followed"],
+    [
+        {"vla": -2.7, "hits": 7, "frames": 11},
+        {"hits": 11, "frames": 23},
+        {"accepted": False},
+        {"method": "rising"},
+    ],
+    ids=["into the ground", "seen in half its frames", "not followed", "last-try search"],
 )
 def test_a_trigger_with_no_strike_still_posts_nothing(tmp_path, monkeypatch, fit):
     worker, posted = worker_for(

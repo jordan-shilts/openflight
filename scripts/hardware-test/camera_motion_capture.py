@@ -1730,6 +1730,8 @@ class RadarWorker(threading.Thread):
         camera = follow(capture, speed_mph, record, **rig)
         if camera is None or not camera.accepted or camera.vla_deg is None:
             return None
+        if camera.method == "rising":  # gives a known hit its direction; proves no strike
+            return None
         if camera.vla_deg < 0 or camera.hits < FOLLOWED_MIN_HITS:
             return None
         if camera.hits < FOLLOWED_MIN_SHARE * camera.moving_frames:
