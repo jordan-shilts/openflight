@@ -7,6 +7,7 @@ outcome in radar.jsonl, and never waits long or loses the shot over it.
 
 import importlib.util
 import json
+import threading
 import time
 from pathlib import Path
 from types import SimpleNamespace
@@ -269,6 +270,45 @@ def test_a_swing_with_no_ball_does_not_wait_for_the_ops_but_logs_it(tmp_path, mo
     assert ops.asked[0]["wait_s"] == 0.0
     assert ops.asked[0]["ti_ball"] is None
     assert logged(tmp_path)["ops243"]["reason"] == "no TI ball speed to check the OPS against"
+
+
+def test_a_ball_the_camera_never_saw_leave_is_not_an_error(tmp_path, monkeypatch):
+    """Garage 2026-12-11 17:50:51: the TI read a 99 mph ball, the camera saw none leave.
+
+    With nothing to post, looking up the club speed raised, and the error ended
+    the thread that reads every later swing.
+    """
+    ops = FakeOps()
+    worker, posted = radar_worker(tmp_path, monkeypatch, ops)
+    worker.ball_sizes = SimpleNamespace(left_near=lambda _t: False)
+
+    assert worker.measure(swing_capture()) == "no_ball"
+
+    assert posted == []
+    assert ops.asked[0]["wait_s"] == 0.0
+    assert ops.asked[0]["ti_ball"] is not None
+    assert logged(tmp_path)["camera"] == "no ball left"
+
+
+def test_a_swing_that_fails_does_not_stop_the_next(tmp_path, monkeypatch, capsys):
+    worker, _posted = radar_worker(tmp_path, monkeypatch, FakeOps())
+    swings = [SimpleNamespace(sequence=1), SimpleNamespace(sequence=2)]
+    handled = []
+
+    def handle(capture):
+        handled.append(capture.sequence)
+        if capture.sequence == 1:
+            raise RuntimeError("unexpected")
+        worker.stop_event.set()
+
+    worker.stop_event = threading.Event()
+    worker.monitor = SimpleNamespace(capture_for_shot=lambda _shot, timeout_s: swings.pop(0))
+    monkeypatch.setattr(worker, "handle", handle)
+
+    worker.run()
+
+    assert handled == [1, 2]
+    assert "RADAR #1: this swing failed, on to the next" in capsys.readouterr().out
 
 
 def test_without_the_ops_nothing_changes(tmp_path, monkeypatch):

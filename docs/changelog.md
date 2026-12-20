@@ -21,6 +21,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   warns while it is off. A direction nobody measured reads "Not measured"
   instead of 0.0. Session logs, clips and radar files are synced to the card
   as they are written (openflight/durable.py).
+  A radar ball the camera never saw leave no longer raises while looking up the
+  club speed, and a swing that does fail cannot stop the ones after it.
 - **OPS243 club speed on the camera trigger (`--ops243-club-speed`, off by
   default until tested on the Pi).** Every trigger the recorder's TI radar
   takes also sends the OPS243 a software trigger (`S!`) in rolling-buffer mode

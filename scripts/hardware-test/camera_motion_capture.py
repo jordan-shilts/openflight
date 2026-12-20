@@ -39,6 +39,7 @@ import statistics
 import sys
 import threading
 import time
+import traceback
 import urllib.error
 import urllib.request
 from collections import deque
@@ -1658,8 +1659,14 @@ class RadarWorker(threading.Thread):
     def run(self) -> None:
         while not self.stop_event.is_set():
             capture = self.monitor.capture_for_shot(None, timeout_s=0.5)
-            if capture is not None:
+            if capture is None:
+                continue
+            try:
                 self.handle(capture)
+            except Exception:  # pylint: disable=broad-exception-caught
+                # One swing lost; this thread must live, or every later one is too.
+                print(f"RADAR #{capture.sequence}: this swing failed, on to the next")
+                traceback.print_exc()
 
     def learn_analysis(self, seconds: float) -> None:
         """Remember how long a shot took from the end of its readout to the screen."""
@@ -1991,7 +1998,7 @@ class RadarWorker(threading.Thread):
         # the speed the shot carries: the TI's, its correction redone at the
         # camera's angle when the camera saw the launch
         ti_ball = (
-            payload.get("ball_speed_mph", ball_speed(measurement))
+            (payload or {}).get("ball_speed_mph", ball_speed(measurement))
             if credible_ball(measurement) and "ti_ball_overruled" not in record
             else None
         )
