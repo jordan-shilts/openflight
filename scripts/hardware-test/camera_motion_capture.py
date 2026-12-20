@@ -2045,7 +2045,8 @@ class RadarWorker(threading.Thread):
         camera_timing = getattr(camera_launch, "camera_ball", None)
         if evidence_for is None and camera_timing is None:
             return None
-        if self.camera_verdict(capture) is not True:
+        seen_leaving = self.camera_verdict(capture) is True
+        if not seen_leaving and evidence_for is None:
             return None
         evidence = None
         if evidence_for is not None:
@@ -2053,9 +2054,25 @@ class RadarWorker(threading.Thread):
                 evidence = evidence_for(capture.trigger_timestamp, wait_s=OPS_RESULT_WAIT_S)
             except Exception as error:  # pylint: disable=broad-exception-caught
                 print(f"OPS #{capture.sequence}: swing check failed: {error}")
+        chip = evidence is not None and getattr(evidence, "chip", False)
+        if not seen_leaving:
+            # Round of 2026-12-19: the clip check missed four chips the OPS had read.
+            # The slow-ball search following it at the OPS's speed is proof too; the
+            # other searches also took a 50 deg sideways path no chip flew (Dec 6).
+            rig = {
+                "geometry": geometry,
+                "case_pitch_deg": case_pitch_deg,
+                "case_roll_deg": case_roll_deg,
+            }
+            followed = (
+                self.camera_followed(capture, evidence.chip_ball_mph, record, **rig)
+                if chip
+                else None
+            )
+            if followed is None or followed.method != "slow":
+                return None
         check: dict = {"swing": None if evidence is None else evidence.to_record()}
         record["camera_strike"] = check
-        chip = evidence is not None and getattr(evidence, "chip", False)
         if evidence is None or not (evidence.full_swing or chip):
             return self.camera_timed_strike(
                 capture,

@@ -467,3 +467,47 @@ def test_both_radars_and_a_followed_ball_make_an_ordinary_shot(tmp_path, monkeyp
     assert measure(worker, monkeypatch) == "shot"
     assert posted[0]["ball_speed_mph"] == 60.2
     assert "ball_speed_source" not in posted[0]
+
+
+def test_a_chip_the_camera_followed_is_posted_at_the_speed_radars_ball(tmp_path, monkeypatch):
+    """17:48:44: the clip check missed it; the OPS read it and the camera followed it."""
+    worker, posted = worker_for(
+        tmp_path,
+        monkeypatch,
+        FakeSwingOps(CHIP),
+        camera_left=False,
+        camera=FollowingCamera(method="slow"),
+    )
+
+    assert measure(worker, monkeypatch) == "shot"
+
+    assert posted[0]["ball_speed_mph"] == 29.8
+    assert posted[0]["ball_speed_source"] == "ops243"
+
+
+def test_a_chip_neither_camera_check_saw_is_still_not_posted(tmp_path, monkeypatch):
+    worker, posted = worker_for(
+        tmp_path,
+        monkeypatch,
+        FakeSwingOps(CHIP),
+        camera_left=False,
+        camera=FollowingCamera(method="slow", hits=5),
+    )
+
+    assert measure(worker, monkeypatch) == "no_ball"
+    assert posted == []
+
+
+def test_a_chip_only_the_wide_search_followed_stays_unsure(tmp_path, monkeypatch):
+    """Dec 6 22:11:43: it took a path 50 deg to the side; never sent to a simulator."""
+    worker, posted = worker_for(
+        tmp_path,
+        monkeypatch,
+        FakeSwingOps(CHIP),
+        camera_left=False,
+        camera=FollowingCamera(method="recovery"),
+    )
+
+    assert measure(worker, monkeypatch) == "shot"
+
+    assert posted[0]["ball_speed_source"] == "unsure"
