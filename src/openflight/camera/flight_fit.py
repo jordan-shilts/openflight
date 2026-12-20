@@ -149,6 +149,21 @@ SPEED_MAX_RMS_PX = 0.6
 SPEED_MAX_RELATIVE_SIGMA = 0.15
 
 
+# The recovery search, for a clip the standard one could not read (garage round
+# 2026-12-19: 15 of 41 shots went out with no direction). Three causes, each
+# seen in those clips: a shank leaves wider than the standard +-25 deg; a fast
+# ball is gone up to 15 ms before the trigger; and one or two very bright club
+# glints outscore the ball. So it looks wider and earlier, and scores each
+# frame only for a spot that is new and only up to a cap: a flight seen in many
+# frames beats a glint in two.
+RECOVERY_FRAMES_BEFORE_TRIGGER = 3
+RECOVERY_CAP_THRESHOLDS = 2.0
+# Of the frames in which the fitted ball is in the picture, it must be seen in
+# this share (on 2026-12-19 a shank read at 69% fitted three unlike directions).
+RECOVERY_MIN_SEEN = 0.75
+RECOVERABLE = ("edge_of_search", "ball_not_seen", "ball_stayed")
+
+
 @dataclass(frozen=True)
 class CameraGeometry:
     """How the camera sits relative to the resting ball.
@@ -206,7 +221,8 @@ class CameraLaunch:
     ball_v: float | None = None
     pitch_deg: float | None = None
     ball_lateral_m: float | None = None
-    # "standard"; "slow" (the chip search, at the given speed); "camera_speed"
+    # "standard"; "slow" (the chip search, at the given speed); "recovery" (the
+    # wider search, when the standard one failed); "camera_speed"
     # (``finish_launch_without_speed``, at the camera's own speed)
     method: str = "standard"
     # the camera's own reading of the ball speed, where the track was long
@@ -464,6 +480,15 @@ SLOW_SEARCH = FlightSearch(
 )
 
 
+RECOVERY_SEARCH = FlightSearch(
+    hla_range_deg=(-60.0, 60.0),
+    vla_range_deg=(-4.0, 60.0),
+    impact_range_s=(-0.015, 0.012),
+    coarse_step_s=0.001,
+    refine_steps=((0.3, 0.0002), *REFINE_STEPS),
+)
+
+
 def fit_flight(  # pylint: disable=too-many-arguments
     maps: np.ndarray,
     times_s: np.ndarray,
@@ -559,10 +584,13 @@ class FlightFrames:
     fresh_maps: np.ndarray
 
 
-def _flight_frames(prepared: PreparedClip, window_s: float) -> FlightFrames:
-    """Blob maps from the frame before the trigger through ``window_s`` after it."""
+def _flight_frames(
+    prepared: PreparedClip, window_s: float, *, before_trigger: int = FRAMES_BEFORE_TRIGGER
+) -> FlightFrames:
+    """Blob maps from ``before_trigger`` frames before the trigger through
+    ``window_s`` after it."""
     frames, stamps, trigger = prepared.frames, prepared.timestamps_ns, prepared.trigger_index
-    first = trigger - FRAMES_BEFORE_TRIGGER
+    first = trigger - before_trigger
     last = _window_end(stamps, trigger, window_s, len(frames))
     r0, r1, c0, c1 = prepared.window
     background = prepared.background
@@ -820,7 +848,86 @@ def finish_launch(
     standard, _params = _search_launch(
         prepared, camera, _standard_frames(prepared), ball_speed_mps, STANDARD_SEARCH
     )
+    if standard.status in RECOVERABLE:
+        recovered = _recover_launch(prepared, geometry, ball_speed_mps)
+        if recovered is not None:
+            return recovered
     return standard
+
+
+def find_departed_ball(prepared: PreparedClip) -> RestingBall | None:
+    """The small bright spot of the quiet frames that is gone at the clip's end.
+
+    ``find_resting_ball`` takes the brightest spot, which on 2026-12-19 was a
+    lit alignment stick beside the ball; the stick is still there afterwards,
+    the struck ball is not.
+    """
+    quiet = prepared.quiet_mean.astype(np.float32)
+    end = np.median(prepared.frames[-3:].astype(np.float32), axis=0)
+    height, width = quiet.shape
+    r0, r1 = int(REST_SEARCH[0] * height), int(REST_SEARCH[1] * height)
+    c0, c1 = int(REST_SEARCH[2] * width), int(REST_SEARCH[3] * width)
+    spots = _box_mean(quiet, 2) - _box_mean(quiet, 7)
+    lost = np.minimum(spots, _box_mean(quiet - end, 2))[r0:r1, c0:c1]
+    y, x = np.unravel_index(int(np.argmax(lost)), lost.shape)
+    return find_resting_ball(quiet, hint=(float(x + c0), float(y + r0)))
+
+
+def _recover_launch(
+    prepared: PreparedClip, geometry: CameraGeometry, speed_mps: float
+) -> CameraLaunch | None:
+    """The wider, earlier search (see RECOVERY_*); None unless it is accepted.
+
+    Only an accepted reading replaces the standard one, so a clip that stays
+    unread keeps the standard status the phantom checks rely on.
+    """
+    first = prepared.trigger_index - RECOVERY_FRAMES_BEFORE_TRIGGER
+    if prepared.frames_dropped or first < QUIET_FRAMES:
+        return None
+    if not prepared.ball_left:
+        ball = find_departed_ball(prepared)
+        last = int(prepared.trigger_index - FRAMES_BEFORE_TRIGGER + len(prepared.times_s) - 1)
+        if ball is None or not _ball_left(prepared.frames, prepared.quiet_mean, ball, last):
+            return None
+        prepared = replace(prepared, ball=ball, ball_left=True)
+    _count, height, width = prepared.frames.shape
+    bottom = min(int(prepared.ball.v + 3 * REST_PATCH_HALF_PX), height)
+    prepared = replace(prepared, window=(0, bottom, 0, width))
+    flight = _flight_frames(
+        prepared, FLIGHT_WINDOW_S, before_trigger=RECOVERY_FRAMES_BEFORE_TRIGGER
+    )
+    camera = _camera_for(prepared, geometry)
+    cap = RECOVERY_CAP_THRESHOLDS * prepared.hit_threshold
+    scored = np.minimum(np.minimum(flight.maps, flight.fresh_maps), cap)
+    (hla, vla, impact), score, on_edge = fit_flight(
+        scored, flight.times_s, camera, speed_mps, search=RECOVERY_SEARCH
+    )
+    track = camera.flight(np.array(hla), np.array(vla), np.array(impact), flight.times_s, speed_mps)
+    hits, moving_frames = _count_hits(prepared, flight, track)
+    u, v, travel = track
+    in_view = (travel > MIN_TRAVEL_M) & (u >= 0) & (u < width - 1) & (v >= 0) & (v < bottom - 1)
+    if (
+        on_edge
+        or hits < MIN_HITS
+        or moving_frames < MIN_MOVING_FRAMES
+        or hits < RECOVERY_MIN_SEEN * int(in_view.sum())
+    ):
+        return None
+    return CameraLaunch(
+        accepted=True,
+        status="ok",
+        hla_axis_deg=math.degrees(hla),
+        vla_deg=math.degrees(vla),
+        impact_ms=impact * 1000.0,
+        hits=hits,
+        moving_frames=moving_frames,
+        score=score,
+        ball_u=prepared.ball.u,
+        ball_v=prepared.ball.v,
+        pitch_deg=math.degrees(camera.pitch),
+        ball_lateral_m=camera.ball_x,
+        method="recovery",
+    )
 
 
 def _slow_launch(prepared: PreparedClip, camera: CameraModel, speed_mps: float) -> CameraLaunch:

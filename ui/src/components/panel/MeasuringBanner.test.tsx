@@ -25,6 +25,15 @@ describe('MeasuringBannerView', () => {
     expect(html).not.toContain('Ready');
   });
 
+  it('warns in place of Ready when the speed radar does not answer', () => {
+    const html = render({ speedRadarOff: true });
+
+    expect(html).toContain('Speed radar not answering');
+    expect(html).toContain('Unplug the monitor for 10 seconds');
+    expect(html).toContain('role="alert"');
+    expect(html).not.toContain('Swing when you like');
+  });
+
   it('says which game is getting the shots', () => {
     const html = render({ game: 'Mac' });
 

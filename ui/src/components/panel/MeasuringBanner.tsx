@@ -16,6 +16,8 @@ export interface MeasuringBannerViewProps {
   notice: MeasuringNotice | null;
   /** Where shots are going ("Mac", "Mac + Pi"); '' with a simulator set up but none connected; null with none set up. */
   game?: string | null;
+  /** The OPS243 speed radar does not answer. */
+  speedRadarOff?: boolean;
 }
 
 const NOTICE_KEYS = {
@@ -29,7 +31,15 @@ const NOTICE_KEYS = {
  * not measured, so the wait has to be readable from the mat. Renders nothing
  * when no recorder is reporting.
  */
-export function MeasuringBannerView({ state, expectedS, elapsedS, waitId, notice, game }: MeasuringBannerViewProps) {
+export function MeasuringBannerView({
+  state,
+  expectedS,
+  elapsedS,
+  waitId,
+  notice,
+  game,
+  speedRadarOff = false,
+}: MeasuringBannerViewProps) {
   const { t } = useI18n();
   if (state === 'offline') return null;
   // Which game is getting the shots (the Mac's, the Pi's own): the same from the mat otherwise.
@@ -67,6 +77,18 @@ export function MeasuringBannerView({ state, expectedS, elapsedS, waitId, notice
     );
   }
 
+  // Takes the place of Ready: swings still go in, but soft hits are missed without it.
+  if (speedRadarOff) {
+    return (
+      <div className="measuring-banner measuring-banner--no-radar" role="alert">
+        <span className="measuring-banner__dot" aria-hidden="true" />
+        <span className="measuring-banner__label">{t('measuring.noSpeedRadar')}</span>
+        <span className="measuring-banner__detail">{t('measuring.noSpeedRadarDetail')}</span>
+        {gameTag}
+      </div>
+    );
+  }
+
   return (
     <div className="measuring-banner measuring-banner--ready" role="status" aria-live="polite">
       <span className="measuring-banner__dot" aria-hidden="true" />
@@ -83,6 +105,7 @@ export function MeasuringBanner() {
   const elapsedS = useMeasuringStore((store) => store.elapsedS);
   const waitId = useMeasuringStore((store) => store.waitId);
   const notice = useMeasuringStore((store) => store.notice);
+  const speedRadarOff = useMeasuringStore((store) => store.speedRadarOff);
   const simStatuses = useSystemStore((store) => store.simStatuses);
   const sims = Object.values(simStatuses);
   const game = sims.length ? simsReceiving(sims) : null;
@@ -94,6 +117,7 @@ export function MeasuringBanner() {
       waitId={waitId}
       notice={notice}
       game={game}
+      speedRadarOff={speedRadarOff}
     />
   );
 }

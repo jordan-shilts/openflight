@@ -46,8 +46,9 @@ CLUB_SPEED_SOURCES = ("ops243",)
 # camera ("camera": a slow strike neither radar read, timed by the camera's
 # own track of the ball), or nothing ("estimated": a strike the camera saw
 # leave and the OPS saw swung at, but no radar read the ball; the recorder's
-# camera_strike).
-BALL_SPEED_SOURCES = ("radar", "ops243", "camera", "estimated")
+# camera_strike), or a radar no other sensor backed ("unsure": the camera saw a
+# real hit; kept in the history, never sent to a simulator).
+BALL_SPEED_SOURCES = ("radar", "ops243", "camera", "estimated", "unsure")
 CAMERA_LAUNCH_ANGLE_KEYS = ("vla_deg", "hla_deg", "hla_axis_deg", "aim_yaw_deg", "bump_yaw_deg")
 
 

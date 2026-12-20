@@ -8,6 +8,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **Every real hit is kept, and what was not measured is said so** (round of
+  2026-12-19: 134 triggers, 41 shots posted, 12 real hits lost). A wider camera
+  search runs when the standard one fails (60 deg either side, 15 ms before
+  the trigger) and shanks show up to 45 deg. A ball the camera followed counts
+  as proof of a strike; a real hit no second sensor backs is posted with
+  `ball_speed_source: "unsure"`, kept in the history and never sent to a
+  simulator. The recorder retries a silent OPS243 every 10 s and the kiosk
+  warns while it is off. A direction nobody measured reads "Not measured"
+  instead of 0.0. Session logs, clips and radar files are synced to the card
+  as they are written (openflight/durable.py).
 - **OPS243 club speed on the camera trigger (`--ops243-club-speed`, off by
   default until tested on the Pi).** Every trigger the recorder's TI radar
   takes also sends the OPS243 a software trigger (`S!`) in rolling-buffer mode

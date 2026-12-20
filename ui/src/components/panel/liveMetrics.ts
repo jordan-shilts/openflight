@@ -121,7 +121,8 @@ function buildBallStrikeMetrics(shot: Shot, unitSystem: UnitSystem): LiveMetric[
       label: t('metric.ballSpeed'),
       value: formatSpeed(shot.ball_speed_mph, unitSystem, 1),
       unit: speedUnit,
-      estimated: markEstimated(shot.ball_speed_source === 'estimated'),
+      subtext: shot.ball_speed_source === 'unsure' ? t('metric.unsure') : undefined,
+      estimated: markEstimated(shot.ball_speed_source === 'estimated' || shot.ball_speed_source === 'unsure'),
     },
     distanceMetric(shot, unitSystem),
     {
@@ -148,7 +149,12 @@ function buildBallStrikeMetrics(shot: Shot, unitSystem: UnitSystem): LiveMetric[
       label: t('metric.hLaunch'),
       value: formatOptionalAngle(shot.launch_angle_horizontal, true),
       unit: angleUnit(shot.launch_angle_horizontal),
-      subtext: horizontalLaunchIsCameraAssisted ? 'camera assisted' : undefined,
+      subtext:
+        shot.launch_angle_horizontal === null
+          ? t('metric.notMeasured')
+          : horizontalLaunchIsCameraAssisted
+            ? 'camera assisted'
+            : undefined,
       estimated: markEstimated(shot.launch_angle_horizontal !== null && angleEstimated),
       confidence: shot.launch_angle_horizontal === null ? null : angleConfidence,
       confidenceLabel: horizontalLaunchIsCameraAssisted ? 'experimental' : undefined,

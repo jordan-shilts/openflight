@@ -134,9 +134,16 @@ def test_moved_monitor_sends_no_sideways_at_all():
 
 
 def test_a_camera_start_line_beyond_the_limit_is_dropped():
-    out = merge(camera(hla_axis=30.0), AIM_SET)
+    out = merge(camera(hla_axis=50.0), AIM_SET)
     assert "launch_angle_horizontal" not in out
-    assert out["camera_launch"]["hla_deg"] == pytest.approx(29.0)
+    assert out["camera_launch"]["hla_deg"] == pytest.approx(49.0)
+
+
+def test_a_shank_is_shown_where_it_went():
+    """2026-12-19: three shanks beyond 25 deg went up as dead straight."""
+    out = merge(camera(hla_axis=-36.0), AIM_SET)
+    assert out["launch_angle_horizontal"] == pytest.approx(-37.0)
+    assert out["launch_angle_horizontal_source"] == "camera"
 
 
 def test_rejected_fit_keeps_the_radar_vertical():

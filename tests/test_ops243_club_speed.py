@@ -669,6 +669,58 @@ def test_a_missing_ops_prints_one_warning_and_turns_the_feature_off(error, said)
     assert worker.verdict_for(time.time(), 120.0).reason.startswith("OPS243 off: no OPS243")
 
 
+def test_a_silent_ops_is_tried_again_until_it_answers(stop_workers):
+    """Round of 2026-12-19: silent after a power blip, it was never asked again."""
+    silent = FakeRadar(connect_error=ConnectionError("No reply from OPS243"))
+    radars = [silent, silent, FakeRadar()]
+    logs = []
+    worker = OPS243ClubSpeed(
+        "/dev/ttyAMA0",
+        radar_factory=lambda port: radars.pop(0),
+        log=logs.append,
+        retry_s=0.01,
+    )
+    stop_workers(worker)
+    worker.start()
+
+    assert wait_until(lambda: worker.armed)
+    assert worker.enabled
+    assert worker.off_reason is None
+    assert [line.startswith("WARNING") for line in logs] == [True, False]
+
+
+def test_an_ops_lost_mid_session_comes_back(stop_workers):
+    broken = FakeRadar([serial.SerialException("device disconnected")] * 3)
+    radars = [broken, FakeRadar()]
+    worker = OPS243ClubSpeed(
+        "/dev/ttyAMA0", radar_factory=lambda port: radars.pop(0), log=lambda _l: None, retry_s=0.01
+    )
+    stop_workers(worker)
+    worker.start()
+    assert wait_until(lambda: worker.armed)
+
+    for _ in range(3):
+        assert wait_until(lambda: worker.armed)
+        worker.trigger(time.time())
+        assert wait_until(lambda: worker.armed or not radars)
+
+    assert wait_until(lambda: not radars and worker.armed)
+    assert worker.enabled
+
+
+def test_stopping_ends_the_retries():
+    silent = FakeRadar(connect_error=ConnectionError("No reply from OPS243"))
+    worker = OPS243ClubSpeed(
+        "/dev/ttyAMA0", radar_factory=lambda port: silent, log=lambda _l: None, retry_s=60.0
+    )
+    worker.start()
+    assert wait_until(lambda: not worker.enabled)
+
+    worker.stop(timeout_s=2.0)
+
+    assert not worker.is_alive()
+
+
 def test_an_ops_stuck_at_a_slow_baud_is_turned_off():
     logs = []
     radar = FakeRadar(baud=19200)

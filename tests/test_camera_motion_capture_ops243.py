@@ -308,8 +308,8 @@ def test_a_missing_ops_warns_once_and_the_recorder_runs_on(tmp_path, monkeypatch
     )
     ops = recorder.start_ops243(args, tmp_path)
     try:
-        ops.join(timeout=10.0)
-        assert not ops.is_alive()
+        ops.join(timeout=3.0)
+        assert ops.is_alive()  # it keeps trying to reach the radar
         assert not ops.enabled
         monitor = SimpleNamespace(notify_trigger=lambda timestamp: True)
         assert recorder.radar_trigger(monitor, None, ops)(1795149156.926) is True

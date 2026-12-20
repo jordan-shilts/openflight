@@ -1261,3 +1261,43 @@ def test_horizontal_floor_is_below_the_spin_axis_gate():
     """The floor is what keeps an unaimed camera sideways out of the spin axis."""
     assert math.isclose(ANGLE_CONFIDENCE_FLOOR, 0.55)
     assert ANGLE_CONFIDENCE_FLOOR < SPIN_AXIS_MIN_HORIZONTAL_CONFIDENCE
+
+
+class TestRound20261219:
+    """Missing directions and unsure speeds, told as they are."""
+
+    def test_a_recorder_shot_with_no_direction_says_so(self):
+        """15 of 41 shots went up as 0.0, dead straight, when the camera saw none."""
+        shot = server_module.Shot(
+            ball_speed_mph=93.5,
+            timestamp=datetime.now(),
+            club=server_module.ClubType.DRIVER,
+            mode=server_module.MEASURED_SHOT_MODE,
+        )
+
+        server_module._ensure_user_facing_launch_angles(shot)
+
+        assert shot.launch_angle_horizontal is None
+        assert shot.launch_angle_horizontal_source is None
+        assert shot.launch_angle_vertical is not None
+
+    @pytest.mark.parametrize(("source", "sent"), [("unsure", 0), ("ops243", 1)])
+    def test_an_unsure_speed_never_reaches_a_simulator(self, monkeypatch, source, sent):
+        resolved = []
+        monkeypatch.setattr(server_module, "sim_connectors", [object()])
+
+        def spy(shot, _state):
+            resolved.append(shot)
+            raise server_module.IncompleteShotError("stop here")
+
+        monkeypatch.setattr(server_module, "resolve_shot", spy)
+        shot = server_module.Shot(
+            ball_speed_mph=141.9,
+            timestamp=datetime.now(),
+            club=server_module.ClubType.DRIVER,
+            ball_speed_source=source,
+        )
+
+        server_module._forward_shot_to_simulators(shot)
+
+        assert len(resolved) == sent

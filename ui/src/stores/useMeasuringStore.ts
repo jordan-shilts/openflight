@@ -19,6 +19,8 @@ export interface MeasuringStatusMessage {
   /** Seconds already gone when this was sent; non-zero for a screen that joined mid-wait. */
   elapsed_s?: number;
   result?: 'shot' | MeasuringNotice;
+  /** Sent as false while the OPS243 speed radar does not answer. */
+  speed_radar_ok?: boolean;
 }
 
 /** Long enough to read from the mat, short enough not to hide Ready. */
@@ -32,6 +34,8 @@ interface MeasuringStoreState {
   /** Changes on every new wait, so the progress bar restarts. */
   waitId: number;
   notice: MeasuringNotice | null;
+  /** The speed radar does not answer: hits can be missed until it does. */
+  speedRadarOff: boolean;
   ingest: (message: MeasuringStatusMessage) => void;
   goOffline: () => void;
 }
@@ -50,7 +54,9 @@ export const useMeasuringStore = create<MeasuringStoreState>((set, get) => {
     elapsedS: 0,
     waitId: 0,
     notice: null,
+    speedRadarOff: false,
     ingest: (message) => {
+      set({ speedRadarOff: message.speed_radar_ok === false });
       // The server repeats the current state to every screen whenever one
       // connects. A repeated Ready must not cut short a notice still showing.
       if (message.state === 'ready' && !message.result && get().state === 'ready') return;
@@ -79,7 +85,7 @@ export const useMeasuringStore = create<MeasuringStoreState>((set, get) => {
     },
     goOffline: () => {
       clearNoticeTimer();
-      set({ state: 'offline', expectedS: null, elapsedS: 0, notice: null });
+      set({ state: 'offline', expectedS: null, elapsedS: 0, notice: null, speedRadarOff: false });
     },
   };
 });
