@@ -14,7 +14,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the trigger) and shanks show up to 45 deg; a last one leaves out downward
   paths, where a glint hid fast shots once the ball had moved on the mat. A ball
   the camera followed counts as proof of a strike, and a soft chip it followed is
-  posted at the OPS243's ball speed, so it reaches the simulator; a real hit no second sensor backs is posted with
+  posted at the OPS243's ball speed, so it reaches the simulator; so is any ball at
+  a 5-60 yard shot's speed, even with no club read or a club as fast as the ball; a real hit no second sensor backs is posted with
   `ball_speed_source: "unsure"`, kept in the history and never sent to a
   simulator. The recorder retries a silent OPS243 every 10 s and the kiosk
   warns while it is off. A direction nobody measured reads "Not measured"

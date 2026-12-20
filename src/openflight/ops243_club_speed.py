@@ -370,6 +370,16 @@ CHIP_CLUB_MAX_MPH = SWING_FAST_MPH
 CHIP_BALL_MIN_MPH = 12.0
 CHIP_SMASH_MIN = 1.05
 CHIP_SMASH_MAX = 1.9
+# The ball speeds short shots need (ballistics.simulate, wedges at 20-30 deg):
+# 5 yd 16-19 mph, 10 yd 23-26, 20 yd 32-37, 40 yd 46-51, 60 yd 58-63, off a club
+# roughly 1.1-1.5x slower. Three of those fall outside the chip rule: a 5 yd
+# chip's club is under the OPS's ~15 mph floor (no club line at all), a thin one
+# leaves no faster than its club, and a 50 yd pitch's club can pass 40 mph in too
+# few readings for a full swing. Such a ball counts only when the camera also
+# followed it at this speed: the OPS alone reads these off a waggle too.
+SHORT_BALL_MAX_MPH = 75.0
+SHORT_CLUB_MAX_MPH = 55.0
+SHORT_SMASH_MIN = 0.97
 
 
 @dataclass(frozen=True)
@@ -388,6 +398,8 @@ class SwingEvidence:
     ball_mph: Optional[float]
     # a chip (no full swing): the OPS's ball, faster than its club by a wedge's smash
     chip_ball_mph: Optional[float] = None
+    # a ball at a short shot's speed the chip rule leaves out; needs the camera's track
+    short_ball_mph: Optional[float] = None
 
     @property
     def full_swing(self) -> bool:
@@ -407,6 +419,7 @@ class SwingEvidence:
             "fastest_clear_mph": _rounded(self.fastest_clear_mph),
             "ball_mph": _rounded(self.ball_mph),
             "chip_ball_mph": _rounded(self.chip_ball_mph),
+            "short_ball_mph": _rounded(self.short_ball_mph),
         }
 
 
@@ -432,8 +445,11 @@ def swing_evidence(capture: Optional[OPSCapture]) -> Optional[SwingEvidence]:
     evidence = SwingEvidence(len(clear), fastest, None)
     if evidence.full_swing and ball is not None and ball >= fastest - BALL_ABOVE_CLUB_SLACK_MPH:
         return SwingEvidence(len(clear), fastest, ball)
-    if not evidence.full_swing and _is_chip(ball, getattr(processed, "club_speed_mph", None)):
+    club = getattr(processed, "club_speed_mph", None)
+    if not evidence.full_swing and _is_chip(ball, club):
         return SwingEvidence(len(clear), fastest, None, chip_ball_mph=ball)
+    if not evidence.full_swing and _is_short_shot(ball, club):
+        return SwingEvidence(len(clear), fastest, None, short_ball_mph=ball)
     return evidence
 
 
@@ -444,6 +460,15 @@ def _is_chip(ball: Optional[float], club: Optional[float]) -> bool:
     if not CHIP_CLUB_MIN_MPH <= club < CHIP_CLUB_MAX_MPH or ball < CHIP_BALL_MIN_MPH:
         return False
     return CHIP_SMASH_MIN <= ball / club <= CHIP_SMASH_MAX
+
+
+def _is_short_shot(ball: Optional[float], club: Optional[float]) -> bool:
+    """A ball at a short shot's speed whose club was not read, or was read outside a chip's."""
+    if ball is None or not CHIP_BALL_MIN_MPH <= ball <= SHORT_BALL_MAX_MPH:
+        return False
+    if club is None:
+        return True
+    return club <= SHORT_CLUB_MAX_MPH and SHORT_SMASH_MIN <= ball / club <= CHIP_SMASH_MAX
 
 
 def _ops_ball_on_its_own(capture: OPSCapture) -> Optional[float]:

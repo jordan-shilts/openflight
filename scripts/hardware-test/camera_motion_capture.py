@@ -2055,22 +2055,25 @@ class RadarWorker(threading.Thread):
             except Exception as error:  # pylint: disable=broad-exception-caught
                 print(f"OPS #{capture.sequence}: swing check failed: {error}")
         chip = evidence is not None and getattr(evidence, "chip", False)
-        if not seen_leaving:
+        short_ball = getattr(evidence, "short_ball_mph", None)
+        if short_ball is not None or (chip and not seen_leaving):
             # Round of 2026-12-19: the clip check missed four chips the OPS had read.
-            # The slow-ball search following it at the OPS's speed is proof too; the
-            # other searches also took a 50 deg sideways path no chip flew (Dec 6).
-            rig = {
-                "geometry": geometry,
-                "case_pitch_deg": case_pitch_deg,
-                "case_roll_deg": case_roll_deg,
-            }
-            followed = (
-                self.camera_followed(capture, evidence.chip_ball_mph, record, **rig)
-                if chip
-                else None
+            # The camera following the ball at the OPS's speed is proof too, but not
+            # its wide search: that took a 50 deg sideways path no chip flew (Dec 6).
+            followed = self.camera_followed(
+                capture,
+                short_ball if short_ball is not None else evidence.chip_ball_mph,
+                record,
+                geometry=geometry,
+                case_pitch_deg=case_pitch_deg,
+                case_roll_deg=case_roll_deg,
             )
-            if followed is None or followed.method != "slow":
-                return None
+            if followed is not None and followed.method in ("slow", "standard"):
+                seen_leaving = chip = True
+            else:
+                short_ball = None
+        if not seen_leaving:
+            return None
         check: dict = {"swing": None if evidence is None else evidence.to_record()}
         record["camera_strike"] = check
         if evidence is None or not (evidence.full_swing or chip):
@@ -2087,7 +2090,7 @@ class RadarWorker(threading.Thread):
             speed, source, basis = evidence.ball_mph, "ops243", "the speed radar's ball"
         elif chip:
             speed, source, basis = (
-                evidence.chip_ball_mph,
+                short_ball if short_ball is not None else evidence.chip_ball_mph,
                 "ops243",
                 "the speed radar's ball, a chip",
             )

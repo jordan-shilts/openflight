@@ -511,3 +511,37 @@ def test_a_chip_only_the_wide_search_followed_stays_unsure(tmp_path, monkeypatch
     assert measure(worker, monkeypatch) == "shot"
 
     assert posted[0]["ball_speed_source"] == "unsure"
+
+
+# the OPS's ball off a 5 yd chip: its club was under the radar's floor
+SHORT = SwingEvidence(0, None, None, short_ball_mph=17.2)
+
+
+@pytest.mark.parametrize("method", ["slow", "standard"])
+@pytest.mark.parametrize("left", [True, False])
+def test_a_short_shot_the_camera_followed_is_posted(tmp_path, monkeypatch, method, left):
+    worker, posted = worker_for(
+        tmp_path,
+        monkeypatch,
+        FakeSwingOps(SHORT),
+        camera_left=left,
+        camera=FollowingCamera(method=method),
+    )
+
+    assert measure(worker, monkeypatch) == "shot"
+
+    assert posted[0]["ball_speed_mph"] == 17.2
+    assert posted[0]["ball_speed_source"] == "ops243"
+
+
+def test_a_short_ball_the_camera_did_not_follow_is_not_posted(tmp_path, monkeypatch):
+    worker, posted = worker_for(
+        tmp_path,
+        monkeypatch,
+        FakeSwingOps(SHORT),
+        camera_left=False,
+        camera=FollowingCamera(method="slow", hits=5),
+    )
+
+    assert measure(worker, monkeypatch) == "no_ball"
+    assert posted == []
