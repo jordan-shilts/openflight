@@ -19,9 +19,9 @@ export const CLUBS_BY_TYPE: Record<string, Club[]> = {
     { id: '8-iron', label: '8i', name: '8 Iron' },
     { id: '9-iron', label: '9i', name: '9 Iron' },
     { id: 'pw', label: 'PW', name: 'Pitching Wedge' },
-    { id: 'gw', label: 'GW', name: 'Gap Wedge' },
-    { id: 'sw', label: 'SW', name: 'Sand Wedge' },
-    { id: 'lw', label: 'LW', name: 'Lob Wedge' },
+    { id: 'gw', label: '52°', name: 'Gap Wedge 52°' },
+    { id: 'sw', label: '56°', name: 'Sand Wedge 56°' },
+    { id: 'lw', label: '60°', name: 'Lob Wedge 60°' },
   ],
   Hybrids: [
     { id: '3-hybrid', label: '3H', name: '3 Hybrid' },

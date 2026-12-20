@@ -292,3 +292,92 @@ def test_a_followed_turn_too_large_still_says_moved(tmp_path):
 
     assert reading.status == "moved"
     assert not reading.usable
+
+
+BALL_V = 240.0
+
+
+def test_the_dec_12_turns_are_read_from_the_resting_ball(tmp_path):
+    """Garage 2026-12-11/12: the monitor was turned ~6 deg left while the scene
+    was not recognised (lights changed), and later ~5 deg right. Carrying the
+    last bump on read the first turn as none, and the line ended ~10 deg off:
+    shots that started a little left were sent ~10 deg right. The resting ball
+    sits at the same spot on the mat, so where it lies in the frame says how
+    far the monitor turned when the scene cannot."""
+    scene = garage()
+    aim = CameraAim.load(tmp_path / "aim.json")
+    aim.set_straight(frame_from(scene, 0), 1.66, "clubs")
+    first = aim.read(frame_from(scene, 0, seed=1), ball=(335.0, BALL_V))
+    assert first.status == "set" and first.bump_deg == pytest.approx(0.0, abs=0.15)
+
+    other_lights = garage(7)
+    turned_left = aim.read(frame_from(other_lights, 0, seed=2), ball=(390.0, BALL_V + 1.5))
+
+    assert turned_left.usable and turned_left.source == "ball"
+    assert turned_left.bump_deg == pytest.approx(YAW(55, 535.0, WIDTH), abs=0.05)
+    assert turned_left.target_yaw_deg == pytest.approx(1.66 + turned_left.bump_deg)
+    assert not aim.unverified
+
+    # the new scene is the reference now, at the ball's bump: the next turn is
+    # followed by the scene itself
+    turned_right = aim.read(frame_from(other_lights, -46, seed=3), ball=(344.0, BALL_V))
+    assert turned_right.status == "set" and turned_right.source == "scene"
+    assert turned_right.bump_deg == pytest.approx(YAW(9, 535.0, WIDTH), abs=0.2)
+
+    reloaded = CameraAim.load(tmp_path / "aim.json")
+    assert reloaded.ball_zero() == pytest.approx((335.0, BALL_V), abs=1.0)
+
+
+def test_a_recognised_scene_is_not_overruled_by_the_ball(tmp_path):
+    """The ball can be teed at another spot; while the scene is recognised it decides."""
+    scene = garage()
+    aim = CameraAim.load(tmp_path / "aim.json")
+    aim.set_straight(frame_from(scene, 0), 0.0, "clubs")
+    aim.read(frame_from(scene, 0, seed=1), ball=(335.0, BALL_V))
+    moved_tee = aim.read(frame_from(scene, 0, seed=2), ball=(380.0, BALL_V))
+    assert moved_tee.status == "set" and moved_tee.source == "scene"
+    assert moved_tee.bump_deg == pytest.approx(0.0, abs=0.15)
+
+
+def test_something_else_than_the_ball_is_not_used(tmp_path):
+    scene = garage()
+    aim = CameraAim.load(tmp_path / "aim.json")
+    aim.set_straight(frame_from(scene, 0), 0.0, "clubs")
+    aim.read(frame_from(scene, 0, seed=1), ball=(335.0, BALL_V))
+    off_row = aim.read(frame_from(garage(7), 0, seed=2), ball=(390.0, BALL_V + 20))
+    assert off_row.source == "scene" and off_row.status == "scene_lost"
+    too_far = aim.read(frame_from(garage(8), 0, seed=2), ball=(335.0 + 150, BALL_V))
+    assert too_far.source == "scene"
+
+
+def test_a_moved_monitor_is_aimed_again_from_the_ball(tmp_path):
+    """A turn past MOVED_DEG used to switch sideways off until Set; the ball
+    measures the turn, so sideways carries on."""
+    scene = garage(width=WIDTH + 400)
+    aim = CameraAim.load(tmp_path / "aim.json")
+    aim.set_straight(frame_from(scene, 0), 0.0, "clubs")
+    aim.read(frame_from(scene, 0, seed=1), ball=(335.0, BALL_V))
+    reading = aim.read(frame_from(scene, 68, seed=2), ball=(335.0 + 68, BALL_V))
+    assert reading.usable and reading.source == "ball"
+    assert reading.bump_deg == pytest.approx(YAW(68, 535.0, WIDTH), abs=0.05)
+
+
+def test_peek_reads_the_ball_without_changing_anything(tmp_path):
+    scene = garage()
+    aim = CameraAim.load(tmp_path / "aim.json")
+    aim.set_straight(frame_from(scene, 0), 1.0, "clubs")
+    aim.read(frame_from(scene, 0, seed=1), ball=(335.0, BALL_V))
+    before = (aim.reference_bump_deg, aim.last_bump_deg, list(aim.ball_zeros))
+    peeked = aim.peek(frame_from(garage(7), 0, seed=2), ball=(360.0, BALL_V))
+    assert peeked.usable and peeked.measured and peeked.source == "ball"
+    assert peeked.bump_deg == pytest.approx(YAW(25, 535.0, WIDTH), abs=0.05)
+    assert (aim.reference_bump_deg, aim.last_bump_deg, list(aim.ball_zeros)) == before
+
+
+def test_setting_the_line_again_forgets_the_ball_spot(tmp_path):
+    scene = garage()
+    aim = CameraAim.load(tmp_path / "aim.json")
+    aim.set_straight(frame_from(scene, 0), 0.0, "clubs")
+    aim.read(frame_from(scene, 0, seed=1), ball=(335.0, BALL_V))
+    aim.set_straight(frame_from(scene, 0), 0.5, "shots")
+    assert aim.ball_zero() is None

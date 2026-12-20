@@ -32,17 +32,41 @@ search needs no ball speed, so ``prepare_launch`` runs as soon as the clip is
 saved, while the radar is still reading out (~0.26 s with the clip load);
 ``finish_launch`` runs once the radar has the speed (~0.18 s).
 ``measure_launch`` does both in one call.
+
+Chips (garage 2026-12-12): the trigger fires as the club reaches the ball,
+but a chip's ball comes out from behind the clubhead 15-40 ms later and climbs
+slowly through the rest of the clip, so the standard window and impact search
+(cut for full shots) end on their edge. When the standard fit fails on a slow
+ball, a second search runs over the whole clip, with impacts up to 50 ms after
+the trigger and gravity in the flight (a 0.1 s chip drops ~5 cm, ~15 px). It
+replaces the standard verdict only when it is accepted on the same terms.
+
+A slow ball's long track also gives its speed (``finish_launch_without_speed``,
+for a strike neither radar read): the picture fixes the ball's climb but not,
+on its own, how much of the motion is speed and how much is launch angle; the
+way the ball shrinks toward the end of its track (perspective) and drops
+(gravity) does. The ball's centre is measured in every frame along the blob
+fit's track and a ballistic flight is least-squares fitted to the centres.
+Garage clips, Dec 11-12, against the OPS243's clean lines: 16.9 vs 15.4-17.8,
+18.5 vs ~16-18, 30.9 vs 29.8, 26.1 vs a strong 24 mph line (the OPS's own
+pick, 35.1, was a faint one), 17.6 vs 16-22 (the OPS picked 23.1); the clip
+neither radar read, 13.7 mph. A full shot's track is too short to time.
 """
+
+# One fit in one place: the slow search and the track fit share its camera
+# model, maps and checks.
+# pylint: disable=too-many-lines
 
 from __future__ import annotations
 
 import json
 import math
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from pathlib import Path
 
 import numpy as np
 from scipy import ndimage
+from scipy.optimize import least_squares
 
 from openflight.camera.lens import Lens
 
@@ -97,6 +121,32 @@ REST_HINT_RADIUS_PX = 20
 REST_PATCH_HALF_PX = 15
 REST_DISC_RADIUS_PX = 11
 REST_MIN_CONTRAST = 3.0
+
+GRAVITY_MPS2 = 9.81
+MPH = 0.44704  # m/s per mph
+
+# The slow-ball search (chips): see the module docstring. The window runs to
+# the clip's end (24 frames after the trigger at 230 fps). A slow ball is
+# visible for many frames and moves a few pixels each, so the coarse grid is
+# twice as coarse as the standard one and refined once more.
+SLOW_BALL_MAX_MPH = 50.0
+SLOW_FLIGHT_WINDOW_S = 0.105
+
+# The camera's own speed: the ball's centre in each frame along the fitted
+# track, once it is clear of its resting spot, and only where it looks like
+# the ball (bright enough, about its size, near the track).
+SPEED_SEED_MPH = (10.0, 20.0, 35.0)
+SPEED_RANGE_MPS = (1.0, 25.0)
+SPEED_START_MPS = (4.0, 8.0, 13.0)
+SPEED_CLEAR_OF_REST = 1.5  # ball diameters between the centre and its resting spot
+CENTROID_MIN_PEAK = 0.4  # of the resting ball's contrast
+CENTROID_DIAMETER_RANGE = (0.5, 1.4)  # of the resting ball's
+CENTROID_MAX_OFFSET_PX = 4.0
+SPEED_MIN_POINTS = 8
+# Garage chips fitted to 0.16-0.33 px; a track that is not a ballistic flight
+# (a ball lifted by hand, a glint) misses by pixels.
+SPEED_MAX_RMS_PX = 0.6
+SPEED_MAX_RELATIVE_SIGMA = 0.15
 
 
 @dataclass(frozen=True)
@@ -156,18 +206,28 @@ class CameraLaunch:
     ball_v: float | None = None
     pitch_deg: float | None = None
     ball_lateral_m: float | None = None
+    # "standard"; "slow" (the chip search, at the given speed); "camera_speed"
+    # (``finish_launch_without_speed``, at the camera's own speed)
+    method: str = "standard"
+    # the camera's own reading of the ball speed, where the track was long
+    # enough to time (the slow search and ``finish_launch_without_speed``)
+    camera_speed_mph: float | None = None
+    camera_speed_sigma_mph: float | None = None
+    track_rms_px: float | None = None
 
     def to_dict(self) -> dict:
         """JSON-ready, angles rounded to what the fit resolves."""
         out = asdict(self)
-        for key in ("hla_axis_deg", "vla_deg", "pitch_deg"):
+        for key in ("hla_axis_deg", "vla_deg", "pitch_deg", "track_rms_px"):
             if out[key] is not None:
                 out[key] = round(out[key], 2)
-        for key in ("impact_ms", "score", "ball_u", "ball_v"):
+        for key in ("impact_ms", "score", "ball_u", "ball_v", "camera_speed_mph"):
             if out[key] is not None:
                 out[key] = round(out[key], 1)
         if out["ball_lateral_m"] is not None:
             out["ball_lateral_m"] = round(out["ball_lateral_m"], 3)
+        if out["camera_speed_sigma_mph"] is not None:
+            out["camera_speed_sigma_mph"] = round(out["camera_speed_sigma_mph"], 2)
         return out
 
 
@@ -195,6 +255,8 @@ class PreparedClip:
     hit_threshold: float = 0.0
     frames_dropped: bool = False
     ball_left: bool = False
+    # the quiet frames' median, for the slow search's own blob maps
+    background: np.ndarray | None = None
 
 
 class CameraModel:
@@ -244,12 +306,19 @@ class CameraModel:
             return self.lens.to_real(u, v)
         return u, v
 
-    def flight(self, hla, vla, impact_s, times_s, speed_mps):
-        """Projected ball positions and distance travelled at ``times_s``."""
-        travel = np.clip(times_s - impact_s, 0.0, None) * speed_mps
+    def flight(  # pylint: disable=too-many-arguments
+        self, hla, vla, impact_s, times_s, speed_mps, *, gravity: bool = False
+    ):
+        """Projected ball positions and distance travelled (along the launch
+        line) at ``times_s``. ``gravity`` adds the ball's fall; the standard
+        fit leaves it out (a full shot falls ~1 cm in its 53 ms window)."""
+        flown = np.clip(times_s - impact_s, 0.0, None)
+        travel = flown * speed_mps
         x = self.ball_x + travel * np.sin(hla) * np.cos(vla)
         y = self.ball_y + travel * np.cos(hla) * np.cos(vla)
         z = self.ball_z + travel * np.sin(vla)
+        if gravity:
+            z = z - 0.5 * GRAVITY_MPS2 * flown**2
         u, v = self.project(x, y, z)
         return u, v, travel
 
@@ -368,13 +437,41 @@ def _score_grid(score, grids: tuple[np.ndarray, np.ndarray, np.ndarray]) -> np.n
     )
 
 
-def fit_flight(
+@dataclass(frozen=True)
+class FlightSearch:
+    """Where ``fit_flight`` looks: angle and impact ranges, grid steps, and
+    whether the flight falls under gravity."""
+
+    hla_range_deg: tuple[float, float] = HLA_RANGE_DEG
+    vla_range_deg: tuple[float, float] = VLA_RANGE_DEG
+    impact_range_s: tuple[float, float] = IMPACT_RANGE_S
+    coarse_step_deg: float = COARSE_STEP_DEG
+    coarse_step_s: float = COARSE_STEP_S
+    refine_steps: tuple[tuple[float, float], ...] = REFINE_STEPS
+    gravity: bool = False
+
+
+STANDARD_SEARCH = FlightSearch()
+# Chips: struck up to 50 ms after the trigger (garage 2026-12-12: 14-40 ms),
+# launched up to 75 deg (a flop).
+SLOW_SEARCH = FlightSearch(
+    vla_range_deg=(-4.0, 75.0),
+    impact_range_s=(-0.006, 0.050),
+    coarse_step_deg=2.0,
+    coarse_step_s=0.001,
+    refine_steps=((0.5, 0.00025), *REFINE_STEPS),
+    gravity=True,
+)
+
+
+def fit_flight(  # pylint: disable=too-many-arguments
     maps: np.ndarray,
     times_s: np.ndarray,
     camera: CameraModel,
     speed_mps: float,
     *,
     origin: tuple[int, int] = (0, 0),
+    search: FlightSearch = STANDARD_SEARCH,
 ) -> tuple[tuple[float, float, float], float, bool]:
     """Best (hla, vla, impact) in radians/seconds, its score, and whether it
     sits on the edge of the coarse search. ``origin`` is the (row, col) of the
@@ -384,22 +481,27 @@ def fit_flight(
 
     def score(hla, vla, impact):
         u, v, travel = camera.flight(
-            hla[..., None], vla[..., None], impact[..., None], times_s, speed_mps
+            hla[..., None],
+            vla[..., None],
+            impact[..., None],
+            times_s,
+            speed_mps,
+            gravity=search.gravity,
         )
         value = _sample(maps, frame_idx, u - col0, v - row0)
         value = np.where(travel > MIN_TRAVEL_M, np.clip(value, 0.0, SAMPLE_CLIP), 0.0)
         return value.sum(-1)
 
-    hla_grid = np.radians(_grid(*HLA_RANGE_DEG, COARSE_STEP_DEG))
-    vla_grid = np.radians(_grid(*VLA_RANGE_DEG, COARSE_STEP_DEG))
-    impact_grid = _grid(*IMPACT_RANGE_S, COARSE_STEP_S)
+    hla_grid = np.radians(_grid(*search.hla_range_deg, search.coarse_step_deg))
+    vla_grid = np.radians(_grid(*search.vla_range_deg, search.coarse_step_deg))
+    impact_grid = _grid(*search.impact_range_s, search.coarse_step_s)
     grids = (hla_grid, vla_grid, impact_grid)
     values = _score_grid(score, grids)
     best_index = np.unravel_index(int(np.argmax(values)), values.shape)
     on_edge = any(i in (0, len(g) - 1) for i, g in zip(best_index, grids))
     best = tuple(float(g[i]) for i, g in zip(best_index, grids))
     best_score = float(values.max())
-    for step_deg, step_s in REFINE_STEPS:
+    for step_deg, step_s in search.refine_steps:
         offsets = np.arange(-REFINE_SPAN, REFINE_SPAN + 1)
         grids = (
             best[0] + np.radians(offsets * step_deg),
@@ -446,7 +548,54 @@ def _hit_inputs(frames, indices, background, window) -> tuple[float, np.ndarray]
     return threshold, fresh_maps
 
 
-def _count_hits(prepared: PreparedClip, track) -> tuple[int, int]:
+@dataclass(frozen=True, eq=False)
+class FlightFrames:
+    """The frames one search scores: their blob maps (from the background, and
+    "fresh" ones from a frame shortly before), times and clip indices."""
+
+    indices: np.ndarray
+    times_s: np.ndarray
+    maps: np.ndarray
+    fresh_maps: np.ndarray
+
+
+def _flight_frames(prepared: PreparedClip, window_s: float) -> FlightFrames:
+    """Blob maps from the frame before the trigger through ``window_s`` after it."""
+    frames, stamps, trigger = prepared.frames, prepared.timestamps_ns, prepared.trigger_index
+    first = trigger - FRAMES_BEFORE_TRIGGER
+    last = _window_end(stamps, trigger, window_s, len(frames))
+    r0, r1, c0, c1 = prepared.window
+    background = prepared.background
+    indices = np.arange(first, last + 1)
+    maps = np.stack(
+        [
+            blob_map(frames[i, r0:r1, c0:c1].astype(np.float32) - background[r0:r1, c0:c1])
+            for i in indices
+        ]
+    )
+    _threshold, fresh_maps = _hit_inputs(frames, indices, background, prepared.window)
+    times = (stamps[indices].astype(np.int64) - int(stamps[trigger])) / 1e9
+    return FlightFrames(indices=indices, times_s=times, maps=maps, fresh_maps=fresh_maps)
+
+
+def _standard_frames(prepared: PreparedClip) -> FlightFrames:
+    first = prepared.trigger_index - FRAMES_BEFORE_TRIGGER
+    return FlightFrames(
+        indices=np.arange(first, first + len(prepared.times_s)),
+        times_s=prepared.times_s,
+        maps=prepared.maps,
+        fresh_maps=prepared.fresh_maps,
+    )
+
+
+def _window_end(stamps: np.ndarray, trigger: int, window_s: float, count: int) -> int:
+    """The last frame within ``window_s`` after the trigger (at least the trigger's)."""
+    after = (stamps.astype(np.int64) - int(stamps[trigger])) / 1e9
+    last = int(np.searchsorted(after, window_s, side="right")) - 1
+    return min(max(last, trigger), count - 1)
+
+
+def _count_hits(prepared: PreparedClip, flight: FlightFrames, track) -> tuple[int, int]:
     """Frames that saw the ball where the fitted flight puts it, and frames in
     which the fitted ball had left the tee.
 
@@ -457,9 +606,9 @@ def _count_hits(prepared: PreparedClip, track) -> tuple[int, int]:
     r0, _r1, c0, _c1 = prepared.window
     u, v, travel = track
     threshold = prepared.hit_threshold
-    frame_idx = np.arange(len(prepared.maps))
-    seen = _sample(prepared.maps, frame_idx, u - c0, v - r0) > threshold
-    fresh = _sample(prepared.fresh_maps, frame_idx, u - c0, v - r0) > threshold
+    frame_idx = np.arange(len(flight.maps))
+    seen = _sample(flight.maps, frame_idx, u - c0, v - r0) > threshold
+    fresh = _sample(flight.fresh_maps, frame_idx, u - c0, v - r0) > threshold
     moving = travel > MIN_TRAVEL_M
     return int((seen & fresh & moving).sum()), int(moving.sum())
 
@@ -540,9 +689,7 @@ def prepare_launch(
     if frames.ndim != 3 or len(frames) != len(timestamps_ns):
         return PreparedClip(**clip, status="bad_clip")
     first = trigger_index - FRAMES_BEFORE_TRIGGER
-    after = (timestamps_ns.astype(np.int64) - int(timestamps_ns[trigger_index])) / 1e9
-    last = int(np.searchsorted(after, FLIGHT_WINDOW_S, side="right")) - 1
-    last = min(max(last, trigger_index), len(frames) - 1)
+    last = _window_end(timestamps_ns, trigger_index, FLIGHT_WINDOW_S, len(frames))
     quiet = frames[:QUIET_FRAMES].astype(np.float32)
     quiet_mean = quiet.mean(axis=0)
     if first < QUIET_FRAMES or last - first < MIN_MOVING_FRAMES:
@@ -573,50 +720,65 @@ def prepare_launch(
         hit_threshold=threshold,
         frames_dropped=_frame_gap(timestamps_ns, first, last),
         ball_left=_ball_left(frames, quiet_mean, ball, last),
+        background=background,
     )
 
 
-def finish_launch(
-    prepared: PreparedClip, ball_speed_mps: float, geometry: CameraGeometry
-) -> CameraLaunch:
-    """The flight search on a prepared clip, once the radar has the ball speed.
-
-    Raises ValueError when the clip was prepared for another focal length
-    (its flight window would be wrong)."""
-    if not (math.isfinite(ball_speed_mps) and ball_speed_mps > 0):
-        return CameraLaunch(accepted=False, status="no_speed")
+def _check_prepared(prepared: PreparedClip, geometry: CameraGeometry) -> str | None:
+    """Why a prepared clip cannot be fitted, or None. Raises ValueError when it
+    was prepared for another focal length (its flight window would be wrong)."""
     if prepared.status is not None:
-        return CameraLaunch(accepted=False, status=prepared.status)
+        return prepared.status
     if prepared.focal_px != geometry.focal_px:
         raise ValueError(
             f"clip prepared for focal {prepared.focal_px} px, geometry has {geometry.focal_px}"
         )
-    ball = prepared.ball
-    _count, height, width = prepared.frames.shape
-    camera = CameraModel(geometry, width, height, ball)
-    r0, _r1, c0, _c1 = prepared.window
-    times = prepared.times_s
-    (hla, vla, impact), score, on_edge = fit_flight(
-        prepared.maps, times, camera, ball_speed_mps, origin=(r0, c0)
-    )
+    return None
 
-    hits, moving_frames = _count_hits(
-        prepared,
-        camera.flight(np.array(hla), np.array(vla), np.array(impact), times, ball_speed_mps),
-    )
+
+def _camera_for(prepared: PreparedClip, geometry: CameraGeometry) -> CameraModel:
+    _count, height, width = prepared.frames.shape
+    return CameraModel(geometry, width, height, prepared.ball)
+
+
+def _verdict(prepared: PreparedClip, on_edge: bool, hits: int, moving_frames: int) -> str:
+    """The fit's status: "ok", or the first reason it is not to be trusted."""
     if prepared.frames_dropped:
-        status = "frames_dropped"
-    elif on_edge:
-        status = "edge_of_search"
-    elif moving_frames < MIN_MOVING_FRAMES:
-        status = "too_few_frames"
-    elif not prepared.ball_left:
-        status = "ball_stayed"
-    elif hits < MIN_HITS:
-        status = "ball_not_seen"
-    else:
-        status = "ok"
-    return CameraLaunch(
+        return "frames_dropped"
+    if on_edge:
+        return "edge_of_search"
+    if moving_frames < MIN_MOVING_FRAMES:
+        return "too_few_frames"
+    if not prepared.ball_left:
+        return "ball_stayed"
+    if hits < MIN_HITS:
+        return "ball_not_seen"
+    return "ok"
+
+
+def _search_launch(
+    prepared: PreparedClip,
+    camera: CameraModel,
+    flight: FlightFrames,
+    speed_mps: float,
+    search: FlightSearch,
+) -> tuple[CameraLaunch, tuple[float, float, float]]:
+    """One flight search at ``speed_mps``, judged; and its (hla, vla, impact)."""
+    r0, _r1, c0, _c1 = prepared.window
+    (hla, vla, impact), score, on_edge = fit_flight(
+        flight.maps, flight.times_s, camera, speed_mps, origin=(r0, c0), search=search
+    )
+    track = camera.flight(
+        np.array(hla),
+        np.array(vla),
+        np.array(impact),
+        flight.times_s,
+        speed_mps,
+        gravity=search.gravity,
+    )
+    hits, moving_frames = _count_hits(prepared, flight, track)
+    status = _verdict(prepared, on_edge, hits, moving_frames)
+    launch = CameraLaunch(
         accepted=status == "ok",
         status=status,
         hla_axis_deg=math.degrees(hla),
@@ -625,10 +787,259 @@ def finish_launch(
         hits=hits,
         moving_frames=moving_frames,
         score=score,
-        ball_u=ball.u,
-        ball_v=ball.v,
+        ball_u=prepared.ball.u,
+        ball_v=prepared.ball.v,
         pitch_deg=math.degrees(camera.pitch),
         ball_lateral_m=camera.ball_x,
+        method="standard" if search is STANDARD_SEARCH else "slow",
+    )
+    return launch, (hla, vla, impact)
+
+
+def finish_launch(
+    prepared: PreparedClip, ball_speed_mps: float, geometry: CameraGeometry
+) -> CameraLaunch:
+    """The flight search on a prepared clip, once the radar has the ball speed.
+
+    A slow ball (a chip, up to SLOW_BALL_MAX_MPH) gets the slow search first
+    (``_slow_launch``); the standard search runs when it is not accepted, so a
+    failed fit has the standard status (the recorder's phantom checks read
+    it), and a full shot is fitted exactly as before. Raises ValueError when
+    the clip was prepared for another focal length (its flight window would be
+    wrong)."""
+    if not (math.isfinite(ball_speed_mps) and ball_speed_mps > 0):
+        return CameraLaunch(accepted=False, status="no_speed")
+    problem = _check_prepared(prepared, geometry)
+    if problem is not None:
+        return CameraLaunch(accepted=False, status=problem)
+    camera = _camera_for(prepared, geometry)
+    if ball_speed_mps <= SLOW_BALL_MAX_MPH * MPH:
+        slow = _slow_launch(prepared, camera, ball_speed_mps)
+        if slow.accepted:
+            return slow
+    standard, _params = _search_launch(
+        prepared, camera, _standard_frames(prepared), ball_speed_mps, STANDARD_SEARCH
+    )
+    return standard
+
+
+def _slow_launch(prepared: PreparedClip, camera: CameraModel, speed_mps: float) -> CameraLaunch:
+    """The slow search at the radar's speed. Where the ball's centres can be
+    followed, its angles and impact come from a track fit to them at that
+    speed (finer than the blob search's on a ball that moves a few pixels a
+    frame), and the camera's own speed goes alongside (diagnostic only)."""
+    flight = _flight_frames(prepared, SLOW_FLIGHT_WINDOW_S)
+    slow, params = _search_launch(prepared, camera, flight, speed_mps, SLOW_SEARCH)
+    if not slow.accepted:
+        return slow
+    seed = _seed(speed_mps, params)
+    track = _fit_track(prepared, camera, flight, seed, free_speed=False)
+    if track is not None:
+        slow = replace(
+            slow,
+            hla_axis_deg=math.degrees(track.hla),
+            vla_deg=math.degrees(track.vla),
+            impact_ms=track.impact_s * 1000.0,
+            track_rms_px=track.rms_px,
+        )
+    speed = _fit_track(prepared, camera, flight, seed, free_speed=True)
+    if speed is None:
+        return slow
+    return replace(
+        slow,
+        camera_speed_mph=speed.speed_mps / MPH,
+        camera_speed_sigma_mph=speed.sigma_mps / MPH,
+    )
+
+
+def finish_launch_without_speed(prepared: PreparedClip, geometry: CameraGeometry) -> CameraLaunch:
+    """The ball's speed and launch from the clip alone, for a strike neither
+    radar read; accepted only for a slow ball whose track times it well.
+
+    The slow search runs at a few seed speeds (the picture's track barely
+    depends on which); the best-scoring one must be accepted like any fit
+    (the ball left its spot, and was seen and new along the track in
+    MIN_HITS frames, not on the search's edge). Then the ball's centres along
+    that track are fitted with speed free (``_fit_track``), which must be
+    tight. Its ``hits`` are the seed search's. Raises ValueError when the
+    clip was prepared for another focal length."""
+    problem = _check_prepared(prepared, geometry)
+    if problem is not None:
+        return CameraLaunch(accepted=False, status=problem, method="camera_speed")
+    if prepared.frames_dropped:
+        return CameraLaunch(accepted=False, status="frames_dropped", method="camera_speed")
+    if not prepared.ball_left:
+        return CameraLaunch(accepted=False, status="ball_stayed", method="camera_speed")
+    camera = _camera_for(prepared, geometry)
+    flight = _flight_frames(prepared, SLOW_FLIGHT_WINDOW_S)
+    seeds = [
+        (*_search_launch(prepared, camera, flight, mph * MPH, SLOW_SEARCH), mph * MPH)
+        for mph in SPEED_SEED_MPH
+    ]
+    seed, params, seed_speed = max(seeds, key=lambda item: item[0].score)
+    if not seed.accepted:
+        return replace(seed, method="camera_speed")
+    speed = _fit_track(prepared, camera, flight, _seed(seed_speed, params), free_speed=True)
+    if speed is None:
+        return replace(seed, accepted=False, status="speed_not_read", method="camera_speed")
+    return replace(
+        seed,
+        hla_axis_deg=math.degrees(speed.hla),
+        vla_deg=math.degrees(speed.vla),
+        impact_ms=speed.impact_s * 1000.0,
+        method="camera_speed",
+        camera_speed_mph=speed.speed_mps / MPH,
+        camera_speed_sigma_mph=speed.sigma_mps / MPH,
+        track_rms_px=speed.rms_px,
+    )
+
+
+@dataclass(frozen=True)
+class TrackFit:
+    """A ballistic flight fitted to the ball's measured centres. ``sigma_mps``
+    is the speed's standard error; None when the speed was held fixed."""
+
+    speed_mps: float
+    sigma_mps: float | None
+    vla: float
+    hla: float
+    impact_s: float
+    rms_px: float
+    points: int
+
+
+def _seed(speed_mps: float, params: tuple[float, float, float]) -> tuple[float, ...]:
+    """(speed, vla, hla, impact) for ``_fit_track`` from a search's (hla, vla, impact)."""
+    hla, vla, impact = params
+    return (speed_mps, vla, hla, impact)
+
+
+def _ball_centre(
+    image: np.ndarray, u: float, v: float, ball: RestingBall
+) -> tuple[float, float] | None:
+    """The centre of the bright ball near (u, v) in a background-subtracted
+    frame, measured the way ``find_resting_ball`` sizes the ball; None where
+    what is there does not look like the ball."""
+    half = REST_PATCH_HALF_PX
+    x, y = int(round(u)), int(round(v))
+    if not (half <= y < image.shape[0] - half and half <= x < image.shape[1] - half):
+        return None
+    patch = image[y - half : y + half + 1, x - half : x + half + 1]
+    ring = np.concatenate(
+        [patch[:3].ravel(), patch[-3:].ravel(), patch[:, :3].ravel(), patch[:, -3:].ravel()]
+    )
+    signal = patch - float(np.median(ring))
+    yy, xx = np.mgrid[-half : half + 1, -half : half + 1]
+    near = (yy**2 + xx**2) <= REST_DISC_RADIUS_PX**2
+    peak = float(signal[near].max())
+    if peak < CENTROID_MIN_PEAK * ball.contrast:
+        return None
+    lit = near & (signal > peak / 2)
+    diameter = 2 * math.sqrt(float(lit.sum()) / math.pi)
+    low, high = CENTROID_DIAMETER_RANGE
+    if not low * ball.diameter_px <= diameter <= high * ball.diameter_px:
+        return None
+    cu, cv = float(xx[lit].mean()) + x, float(yy[lit].mean()) + y
+    if math.hypot(cu - u, cv - v) > CENTROID_MAX_OFFSET_PX:
+        return None
+    return cu, cv
+
+
+def _ball_centres(prepared, camera, flight, params) -> tuple[np.ndarray, np.ndarray]:
+    """The ball's measured centres along the flight ``params`` (speed, vla, hla,
+    impact) predicts, where it is clear of its resting spot: (times, centres)."""
+    speed, vla, hla, impact = params
+    u, v, _travel = camera.flight(hla, vla, impact, flight.times_s, speed, gravity=True)
+    ball = prepared.ball
+    clear = SPEED_CLEAR_OF_REST * ball.diameter_px
+    times, centres = [], []
+    for k, index in enumerate(flight.indices):
+        if math.hypot(u[k] - ball.u, v[k] - ball.v) < clear:
+            continue
+        image = prepared.frames[index].astype(np.float32) - prepared.background
+        centre = _ball_centre(image, u[k], v[k], ball)
+        if centre is not None:
+            times.append(flight.times_s[k])
+            centres.append(centre)
+    return np.array(times), np.array(centres).reshape(-1, 2)
+
+
+def _fit_track(
+    prepared: PreparedClip,
+    camera: CameraModel,
+    flight: FlightFrames,
+    seed,
+    *,
+    free_speed: bool,
+) -> TrackFit | None:
+    """A ballistic flight fitted to the ball's centres; None unless it fits well.
+
+    ``seed`` is (speed, vla, hla, impact) from a blob search; with
+    ``free_speed`` false the speed stays the seed's (the radar's). The
+    centres are measured along the seed's track, fitted (with speed free,
+    from a few starting speeds, the best kept), measured again along that fit
+    and fitted once more. Kept only with SPEED_MIN_POINTS centres, a fit
+    within SPEED_MAX_RMS_PX, no parameter on its bound, and a free speed known
+    to SPEED_MAX_RELATIVE_SIGMA.
+    """
+    low_impact, high_impact = SLOW_SEARCH.impact_range_s
+    vla_low, vla_high = (math.radians(a) for a in SLOW_SEARCH.vla_range_deg)
+    hla_low, hla_high = (math.radians(a) for a in SLOW_SEARCH.hla_range_deg)
+    lower = np.array([SPEED_RANGE_MPS[0], vla_low, hla_low, low_impact])
+    upper = np.array([SPEED_RANGE_MPS[1], vla_high, hla_high, high_impact])
+    params = np.asarray(seed, dtype=float)
+    if free_speed:
+        params = np.clip(params, lower, upper)
+    else:  # the speed is not fitted: only the angles and impact are bounded
+        lower[0] = upper[0] = params[0]
+        params[1:] = np.clip(params[1:], lower[1:], upper[1:])
+    first = 0 if free_speed else 1
+    starts = SPEED_START_MPS if free_speed else (params[0],)
+    fit = None
+    for _pass in range(2):
+        times, centres = _ball_centres(prepared, camera, flight, params)
+        if len(times) < SPEED_MIN_POINTS:
+            return None
+
+        def residuals(free, times=times, centres=centres, fixed=params[:first]):
+            p = np.concatenate([fixed, free])
+            u, v, _travel = camera.flight(p[2], p[1], p[3], times, p[0], gravity=True)
+            return np.concatenate([u - centres[:, 0], v - centres[:, 1]])
+
+        fit = None
+        for start in starts:
+            x0 = np.clip([start, *params[1:]], lower, upper)[first:]
+            trial = least_squares(residuals, x0, bounds=(lower[first:], upper[first:]))
+            if fit is None or trial.cost < fit.cost:
+                fit = trial
+        params = np.concatenate([params[:first], fit.x])
+    dof = len(fit.fun) - len(fit.x)
+    if dof < 1:
+        return None
+    variance = 2.0 * fit.cost / dof
+    rms = math.sqrt(variance)
+    span = (upper - lower)[first:]
+    free = params[first:]
+    on_bound = np.any((free - lower[first:] < 0.01 * span) | (upper[first:] - free < 0.01 * span))
+    if on_bound or rms > SPEED_MAX_RMS_PX:
+        return None
+    sigma = None
+    if free_speed:
+        try:
+            covariance = np.linalg.inv(fit.jac.T @ fit.jac) * variance
+        except np.linalg.LinAlgError:
+            return None
+        sigma = math.sqrt(max(float(covariance[0, 0]), 0.0))
+        if not math.isfinite(sigma) or sigma > SPEED_MAX_RELATIVE_SIGMA * params[0]:
+            return None
+    return TrackFit(
+        speed_mps=float(params[0]),
+        sigma_mps=sigma,
+        vla=float(params[1]),
+        hla=float(params[2]),
+        impact_s=float(params[3]),
+        rms_px=rms,
+        points=len(times),
     )
 
 

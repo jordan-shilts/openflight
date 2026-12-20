@@ -87,17 +87,60 @@ class TestClubAnchoredSpin:
         assert CLUB_PHYSICS[ClubType.IRON_6].typical_spin_rpm * 0.6 < low
 
     def test_speed_adjustment_is_clamped(self):
+        """A full swing's speed misread moves spin only within limits."""
         from openflight.clubs import ClubType
         from openflight.clubs.physics import CLUB_PHYSICS
-        from openflight.spin_estimate import CLUB_SPIN_SPEED_LIMITS, club_anchored_spin_rpm
+        from openflight.spin_estimate import (
+            CLUB_SPIN_SPEED_EXPONENT,
+            CLUB_SPIN_SPEED_LIMITS,
+            club_anchored_spin_rpm,
+        )
 
-        typical = CLUB_PHYSICS[ClubType.IRON_6].typical_spin_rpm
+        physics = CLUB_PHYSICS[ClubType.IRON_6]
+        typical = physics.typical_spin_rpm
         assert club_anchored_spin_rpm(ClubType.IRON_6, 400.0) == pytest.approx(
             typical * CLUB_SPIN_SPEED_LIMITS[1]
         )
-        assert club_anchored_spin_rpm(ClubType.IRON_6, 20.0) == pytest.approx(
+        # the slowest full swing still keeps the lower limit
+        slowest_full = physics.average_ball_speed_mph * CLUB_SPIN_SPEED_LIMITS[0] ** (
+            1 / CLUB_SPIN_SPEED_EXPONENT
+        )
+        assert club_anchored_spin_rpm(ClubType.IRON_6, slowest_full) == pytest.approx(
             typical * CLUB_SPIN_SPEED_LIMITS[0]
         )
+
+    def test_chip_spins_like_a_chip(self):
+        """Garage 2026-12-12: every lob-wedge chip (18-35 mph) read 8,925 rpm,
+        85% of a full lob wedge, and a 10-yard chip spun back to the golfer.
+        Below a full swing, spin falls in proportion to ball speed."""
+        from openflight.clubs import ClubType
+        from openflight.spin_estimate import club_anchored_spin_rpm
+
+        ten_yard_chip = club_anchored_spin_rpm(ClubType.LW, 18.2)
+        short_pitch = club_anchored_spin_rpm(ClubType.LW, 35.1)
+        assert 1800 <= ten_yard_chip <= 4000
+        assert 4500 <= short_pitch <= 7000
+        assert ten_yard_chip < club_anchored_spin_rpm(ClubType.LW, 23.1) < short_pitch
+
+    def test_partial_swing_spin_is_continuous_with_full_swings(self):
+        from openflight.clubs import ClubType
+        from openflight.clubs.physics import CLUB_PHYSICS
+        from openflight.spin_estimate import (
+            CLUB_SPIN_SPEED_EXPONENT,
+            CLUB_SPIN_SPEED_LIMITS,
+            club_anchored_spin_rpm,
+        )
+
+        for club in (ClubType.IRON_6, ClubType.PW, ClubType.LW):
+            edge = CLUB_PHYSICS[club].average_ball_speed_mph * CLUB_SPIN_SPEED_LIMITS[0] ** (
+                1 / CLUB_SPIN_SPEED_EXPONENT
+            )
+            below = club_anchored_spin_rpm(club, edge * 0.999)
+            above = club_anchored_spin_rpm(club, edge * 1.001)
+            assert below == pytest.approx(above, rel=0.01)
+            assert club_anchored_spin_rpm(club, edge * 0.5) == pytest.approx(
+                club_anchored_spin_rpm(club, edge) * 0.5
+            )
 
     def test_monotonic_in_launch_and_speed_inside_limits(self):
         from openflight.clubs import ClubType

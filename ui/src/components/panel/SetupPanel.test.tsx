@@ -1,6 +1,7 @@
 import { renderToString } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
-import type { RigSetupSnapshot } from '../../stores/useRigSetupStore';
+import type { CameraAimReport, CameraAimState } from '../../services/cameraAim';
+import type { RigSetupSnapshot, StraightResult } from '../../stores/useRigSetupStore';
 import { formatRigDistance, rigDistanceStepMeters, type UnitSystem } from '../../utils/units';
 import { SetupPanelView } from './SetupPanel';
 
@@ -172,6 +173,66 @@ describe('SetupPanelView', () => {
       expect(html).toContain('Set from your shots');
       expect(setButton(html)).toContain('disabled');
       expect(html).toContain('>Clear<');
+    });
+  });
+
+  describe('square & level', () => {
+    const aim = (overrides: Partial<CameraAimReport> = {}): CameraAimState => ({
+      kind: 'report',
+      report: {
+        status: 'set',
+        verdict: 'turned',
+        usable: true,
+        bump_deg: -2.4,
+        turn_deg: 2.4,
+        turn_direction: 'right',
+        scene_match: 0.9,
+        target_yaw_deg: 1.66,
+        swings: { count: 1, needed: 2, median_hla_axis_deg: 2.5, kept: 1 },
+        level: { pitch_deg: -1.2, roll_deg: 3.61, pitch_change_deg: 0.2, roll_change_deg: 0.4, calibrated: true },
+        ...overrides,
+      },
+    });
+    const view = (state: CameraAimState, straightResult: StraightResult | null = null) =>
+      renderToString(
+        <SetupPanelView
+          snapshot={snapshot()}
+          saveFailed={false}
+          unitSystem="imperial"
+          aim={state}
+          straightResult={straightResult}
+        />
+      );
+    const setButton = (html: string) => html.match(/<button[^>]*setup-panel__button[^>]*>Set</)?.[0] ?? '';
+
+    it('shows the turn and the level in one card, first', () => {
+      const html = view(aim());
+
+      expect(html).toContain('Square &amp; level');
+      expect(html).toContain('square-level__line--warn');
+      expect(html).toContain('Turned 2.4° right — turn it back or press Set');
+      expect(html).toContain('Level: 0.2° nose-up, 0.4° left side down');
+      expect(html.indexOf('square-level')).toBeLessThan(html.indexOf('Ball distance'));
+    });
+
+    it('shows no card without a swing recorder', () => {
+      expect(render(snapshot())).not.toContain('square-level');
+    });
+
+    it('lets Set be pressed once the camera has its swings, before the radar has its shots', () => {
+      const waiting = view(aim());
+      expect(waiting).toContain('Hit 2 more full swings at your target');
+      expect(setButton(waiting)).toContain('disabled');
+
+      const ready = view(aim({ swings: { count: 3, needed: 0, median_hla_axis_deg: 2.5, kept: 3 } }));
+      expect(ready).toContain('Press Set after shots hit straight');
+      expect(setButton(ready)).not.toContain('disabled');
+    });
+
+    it('says why the camera line was not set', () => {
+      const html = view(aim(), { radar: { ok: true }, camera: { ok: false, reason: 'moving' } });
+      expect(html).toContain('setup-panel__hint--error');
+      expect(html).toContain('something moved in view');
     });
   });
 

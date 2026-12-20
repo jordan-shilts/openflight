@@ -25,8 +25,9 @@ export interface Shot {
   mode?: 'rolling-buffer' | 'mock' | 'swing-speed' | 'radar-only';
   shot_number?: number | null;
   ball_speed_mph: number;
-  /** What gave the ball speed on a recorder-posted swing; `estimated`: a strike no radar read. */
-  ball_speed_source?: 'radar' | 'ops243' | 'estimated' | null;
+  /** What gave the ball speed on a recorder-posted swing; `camera`: a slow strike no radar
+   * read, timed by the camera; `estimated`: a strike nothing timed. */
+  ball_speed_source?: 'radar' | 'ops243' | 'camera' | 'estimated' | null;
   club_speed_mph: number | null;
   smash_factor: number | null;
   estimated_carry_yards: number;
@@ -94,6 +95,8 @@ export interface Shot {
   training_implement?: string;
   training_implement_label?: string;
   camera_replay?: CameraReplay | null;
+  /** The recorder's camera reading of this swing; `aim_status` "moved"/"unset": sideways not aimed. */
+  camera_launch?: { aim_status?: string | null } | null;
 }
 
 export interface SessionStats {

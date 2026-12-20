@@ -10,6 +10,7 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
+from openflight.camera import aim as aim_mod
 from openflight.camera.aim import AimReading, CameraAim
 from openflight.camera.flight_fit import CameraLaunch
 
@@ -448,3 +449,81 @@ def test_club_log_can_be_turned_off_and_failures_stay_in_the_record(tmp_path, mo
     on.apply(capture, measurement, None, dict(RADAR_PAYLOAD), None, {})
     on.log_club(capture, record)
     assert record["camera_club"] == "failed: bad clip"
+
+
+def test_an_accepted_camera_angle_redoes_the_radars_speed_correction(tmp_path):
+    """Garage 2026-12-12 17:10:26: a punch's speed was corrected for the radar's
+    37.5 deg tee fit (104.2 -> 111.2 mph); the camera's angle sets it instead."""
+    clip, speed_mps = _write_clip(tmp_path / "clip")
+    sizes = recorder.BallSizes()
+    sizes.add(100.0, 15.0, clip_path=clip, ball_xy=(380.0, 232.0))
+    aim = CameraAim.load(tmp_path / "aim.json")
+    aim.set_straight(None, 1.0, "clubs")
+    reader = recorder.CameraLaunchReader(reader_args(tmp_path), sizes, aim=aim)
+    radial = speed_mps / 0.44704
+    asked = []
+
+    def corrected_speed_at(angle_deg):
+        asked.append(angle_deg)
+        return radial * 1.001
+
+    measurement = SimpleNamespace(
+        ball_speed_corrected_mph=radial * 1.07,
+        ball_speed_mph=radial,
+        corrected_speed_at=corrected_speed_at,
+    )
+    payload = dict(RADAR_PAYLOAD, ball_speed_mph=round(radial * 1.07, 1))
+    record: dict = {}
+    out = reader.apply(
+        SimpleNamespace(trigger_timestamp=100.2, sequence=7),
+        measurement,
+        radar_launch(-1.0),
+        payload,
+        {"tee_range_m": 1.549, "horizontal_phase_reference_rad": -0.8},
+        record,
+    )
+
+    assert asked == [pytest.approx(out["launch_angle_vertical"])]
+    assert out["ball_speed_mph"] == pytest.approx(round(radial * 1.001, 1))
+    assert record["ball_speed_radar_angle_mph"] == pytest.approx(round(radial * 1.07, 1))
+
+
+def _ball_line_shot(tmp_path):
+    clip, speed_mps = _write_clip(tmp_path / "clip")
+    sizes = recorder.BallSizes()
+    sizes.add(100.0, 15.0, clip_path=clip, ball_xy=(380.0, 232.0))
+    aim = CameraAim.load(tmp_path / "aim.json")
+    aim.set_straight(None, 1.0, "clubs")
+    aim.set_ball_line(True)
+    reader = recorder.CameraLaunchReader(reader_args(tmp_path), sizes, aim=aim)
+    measurement = SimpleNamespace(
+        ball_speed_corrected_mph=speed_mps / 0.44704, ball_speed_mph=speed_mps / 0.44704
+    )
+    record: dict = {}
+    out = reader.apply(
+        SimpleNamespace(trigger_timestamp=100.2, sequence=7),
+        measurement,
+        radar_launch(-1.0),
+        dict(RADAR_PAYLOAD),
+        {"tee_range_m": 1.549, "horizontal_phase_reference_rad": -0.8},
+        record,
+    )
+    return out, record
+
+
+def test_a_ball_off_the_cameras_line_leaves_the_set_line_in_charge(tmp_path):
+    out, record = _ball_line_shot(tmp_path)  # the synthetic ball sits ~6.4 deg right
+    assert record["ball_bearing_deg"] == pytest.approx(6.4, abs=0.3)
+    assert record["camera_launch"]["aim_source"] != "ball_line"
+    axis = record["camera_launch"]["hla_axis_deg"]
+    assert out["launch_angle_horizontal"] == pytest.approx(axis - 1.0, abs=0.02)
+
+
+def test_behind_the_ball_the_ball_sets_straight(tmp_path, monkeypatch):
+    monkeypatch.setattr(aim_mod, "BALL_LINE_MAX_DEG", 10.0)  # call the synthetic ball "behind"
+    out, record = _ball_line_shot(tmp_path)
+    assert record["camera_launch"]["aim_source"] == "ball_line"
+    axis = record["camera_launch"]["hla_axis_deg"]
+    assert out["launch_angle_horizontal"] == pytest.approx(
+        axis - record["ball_bearing_deg"], abs=0.02
+    )

@@ -10,6 +10,8 @@ server's Shot dataclass comes after TrackMan blesses the numbers.
 from __future__ import annotations
 
 from dataclasses import dataclass, field, replace
+from functools import partial
+from typing import Callable
 
 import numpy as np
 
@@ -181,6 +183,20 @@ class ShotMeasurement:
     tdm_sign_used: int | None = None
     policy: str = ""  # far | anchored | anchored_ungated
     notch_recovered: bool = False  # window-scope MTI retry used
+    # the cosine correction's factor at any launch angle, for this track
+    speed_factor_at: Callable[[float], float] | None = field(
+        default=None, repr=False, compare=False
+    )
+
+    def corrected_speed_at(self, launch_angle_deg: float) -> float | None:
+        """The cosine-corrected ball speed for this launch angle (e.g. the camera's).
+
+        Garage 2026-12-12 17:10:26: the radar's tee fit put a punch at 37.5 deg
+        and raised its 104.2 mph track to 111.2; the camera saw it leave at 5.
+        """
+        if self.track is None or self.speed_factor_at is None:
+            return None
+        return float(self.track.speed_mph / self.speed_factor_at(launch_angle_deg))
 
     @property
     def ball_speed_mph(self) -> float | None:
@@ -439,6 +455,13 @@ def process_dump(
     if track.low_confidence:
         result.quality = "low"
     result.tdm_sign_used = doa.resolve_tdm_sign(tdm_sign_policy, mti, track, geo)
+    res_m = geo.range_res_m
+    result.speed_factor_at = partial(
+        trajectory.cosine_speed_factor,
+        r_first_m=track.range_at(track.t_first, res_m) - cal.range_bias_m,
+        r_last_m=track.range_at(track.t_last, res_m) - cal.range_bias_m,
+        cal=cal,
+    )
     if not angle_fits:
         return result
     # One K=1 snapshot series feeds both the line fits and two-ray.
@@ -493,11 +516,7 @@ def process_dump(
             result.fits[fit.method] = fit
     angle = result.launch_angle_deg
     if angle is not None:
-        res_m = geo.range_res_m
-        r_first = track.range_at(track.t_first, res_m) - cal.range_bias_m
-        r_last = track.range_at(track.t_last, res_m) - cal.range_bias_m
-        factor = trajectory.cosine_speed_factor(angle, r_first, r_last, cal)
-        result.ball_speed_corrected_mph = float(track.speed_mph / factor)
+        result.ball_speed_corrected_mph = result.corrected_speed_at(angle)
     return result
 
 

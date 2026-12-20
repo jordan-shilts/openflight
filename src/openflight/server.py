@@ -190,6 +190,10 @@ camera_capture_config: dict = {"enabled": False}
 # --preview-port): the recorder owns the camera, so the Camera tab shows its frames.
 recorder_camera_url: str | None = None
 RECORDER_CAMERA_TIMEOUT_S = 2.0
+# Setup's "Square & level" asks the recorder every second (it averages a
+# moment of frames); setting the straight line takes it a little longer.
+RECORDER_AIM_TIMEOUT_S = 3.0
+RECORDER_AIM_SET_TIMEOUT_S = 6.0
 camera_replay_manager = None
 camera_reference_ball_tracker = None
 camera_ball_flight_reference_tracker = None
@@ -1935,6 +1939,71 @@ def _recorder_camera_unavailable(reason: str):
     )
 
 
+def _recorder_aim(
+    path: str, *, method: str = "GET", timeout_s: float, body: dict | None = None
+) -> tuple[int, dict]:
+    """Ask the swing recorder's aim check (``/aim``, ``/aim/straight``): (status, JSON).
+
+    The recorder's own refusals come back as it sent them; when it does not
+    answer, a 503 with ``reason`` "recorder_offline" (or "no_recorder"
+    without ``--recorder-camera-url``).
+    """
+    import urllib.error  # pylint: disable=import-outside-toplevel
+    import urllib.request  # pylint: disable=import-outside-toplevel
+
+    if not recorder_camera_url:
+        return 503, {
+            "ok": False,
+            "reason": "no_recorder",
+            "error": "No swing recorder is set up (--recorder-camera-url)",
+        }
+    url = f"{recorder_camera_url.rstrip('/')}{path}"
+    data = json.dumps(body or {}).encode() if method == "POST" else None
+    request_ = urllib.request.Request(url, data=data, method=method)
+    try:
+        with urllib.request.urlopen(request_, timeout=timeout_s) as reply:
+            return reply.status, json.loads(reply.read())
+    except urllib.error.HTTPError as error:
+        try:
+            body = json.loads(error.read())
+        except ValueError:
+            body = {"ok": False, "error": f"Recorder answered {error.code}"}
+        if error.code == 404 and "reason" not in body:
+            body = {
+                "ok": False,
+                "reason": "camera_launch_off",
+                "error": "Recorder has no aim check",
+            }
+        # A recorder without the camera launch is unavailable, not a missing page.
+        return (503 if error.code == 404 else error.code), body
+    except (urllib.error.URLError, OSError, TimeoutError, ValueError):
+        return 503, {
+            "ok": False,
+            "reason": "recorder_offline",
+            "error": RECORDER_CAMERA_MESSAGES["recorder_offline"],
+        }
+
+
+@app.route("/api/camera-aim")
+def api_camera_aim():
+    """How square and level the monitor stands now (Setup's "Square & level")."""
+    status, body = _recorder_aim("/aim", timeout_s=RECORDER_AIM_TIMEOUT_S)
+    return jsonify(body), status, {"Cache-Control": "no-store"}
+
+
+@app.route("/api/camera-aim/ball-line", methods=["POST"])
+def api_camera_aim_ball_line():
+    """Setup's ball line: straight is the line from the monitor through the ball."""
+    payload = request.get_json(silent=True)
+    on = payload.get("on") if isinstance(payload, dict) else None
+    if not isinstance(on, bool):
+        return jsonify({"ok": False, "error": 'Send {"on": true} or {"on": false}'}), 400
+    status, body = _recorder_aim(
+        "/aim/ball-line", method="POST", timeout_s=RECORDER_AIM_SET_TIMEOUT_S, body={"on": on}
+    )
+    return jsonify(body), status, {"Cache-Control": "no-store"}
+
+
 @app.route("/api/camera/preview.jpg")
 def camera_capture_preview():
     """Single still from the capture runtime's concurrent main stream.
@@ -2302,12 +2371,43 @@ def api_rig_setup():
     store = get_rig_setup_store()
     if request.method == "GET":
         return jsonify(store.snapshot())
+    payload = request.get_json(silent=True)
+    if isinstance(payload, dict) and payload.get("straight_line") == "set" and recorder_camera_url:
+        return _set_straight_on_both(store, payload)
     try:
-        store.update(request.get_json(silent=True))
+        store.update(payload)
     except RigSetupError as error:
         return jsonify({"error": str(error)}), 400
     _publish_rig_setup()
     return jsonify(store.snapshot())
+
+
+def _set_straight_on_both(store: RigSetupStore, payload: dict):
+    """Setup's "Set straight line": the radar's zero and the camera's line.
+
+    Either may be set without the other (the radar needs its three shots, the
+    camera its three full swings and a still picture); a 400 only when
+    neither could be. ``straight_result`` says how each went.
+    """
+    radar: dict = {"ok": True}
+    try:
+        store.update(payload)
+    except RigSetupError as error:
+        radar = {"ok": False, "error": str(error)}
+    _status, camera = _recorder_aim(
+        "/aim/straight", method="POST", timeout_s=RECORDER_AIM_SET_TIMEOUT_S
+    )
+    camera = {**camera, "ok": camera.get("ok") is True}
+    if camera["ok"]:
+        # The camera has a line again: "moved" is over before the next swing.
+        store.observe_camera_aim("set")
+    else:
+        logger.warning("[RIG] Camera straight line not set: %s", camera.get("error"))
+    result = {"radar": radar, "camera": camera}
+    if not radar["ok"] and not camera["ok"]:
+        return jsonify({"error": radar["error"], "straight_result": result}), 400
+    _publish_rig_setup()
+    return jsonify({**store.snapshot(), "straight_result": result})
 
 
 @app.route("/api/rig-setup/observation", methods=["POST"])
