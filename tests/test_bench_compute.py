@@ -1,6 +1,7 @@
 """Tests for the compute timing tool."""
 
 import json
+import logging
 import sys
 from pathlib import Path
 
@@ -103,3 +104,14 @@ def test_main_fails_when_no_captures_match(tmp_path, capsys):
 def test_main_rejects_zero_iterations():
     with pytest.raises(SystemExit):
         bc.main(["-n", "0"])
+
+
+def test_main_gives_logging_back_when_done(tmp_path, capsys):
+    """logging.disable is process-wide: main must not leave warnings switched off."""
+    before = logging.root.manager.disable
+
+    bc.main(["--captures", str(tmp_path / "nothing_*.pkl")])
+    bc.main(["--captures", CAPTURES, "-n", "1", "--warmup", "0"])
+
+    assert logging.root.manager.disable == before
+    assert logging.getLogger("openflight").isEnabledFor(logging.WARNING)

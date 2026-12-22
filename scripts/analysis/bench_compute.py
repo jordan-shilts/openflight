@@ -214,8 +214,18 @@ def main(argv=None) -> int:
 
     if args.iterations < 1 or args.warmup < 0:
         parser.error("--iterations must be >= 1 and --warmup >= 0")
+    # Quiet the pipeline's own warnings while timing it, and give the level back
+    # afterwards: logging.disable is process-wide, so a caller (or a test run in
+    # the same process) would otherwise lose every warning from then on.
+    previous_disable = logging.root.manager.disable
     logging.disable(logging.WARNING)
+    try:
+        return _run(args)
+    finally:
+        logging.disable(previous_disable)
 
+
+def _run(args: argparse.Namespace) -> int:
     captures = load_captures(args.captures)
     if not captures:
         print(f"No captures found for {args.captures}", file=sys.stderr)

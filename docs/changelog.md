@@ -185,8 +185,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   status until the next update of each, and was not told that the server runs
   in mock or debug mode. The state is now addressed to the connecting client.
 - **GSPro no longer shows unmeasured club fields as zero.** Shots send club speed,
-  plus club path only when it was measured, instead of the full club schema with
-  zero defaults.
+  plus club path only when it was measured and attack angle, face and loft only
+  when they were resolved, instead of the full club schema with zero defaults.
 - **Simulator output tags estimated launch angles as estimated.** When the
   server fills in a launch angle before the sim fan-out, the resolver tagged
   it, and the carry built on it, as measured. It now reads the angle's source,

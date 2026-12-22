@@ -1850,6 +1850,7 @@ class TestConnectSnapshot:
             "profiles",
             "power_status",
             "club_changed",
+            "measuring_status",
             "session_state",
             "trigger_status",
         }
