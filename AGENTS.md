@@ -15,6 +15,12 @@ OpenFlight is a DIY golf launch monitor using the OPS243-A Doppler radar and K-L
 - **Bug reports: write a failing test first.** When the user reports a bug, write a test that reproduces and confirms the bug before investigating or fixing it.
 - **Default startup is `scripts/start-kiosk.sh`.** Assume the project is started via this script unless told otherwise. It handles venv activation, UI build, and server launch.
 
+## This Fork's Setup
+
+This is Jordan's fork. Read "This Fork's Setup" in [CLAUDE.md](CLAUDE.md) before
+changing code: it covers the rig, how shots reach GSPro and Supabase, and the
+features to keep when merging upstream.
+
 ## Scope and Reviewability
 
 Agents must produce small, correct, and reviewable changes.

@@ -13,6 +13,33 @@ OpenFlight is a DIY golf launch monitor using the OPS243-A Doppler radar and K-L
 - **Bug reports: write a failing test first.** When the user reports a bug, write a test that reproduces and confirms the bug before investigating or fixing it.
 - **Default startup is `scripts/start-kiosk.sh`.** Assume the project is started via this script unless told otherwise. It handles venv activation, UI build, and server launch.
 
+## This Fork's Setup
+
+This is Jordan's fork of [open-flight/openflight](https://github.com/open-flight/openflight). The rest of this file mostly describes the original project. Where the two differ, this section is right for this fork.
+
+**The rig:** a Raspberry Pi 5 with an OV9281 camera, an OPS243-A radar, a TI IWR6843 radar and a tilt sensor. It has no K-LD7 and no sound trigger: the camera triggers each capture.
+
+**How a shot travels**
+
+1. `scripts/hardware-test/camera_motion_capture.py`, the swing recorder, measures the shot. It runs as its own service, from its own copy of the code. Updating the kiosk's copy does not update the recorder.
+2. The recorder posts the shot to the kiosk (`server.py`, `measured_shot.py`), which runs with `--mock` on this rig. "mode=mock" in its log is normal.
+3. The kiosk sends the shot to GSPro on Jordan's Mac, port 921 (`gspro/`, `sim/`).
+4. The shot is saved in `~/openflight_sessions/` on the Pi, then uploaded to Supabase when there is internet (`cloud_shots.py`). Use only the `golf_*` tables: other apps share that database.
+
+**Features of this fork to keep when merging upstream**
+
+- Launch angle and direction from the camera, including ball-line aim (`camera/`, [docs/camera-launch.md](docs/camera-launch.md))
+- Soft chips timed by the camera, and unsure hits shown but never sent to a simulator
+- OPS243 club speed on the camera trigger (`ops243_club_speed.py`)
+- Offline-first shot upload, player profiles and the `/history` page (`cloud_shots.py`, `profiles.py`, `history.py`)
+- Air temperature and humidity on each shot (`air_meter.py`)
+
+**Rules for this fork**
+
+- The repository is public. Never commit keys, passwords, home network details or real people's names. Use stand-in names in tests.
+- Never change or boost a measured shot, and never silently drop a real strike.
+- Branch from `main`, and open pull requests into this fork's `main`. Ask Jordan before sending anything to the original project.
+
 # Claude Code Prompt for Plan Mode
 
 Review this plan thoroughly before making any code changes. For every issue or recommendation, explain the concrete tradeoffs, give me an opinionated recommendation, and ask for my input before assuming a direction.
