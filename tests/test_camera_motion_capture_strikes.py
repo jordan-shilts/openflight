@@ -375,3 +375,173 @@ def test_a_ti_ball_the_speed_radar_saw_too_is_kept(tmp_path, monkeypatch):
 
     assert posted == [{"ball_speed_mph": 121.0}]
     assert "ti_ball_overruled" not in logged(tmp_path)
+
+
+# -- hits whose speed nothing backs (round of 2026-12-19) ---------------------------
+
+
+class FollowingCamera(RecordingCameraLaunch):
+    """A camera that followed the ball (``camera_followed`` judges its fit)."""
+
+    def __init__(self, *, accepted=True, vla=14.0, hits=10, frames=12, method="standard"):
+        super().__init__()
+        self.fit = SimpleNamespace(
+            accepted=accepted,
+            vla_deg=vla,
+            hits=hits,
+            moving_frames=frames,
+            method=method,
+            status="ok",
+        )
+
+    def follow_ball(self, capture, speed_mph, record, **_rig):
+        return self.fit
+
+
+class SilentOps(FakeSwingOps):
+    """A speed radar that does not answer."""
+
+    enabled = False
+
+    def __init__(self):
+        super().__init__(None, ClubSpeedVerdict(None, "OPS243 off: no reply"))
+
+    def near(self, timestamp):
+        return None
+
+
+def test_a_hit_with_the_speed_radar_off_is_kept_as_unsure(tmp_path, monkeypatch, capsys):
+    """18:07:15: the camera followed the ball, the TI's read was rejected, no OPS."""
+    worker, posted = worker_for(
+        tmp_path, monkeypatch, SilentOps(), camera_left=False, camera=FollowingCamera()
+    )
+
+    assert measure(worker, monkeypatch) == "shot"
+
+    assert posted[0]["ball_speed_mph"] == 60.2
+    assert posted[0]["ball_speed_source"] == "unsure"
+    assert logged(tmp_path)["unsure_hit"]["basis"].startswith("the TI radar's")
+    assert "speed unsure" in capsys.readouterr().out
+
+
+def test_with_the_speed_radar_off_the_clip_check_is_enough(tmp_path, monkeypatch):
+    """18:07:44: the camera saw the ball leave but could not follow it."""
+    worker, posted = worker_for(
+        tmp_path, monkeypatch, SilentOps(), camera=FollowingCamera(accepted=False)
+    )
+
+    assert measure(worker, monkeypatch) == "shot"
+    assert posted[0]["ball_speed_source"] == "unsure"
+
+
+@pytest.mark.parametrize(
+    "fit",
+    [
+        {"vla": -2.7, "hits": 7, "frames": 11},
+        {"hits": 11, "frames": 23},
+        {"accepted": False},
+        {"method": "rising"},
+    ],
+    ids=["into the ground", "seen in half its frames", "not followed", "last-try search"],
+)
+def test_a_trigger_with_no_strike_still_posts_nothing(tmp_path, monkeypatch, fit):
+    worker, posted = worker_for(
+        tmp_path, monkeypatch, SilentOps(), camera_left=False, camera=FollowingCamera(**fit)
+    )
+
+    assert measure(worker, monkeypatch) == "no_ball"
+    assert posted == []
+
+
+def test_both_radars_and_a_followed_ball_make_an_ordinary_shot(tmp_path, monkeypatch):
+    """17:31:15: TI 60.3, OPS 59.1, the ball followed; the clip check alone said no."""
+    verdict = ClubSpeedVerdict(None, "smash", ops_ball_mph=59.1)
+    worker, posted = worker_for(
+        tmp_path,
+        monkeypatch,
+        FakeSwingOps(NO_SWING, verdict),
+        camera_left=False,
+        camera=FollowingCamera(),
+    )
+
+    assert measure(worker, monkeypatch) == "shot"
+    assert posted[0]["ball_speed_mph"] == 60.2
+    assert "ball_speed_source" not in posted[0]
+
+
+def test_a_chip_the_camera_followed_is_posted_at_the_speed_radars_ball(tmp_path, monkeypatch):
+    """17:48:44: the clip check missed it; the OPS read it and the camera followed it."""
+    worker, posted = worker_for(
+        tmp_path,
+        monkeypatch,
+        FakeSwingOps(CHIP),
+        camera_left=False,
+        camera=FollowingCamera(method="slow"),
+    )
+
+    assert measure(worker, monkeypatch) == "shot"
+
+    assert posted[0]["ball_speed_mph"] == 29.8
+    assert posted[0]["ball_speed_source"] == "ops243"
+
+
+def test_a_chip_neither_camera_check_saw_is_still_not_posted(tmp_path, monkeypatch):
+    worker, posted = worker_for(
+        tmp_path,
+        monkeypatch,
+        FakeSwingOps(CHIP),
+        camera_left=False,
+        camera=FollowingCamera(method="slow", hits=5),
+    )
+
+    assert measure(worker, monkeypatch) == "no_ball"
+    assert posted == []
+
+
+def test_a_chip_only_the_wide_search_followed_stays_unsure(tmp_path, monkeypatch):
+    """Dec 6 22:11:43: it took a path 50 deg to the side; never sent to a simulator."""
+    worker, posted = worker_for(
+        tmp_path,
+        monkeypatch,
+        FakeSwingOps(CHIP),
+        camera_left=False,
+        camera=FollowingCamera(method="recovery"),
+    )
+
+    assert measure(worker, monkeypatch) == "shot"
+
+    assert posted[0]["ball_speed_source"] == "unsure"
+
+
+# the OPS's ball off a 5 yd chip: its club was under the radar's floor
+SHORT = SwingEvidence(0, None, None, short_ball_mph=17.2)
+
+
+@pytest.mark.parametrize("method", ["slow", "standard"])
+@pytest.mark.parametrize("left", [True, False])
+def test_a_short_shot_the_camera_followed_is_posted(tmp_path, monkeypatch, method, left):
+    worker, posted = worker_for(
+        tmp_path,
+        monkeypatch,
+        FakeSwingOps(SHORT),
+        camera_left=left,
+        camera=FollowingCamera(method=method),
+    )
+
+    assert measure(worker, monkeypatch) == "shot"
+
+    assert posted[0]["ball_speed_mph"] == 17.2
+    assert posted[0]["ball_speed_source"] == "ops243"
+
+
+def test_a_short_ball_the_camera_did_not_follow_is_not_posted(tmp_path, monkeypatch):
+    worker, posted = worker_for(
+        tmp_path,
+        monkeypatch,
+        FakeSwingOps(SHORT),
+        camera_left=False,
+        camera=FollowingCamera(method="slow", hits=5),
+    )
+
+    assert measure(worker, monkeypatch) == "no_ball"
+    assert posted == []

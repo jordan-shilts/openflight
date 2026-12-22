@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional
 
 from . import __version__
+from .durable import sync_soon
 from .launch_monitor import Shot
 
 # Version of the session JSONL format itself. Bump on breaking changes to
@@ -291,6 +292,8 @@ class SessionLogger:
                 return
             self._session_file.write(line)
             self._session_file.flush()
+        if self._session_path is not None:
+            sync_soon(self._session_path)
         for listener in list(self._listeners):
             try:
                 listener(entry)

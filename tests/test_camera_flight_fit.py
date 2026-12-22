@@ -318,3 +318,99 @@ def test_block_search_scores_equal_the_whole_grid_at_once():
     )
     whole = score(*np.meshgrid(*grids, indexing="ij"))
     assert np.array_equal(ff._score_grid(score, grids), whole)
+
+
+# -- the recovery search (garage round 2026-12-19) --------------------------------
+
+
+@pytest.mark.parametrize(
+    "hla, vla, impact_s",
+    [(-36.0, 6.0, 0.003), (33.0, 14.0, 0.004), (3.0, 12.0, -0.010)],
+    ids=["shank left", "shank right", "gone 10 ms before the trigger"],
+)
+def test_the_recovery_search_reads_what_the_standard_one_cannot(hla, vla, impact_s):
+    frames, stamps, trig = make_clip(hla, vla, impact_s)
+    prepared = ff.prepare_launch(frames, stamps, trig, focal_px=CameraGeometry().focal_px)
+    standard, _ = ff._search_launch(
+        prepared,
+        ff._camera_for(prepared, CameraGeometry()),
+        ff._standard_frames(prepared),
+        SPEED_MPS,
+        ff.STANDARD_SEARCH,
+    )
+    assert not standard.accepted
+
+    result = ff.measure_launch(frames, stamps, trig, SPEED_MPS, CameraGeometry())
+
+    assert result.accepted, result.status
+    assert result.method == "recovery"
+    assert result.hla_axis_deg == pytest.approx(hla, abs=1.0)
+    assert result.vla_deg == pytest.approx(vla, abs=1.0)
+
+
+def test_a_shot_the_standard_search_reads_never_reaches_the_recovery(monkeypatch):
+    def fail(*_args):
+        raise AssertionError("recovery ran")
+
+    monkeypatch.setattr(ff, "_recover_launch", fail)
+    frames, stamps, trig = make_clip()
+    result = ff.measure_launch(frames, stamps, trig, SPEED_MPS, CameraGeometry())
+    assert result.accepted
+    assert result.method == "standard"
+
+
+def test_a_lit_stick_beside_the_ball_is_not_taken_for_it():
+    """The brightest spot was an alignment stick; the ball is the spot that left."""
+    frames, stamps, trig = make_clip(4.0, 14.0)
+    lit = frames.astype(np.float32)
+    for frame in lit:
+        _disc(frame, 450.0, 230.0, 7.0, 90.0)
+    frames = np.clip(lit, 0, 255).astype(np.uint8)
+    prepared = ff.prepare_launch(frames, stamps, trig, focal_px=CameraGeometry().focal_px)
+    assert prepared.ball.u == pytest.approx(450.0, abs=2.0)
+    assert not prepared.ball_left
+
+    result = ff.measure_launch(frames, stamps, trig, SPEED_MPS, CameraGeometry())
+
+    assert result.accepted, result.status
+    assert result.ball_u == pytest.approx(BALL_UV[0], abs=2.0)
+    assert result.hla_axis_deg == pytest.approx(4.0, abs=0.7)
+
+
+def _with_a_glint_on_a_downward_path(frames, stamps, trig):
+    """A very bright spot in four frames, where a ball launched 3 deg down would be."""
+    prepared = ff.prepare_launch(frames, stamps, trig, focal_px=CameraGeometry().focal_px)
+    camera = ff._camera_for(prepared, CameraGeometry())
+    times = (stamps.astype(np.int64) - int(stamps[trig])) / 1e9
+    u, v, _travel = camera.flight(
+        np.radians(-5.0), np.radians(-3.0), np.array(-0.005), times, SPEED_MPS
+    )
+    lit = frames.astype(np.float32)
+    for i in range(trig + 3, trig + 7):
+        _disc(lit[i], float(u[i]), float(v[i]), 5.0, 220.0)
+    return np.clip(lit, 0, 255).astype(np.uint8)
+
+
+def test_a_glint_on_a_downward_path_does_not_hide_the_ball(monkeypatch):
+    """2026-12-19: with the ball moved on the mat, fast shots fitted a glint at -3 deg."""
+    monkeypatch.setattr(ff, "_recover_launch", lambda *_args: None)
+    frames, stamps, trig = make_clip(2.0, 12.0)
+    dim = np.clip(frames.astype(np.float32) * 0.5, 0, 255).astype(np.uint8)
+    frames = _with_a_glint_on_a_downward_path(dim, stamps, trig)
+    prepared = ff.prepare_launch(frames, stamps, trig, focal_px=CameraGeometry().focal_px)
+    standard, _ = ff._search_launch(
+        prepared,
+        ff._camera_for(prepared, CameraGeometry()),
+        ff._standard_frames(prepared),
+        SPEED_MPS,
+        ff.STANDARD_SEARCH,
+    )
+    assert not standard.accepted
+    assert standard.vla_deg < -1.0
+
+    result = ff.measure_launch(frames, stamps, trig, SPEED_MPS, CameraGeometry())
+
+    assert result.accepted, result.status
+    assert result.method == "rising"
+    assert result.hla_axis_deg == pytest.approx(2.0, abs=0.7)
+    assert result.vla_deg == pytest.approx(12.0, abs=1.0)

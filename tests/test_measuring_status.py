@@ -286,3 +286,40 @@ def test_the_screen_is_told_a_swing_is_radar_only(monkeypatch):
     # For every other shot the mode stays a log-only detail.
     assert "mode" not in as_sent("rolling-buffer")
     assert "mode" not in as_sent("mock")
+
+
+def test_a_silent_speed_radar_is_announced_once_and_cleared_when_it_answers(status):
+    tracker, changes, _now = status
+    tracker.report("ready")
+
+    tracker.report("ready", speed_radar_ok=False)
+    tracker.report("ready", speed_radar_ok=False)
+    tracker.report("ready", speed_radar_ok=True)
+
+    assert changes == [
+        {"state": "ready"},
+        {"state": "ready", "speed_radar_ok": False},
+        {"state": "ready"},
+    ]
+
+
+def test_the_speed_radar_flag_does_not_restart_a_countdown(status):
+    tracker, changes, now = status
+    tracker.report("measuring", expected_s=7.3)
+    now[0] += 2.0
+
+    tracker.report("measuring", expected_s=9.9, speed_radar_ok=False)
+
+    assert changes[-1] == {
+        "state": "measuring",
+        "speed_radar_ok": False,
+        "expected_s": 7.3,
+        "elapsed_s": 2.0,
+    }
+
+
+def test_the_speed_radar_flag_must_be_a_boolean():
+    assert parse_report({"state": "ready", "speed_radar_ok": False})["speed_radar_ok"] is False
+    assert "speed_radar_ok" not in parse_report({"state": "ready"})
+    with pytest.raises(ValueError, match="speed_radar_ok"):
+        parse_report({"state": "ready", "speed_radar_ok": "no"})

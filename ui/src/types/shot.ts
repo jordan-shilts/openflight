@@ -27,7 +27,7 @@ export interface Shot {
   ball_speed_mph: number;
   /** What gave the ball speed on a recorder-posted swing; `camera`: a slow strike no radar
    * read, timed by the camera; `estimated`: a strike nothing timed. */
-  ball_speed_source?: 'radar' | 'ops243' | 'camera' | 'estimated' | null;
+  ball_speed_source?: 'radar' | 'ops243' | 'camera' | 'estimated' | 'unsure' | null;
   club_speed_mph: number | null;
   smash_factor: number | null;
   estimated_carry_yards: number;

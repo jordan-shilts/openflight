@@ -12,6 +12,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Callable
 
+from openflight.durable import sync_soon
 from openflight.gpio_factory import ensure_lgpio_pin_factory
 from openflight.iwr6843.driver import IWR6843Radar
 from openflight.iwr6843.dump import HEADER, parse_header, payload_nbytes
@@ -269,6 +270,7 @@ class IWR6843CaptureMonitor:
                 if self.save_dumps:
                     path = self._capture_path(sequence, edge_timestamp)
                     path.write_bytes(raw)
+                    sync_soon(path)
             except Exception as exc:  # pylint: disable=broad-exception-caught
                 error = str(exc)
                 raw = None

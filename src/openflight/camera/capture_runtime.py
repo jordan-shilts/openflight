@@ -31,6 +31,7 @@ from openflight.camera.triggered_buffer import (
     unpack_r8_frame,
     unpack_yuv420_y_plane,
 )
+from openflight.durable import sync_soon
 from openflight.gpio_factory import ensure_lgpio_pin_factory
 
 logger = logging.getLogger(__name__)
@@ -837,6 +838,7 @@ class CameraCaptureRuntime:
             }
         )
         (shot_dir / "metadata.json").write_text(json.dumps(summary, indent=2) + "\n")
+        sync_soon(shot_dir)
         logger.info(
             "[CAMERA] Capture #%d saved: %d frames, %.1ffps, gaps=%d -> %s",
             sequence,

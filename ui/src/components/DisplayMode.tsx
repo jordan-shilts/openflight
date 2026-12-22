@@ -82,7 +82,12 @@ function buildMetrics(shot: Shot | null, unitSystem: 'imperial' | 'metric', t: T
       label: t('display.ballSpeed'),
       value: formatSpeed(shot.ball_speed_mph, unitSystem, 1),
       unit: getSpeedUnit(unitSystem),
-      detail: shot.ball_speed_source === 'estimated' ? t('metric.estimated') : undefined,
+      detail:
+        shot.ball_speed_source === 'unsure'
+          ? t('metric.unsure')
+          : shot.ball_speed_source === 'estimated'
+            ? t('metric.estimated')
+            : undefined,
     },
     isPuttShot(shot)
       ? {
@@ -174,7 +179,11 @@ function buildMetrics(shot: Shot | null, unitSystem: 'imperial' | 'metric', t: T
       value: formatOptionalNumber(shot.launch_angle_horizontal, 1, true),
       unit: shot.launch_angle_horizontal === null ? undefined : 'deg',
       detail:
-        shot.launch_angle_horizontal_source === 'camera_assisted_experimental' ? 'camera assisted (exp.)' : undefined,
+        shot.launch_angle_horizontal === null
+          ? t('metric.notMeasured')
+          : shot.launch_angle_horizontal_source === 'camera_assisted_experimental'
+            ? 'camera assisted (exp.)'
+            : undefined,
     },
   ];
 }

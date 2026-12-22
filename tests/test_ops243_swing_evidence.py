@@ -197,6 +197,29 @@ def test_no_chip_without_a_ball_faster_than_the_club():
     assert not swing_evidence(no_club).chip
 
 
+@pytest.mark.parametrize(
+    ("ball", "club", "short"),
+    [
+        (17.0, None, True),  # a 5 yd chip: the club is under the OPS's floor
+        (24.0, 24.2, True),  # a thin 10 yd chip, no faster than its club
+        (58.0, 42.0, True),  # a 50 yd pitch, too few fast readings for a full swing
+        (10.0, None, False),  # under the OPS's floor: not a reading
+        (18.0, 20.0, False),  # slower than the club: the club's own line
+        (90.0, None, False),  # faster than any short shot
+        (66.0, 66.0, False),  # the club of the waggle at address
+    ],
+)
+def test_the_balls_short_shots_need_are_offered_to_the_camera(ball, club, short):
+    """Never posted on the OPS's word alone: not a chip, and not a full swing."""
+    dump = OPSCapture(trigger_timestamp=0.0, status="ok", processed=processed([], ball))
+    dump.processed.club_speed_mph = club
+
+    evidence = swing_evidence(dump)
+
+    assert not evidence.chip and not evidence.full_swing
+    assert evidence.short_ball_mph == (ball if short else None)
+
+
 def test_a_chip_with_no_ti_ball_gets_its_club_speed():
     """Dec 11: no TI ball on the lob wedge chip, so no club speed; the OPS's own
     ball checks it. The wedges' club pick (club-to-ball merge) is the one used."""

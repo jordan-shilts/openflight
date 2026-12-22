@@ -220,7 +220,8 @@ class Shot:
             always the OPS243's
         ball_speed_source: What gave ball_speed_mph on a recorder-posted swing:
             "radar" (TI), "ops243", "camera" (a slow strike no radar read,
-            timed by the camera), or "estimated" (a strike nothing timed);
+            timed by the camera), "estimated" (a strike nothing timed), or
+            "unsure" (a real hit whose speed no second sensor backed);
             None on OPS-path shots
         camera_launch: The swing recorder's camera ball-flight fit for this
             shot (angles, aim, hits/frames, t0, fit score), kept for analysis

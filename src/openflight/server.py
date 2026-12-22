@@ -902,7 +902,10 @@ def _ensure_user_facing_launch_angles(shot: Shot) -> None:
 
     if shot.launch_angle_horizontal is None:
         camera_capture_enabled = bool(camera_capture_config.get("enabled"))
-        if iwr6843_runtime is not None or camera_capture_enabled:
+        # The swing recorder measures direction with its camera: a missing one was
+        # not seen, and 0.0 would pass it off as dead straight (2026-12-19, 15 of 41).
+        recorder_shot = shot.mode == MEASURED_SHOT_MODE
+        if iwr6843_runtime is not None or camera_capture_enabled or recorder_shot:
             logger.info("[SERVER] Horizontal angle unavailable; no measured trajectory")
             return
         # Preserve the legacy neutral estimate for installations that have no
@@ -3201,6 +3204,11 @@ def _forward_shot_to_simulators(shot: Shot) -> None:
     and sends it as soon as it reconnects, so a swing isn't lost to the switch.
     """
     if not sim_connectors:
+        return
+    if shot.ball_speed_source == "unsure":
+        # A wrong speed would count as a stroke in the round; the golfer hits again.
+        logger.info("[sim] shot #%s not sent: its speed is unsure", shot.shot_number)
+        socketio.emit("sim_shot_dropped", {"reason": "ball speed unsure"})
         return
     try:
         resolved = resolve_shot(shot, sim_player_state)
