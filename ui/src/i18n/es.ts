@@ -239,6 +239,8 @@ export const es: Messages = {
   'practice.swingSpeedOn': 'El entrenamiento de velocidad está activo, así que no se miden bolas.',
   'practice.openLive': 'Abrir En vivo',
   'practice.loadFailed': 'No se pudieron leer los resultados anteriores: estos números pueden estar incompletos.',
+  'practice.refused':
+    'Resultados que el monitor no quiso guardar: {count}. Cuentan aquí hasta que se cierre esta página.',
   'practice.waitingToSaveOne': '1 resultado espera a guardarse. Aquí ya cuenta.',
   'practice.waitingToSave': '{count} resultados esperan a guardarse. Aquí ya cuentan.',
 
@@ -268,6 +270,7 @@ export const es: Messages = {
   'wedge.saved': 'Casilla llena',
   'wedge.openChart': 'Ver tabla',
   'wedge.counted': 'Cuenta. {square} hasta ahora: {carry}.',
+  'wedge.squareFull': '{square} ya está completo, así que esta bola no contó. Tampoco entra en tu bolsa.',
   'wedge.otherClub': 'Palo usado: {club}. No contó para {square}.',
 
   'targets.title': 'Objetivos al azar',
@@ -275,6 +278,8 @@ export const es: Messages = {
   'targets.nearest': 'Más cerca',
   'targets.farthest': 'Más lejos',
   'targets.start': 'Empezar {count} bolas',
+  'targets.interrupted': 'Una partida se cortó al cerrarse esta página. Las bolas pegadas desde entonces no cuentan.',
+  'targets.resume': 'Seguir con la bola {ball} de {total}',
   'targets.savedAtEnd': 'La partida se guarda tras la bola {count}. Si paras antes, no se guarda nada.',
   'targets.reach': 'Tus palos suelen volar de {low} a {high} {unit}.',
   'targets.stopped': 'Parada tras {count} bolas. No se guardó nada.',
@@ -347,6 +352,8 @@ export const es: Messages = {
   'session.noPattern': 'Aún no hay patrón. Hace falta una bola con velocidad segura y dirección leída.',
   'session.leftOut':
     'En el patrón: {count} de {total}. Quedan fuera las bolas dudosas, estimadas, simuladas o sin dirección.',
+  'session.earlier':
+    'Pegadas hoy antes de reiniciar el monitor o borrar la sesión: {count}. Cuentan aquí, pero ya no se pueden abrir.',
   'session.shotTitle': 'Bola {number}, {club}',
   'session.finished': 'Terminó',
   'session.close': 'Cerrar',

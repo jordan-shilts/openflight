@@ -7,6 +7,8 @@ import { useShotStore } from '../../stores/useShotStore';
 import { useUnitPreferenceStore } from '../../stores/useUnitPreferenceStore';
 import { landed, makeShot, wedgeBall } from './practiceFixtures';
 import { RESULT_MS, startTargetDrill } from './targetDrill';
+import { partSwings } from './shotPool';
+import { readGame } from './targetGame';
 import { squareBalls } from './wedgeChart';
 import { forgetDeletedShot, startWedgeDrill } from './wedgeDrill';
 
@@ -69,15 +71,38 @@ describe('hitting a wedge square', () => {
     expect(drill().describe()).toMatchObject({ headline: 'Square filled', action: 'Open chart' });
     expect(drill().sentence!(first)).toContain('64 yds');
 
-    // A full swing after the square is done must not end up in it.
+    // A ball after the square is done must not end up in it, nor pass for a full swing in the bag.
     const extra = landed('d', 95, 0);
     await hit(extra);
-    expect(records()).toHaveLength(3);
-    expect(drill().sentence!(extra)).toBeNull();
+    expect(squareBalls(records(), HALF)).toHaveLength(3);
+    expect(partSwings(records()).hasShot(extra)).toBe(true);
+    expect(drill().sentence!(extra)).toContain('already full, so this ball did not count');
+    expect(drill()).toMatchObject({ finished: true });
+
+    const otherClub = landed('e', 95, 0, { club: 'pw' });
+    await hit(otherClub);
+    expect(partSwings(records()).hasShot(otherClub)).toBe(false);
+    expect(drill().sentence!(otherClub)).toBeNull();
 
     drill().onAction();
     expect(useDrillStore.getState().drill).toBeNull();
     expect(onEnd).toHaveBeenCalledOnce();
+  });
+
+  it('leaves full swings after a filled full-swing square in the bag', async () => {
+    const square = { club: 'sw', swing: 'full' } as const;
+    startWedgeDrill({ profileId: 'morgan', square, onEnd: vi.fn() });
+    for (const at of ['a', 'b', 'c', 'd']) await hit(landed(at, 95, 0));
+    expect(records()).toHaveLength(3);
+  });
+
+  it('counts the balls hit while the screen was asleep', async () => {
+    start();
+    await hit(landed('a', 60, 0));
+    useShotStore.getState().setShots([landed('a', 60, 0), landed('b', 62, 0), landed('c', 64, 0)]);
+    await settle();
+    expect(squareBalls(records(), HALF).map((ball) => ball.carry)).toEqual([60, 62, 64]);
+    expect(drill()).toMatchObject({ finished: true });
   });
 
   it('goes on where the square stood, and hits three more once it was full', async () => {
@@ -100,7 +125,9 @@ describe('hitting a wedge square', () => {
     start();
     const shot = makeShot(overrides);
     await hit(shot);
-    expect(records()).toEqual([]);
+    expect(squareBalls(records(), HALF)).toEqual([]);
+    // Its ball speed was read, so the bag must know that it was a part swing.
+    expect(partSwings(records()).hasShot(shot)).toBe(words === 'launch was not read');
     expect(drill().describe().headline).toBe('Ball 1 of 3');
     expect(drill().sentence!(shot)).toContain(words);
     expect(drill().sentence!(makeShot({ timestamp: 'earlier' }))).toBeNull();
@@ -225,6 +252,39 @@ describe('a target game', () => {
     expect(useDrillStore.getState().drill).toBeNull();
     expect(onEnd).toHaveBeenCalledWith(1);
     expect(records()).toEqual([]);
+  });
+
+  it('goes on after a reload, until it is finished or stopped', async () => {
+    const kept = new Map<string, string>();
+    const localStorage = {
+      getItem: (key: string) => kept.get(key) ?? null,
+      setItem: (key: string, value: string) => kept.set(key, value),
+      removeItem: (key: string) => kept.delete(key),
+    };
+    vi.stubGlobal('window', { localStorage });
+    start();
+    expect(readGame('morgan')).toBeNull();
+    await hit(landed('a', 100, 0));
+    vi.advanceTimersByTime(RESULT_MS);
+
+    useDrillStore.getState().setDrill(null);
+    expect(readGame('taylor')).toBeNull();
+    const resume = readGame('morgan');
+    expect(resume).toMatchObject({ target: 105, range: RANGE, balls: [{ points: 100 }] });
+    startTargetDrill({ profileId: 'morgan', range: { min: 20, max: 60 }, resume, onEnd: vi.fn(), random: () => 0 });
+    expect(drill().targetYards).toBe(105);
+    expect(drill().describe().caption).toContain('Ball 2 of 10, 100 points');
+    await hit(landed('b', 105, 0));
+    vi.advanceTimersByTime(RESULT_MS);
+    expect(drill().targetYards).toBe(110);
+
+    drill().onAction();
+    drill().onAction();
+    expect(readGame('morgan')).toBeNull();
+    for (const bad of ['{', 'null', '{"profileId":"morgan"}', '{"profileId":"morgan","balls":[null]}']) {
+      kept.set('openflight.target-game', bad);
+      expect(readGame('morgan')).toBeNull();
+    }
   });
 
   it('stops at once before the first ball', () => {

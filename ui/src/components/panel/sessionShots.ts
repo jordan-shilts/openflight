@@ -1,10 +1,12 @@
+import type { HistoryRow } from '../../services/shotHistory';
 import type { Shot } from '../../types/shot';
 import { hasMeasuredStartLine, isPuttShot, isSwingSpeedShot, startLineStatus } from '../../types/shot';
 import { t } from '../../i18n';
 import type { UnitSystem } from '../../utils/units';
 import { convertHeightFromFeet, getHeightUnit } from '../../utils/units';
 import { shotStats, sideText, type ShotStat } from './shotReadout';
-import { isSimulatedShot } from './usualRange';
+import type { Player } from './shotPool';
+import { isPlayersRow, isSameShot, isSimulatedShot } from './usualRange';
 
 export interface ShotDetailRow {
   id: string;
@@ -15,7 +17,28 @@ export interface ShotDetailRow {
   how: string;
 }
 
-export function clubCounts(shots: Shot[]): Map<string, number> {
+/**
+ * Today's stored shots of this player that the monitor no longer has on screen:
+ * it starts with an empty list after a restart or a cleared session.
+ */
+export function earlierToday(
+  player: Player,
+  sessionShots: Shot[],
+  history: HistoryRow[],
+  now: Date = new Date()
+): Array<HistoryRow & { club: string }> {
+  const today = now.toDateString();
+  return history.filter(
+    (row): row is HistoryRow & { club: string } =>
+      Boolean(row.club && row.shot_at) &&
+      row.source !== 'simulated' &&
+      new Date(row.shot_at ?? '').toDateString() === today &&
+      isPlayersRow(row, player.id, player.name) &&
+      !sessionShots.some((shot) => isSameShot(row, shot))
+  );
+}
+
+export function clubCounts(shots: Array<{ club: string }>): Map<string, number> {
   const counts = new Map<string, number>();
   for (const shot of shots) {
     counts.set(shot.club, (counts.get(shot.club) ?? 0) + 1);
@@ -24,7 +47,7 @@ export function clubCounts(shots: Shot[]): Map<string, number> {
 }
 
 /** The most hit club; the first one hit wins a tie. */
-export function mostHitClub(shots: Shot[]): string | null {
+export function mostHitClub(shots: Array<{ club: string }>): string | null {
   return [...clubCounts(shots)].reduce<[string | null, number]>(
     (best, club) => (club[1] > best[1] ? club : best),
     [null, 0]

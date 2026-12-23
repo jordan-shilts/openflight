@@ -15,6 +15,7 @@ import {
   drawTarget,
   GAME_BALLS,
   gameRecord,
+  keepGame,
   scoreBall,
   suggestClub,
   totalPoints,
@@ -31,6 +32,8 @@ const ASK_MS = 6000;
 interface TargetDrillOptions {
   profileId: string;
   range: TargetRange;
+  /** A game cut off by a reload, to go on with. */
+  resume?: TargetGame | null;
   /** Finished, or stopped early after this many balls with nothing saved. */
   onEnd: (stoppedAfter: number | null) => void;
   random?: () => number;
@@ -52,8 +55,15 @@ function pool(profileId: string) {
 }
 
 /** Ten balls, a new flag for each. Saved only when all ten are hit. */
-export function startTargetDrill({ profileId, range, onEnd, random = Math.random }: TargetDrillOptions): void {
-  let game: TargetGame = { range, target: drawTarget(range, [], units(), random), balls: [] };
+export function startTargetDrill({
+  profileId,
+  range,
+  resume = null,
+  onEnd,
+  random = Math.random,
+}: TargetDrillOptions): void {
+  let game: TargetGame = resume ?? { range, target: drawTarget(range, [], units(), random), balls: [] };
+  keepGame(profileId, resume);
   let suggestion = suggestClub(pool(profileId), game.target);
   /** The ball just scored, while its flag is still out. */
   let result: TargetBall | null = null;
@@ -66,7 +76,8 @@ export function startTargetDrill({ profileId, range, onEnd, random = Math.random
   const nextFlag = () => {
     result = null;
     const used = game.balls.map((ball) => ball.target_yards);
-    game = { ...game, target: drawTarget(range, used, units(), random) };
+    game = { ...game, target: drawTarget(game.range, used, units(), random) };
+    keepGame(profileId, game);
     suggestion = suggestClub(pool(profileId), game.target);
     drill.refresh();
   };
@@ -88,7 +99,9 @@ export function startTargetDrill({ profileId, range, onEnd, random = Math.random
     clearTimeout(resultTimer);
     if (isFinished()) {
       void usePracticeStore.getState().add(profileId, 'target_game', gameRecord(game));
+      keepGame(profileId, null);
     } else {
+      keepGame(profileId, game);
       resultTimer = setTimeout(nextFlag, RESULT_MS);
     }
   };
@@ -155,6 +168,7 @@ export function startTargetDrill({ profileId, range, onEnd, random = Math.random
     clearTimeout(resultTimer);
     clearTimeout(askTimer);
     drill.stop();
+    keepGame(profileId, null);
     onEnd(isFinished() ? null : game.balls.length);
   };
 

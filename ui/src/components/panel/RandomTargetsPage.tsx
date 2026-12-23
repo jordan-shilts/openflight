@@ -15,6 +15,7 @@ import {
   GAME_BALLS,
   keepRange,
   MIN_SPREAD,
+  readGame,
   readRange,
   roundTarget,
   savedGames,
@@ -22,6 +23,7 @@ import {
   TARGET_STEP,
   toYards,
   type GameSummary,
+  type TargetGame,
   type TargetRange,
 } from './targetGame';
 
@@ -32,11 +34,15 @@ interface RandomTargetsProps {
   onChangeRange: (range: TargetRange) => void;
   blocked: string | null;
   onStart: () => void;
+  /** The next ball of a game cut off by a reload. */
+  resumeAt?: number | null;
+  onResume?: () => void;
   /** Shortest and longest usual carry of the player's clubs, once known. */
   reach?: { low: number; high: number } | null;
   /** Balls hit in a game just stopped early. */
   stoppedAfter?: number | null;
   waiting?: number;
+  refused?: number;
   loadFailed?: boolean;
 }
 
@@ -110,9 +116,12 @@ export function RandomTargets({
   onChangeRange,
   blocked,
   onStart,
+  resumeAt = null,
+  onResume,
   reach = null,
   stoppedAfter = null,
   waiting = 0,
+  refused = 0,
   loadFailed = false,
 }: RandomTargetsProps) {
   const { t } = useI18n();
@@ -161,6 +170,18 @@ export function RandomTargets({
           { min: min + MIN_SPREAD, max: roundTarget(TARGET_LIMITS.max, unitSystem) },
           (yards) => onChangeRange({ ...range, max: yards })
         )}
+        {resumeAt !== null && blocked === null ? (
+          <>
+            <p className="practice__alert" role="status">
+              {t('targets.interrupted')}
+            </p>
+            <div className="page__row">
+              <button type="button" className="page__button page__button--primary practice__start" onClick={onResume}>
+                {t('targets.resume', { ball: resumeAt, total: GAME_BALLS })}
+              </button>
+            </div>
+          </>
+        ) : null}
         <div className="page__row">
           <button
             type="button"
@@ -181,7 +202,7 @@ export function RandomTargets({
             })}
           </p>
         ) : null}
-        <PracticeNotes waiting={waiting} loadFailed={loadFailed} />
+        <PracticeNotes waiting={waiting} refused={refused} loadFailed={loadFailed} />
       </div>
       <div className="practice__side">
         <LastGame games={savedGames(records)} unitSystem={unitSystem} />
@@ -197,6 +218,7 @@ export function RandomTargetsPage({
   unitSystem,
   blocked,
   waiting,
+  refused,
   loadFailed,
   onShowShot,
   onShowPractice,
@@ -205,11 +227,14 @@ export function RandomTargetsPage({
   const carries = useMemo(() => clubCarries(pool), [pool]);
   const stoppedAfter = usePracticePageStore((state) => state.stoppedAfter);
 
-  const start = () => {
+  const interrupted = readGame(profileId);
+
+  const start = (resume: TargetGame | null) => {
     usePracticePageStore.getState().setStoppedAfter(null);
     startTargetDrill({
       profileId,
       range,
+      resume,
       onEnd: (balls) => {
         const { open, setStoppedAfter } = usePracticePageStore.getState();
         // Stopping before the first ball loses nothing worth a line.
@@ -231,10 +256,13 @@ export function RandomTargetsPage({
         keepRange(next);
       }}
       blocked={blocked}
-      onStart={start}
+      onStart={() => start(null)}
+      resumeAt={interrupted ? interrupted.balls.length + 1 : null}
+      onResume={() => start(interrupted)}
       reach={carries.length > 1 ? { low: carries[0].carry, high: carries[carries.length - 1].carry } : null}
       stoppedAfter={stoppedAfter}
       waiting={waiting}
+      refused={refused}
       loadFailed={loadFailed}
     />
   );

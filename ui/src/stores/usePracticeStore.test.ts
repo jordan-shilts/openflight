@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { usePracticeStore } from './usePracticeStore';
+import { readUnsaved, usePracticeStore } from './usePracticeStore';
 
 /** A server that can go away and come back. */
 function server() {
@@ -18,7 +18,7 @@ function server() {
   return state;
 }
 
-beforeEach(() => usePracticeStore.setState({ profileId: '', records: [], unsaved: [] }));
+beforeEach(() => usePracticeStore.setState({ profileId: '', records: [], unsaved: [], refused: [] }));
 afterEach(() => vi.unstubAllGlobals());
 
 describe('practice results', () => {
@@ -76,6 +76,15 @@ describe('practice results', () => {
     remote.refuse = false;
     await add('morgan', 'wedge_ball', { n: 2 });
     expect(remote.saved).toHaveLength(1);
+    // Kept, so the screen can say that it is not saved.
+    expect(usePracticeStore.getState().refused.map((record) => record.data)).toEqual([{ n: 1 }]);
+  });
+
+  it('keeps the good records of a damaged waiting list', () => {
+    const good = { id: 'a', profile_id: 'morgan', kind: 'wedge_ball', data: { carry_yards: 40 } };
+    const stored = JSON.stringify([null, 'x', { id: 'b' }, { ...good, data: null }, good]);
+    vi.stubGlobal('window', { localStorage: { getItem: () => stored } });
+    expect(readUnsaved()).toEqual([good]);
   });
 
   it('shows only the new player’s records after a switch', async () => {
