@@ -142,6 +142,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   [Electron Kiosk Shell](electron-kiosk-shell.md#browser-local-state-breaking-on-first-electron-launch).
 
 ### Fixed
+- **A reloaded screen is told how things stand again with newer python-socketio.**
+  After an upgrade (seen with 5.20.0, not with 5.17.1) a screen that opened or
+  reloaded missed the radar warning, game link, battery and club until each
+  next changed.
 - **The camera recorder only sends a shot when the camera saw the ball leave.**
   The radar finds ball-like tracks in captures with no strike: on 2026-11-13 it
   read 90 mph while a new ball was raked into place and 104 mph while the

@@ -112,7 +112,9 @@ FRONTEND_SOURCE_DIR = REPO_ROOT / "ui"
 
 app = Flask(__name__, static_folder=str(FRONTEND_DIST_DIR), static_url_path="")
 CORS(app)
-socketio = SocketIO(app, cors_allowed_origins="*", async_mode="threading")
+# always_connect: without it python-socketio drops everything handle_connect() sends,
+# because the new screen only starts to receive once that handler has returned.
+socketio = SocketIO(app, cors_allowed_origins="*", async_mode="threading", always_connect=True)
 
 # Global state
 monitor = None
