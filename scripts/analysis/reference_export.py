@@ -168,15 +168,17 @@ _OTHER_UNITS = ("", "°", "deg", "degrees", "rpm", "%")
 _BLANKS = ("", "-", "--", "\u2013", "\u2014", "n/a", "na", "null", "none")
 _CELL = re.compile(r"(?P<before>[a-z]*)\s*(?P<number>[-+]?\d*\.?\d+)\s*(?P<after>[a-z°/%\s]*)")
 
-# A row labelled with one of these is never a shot...
-_SUMMARY_WORDS = re.compile(
-    r"\b(averages?|avg|mean|median|st\.? ?dev|std|standard deviation|deviation|consistency)\b",
-    re.IGNORECASE,
+# Labels of a row that sums up others: "Session Average", "7 Iron StdDev", "Avg of PW".
+# The weak words can also be a real club or drill ("Driver Max", "Consistency").
+_STRONG_WORD = (
+    r"averages?|avg|mean|median|variance|(?:st|std|standard) ?dev(?:iations?)?|deviation|std"
 )
-# ...and these only as the whole label or after a club or "session": a club may be a "Max".
-_SUMMARY_ENDINGS = re.compile(
-    r"^(?P<of>.*?)\s*\b(min|max|minimum|maximum|totals?|range|best|worst|sd)\.?$", re.IGNORECASE
+_WEAK_WORD = r"min|max|minimum|maximum|totals?|range|spread|best|worst|sd|cv|consistency"
+_SUMMARY_LABEL = re.compile(
+    rf"(?:(?P<of>.*?) ?\b)??(?:(?P<strong>{_STRONG_WORD})|{_WEAK_WORD})"
+    r"(?: (?:of |for )?(?P<after>.+))?"
 )
+_SUMMED_UP = re.compile(r"(?:(?:session|overall|all|total|club|data|\d+|shots?)(?: |$))*")
 
 
 def _header_unit(header: str) -> Optional[str]:
@@ -232,8 +234,14 @@ def parse_cell(
     return (value if sign is None else sign * abs(value)), unit
 
 
-def _uses_decimal_comma(cells: Iterable[str], delimiter: str) -> bool:
-    """Whether 101,5 means 101.5 in this file, judged on every number in it."""
+def _uses_decimal_comma(cells: Iterable[str], speeds: Iterable[str], delimiter: str) -> bool:
+    """Whether 101,5 means 101.5 in this file, judged on every number in it.
+
+    A ball speed is never in the thousands, so its separator is the decimal one.
+    """
+    marks = [mark for cell in speeds for mark in re.findall(r"\d([.,])\d", cell)]
+    if marks.count(",") != marks.count("."):
+        return marks.count(",") > marks.count(".")
     commas = points = 0
     for cell in cells:
         text = re.sub(r"[^\d.,]", "", cell)
@@ -307,15 +315,18 @@ def _is_units_row(row: list[str]) -> bool:
 _KNOWN_CLUB = re.compile(r"driver|putter|[pgsl]w|\d-(iron|wood|hybrid)")
 
 
-def _is_summary(label: str) -> bool:
-    """Whether a label such as "Session Max" or "7 Iron Min" names an extreme."""
-    ending = _SUMMARY_ENDINGS.match(" ".join(label.replace("_", " ").split()))
-    if ending is None:
-        return False
-    subject = ending["of"].strip(" -:").lower()
-    return subject in ("", "session", "overall", "all", "club", "shot", "shots") or bool(
-        _KNOWN_CLUB.fullmatch(club_name(subject))
+def _summary_kind(label: str) -> str:
+    """ "sure" for "Session Average", "maybe" for "Driver Max" or "Morgan Average", else ""."""
+    match = _SUMMARY_LABEL.fullmatch(" ".join(re.sub(r"[_():.,-]", " ", label.lower()).split()))
+    if match is None:
+        return ""
+    known = all(
+        _SUMMED_UP.fullmatch(part) or _KNOWN_CLUB.fullmatch(club_name(part))
+        for part in (match["of"] or "", match["after"] or "")
     )
+    if match["strong"] and known:
+        return "sure"
+    return "maybe" if known or (match["strong"] and not match["after"]) else ""
 
 
 def load_reference(
@@ -337,7 +348,9 @@ def load_reference(
         found,
         units,
         _uses_decimal_comma(
-            (row[index] for row in rows for index in measured if index < len(row)), delimiter
+            [row[index] for row in rows for index in measured if index < len(row)],
+            [row[found["ball_speed"]] for row in rows if found["ball_speed"] < len(row)],
+            delimiter,
         ),
         renames,
     )
@@ -356,10 +369,10 @@ def load_reference(
                 {name: _header_unit(row[at]) for name, at in found.items() if at < len(row)}
             )
             continue
-        named = [cells[index] for index in labels if index < len(cells)]
-        # "Driver Max" is also a real club: with a time or number of its own it is a shot.
-        if any(_SUMMARY_WORDS.search(label) for label in named) or (
-            any(_is_summary(label) for label in named)
+        kinds = {_summary_kind(cells[index]) for index in labels if index < len(cells)}
+        # With a time or number of its own, a row that only may be a summary is a shot.
+        if "sure" in kinds or (
+            "maybe" in kinds
             and not (":" in reader.when(row) or reader.text(row, "shot_number").isdigit())
         ):
             summaries += 1
@@ -464,12 +477,19 @@ class _RowReader:
             if values[key] == 0:
                 values[key] = None
         # A 0 here can be real, but not from a monitor that never saw the club or the spin.
-        for key, needs in (
-            ("club_path", "club_speed"),
-            ("attack_angle", "club_speed"),
-            ("spin_axis", "spin"),
+        if "club_speed" in self.found:
+            club_seen = values["club_speed"] is not None
+        else:
+            club_seen = bool(values["club_path"] or values["attack_angle"]) or not (
+                "club_path" in self.found and "attack_angle" in self.found
+            )
+        spin_seen = values["spin"] is not None or "spin" not in self.found
+        for key, seen in (
+            ("club_path", club_seen),
+            ("attack_angle", club_seen),
+            ("spin_axis", spin_seen),
         ):
-            if values[key] == 0 and values[needs] is None:
+            if values[key] == 0 and not seen:
                 values[key] = None
         number = ct._to_int(self.text(row, "shot_number"))  # pylint: disable=protected-access
         shot = ct.Shot("tm", number, None, club_name(self.text(row, "club"), self.renames))

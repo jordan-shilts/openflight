@@ -42,7 +42,9 @@ all 24 times. Order and ball speed alone managed 7: similar shots with one club
 can't be told apart. The report says which way was used.
 
 Times need seconds. If they only go to the minute, or can't be read, the report
-says so and pairs by order. Leave 20 seconds or more between balls: closer than
+says so and pairs by order. Then no pair is certain, because a ball missed by each
+monitor leaves two lists that still line up: every pair is marked `unsure_pair`,
+and some misses may be hidden. Leave 20 seconds or more between balls: closer than
 that, a shot can look like its neighbour.
 
 A pair that could be two different swings is still scored, but the report lists

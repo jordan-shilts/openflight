@@ -101,7 +101,7 @@ CLOCK_WINDOWS_S = (2.0, 4.0, SAME_SWING_S)
 MIN_CLOCK_SHARE = 0.6
 # ...and no other difference between them explains nearly as many shots.
 MAX_RUNNER_UP_SHARE = 0.75
-MIN_CLOCK_SHOTS = 3
+MIN_CLOCK_SHOTS = 4
 # Alignment costs. Two skips cost more than the worst pair, so a badly read
 # shot stays paired with its swing instead of becoming a miss plus an extra.
 SKIP_COST = 2.5
@@ -364,6 +364,9 @@ def _mark_doubts(pairs: list[ScoredPair], offset: Optional[float], *, unsettled:
             pair.doubt = "paired by order, and a shot with this club is missing"
         elif pair.speed_gap is None:
             pair.doubt = "paired by order, with no ball speed to confirm it"
+        else:
+            # One ball missed by each monitor leaves two lists that line up perfectly.
+            pair.doubt = "paired by order, which cannot show a ball each monitor missed"
 
 
 # ---------------------------------------------------------------------------
@@ -737,7 +740,8 @@ def build_report(
     lines = [
         f"# OpenFlight against {name}",
         "",
-        f"OpenFlight caught {len(pairing.both)} of the {seen} shots {name} saw.",
+        f"OpenFlight caught {'at most ' if pairing.clock_offset is None else ''}"
+        f"{len(pairing.both)} of the {seen} shots {name} saw.",
         "",
     ]
     scored = []
@@ -763,7 +767,9 @@ def build_report(
     else:
         lines += [
             "Shots were matched by order, club and ball speed because the clocks could not be "
-            "lined up. Near a missed shot, a pair may be off by one.",
+            "lined up. Some misses may be hidden: if each monitor missed a different ball, the "
+            "lists still line up, one ball apart. So no pair is certain, and none is marked as "
+            "truth for other scripts.",
             "",
         ]
     warnings = list(notes)

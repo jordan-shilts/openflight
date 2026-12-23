@@ -8,6 +8,7 @@ that leaves the order in doubt comes back as a note. Used by ``reference_export.
 
 from __future__ import annotations
 
+import re
 from datetime import datetime, timedelta, timezone
 from typing import Optional, Sequence
 
@@ -20,6 +21,8 @@ _FORMATS = _CLOCKS + tuple(
     f"{day}{gap}{clock}" for day in _DATES for clock in _CLOCKS for gap in (" ", ", ")
 )
 _HALF_DAY = timedelta(hours=12)
+# On a 12-hour clock a longer step than this between two shots is the clock coming round.
+_ROUND_THE_CLOCK = timedelta(hours=8)
 
 
 def _parse(text: str, pattern: Optional[str]) -> Optional[datetime]:
@@ -63,9 +66,39 @@ def _across_midnight(stamps: list[Optional[datetime]]) -> list[Optional[datetime
             elif last is not None and stamp - last > _HALF_DAY:
                 days -= 1
             last = stamp
-            stamp = stamp.replace(year=2000) + timedelta(days=days)
+            stamp = stamp + timedelta(days=days)
         dated.append(stamp)
     return dated
+
+
+def _twelve_hour(
+    texts: Sequence[str], stamps: list[Optional[datetime]]
+) -> list[Optional[datetime]]:
+    """Times from a 12-hour clock that leaves out AM and PM, so 1:02 follows 12:58.
+
+    Only used when that makes the session shorter than reading them as written.
+    """
+    known = [stamp for stamp in stamps if stamp]
+    if (
+        not known
+        or not all(1 <= stamp.hour <= 12 for stamp in known)
+        or any(re.search(r"\d ?[ap]\.?m|T\d", text, re.IGNORECASE) for text in texts)
+    ):
+        return stamps
+    last, turns, turned = None, 0, []
+    for stamp in stamps:
+        if stamp is not None:
+            if last is None or last.date() != stamp.date():
+                turns = 0
+            elif stamp - last < -_ROUND_THE_CLOCK:
+                turns += 1
+            elif stamp - last > _ROUND_THE_CLOCK:
+                turns -= 1
+            last = stamp
+            stamp = stamp + turns * _HALF_DAY
+        turned.append(stamp)
+    after = [stamp for stamp in turned if stamp]
+    return turned if max(after) - min(after) < max(known) - min(known) else stamps
 
 
 def _steps(values: Sequence) -> tuple[int, int]:
@@ -88,7 +121,12 @@ def order_rows(
     notes = []
     unread = sum(bool(text.strip()) and stamp is None for text, stamp in zip(texts, stamps))
     if known and all(stamp.year == _CLOCK_ONLY_YEAR for stamp in known):
-        stamps = _across_midnight(stamps)
+        # Room to count back from the first day strptime knows.
+        stamps = [stamp and stamp.replace(year=2000) for stamp in stamps]
+        turned = _twelve_hour(texts, stamps)
+        stamps = _across_midnight(stamps) if turned == stamps else turned
+    else:
+        stamps = _twelve_hour(texts, stamps)
     rises, falls = _steps(stamps)
     by_time = rises + falls > 0
     if not by_time:

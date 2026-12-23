@@ -169,7 +169,9 @@ class TestLoadReference:
     @pytest.mark.parametrize(
         "label",
         ["Session Average", "Min", "Max", "St Dev", "Std. Dev.", "7 Iron Average", "7 Iron Max"]
-        + ["Driver Min", "Driver Max", "Avg.", "SD", "Total", "Overall Minimum"],
+        + ["Driver Min", "Driver Max", "Avg.", "SD", "Total", "Overall Minimum"]
+        + ["StdDev", "Std_Dev", "Variance", "Spread", "Consistency", "7 Iron StdDev", "CV"]
+        + ["Average of 7 Iron", "Average (10 shots)", "Standard Deviation", "Morgan Average"],
     )
     @pytest.mark.parametrize("place", ["shot", "club"])
     def test_summary_rows_are_not_shots(self, tmp_path, label, place):
@@ -183,6 +185,20 @@ class TestLoadReference:
     def test_names_that_sound_like_summaries_are_still_shots(self, tmp_path, player, club):
         path = write_csv(
             tmp_path / "a.csv", f"Player,Shot,Club,Ball Speed (mph)\n{player},1,{club},118\n"
+        )
+        assert len(rx.load_reference(path).shots) == 1
+
+    @pytest.mark.parametrize("session", ["Consistency drill", "Average day", "Above average"])
+    def test_a_session_name_never_drops_real_shots(self, tmp_path, session):
+        path = write_csv(
+            tmp_path / "a.csv",
+            f"Session,Shot,Club,Ball Speed (mph)\n{session},1,7 Iron,118\n{session},2,PW,99\n",
+        )
+        assert len(rx.load_reference(path).shots) == 2
+
+    def test_average_row_with_a_shot_count_is_not_a_shot(self, tmp_path):
+        path = write_csv(
+            tmp_path / "a.csv", "Shot,Club,Ball Speed (mph)\n1,PW,99\n10,7 Iron Average,118\n"
         )
         assert len(rx.load_reference(path).shots) == 1
 
@@ -211,6 +227,19 @@ class TestLoadReference:
         values = rx.load_reference(path).shots[0].values
         assert (values.get("club_path") == 0.0, values.get("attack_angle") == 0.0) == (kept, kept)
         assert "spin_axis" not in values
+
+    def test_zero_path_is_kept_when_the_export_has_no_club_speed(self, tmp_path):
+        path = write_csv(
+            tmp_path / "a.csv", "Ball Speed (mph),Club Path,Attack Angle\n118,0.0,-3\n118,0,0\n"
+        )
+        read, unread = (shot.values for shot in rx.load_reference(path).shots)
+        assert (read["club_path"], read["attack_angle"]) == (0.0, -3.0)
+        assert not {"club_path", "attack_angle"} & set(unread)
+
+    @pytest.mark.parametrize("cell", ["120.512", "120,512"])
+    def test_a_ball_speed_is_never_in_the_thousands(self, tmp_path, cell):
+        path = write_csv(tmp_path / "a.csv", f"Club;Ball Speed (mph)\nPW;{cell}\n")
+        assert rx.load_reference(path).shots[0].values["ball_speed"] == 120.512
 
     @pytest.mark.parametrize(
         "encoding", ["utf-16", "utf-16-le", "utf-16-be", "cp1252", "utf-8-sig"]
@@ -322,6 +351,30 @@ class TestLoadReference:
         assert order == wanted
         times_read = [shot.shot.timestamp for shot in log.shots]
         assert (times_read[-1] - times_read[0]).total_seconds() == 210
+
+    @pytest.mark.parametrize("newest_first", [False, True])
+    @pytest.mark.parametrize("day", ["", "12/23/2026 "])
+    @pytest.mark.parametrize(
+        "clocks",
+        [
+            ["12:57:10", "12:58:20", "1:02:15", "1:03:40"],
+            ["11:58:10", "12:05:20", "12:59:30", "1:02:15"],
+        ],
+    )
+    def test_twelve_hour_clock_without_am_or_pm(self, tmp_path, clocks, day, newest_first):
+        stamps, wanted = [day + clock for clock in clocks], [0, 1, 2, 3]
+        if newest_first:
+            stamps, wanted = stamps[::-1], wanted[::-1]
+        order, log = self.speeds(tmp_path, stamps, "Time")
+        assert order == wanted
+        assert log.shots[-1].shot.timestamp - log.shots[0].shot.timestamp < timedelta(hours=2)
+        assert not log.notes
+
+    def test_a_long_morning_is_left_as_written(self, tmp_path):
+        order, log = self.speeds(tmp_path, ["2:00:10", "2:01:20", "9:30:15"], "Time")
+        assert order == [0, 1, 2]
+        gap = log.shots[2].shot.timestamp - log.shots[0].shot.timestamp
+        assert gap == timedelta(hours=7, minutes=30, seconds=5)
 
     @pytest.mark.parametrize(
         "newer, older",
@@ -487,7 +540,22 @@ class TestPairing:
             for i, (s, c) in enumerate([(100, "pw"), (100, "pw"), (150, "driver")])
         ]
         quality = [p.match_quality for p in smc.shared_pairs(smc.pair_swings(mine, theirs))]
-        assert sorted(quality) == ["good", "unmatched_trackman", "unsure_pair"]
+        assert sorted(quality) == ["unmatched_trackman", "unsure_pair", "unsure_pair"]
+
+    def test_a_ball_missed_by_each_monitor_is_never_hidden_as_certain(self):
+        """Without times the lists line up perfectly, one ball apart."""
+        mine, theirs = swings([118.0] * 10), swings([118.0] * 10)
+        del mine[2], theirs[7]
+        pairing = smc.pair_swings(mine, theirs)
+        assert not pairing.missed and not pairing.extra
+        assert {p.match_quality for p in smc.shared_pairs(pairing)} == {"unsure_pair"}
+        report = smc.build_report(pairing)
+        assert "caught at most 9 of the 9 shots" in report
+        assert "misses may be hidden" in report
+
+    def test_three_agreeing_times_are_not_enough(self):
+        assert smc.find_clock_offset(swings(clocks=times())[:3], swings(clocks=times())[:3]) is None
+        assert smc.find_clock_offset(swings(clocks=times())[:4], swings(clocks=times())[:4]) == 0
 
     def test_even_rhythm_without_distinct_speeds_does_not_trust_the_clocks(self):
         clocks = [START + timedelta(seconds=30 * i) for i in range(8)]
