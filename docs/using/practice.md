@@ -5,6 +5,9 @@ for both, on the Shot screen. Results are saved for the active player, on the
 monitor. If the monitor cannot be reached, they wait on this device and are sent later.
 The page says so while they wait.
 
+![The wedge chart, with six squares filled](images/practice-wedges.png)
+![A ball hit at a random target](images/practice-targets.png)
+
 ## Which balls count
 
 Only balls with a trusted carry. An unsure read, a simulated shot, or a ball
@@ -23,7 +26,7 @@ ball counts only if the shot was made with that club.
 - Later balls keep improving it: the number comes from the latest ten.
 - A filled square takes three more balls each time you press **Hit**. Balls
   after that do not count, so a different swing cannot slip in.
-- The page names the widest hole between two neighbouring filled numbers.
+- The page names the widest gap between two neighbouring filled numbers.
 
 **Remove last ball** takes one ball out. **Start this square again** makes all of
 its balls stop counting. Deleting a shot under **More**, **Shots** also takes it out of

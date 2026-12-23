@@ -273,7 +273,7 @@ export const en = {
   'wedge.keep': 'Keep',
   'wedge.holeNeedsTwo': 'Fill two squares to see the hole between them.',
   'wedge.noHole': 'No hole wider than {distance} {unit} between your filled numbers.',
-  'wedge.hole': 'Widest hole: {low} to {high} {unit}, between {from} and {to}.',
+  'wedge.hole': 'Widest gap: {low} to {high} {unit}, between {from} and {to}.',
   'wedge.saved': 'Square filled',
   'wedge.openChart': 'Open chart',
   'wedge.counted': 'That counts. {square} so far: {carry}.',

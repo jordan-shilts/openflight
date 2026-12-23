@@ -2,6 +2,8 @@
 
 ## Bag
 
+![Bag: carry and gaps for each club, and where one club lands](images/bag.png)
+
 **Bag** shows how far the player who is up hits each club, longest club first.
 
 - The band is where eight of ten carries land. The line on it, and the number,
@@ -20,6 +22,8 @@ If the stored shots cannot be read, the page says so and shows today's.
 
 ## Session
 
+![Session: today's balls with one club](images/session.png)
+
 **Session** lists every ball the player hit today, newest first, one club at a
 time. A ball that was read unsure stays in the list but not in the pattern.
 
@@ -30,5 +34,7 @@ time. A ball that was read unsure stays in the list but not in the pattern.
 - **Finish session** sums up the day. The **steadiest club** has the tightest
   carries for its distance. **Work on next** is the club whose middle shot
   finishes farthest off line for its distance. It clears nothing.
+
+![The recap after pressing Finish session](images/session-recap.png)
 
 Export, upload and clearing a session are still on **Shots** and **Stats**.

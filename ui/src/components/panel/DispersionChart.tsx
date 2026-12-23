@@ -35,10 +35,16 @@ function spread(values: number[], center: number): number {
 export function DispersionChart({ landings, selectedKey = null, unitSystem, ariaLabel }: DispersionChartProps) {
   const carries = landings.map((landing) => landing.carry);
   const sides = landings.map((landing) => landing.side);
-  const nearest = Math.min(...carries);
-  const farthest = Math.max(...carries);
+  const middleCarry = median(carries) ?? 0;
+  const middleSide = median(sides) ?? 0;
+  const hasPattern = landings.length >= MIN_PATTERN_SHOTS;
+  const patternCarry = hasPattern ? spread(carries, middleCarry) * PATTERN_SPREAD : 0;
+  const patternSide = hasPattern ? spread(sides, middleSide) * PATTERN_SPREAD : 0;
+  // The pattern can reach past every shot, so the chart makes room for both.
+  const nearest = Math.min(...carries, middleCarry - patternCarry);
+  const farthest = Math.max(...carries, middleCarry + patternCarry);
   const middle = (nearest + farthest) / 2;
-  const widest = Math.max(...sides.map(Math.abs));
+  const widest = Math.max(...sides.map(Math.abs), Math.abs(middleSide) + patternSide);
   const reach = Math.max(MIN_REACH, ((farthest - nearest) / 2) * 1.3, ((widest * HEIGHT) / WIDTH) * 1.2);
   const scale = HEIGHT / 2 / reach;
   const x = (side: number) => WIDTH / 2 + side * scale;
@@ -50,8 +56,6 @@ export function DispersionChart({ landings, selectedKey = null, unitSystem, aria
     .map((label) => ({ label, at: y(label / perYard) }))
     .filter(({ label, at }) => label > 0 && at > 18 && at < HEIGHT - 6);
 
-  const middleCarry = median(carries) ?? middle;
-  const middleSide = median(sides) ?? 0;
   const selectedLast = [...landings].sort((a, b) => Number(a.key === selectedKey) - Number(b.key === selectedKey));
 
   return (
@@ -66,13 +70,13 @@ export function DispersionChart({ landings, selectedKey = null, unitSystem, aria
         </g>
       ))}
       <path className="dispersion__target" d={`M${WIDTH / 2} 0V${HEIGHT}`} />
-      {landings.length >= MIN_PATTERN_SHOTS ? (
+      {hasPattern ? (
         <ellipse
           className="dispersion__pattern"
           cx={x(middleSide)}
           cy={y(middleCarry)}
-          rx={spread(sides, middleSide) * PATTERN_SPREAD * scale}
-          ry={spread(carries, middleCarry) * PATTERN_SPREAD * scale}
+          rx={patternSide * scale}
+          ry={patternCarry * scale}
         />
       ) : null}
       {selectedLast.map((landing) => (
