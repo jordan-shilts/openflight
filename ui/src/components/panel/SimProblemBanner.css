@@ -1,28 +1,76 @@
-/* A shot the game did not get: a line like the measuring banner's, tap to clear. */
+/*
+ * Shots the game did not get, in small type under the header like the aim line:
+ * the numbers are safe here, so the state row and the shot stay the largest.
+ */
 .sim-problem {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 0.15rem;
+  flex-shrink: 0;
   width: 100%;
-  border-inline: 0;
-  border-bottom: 0;
-  border-top-color: var(--color-error, #e5484d);
+  min-width: 0;
+  min-height: 2.5rem;
+  padding: 0.3rem 26px;
+  border: 0;
+  border-top: 1px solid var(--color-danger-border);
+  background: var(--color-surface);
+  color: var(--color-text);
   font: inherit;
+  line-height: 1.2;
   text-align: left;
   cursor: pointer;
 }
 
-.sim-problem .measuring-banner__label {
-  color: var(--color-error, #e5484d);
-  letter-spacing: 0.04em;
-  text-transform: none;
+.sim-problem__line {
+  display: flex;
+  align-items: baseline;
+  gap: 0 0.6rem;
+  min-width: 0;
 }
 
-.sim-problem .measuring-banner__detail {
-  color: var(--color-text);
+.sim-problem__dot {
+  width: 0.6rem;
+  height: 0.6rem;
+  flex-shrink: 0;
+  border-radius: 50%;
+  background: var(--color-danger);
 }
 
-.sim-problem--waiting {
-  border-top-color: var(--color-warning);
+.sim-problem__line--waiting .sim-problem__dot {
+  background: var(--color-warning);
 }
 
-.sim-problem--waiting .measuring-banner__label {
-  color: var(--color-warning);
+.sim-problem__label {
+  flex-shrink: 0;
+  color: var(--color-danger);
+  font-size: 0.9375rem;
+  font-weight: 700;
+}
+
+/* The dot carries the amber: as text it cannot be read on the light theme. */
+.sim-problem__line--waiting .sim-problem__label {
+  color: inherit;
+}
+
+.sim-problem__detail {
+  min-width: 0;
+  font-size: 0.8125rem;
+  overflow-wrap: anywhere;
+}
+
+@media (max-height: 640px) {
+  .sim-problem {
+    padding-inline: 18px;
+  }
+}
+
+@media (max-width: 640px) and (orientation: portrait) {
+  .sim-problem {
+    padding-inline: 1rem;
+  }
+
+  .sim-problem__line {
+    flex-wrap: wrap;
+  }
 }
