@@ -1,5 +1,7 @@
 """The kiosk's ready/measuring status for the camera-triggered radar recorder."""
 
+from types import SimpleNamespace
+
 import pytest
 
 from openflight import server as server_module
@@ -176,7 +178,9 @@ def kiosk(monkeypatch):
     FakeTimer.created = []
     events = []
     monkeypatch.setattr(
-        server_module.socketio, "emit", lambda event, payload=None: events.append((event, payload))
+        server_module.socketio,
+        "emit",
+        lambda event, payload=None, **_kwargs: events.append((event, payload)),
     )
     tracker = MeasuringStatus(server_module._emit_measuring_status, timer_factory=FakeTimer)
     monkeypatch.setattr(server_module, "measuring_status", tracker)
@@ -230,9 +234,11 @@ def test_a_bad_report_is_a_400_that_names_the_field(kiosk):
     assert kiosk == []
 
 
-def test_a_new_screen_is_told_the_current_state(kiosk):
+def test_a_new_screen_is_told_the_current_state(kiosk, monkeypatch):
     post({"state": "ready"})
     kiosk.clear()
+    # handle_connect addresses its snapshot to the connecting client's session id
+    monkeypatch.setattr(server_module, "request", SimpleNamespace(sid="screen-1"))
 
     server_module.handle_connect()
 
