@@ -158,13 +158,23 @@ export function savedGames(records: PracticeRecord[]): GameSummary[] {
 
 const RANGE_KEY = 'openflight.target-range';
 
+/** Within the steppers' limits, give or take a step for a change of unit. */
+function isUsableRange(range: Partial<TargetRange> | null): range is TargetRange {
+  const { min, max } = range ?? {};
+  return (
+    typeof min === 'number' &&
+    typeof max === 'number' &&
+    min >= TARGET_LIMITS.min - TARGET_STEP &&
+    max <= TARGET_LIMITS.max + TARGET_STEP &&
+    max - min >= MIN_SPREAD - TARGET_STEP
+  );
+}
+
 /** The range last chosen on this device. */
 export function readRange(): TargetRange {
   try {
     const stored = JSON.parse(window.localStorage.getItem(RANGE_KEY) ?? 'null') as Partial<TargetRange> | null;
-    const { min, max } = stored ?? {};
-    const usable = typeof min === 'number' && typeof max === 'number' && min > 0 && max > min;
-    return usable ? { min, max } : DEFAULT_RANGE;
+    return isUsableRange(stored) ? { min: stored.min, max: stored.max } : DEFAULT_RANGE;
   } catch {
     return DEFAULT_RANGE;
   }
@@ -175,5 +185,44 @@ export function keepRange(range: TargetRange): void {
     window.localStorage.setItem(RANGE_KEY, JSON.stringify(range));
   } catch {
     // Storage can be unavailable; the range then lasts until the page closes.
+  }
+}
+
+const GAME_KEY = 'openflight.target-game';
+
+/** Keeps a started game on this device, so a reload does not lose it; null once it is over. */
+export function keepGame(profileId: string, game: TargetGame | null): void {
+  try {
+    if (game) {
+      window.localStorage.setItem(GAME_KEY, JSON.stringify({ ...game, profileId }));
+    } else {
+      window.localStorage.removeItem(GAME_KEY);
+    }
+  } catch {
+    // Storage can be unavailable; the game then lasts until the page closes.
+  }
+}
+
+function isBall(ball: Partial<TargetBall> | null): boolean {
+  return [ball?.target_yards, ball?.carry_yards, ball?.points].every(Number.isFinite) && typeof ball?.club === 'string';
+}
+
+/** The game this player was in when the page closed, or null. */
+export function readGame(profileId: string): TargetGame | null {
+  try {
+    const stored = JSON.parse(window.localStorage.getItem(GAME_KEY) ?? 'null') as
+      (Partial<TargetGame> & { profileId?: string }) | null;
+    const { range, target, balls } = stored ?? {};
+    const usable =
+      stored?.profileId === profileId &&
+      isUsableRange(range ?? null) &&
+      Number.isFinite(target) &&
+      Array.isArray(balls) &&
+      balls.length > 0 &&
+      balls.length < GAME_BALLS &&
+      balls.every(isBall);
+    return usable ? ({ range, target, balls } as TargetGame) : null;
+  } catch {
+    return null;
   }
 }

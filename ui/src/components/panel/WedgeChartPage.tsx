@@ -37,6 +37,7 @@ interface WedgeChartProps {
   /** Saves a `wedge_reset` for the chosen square: one ball taken out, or all of them. */
   onTakeOut: (ballId: string | null) => void;
   waiting?: number;
+  refused?: number;
   loadFailed?: boolean;
   /** Opens a question at once, for tests. */
   asking?: 'last' | 'all' | null;
@@ -68,6 +69,7 @@ export function WedgeChart({
   onHit,
   onTakeOut,
   waiting = 0,
+  refused = 0,
   loadFailed = false,
   asking: askingAtFirst = null,
 }: WedgeChartProps) {
@@ -194,7 +196,7 @@ export function WedgeChart({
         )}
         {blocked ? <p className="page__note">{blocked}</p> : null}
         <p className="practice__fact">{holeText(chart, unitSystem, t)}</p>
-        <PracticeNotes waiting={waiting} loadFailed={loadFailed} />
+        <PracticeNotes waiting={waiting} refused={refused} loadFailed={loadFailed} />
       </div>
     </div>
   );
@@ -206,6 +208,7 @@ export function WedgeChartPage({
   unitSystem,
   blocked,
   waiting,
+  refused,
   loadFailed,
   onShowShot,
   onShowPractice,
@@ -241,6 +244,7 @@ export function WedgeChartPage({
           .add(profileId, 'wedge_reset', ballId === null ? { ...square } : { ...square, removes: ballId });
       }}
       waiting={waiting}
+      refused={refused}
       loadFailed={loadFailed}
     />
   );

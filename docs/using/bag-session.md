@@ -27,6 +27,10 @@ If the stored shots cannot be read, the page says so and shows today's.
 **Session** lists every ball the player hit today, newest first, one club at a
 time. A ball that was read unsure stays in the list but not in the pattern.
 
+After a restart or a cleared session the monitor's list starts empty. Balls stored
+earlier today still count here, in the pattern and in the recap, and the page says
+how many there are, but they can no longer be opened.
+
 - **Tap a ball** for all its values and how each was obtained: measured,
   calculated or estimated.
 - **Delete** asks once more, then takes the ball off today's list. A copy that is

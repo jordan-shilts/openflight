@@ -252,6 +252,8 @@ export const fr: Messages = {
   'practice.swingSpeedOn': 'L’entraînement à la vitesse est actif : les balles ne sont pas mesurées.',
   'practice.openLive': 'Ouvrir Direct',
   'practice.loadFailed': 'Les anciens résultats n’ont pas pu être lus : ces chiffres peuvent être incomplets.',
+  'practice.refused':
+    'Résultats que le moniteur a refusé d’enregistrer : {count}. Ils comptent ici jusqu’à la fermeture de cette page.',
   'practice.waitingToSaveOne': '1 résultat attend d’être enregistré. Il compte déjà ici.',
   'practice.waitingToSave': '{count} résultats attendent d’être enregistrés. Ils comptent déjà ici.',
 
@@ -281,6 +283,8 @@ export const fr: Messages = {
   'wedge.saved': 'Case remplie',
   'wedge.openChart': 'Voir le tableau',
   'wedge.counted': 'Elle compte. {square} jusqu’ici : {carry}.',
+  'wedge.squareFull':
+    '{square} est déjà rempli, donc cette balle n’a pas compté. Elle n’entre pas non plus dans votre sac.',
   'wedge.otherClub': 'Club joué : {club}. Ce coup n’a pas compté pour {square}.',
 
   'targets.title': 'Cibles au hasard',
@@ -288,6 +292,9 @@ export const fr: Messages = {
   'targets.nearest': 'Plus proche',
   'targets.farthest': 'Plus loin',
   'targets.start': 'Lancer {count} balles',
+  'targets.interrupted':
+    'Une partie a été coupée à la fermeture de cette page. Les balles frappées depuis ne comptent pas.',
+  'targets.resume': 'Continuer à la balle {ball} sur {total}',
   'targets.savedAtEnd': 'La partie est enregistrée après la balle {count}. Un arrêt avant la fin n’enregistre rien.',
   'targets.reach': 'Vos clubs portent d’habitude de {low} à {high} {unit}.',
   'targets.stopped': 'Arrêt après {count} balles. Rien n’a été enregistré.',
@@ -361,6 +368,8 @@ export const fr: Messages = {
   'session.noPattern': 'Pas encore de dispersion. Il faut une balle avec une vitesse sûre et une direction lue.',
   'session.leftOut':
     'Dans la dispersion : {count} sur {total}. Les balles incertaines, estimées, simulées ou sans direction n’y sont pas.',
+  'session.earlier':
+    'Frappées aujourd’hui avant le redémarrage du moniteur ou l’effacement de la séance : {count}. Elles comptent ici, mais ne s’ouvrent plus.',
   'session.shotTitle': 'Balle {number}, {club}',
   'session.finished': 'Arrivée',
   'session.close': 'Fermer',

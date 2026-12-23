@@ -1,10 +1,11 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { LIST, makeShot, recorder, shown } from './provingRun.fixtures';
 import {
   ballInPlay,
   ballPlaces,
   currentRun,
   isFinished,
+  LATE_MS,
   markEvent,
   provingShot,
   readRuns,
@@ -177,12 +178,63 @@ describe('a proving run', () => {
     expect(readRuns(records)).toHaveLength(1);
   });
 
+  it('never calls a run right when a false hit shows just after the last press', () => {
+    vi.useFakeTimers();
+    const { hit, mark, undo, run, results } = start();
+    hit(1);
+    mark('right');
+    hit(2);
+    mark('right');
+    mark('right');
+    expect(runScore(run()).right).toBe(3);
+    vi.advanceTimersByTime(LATE_MS - 1);
+    hit(3);
+    expect(results()).toEqual(['right', 'right', 'false_hit']);
+    expect(isFinished(run())).toBe(true);
+    undo();
+    expect(results()).toEqual(['right', 'right', 'right']);
+    // A ball hit after the run is over is not part of it.
+    vi.advanceTimersByTime(2);
+    expect(shotEvent(run(), shown(4))).toBeNull();
+    vi.useRealTimers();
+  });
+
+  it('gives shots heard of late to the balls marked as not shown', () => {
+    vi.useFakeTimers({ now: Date.parse('2026-12-23T10:00:00Z') });
+    const { mark, run, save, results, shots } = start();
+    const at = (time: string, number: number) => shown(number, { timestamp: `2026-12-23T${time}Z` });
+    vi.setSystemTime(Date.parse('2026-12-23T10:01:00Z'));
+    mark('missed');
+    vi.setSystemTime(Date.parse('2026-12-23T10:02:00Z'));
+    mark('missed');
+    vi.setSystemTime(Date.parse('2026-12-23T10:03:00Z'));
+    save(shotEvent(run(), at('10:00:50', 1)));
+    save(shotEvent(run(), at('10:01:50', 2)));
+    expect(shots()).toEqual([1, 2, null]);
+    expect(results()).toEqual(['unmarked', 'unmarked', 'open']);
+    expect(ballInPlay(run())?.number).toBe(2);
+    vi.useRealTimers();
+  });
+
+  it('keeps a miss when the next ball is hit right after it', () => {
+    vi.useFakeTimers();
+    const { hit, mark, results } = start();
+    mark('missed');
+    vi.advanceTimersByTime(5000);
+    hit(2);
+    expect(results()).toEqual(['missed', 'unmarked', 'open']);
+    vi.useRealTimers();
+  });
+
   it('ignores shots once every ball is hit', () => {
+    vi.useFakeTimers();
     const { mark, run } = start();
     mark('missed');
     mark('missed');
     mark('right');
+    vi.advanceTimersByTime(LATE_MS + 1);
     expect(shotEvent(run(), shown(9))).toBeNull();
+    vi.useRealTimers();
   });
 });
 

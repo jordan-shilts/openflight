@@ -12,6 +12,7 @@ function render(records = [] as ReturnType<typeof recorder>['records'], override
       records={records}
       loaded
       waiting={0}
+      refused={0}
       loadFailed={false}
       unitSystem="imperial"
       blocked={null}

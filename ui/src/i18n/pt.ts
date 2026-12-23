@@ -249,6 +249,7 @@ export const pt: Messages = {
   'practice.swingSpeedOn': 'O treino de velocidade está ativo, então as bolas não são medidas.',
   'practice.openLive': 'Abrir Ao vivo',
   'practice.loadFailed': 'Não foi possível ler os resultados anteriores, então estes números podem estar incompletos.',
+  'practice.refused': 'Resultados que o monitor recusou salvar: {count}. Eles contam aqui até esta página fechar.',
   'practice.waitingToSaveOne': '1 resultado espera para ser salvo. Aqui ele já conta.',
   'practice.waitingToSave': '{count} resultados esperam para ser salvos. Aqui eles já contam.',
 
@@ -278,6 +279,7 @@ export const pt: Messages = {
   'wedge.saved': 'Quadrado completo',
   'wedge.openChart': 'Ver tabela',
   'wedge.counted': 'Contou. {square} até agora: {carry}.',
+  'wedge.squareFull': '{square} já está completo, então esta bola não contou. Ela também fica fora da sua bolsa.',
   'wedge.otherClub': 'Taco usado: {club}. Não contou para {square}.',
 
   'targets.title': 'Alvos aleatórios',
@@ -285,6 +287,8 @@ export const pt: Messages = {
   'targets.nearest': 'Mais perto',
   'targets.farthest': 'Mais longe',
   'targets.start': 'Começar {count} bolas',
+  'targets.interrupted': 'Um jogo foi interrompido quando esta página fechou. As bolas batidas desde então não contam.',
+  'targets.resume': 'Continuar na bola {ball} de {total}',
   'targets.savedAtEnd': 'O jogo é salvo depois da bola {count}. Parar antes não salva nada.',
   'targets.reach': 'Seus tacos costumam voar de {low} a {high} {unit}.',
   'targets.stopped': 'Parado depois de {count} bolas. Nada foi salvo.',
@@ -356,6 +360,8 @@ export const pt: Messages = {
   'session.partSwing': 'Uma bola da tabela de wedges com swing parcial. Ela fica fora da sua bolsa e do resumo.',
   'session.noPattern': 'Ainda não há padrão. É preciso uma bola com velocidade certa e direção lida.',
   'session.leftOut': 'No padrão: {count} de {total}. Bolas incertas, estimadas, simuladas ou sem direção ficam fora.',
+  'session.earlier':
+    'Batidas hoje antes de o monitor reiniciar ou de a sessão ser limpa: {count}. Contam aqui, mas já não podem ser abertas.',
   'session.shotTitle': 'Bola {number}, {club}',
   'session.finished': 'Terminou',
   'session.close': 'Fechar',

@@ -6,7 +6,7 @@ import { useShotStore } from '../../stores/useShotStore';
 import { saveProvingEvent, SETTLE_MS, startProvingDrill } from './provingDrill';
 import { provingList } from './provingList';
 import { makeShot } from './provingRun.fixtures';
-import { ballPlaces, currentRun, readRuns, startEvent } from './provingRun';
+import { ballPlaces, currentRun, LATE_MS, readRuns, startEvent } from './provingRun';
 
 const profile = (id: string) => ({ profiles: [], active_profile_id: id });
 const drill = () => useDrillStore.getState().drill!;
@@ -105,6 +105,27 @@ describe('the proving run on the Shot screen', () => {
     for (let ball = 0; ball < 3; ball += 1) press('Nothing showed');
     expect(status().headline).toBe('All done. See the result on the page.');
     expect(labels()).toEqual(['Undo', 'Close']);
+  });
+
+  it('says so when a false hit shows after the last press', () => {
+    for (let ball = 0; ball < 15; ball += 1) press('It showed nothing');
+    for (let ball = 0; ball < 3; ball += 1) press('Nothing showed');
+    hit(20);
+    expect(results().slice(-3)).toEqual(['right', 'right', 'false_hit']);
+    expect(status().caption).toContain('Last swing saved as a false hit');
+  });
+
+  it('still hears that false hit when the run was closed at once', () => {
+    for (let ball = 0; ball < 15; ball += 1) press('It showed nothing');
+    for (let ball = 0; ball < 3; ball += 1) press('Nothing showed');
+    drill().onAction();
+    hit(20, { profile_id: 'taylor' });
+    expect(results().at(-1)).toBe('right');
+    hit(21);
+    expect(results().at(-1)).toBe('false_hit');
+    vi.advanceTimersByTime(LATE_MS);
+    hit(22);
+    expect(ballPlaces(run())).toHaveLength(18);
   });
 
   it('goes on from the saved records after it was stopped', () => {

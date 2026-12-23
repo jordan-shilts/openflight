@@ -121,6 +121,7 @@ describe('the wedge chart', () => {
   it('says when results are not saved yet, or could not be read', () => {
     expect(chart([])).not.toContain('practice__alert');
     expect(chart([], { waiting: 1 })).toContain('1 result is waiting to be saved.');
+    expect(chart([], { refused: 1 })).toContain('refused to save: 1.');
     expect(chart([], { waiting: 2, loadFailed: true })).toMatch(/could not be read.*2 results are waiting/);
   });
 });
