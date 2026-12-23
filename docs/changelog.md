@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **A missed swing no longer passes for the last number.** While a swing is measured, and after one that gave no shot, the shown shot is dimmed and marked "Last shot"; the state row is large and colored, keeps the result until the next swing, and says when the recorder stopped. Data and Flight now outline estimated and unsure numbers like the Shot screen.
 - **A deleted shot stays out of the usual numbers.** Its stored copy is kept
   unchanged and marked as deleted, where it used to count again after a reload.
 - **Five tabs instead of ten: Live, Practice, Bag, Session and More.** Shots,

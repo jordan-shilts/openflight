@@ -5,6 +5,7 @@ import { useChartSize, useFlightTime, type ChartSize } from '../../hooks/useFlig
 import type { UnitSystem } from '../../utils/units';
 import { convertDistanceFromYards, formatDistance, getDistanceUnit } from '../../utils/units';
 import { flownBy } from './flightChart';
+import { carryProvenance, isLoose } from './provenance';
 import { drawBackdrop, drawFlight, sceneView, toRangePoints, type SceneView } from './rangeScene';
 
 interface RangeSceneProps {
@@ -17,11 +18,15 @@ interface RangeSceneProps {
   unitSystem: UnitSystem;
   /** A drill's target; the range is framed to hold it. */
   targetYards?: number;
+  /** A later swing gave no shot (yet): the flight steps back, the range stays. */
+  old?: boolean;
 }
 
 /** Used until the first measurement. */
 const DEFAULT_SIZE: ChartSize = { width: 1024, height: 340, rem: 24 };
 const MAX_PIXEL_RATIO = 2;
+/** Keep in step with `--old-shot-opacity` in LivePanel.css. */
+const OLD_SHOT_OPACITY = 0.55;
 
 let cachedBackdrop: { key: string; canvas: HTMLCanvasElement } | null = null;
 
@@ -44,7 +49,15 @@ function backdrop(view: SceneView, ratio: number, unitSystem: UnitSystem): HTMLC
 }
 
 /** The latest flight over a driving range. Decorative: the numbers beside it say the same in text. */
-export function RangeScene({ shot, earlierShots, showFlight, animate, unitSystem, targetYards }: RangeSceneProps) {
+export function RangeScene({
+  shot,
+  earlierShots,
+  showFlight,
+  animate,
+  unitSystem,
+  targetYards,
+  old = false,
+}: RangeSceneProps) {
   const holderRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const size = useChartSize(holderRef, DEFAULT_SIZE);
@@ -66,7 +79,10 @@ export function RangeScene({ shot, earlierShots, showFlight, animate, unitSystem
       }),
     [earlierShots]
   );
-  const landingLabel = `${formatDistance(getDisplayCarryYards(shot), unitSystem, 0)} ${getDistanceUnit(unitSystem)}`;
+  // An estimated carry is named where it has room for the word, not out on the grass.
+  const landingLabel = isLoose(carryProvenance(shot))
+    ? ''
+    : `${formatDistance(getDisplayCarryYards(shot), unitSystem, 0)} ${getDistanceUnit(unitSystem)}`;
   const directionKnown = hasMeasuredStartLine(shot);
 
   useEffect(() => {
@@ -92,8 +108,9 @@ export function RangeScene({ shot, earlierShots, showFlight, animate, unitSystem
       earlier,
       landingLabel,
       targetYards,
+      opacity: old ? OLD_SHOT_OPACITY : 1,
     });
-  }, [targetYards, view, points, time, trajectory, directionKnown, earlier, landingLabel, unitSystem]);
+  }, [old, targetYards, view, points, time, trajectory, directionKnown, earlier, landingLabel, unitSystem]);
 
   return (
     <div ref={holderRef} className="shot-view__range" aria-hidden="true">

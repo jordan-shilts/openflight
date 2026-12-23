@@ -125,6 +125,7 @@ class SocketService {
       console.log('Session state received:', data);
       // Need to get latest state of setShots
       useShotStore.getState().setShots(data.shots);
+      useMeasuringStore.getState().sessionRead();
 
       const systemStore = useSystemStore.getState();
       if (data.mock_mode !== undefined) {

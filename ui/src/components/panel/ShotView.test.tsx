@@ -69,11 +69,12 @@ interface Options {
   big?: boolean;
   drill?: Drill | null;
   status?: string;
+  old?: boolean;
 }
 
 function render(
   shot: Shot,
-  { history = HISTORY, pinned = null, units = 'imperial', big = false, drill = null, status }: Options = {}
+  { history = HISTORY, pinned = null, units = 'imperial', big = false, drill = null, status, old }: Options = {}
 ) {
   return renderToString(
     <ShotView
@@ -86,6 +87,7 @@ function render(
       bigNumber={big}
       drill={drill}
       statusBanner={status}
+      old={old}
     />
   ).replace(/<!-- -->/g, '');
 }
@@ -183,7 +185,20 @@ describe('ShotView', () => {
     expect(render(makeShot())).not.toContain('shot-view__room');
     const html = render(makeShot(), { big: true });
 
-    expect(plain(html.slice(html.indexOf('shot-view__room')))).toContain('145 yds carry');
+    expect(plain(html.slice(html.indexOf('shot-view__room')))).toContain(
+      '145 Shot 50 yds carry calculated Finished 7 yds right.'
+    );
+    const unsure = render(makeShot({ ball_speed_source: 'unsure' }), { big: true });
+    expect(unsure).not.toContain('shot-view__finish');
+  });
+
+  it('marks a shot that a later swing did not replace, and keeps its number', () => {
+    expect(render(makeShot())).not.toContain('Last shot');
+    const html = render(makeShot(), { old: true, big: true });
+
+    expect(html).toContain('shot-view--old');
+    expect(plain(hero(html))).toContain('145 Last shot yds carry');
+    expect(plain(html.split('shot-view__room"')[1])).toContain('145 Last shot Shot 50 yds carry');
   });
 
   it('shows a running drill, and lets it say how the ball went', () => {

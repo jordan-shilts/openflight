@@ -13,6 +13,8 @@ import { PanelHeader } from './PanelHeader';
 import { ShotView } from './ShotView';
 import { buildLiveMetrics, leadMetricIds, pinSelectedMetric } from './liveMetrics';
 import type { LiveView } from './liveView';
+import type { RecorderStatus } from './recorderStatus';
+import './LivePanel.css';
 
 interface LivePanelProps {
   shot: Shot | null;
@@ -32,8 +34,10 @@ interface LivePanelProps {
   playerStrip?: ReactNode;
   /** Ready / measuring line for the camera-triggered radar recorder. */
   statusBanner?: ReactNode;
-  /** True while that recorder is reporting; the banner then speaks for readiness. */
-  recorderLive?: boolean;
+  /** How that recorder is doing; null when none ever reported. */
+  recorder?: RecorderStatus | null;
+  /** A swing came after the shown shot and gave none (yet): the shot is marked as the last one. */
+  shotIsOld?: boolean;
   view?: LiveView;
   /** Stored shots from earlier sessions, for the Shot screen's usual ranges. */
   history?: HistoryRow[];
@@ -60,7 +64,8 @@ export function LivePanel({
   headerAction,
   playerStrip,
   statusBanner,
-  recorderLive = false,
+  recorder = null,
+  shotIsOld = false,
   view = 'metrics',
   history = NO_HISTORY,
   bigNumber = false,
@@ -120,14 +125,11 @@ export function LivePanel({
         {statusBanner}
         <div className="panel__body panel__body--empty live-panel__empty">
           {drill ? <DrillBanner drill={drill} /> : null}
-          {recorderLive ? (
-            // The banner already says Ready or Measuring; don't say it twice.
-            <span className="panel__empty-detail live-panel__empty-detail">{t('measuring.firstSwing')}</span>
-          ) : (
-            <>
-              <span className="panel__empty-title live-panel__empty-title">{t('live.ready')}</span>
-              <span className="panel__empty-detail live-panel__empty-detail">{t('live.readyDetail')}</span>
-            </>
+          <span className="panel__empty-title live-panel__empty-title">{t(recorder?.word ?? 'live.ready')}</span>
+          {recorder?.fault ? null : (
+            <span className="panel__empty-detail live-panel__empty-detail">
+              {t(recorder ? 'measuring.firstSwing' : 'live.readyDetail')}
+            </span>
           )}
         </div>
       </div>
@@ -152,18 +154,33 @@ export function LivePanel({
             bigNumber={bigNumber}
             onBigNumberChange={onBigNumberChange}
             statusBanner={statusBanner}
+            old={shotIsOld}
           />
         </div>
       </div>
     );
   }
 
+  // Always there with a recorder, so the numbers do not jump when a swing starts.
+  const shotLine =
+    recorder === null || !displayedShot ? null : (
+      <div className="live-panel__shot-line">
+        {shotIsOld ? <strong>{t('shot.last')}</strong> : null}
+        {displayedShot.shot_number == null ? null : (
+          <span>{t('shot.number', { number: displayedShot.shot_number })}</span>
+        )}
+        {displayedShot.ball_speed_source === 'unsure' ? <span>{t('metric.unsure')}</span> : null}
+      </div>
+    );
+  const bodyClass = `panel__body live-panel__body${shotIsOld ? ' live-panel__body--old' : ''}`;
+
   if (view === 'flight' && displayedShot) {
     return (
       <div className="panel">
         {header}
         {statusBanner}
-        <div className="panel__body live-panel__body live-panel__body--flight">
+        {shotLine}
+        <div className={`${bodyClass} live-panel__body--flight`}>
           <FlightView
             key={displayedShot.timestamp}
             shot={displayedShot}
@@ -180,7 +197,8 @@ export function LivePanel({
     <div className="panel">
       {header}
       {statusBanner}
-      <div className="panel__body live-panel__body">
+      {shotLine}
+      <div className={bodyClass}>
         {isProfileNewShot ? <div className="shot-flash" /> : null}
         <div ref={gridRef} className={`live-panel__grid live-panel__grid--of-${metrics.length}`}>
           {metrics.map((metric) => (
@@ -190,7 +208,7 @@ export function LivePanel({
               value={metric.value}
               unit={metric.unit}
               subtext={metric.subtext}
-              estimated={metric.estimated}
+              loose={metric.loose}
               confidence={metric.confidence}
               confidenceLabel={metric.confidenceLabel}
               labelPosition="above"

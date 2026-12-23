@@ -2,7 +2,6 @@ import type { Shot, SpinQuality, SwingSpeedStats } from '../../types/shot';
 import {
   getDisplayCarryYards,
   getSwingSpeedMph,
-  startLineStatus,
   isPuttShot,
   isRadarOnlyShot,
   isSwingSpeedShot,
@@ -18,6 +17,7 @@ import {
 } from '../../utils/units';
 import { getHtmlLang, t } from '../../i18n';
 import { selectAttackAngle, selectClubPath } from './clubDelivery';
+import { carryProvenance, isLoose, metricProvenance, type LooseProvenance } from './provenance';
 
 /** Placeholder for a metric the current shot has no value for. */
 export const NO_VALUE = '—';
@@ -29,8 +29,8 @@ export interface LiveMetric {
   value: string;
   unit?: string;
   subtext?: string;
-  /** True when the value is modeled rather than measured. Rendered as an icon. */
-  estimated?: boolean;
+  /** Set when the value was not measured closely enough to trust: hollow digits and the word. */
+  loose?: LooseProvenance;
   confidence?: SpinQuality | null;
   /** Override confidence copy while preserving its dot level. */
   confidenceLabel?: string;
@@ -84,8 +84,11 @@ function shotShape(spinAxisDeg: number | null): string | undefined {
   return t('shape.straight');
 }
 
-function markEstimated(isEstimated: boolean): true | undefined {
-  return isEstimated ? true : undefined;
+/** What the carry rests on. Only a spin that was read can have adjusted it. */
+function carryNote(shot: Shot): string | undefined {
+  const provenance = carryProvenance(shot);
+  if (isLoose(provenance)) return undefined;
+  return t(shot.spin_source === 'measured' ? 'metric.spinAdjusted' : 'shot.calculated');
 }
 
 /** Keeps the `carry` id for a putt so a pinned Carry tile stays pinned as Roll. */
@@ -103,16 +106,13 @@ function distanceMetric(shot: Shot, unitSystem: UnitSystem): LiveMetric {
     label: t('metric.carry'),
     value: formatDistance(getDisplayCarryYards(shot), unitSystem, 0),
     unit: getDistanceUnit(unitSystem),
-    subtext: shot.carry_spin_adjusted === null ? undefined : t('metric.spinAdjusted'),
-    estimated: markEstimated(shot.carry_spin_adjusted === null),
+    subtext: carryNote(shot),
   };
 }
 
 function buildBallStrikeMetrics(shot: Shot, unitSystem: UnitSystem): LiveMetric[] {
   const speedUnit = getSpeedUnit(unitSystem);
   const angleConfidence = launchAngleQuality(shot.launch_angle_confidence);
-  const angleEstimated = shot.angle_source === 'estimated';
-  const startLine = startLineStatus(shot);
   const horizontalLaunchIsCameraAssisted = shot.launch_angle_horizontal_source === 'camera_assisted_experimental';
   const attack = selectAttackAngle(shot);
   const clubPath = selectClubPath(shot);
@@ -123,8 +123,6 @@ function buildBallStrikeMetrics(shot: Shot, unitSystem: UnitSystem): LiveMetric[
       label: t('metric.ballSpeed'),
       value: formatSpeed(shot.ball_speed_mph, unitSystem, 1),
       unit: speedUnit,
-      subtext: shot.ball_speed_source === 'unsure' ? t('metric.unsure') : undefined,
-      estimated: markEstimated(shot.ball_speed_source === 'estimated' || shot.ball_speed_source === 'unsure'),
     },
     distanceMetric(shot, unitSystem),
     {
@@ -143,7 +141,6 @@ function buildBallStrikeMetrics(shot: Shot, unitSystem: UnitSystem): LiveMetric[
       label: t('metric.vLaunch'),
       value: formatOptionalAngle(shot.launch_angle_vertical),
       unit: angleUnit(shot.launch_angle_vertical),
-      estimated: markEstimated(shot.launch_angle_vertical !== null && angleEstimated),
       confidence: shot.launch_angle_vertical === null ? null : angleConfidence,
     },
     {
@@ -156,10 +153,7 @@ function buildBallStrikeMetrics(shot: Shot, unitSystem: UnitSystem): LiveMetric[
           ? t('metric.notMeasured')
           : horizontalLaunchIsCameraAssisted
             ? 'camera assisted'
-            : startLine === 'notAimed'
-              ? t('shot.notAimed')
-              : undefined,
-      estimated: markEstimated(shot.launch_angle_horizontal !== null && startLine !== 'measured'),
+            : undefined,
       confidence: shot.launch_angle_horizontal === null ? null : angleConfidence,
       confidenceLabel: horizontalLaunchIsCameraAssisted ? 'experimental' : undefined,
     },
@@ -168,7 +162,6 @@ function buildBallStrikeMetrics(shot: Shot, unitSystem: UnitSystem): LiveMetric[
       label: t('metric.spin'),
       value: formatSpinRpm(shot.spin_rpm),
       unit: shot.spin_rpm === null ? undefined : 'rpm',
-      estimated: markEstimated(shot.spin_rpm !== null && shot.spin_source === 'calculated'),
       confidence: shot.spin_rpm === null ? null : shot.spin_quality,
     },
     {
@@ -264,7 +257,10 @@ export function buildLiveMetrics(
   if (isSwingSpeedShot(shot)) {
     return buildSwingSpeedMetrics(shot, swingStats, unitSystem);
   }
-  const metrics = buildBallStrikeMetrics(shot, unitSystem);
+  const metrics = buildBallStrikeMetrics(shot, unitSystem).map((metric) => {
+    const provenance = metricProvenance(metric.id, shot);
+    return metric.value !== NO_VALUE && isLoose(provenance) ? { ...metric, loose: provenance } : metric;
+  });
   return isRadarOnlyShot(shot) && !fullGrid
     ? metrics.filter((metric) => RADAR_ONLY_METRIC_IDS.includes(metric.id))
     : metrics;

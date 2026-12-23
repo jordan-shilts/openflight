@@ -3,17 +3,11 @@ import { getDisplayCarryYards, isPuttShot, startLineStatus } from '../../types/s
 import { t } from '../../i18n';
 import type { UnitSystem } from '../../utils/units';
 import { formatDistance, formatRollDistance, getDistanceUnit, getRollDistanceUnit } from '../../utils/units';
-import { selectAttackAngle, selectClubPath } from './clubDelivery';
 import { buildLiveMetrics, NO_VALUE } from './liveMetrics';
-import { isSimulatedShot, type UsualMetricId, type UsualRanges } from './usualRange';
+import { carryProvenance, metricProvenance, type Provenance } from './provenance';
+import type { UsualMetricId, UsualRanges } from './usualRange';
 
-/** How far a number can be trusted. Null when the metric's own subtext says it better. */
-export type Provenance = 'measured' | 'calculated' | 'estimated' | 'unsure' | 'notAimed' | 'simulated';
-
-/** Not measured closely enough to trust: hollow digits, and always named. */
-export function isLoose(provenance: Provenance | null): provenance is 'estimated' | 'unsure' | 'notAimed' {
-  return provenance === 'estimated' || provenance === 'unsure' || provenance === 'notAimed';
-}
+export { isLoose, type Provenance } from './provenance';
 
 export interface ShotStat {
   id: string;
@@ -33,52 +27,6 @@ const DEFAULT_HERO_ID = 'carry';
 const USUAL_CARRY_SLACK = 2;
 const NO_SWING_STATS = { count: 0, last_speed_mph: 0, best_speed_mph: 0, avg_speed_mph: 0 };
 
-function speedProvenance(shot: Shot): Provenance {
-  if (shot.ball_speed_source === 'unsure' || shot.ball_speed_source === 'estimated') {
-    return shot.ball_speed_source;
-  }
-  return 'measured';
-}
-
-/** Worked out from the ball speed: as good as the speed and angle behind it, never "measured". */
-function carryProvenance(shot: Shot): Provenance {
-  const speed = speedProvenance(shot);
-  if (isPuttShot(shot) || speed !== 'measured') {
-    return speed === 'measured' ? 'calculated' : speed;
-  }
-  return shot.carry_spin_adjusted === null || shot.angle_source === 'estimated' ? 'estimated' : 'calculated';
-}
-
-const START_LINE_PROVENANCE = { measured: 'measured', notAimed: 'notAimed', notRead: 'estimated' } as const;
-
-function provenance(id: string, shot: Shot): Provenance | null {
-  if (isSimulatedShot(shot)) {
-    return 'simulated';
-  }
-  switch (id) {
-    case 'ball_speed':
-      return speedProvenance(shot);
-    case 'carry':
-      return carryProvenance(shot);
-    case 'smash':
-      return speedProvenance(shot) === 'measured' ? 'calculated' : speedProvenance(shot);
-    case 'club_speed':
-      return 'measured';
-    case 'launch_v':
-      return shot.angle_source === 'estimated' ? 'estimated' : 'measured';
-    case 'launch_h':
-      return START_LINE_PROVENANCE[startLineStatus(shot)];
-    case 'spin':
-      return shot.spin_source === 'measured' ? 'measured' : 'estimated';
-    case 'club_path':
-      return selectClubPath(shot).source === 'measured' ? 'measured' : 'estimated';
-    case 'club_aoa':
-      return selectAttackAngle(shot).source === 'measured' ? 'measured' : 'estimated';
-    default:
-      return null;
-  }
-}
-
 /** Every number this shot can show, keyed by metric id, in the words the Shot screen uses. */
 export function shotStats(shot: Shot, unitSystem: UnitSystem): Map<string, ShotStat> {
   const metrics = buildLiveMetrics(shot, unitSystem, NO_SWING_STATS, { fullGrid: true });
@@ -89,7 +37,7 @@ export function shotStats(shot: Shot, unitSystem: UnitSystem): Map<string, ShotS
         label: metric.label,
         value: metric.value === NO_VALUE ? null : metric.value,
         unit: metric.unit ?? '',
-        provenance: provenance(metric.id, shot),
+        provenance: metricProvenance(metric.id, shot),
         note: metric.subtext ?? null,
       };
       if (metric.id === 'launch_v') {
@@ -172,6 +120,11 @@ function directionSentence(shot: Shot, unitSystem: UnitSystem): string | null {
     distance,
     unit: getDistanceUnit(unitSystem),
   });
+}
+
+/** Which side it finished, for the full screen number; null when it had no flight worth telling. */
+export function finishSentence(shot: Shot, unitSystem: UnitSystem): string | null {
+  return shot.ball_speed_source === 'unsure' || isPuttShot(shot) ? null : directionSentence(shot, unitSystem);
 }
 
 /** One plain line about the shot: against the usual carry, then where it finished. */

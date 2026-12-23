@@ -25,7 +25,7 @@
    * Equal 1fr spacers vertically center the block. Label / value / meta are
    * explicit auto rows with reserved min-heights so every tile in a grid row
    * shares the same bands — independent `align-content: center` would shift
-   * numbers on tiles that omit ≈, units, or captions.
+   * numbers on tiles that omit units or captions.
    */
   grid-template-rows: 1fr auto auto auto 1fr;
   align-content: stretch;
@@ -44,7 +44,6 @@
   align-items: center;
   gap: 6px;
   margin-top: 0;
-  /* Estimated ≈ is 16px; keep titles the same height without it. */
   min-height: 16px;
   letter-spacing: 0.18em;
   font-size: 0.72rem;
@@ -113,35 +112,6 @@
   gap: 4px;
 }
 
-.metric-card__estimated {
-  position: relative;
-  display: inline-flex;
-  align-items: center;
-  color: var(--color-accent);
-  flex-shrink: 0;
-}
-
-.metric-card__estimated svg {
-  width: 16px;
-  height: 16px;
-  stroke: currentColor;
-  stroke-width: 1.7;
-  fill: none;
-  stroke-linecap: round;
-}
-
-.metric-card__estimated-label {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  padding: 0;
-  margin: -1px;
-  overflow: hidden;
-  clip: rect(0, 0, 0, 0);
-  white-space: nowrap;
-  border: 0;
-}
-
 .metric-card__unit {
   font-size: 0.95rem;
   font-weight: 600;
@@ -155,6 +125,14 @@
   line-height: 1;
   letter-spacing: -0.03em;
   color: var(--color-text);
+}
+
+/* The same hollow digits as the Shot screen: an estimate never looks like a reading. */
+.metric-card__value--outlined {
+  /* Filled with the tile's own ground over the stroke, which hides where the glyphs' strokes cross. */
+  color: var(--color-surface);
+  -webkit-text-stroke: 0.06em var(--color-text);
+  paint-order: stroke fill;
 }
 
 .metric-card__label {

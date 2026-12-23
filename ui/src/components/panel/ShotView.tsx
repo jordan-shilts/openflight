@@ -10,7 +10,16 @@ import type { UnitSystem } from '../../utils/units';
 import { formatDistance, formatSpeed } from '../../utils/units';
 import { DrillBanner } from './DrillBanner';
 import { RangeScene } from './RangeScene';
-import { heroStatId, isLoose, SHOT_STAT_IDS, shotSentence, shotStats, usualValue, type ShotStat } from './shotReadout';
+import {
+  finishSentence,
+  heroStatId,
+  isLoose,
+  SHOT_STAT_IDS,
+  shotSentence,
+  shotStats,
+  usualValue,
+  type ShotStat,
+} from './shotReadout';
 import { partSwings } from './shotPool';
 import { rangeBar, usualRanges, type UsualMetricId, type UsualRange } from './usualRange';
 import './ShotView.css';
@@ -32,6 +41,8 @@ interface ShotViewProps {
   drill?: Drill | null;
   /** Ready, measuring and warning lines, kept in view over the full screen number. */
   statusBanner?: ReactNode;
+  /** A later swing gave no shot (yet), so this one is marked as the last, not the new one. */
+  old?: boolean;
 }
 
 function formatUsual(id: UsualMetricId, value: number, unitSystem: UnitSystem): string {
@@ -99,6 +110,7 @@ export function ShotView({
   onBigNumberChange,
   drill: drillProp,
   statusBanner,
+  old = false,
 }: ShotViewProps) {
   const storeDrill = useDrillStore((state) => state.drill);
   const drill = drillProp !== undefined ? drillProp : storeDrill;
@@ -139,8 +151,10 @@ export function ShotView({
 
   const readable = !unsure && hero.value !== null;
   const words = unsure ? t('shot.unsureTitle') : t('shot.notRead');
-  const caption = (
+  const caption = (number: string | null = null) => (
     <span className="shot-view__caption">
+      {old ? <span className="shot-view__last">{t('shot.last')}</span> : null}
+      {number ? <span>{number}</span> : null}
       <span>{readable ? `${hero.unit} ${hero.label.toLocaleLowerCase()}`.trim() : unsure ? null : hero.label}</span>
       {readable && hero.provenance ? (
         <span className="shot-view__provenance">{t(`shot.${hero.provenance}`)}</span>
@@ -154,10 +168,13 @@ export function ShotView({
   );
 
   const banner = drill ? <DrillBanner drill={drill} /> : null;
+  // Two shots can read the same; the number says that a new one came.
+  const shotNumber = shot.shot_number == null ? null : t('shot.number', { number: shot.shot_number });
+  const finish = drill?.sentence?.(shot) ?? finishSentence(shot, unitSystem);
   const bannerRow = Boolean(drill?.describe().choices);
 
   return (
-    <div className="shot-view">
+    <div className={old ? 'shot-view shot-view--old' : 'shot-view'}>
       {bannerRow ? banner : null}
       <div className="shot-view__scene">
         <RangeScene
@@ -168,6 +185,7 @@ export function ShotView({
           animate={animate || mountedWithoutTrajectory || replays > 0}
           unitSystem={unitSystem}
           targetYards={drill?.targetYards}
+          old={old}
         />
         {bannerRow ? null : banner}
         <div className="shot-view__hero">
@@ -178,7 +196,7 @@ export function ShotView({
             title={t('shot.showBig', { metric: hero.label })}
           >
             {heroNumber}
-            {caption}
+            {caption()}
           </button>
           <p className="shot-view__sentence">{drill?.sentence?.(shot) ?? shotSentence(shot, ranges, unitSystem)}</p>
         </div>
@@ -233,7 +251,8 @@ export function ShotView({
             title={t('shot.closeBig')}
           >
             {heroNumber}
-            {caption}
+            {caption(shotNumber)}
+            {finish ? <span className="shot-view__finish">{finish}</span> : null}
           </button>
         </div>
       ) : null}

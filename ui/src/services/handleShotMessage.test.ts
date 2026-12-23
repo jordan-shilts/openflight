@@ -212,4 +212,16 @@ describe('handleShotMessage', () => {
     expect(state.shotProcessingShotTimestamp).toBeNull();
     expect(state.shots).toEqual([ballShot]);
   });
+
+  it('counts an unsure hit as a shot that reached the screen', async () => {
+    const { handleShotMessage } = await import('./handleShotMessage');
+    const { useMeasuringStore } = await import('../stores/useMeasuringStore');
+    const { ingest } = useMeasuringStore.getState();
+    ingest({ state: 'ready' });
+    ingest({ state: 'measuring' });
+
+    handleShotMessage({ shot: { ...ballShot, ball_speed_source: 'unsure' }, stats: {} as never });
+
+    expect(useMeasuringStore.getState().shotIsOld).toBe(false);
+  });
 });

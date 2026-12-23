@@ -290,6 +290,8 @@ export interface FlightDrawing {
   landingLabel: string;
   /** A drill's target, drawn as a green with a flag. */
   targetYards?: number;
+  /** 1 for the shot just hit, less for one a later swing has put in the past. */
+  opacity: number;
 }
 
 const GREEN_RADIUS_SHARE = 0.06;
@@ -333,6 +335,15 @@ export function drawFlight(ctx: CanvasRenderingContext2D, view: SceneView, drawi
     ctx.fill();
   }
 
+  ctx.save();
+  ctx.globalAlpha = drawing.opacity;
+  drawBall(ctx, view, drawing);
+  ctx.restore();
+}
+
+/** The latest ball: its path, where it is and how far it carried. */
+function drawBall(ctx: CanvasRenderingContext2D, view: SceneView, drawing: FlightDrawing): void {
+  const unit = view.rem / 24;
   const tee = project(view, 0, 0, 0);
   ctx.fillStyle = 'rgba(8,30,24,0.5)';
   ctx.beginPath();

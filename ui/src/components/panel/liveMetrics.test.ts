@@ -117,14 +117,14 @@ describe('buildLiveMetrics', () => {
       'ball_speed'
     );
     expect(estimated.value).toBe('92.0');
-    expect(estimated.estimated).toBe(true);
+    expect(estimated.loose).toBe('estimated');
 
     for (const source of ['radar', 'ops243', null, undefined] as const) {
       const measured = byId(
         buildLiveMetrics(makeShot({ ball_speed_source: source }), 'imperial', emptySwingStats),
         'ball_speed'
       );
-      expect(measured.estimated).toBeUndefined();
+      expect(measured.loose).toBeUndefined();
     }
   });
 
@@ -132,7 +132,7 @@ describe('buildLiveMetrics', () => {
     const adjusted = byId(buildLiveMetrics(makeShot(), 'imperial', emptySwingStats), 'carry');
     expect(adjusted.value).toBe('214');
     expect(adjusted.subtext).toBe('Spin-adjusted');
-    expect(adjusted.estimated).toBeUndefined();
+    expect(adjusted.loose).toBeUndefined();
 
     const estimated = byId(
       buildLiveMetrics(makeShot({ carry_spin_adjusted: null }), 'imperial', emptySwingStats),
@@ -140,7 +140,24 @@ describe('buildLiveMetrics', () => {
     );
     expect(estimated.value).toBe('210');
     expect(estimated.subtext).toBeUndefined();
-    expect(estimated.estimated).toBe(true);
+    expect(estimated.loose).toBe('estimated');
+  });
+
+  it('claims a spin adjustment only when the spin was read', () => {
+    const carry = (overrides: Partial<Shot>) =>
+      byId(buildLiveMetrics(makeShot(overrides), 'imperial', emptySwingStats), 'carry');
+
+    expect(carry({ spin_source: 'calculated' }).subtext).toBe('calculated');
+    expect(carry({ spin_source: null, spin_rpm: null }).subtext).toBe('calculated');
+    expect(carry({ angle_source: 'estimated' })).toMatchObject({ loose: 'estimated', subtext: undefined });
+  });
+
+  it('marks an unsure speed and everything worked out from it', () => {
+    const metrics = buildLiveMetrics(makeShot({ ball_speed_source: 'unsure' }), 'imperial', emptySwingStats);
+
+    for (const id of ['ball_speed', 'carry', 'smash']) expect(byId(metrics, id).loose, id).toBe('unsure');
+    expect(byId(metrics, 'club_speed').loose).toBeUndefined();
+    expect(byId(metrics, 'launch_v').loose).toBeUndefined();
   });
 
   it('turns the carry tile into a roll in feet for a putt, keeping its id and slot', () => {
@@ -254,22 +271,22 @@ describe('buildLiveMetrics', () => {
     });
   });
 
-  it('marks estimated launch and spin with a flag, not provenance subtext', () => {
+  it('marks estimated launch and spin as loose, not in the subtext', () => {
     const measured = buildLiveMetrics(makeShot(), 'imperial', emptySwingStats);
     expect(byId(measured, 'launch_v').subtext).toBeUndefined();
-    expect(byId(measured, 'launch_v').estimated).toBeUndefined();
-    expect(byId(measured, 'launch_h').estimated).toBeUndefined();
+    expect(byId(measured, 'launch_v').loose).toBeUndefined();
+    expect(byId(measured, 'launch_h').loose).toBeUndefined();
     expect(byId(measured, 'spin').subtext).toBeUndefined();
-    expect(byId(measured, 'spin').estimated).toBeUndefined();
+    expect(byId(measured, 'spin').loose).toBeUndefined();
 
     const estimated = buildLiveMetrics(
       makeShot({ angle_source: 'estimated', spin_source: 'calculated' }),
       'imperial',
       emptySwingStats
     );
-    expect(byId(estimated, 'launch_v').estimated).toBe(true);
-    expect(byId(estimated, 'launch_h').estimated).toBe(true);
-    expect(byId(estimated, 'spin').estimated).toBe(true);
+    expect(byId(estimated, 'launch_v').loose).toBe('estimated');
+    expect(byId(estimated, 'launch_h').loose).toBe('estimated');
+    expect(byId(estimated, 'spin').loose).toBe('estimated');
     expect(byId(estimated, 'launch_v').subtext).toBeUndefined();
     expect(byId(estimated, 'spin').subtext).toBeUndefined();
   });

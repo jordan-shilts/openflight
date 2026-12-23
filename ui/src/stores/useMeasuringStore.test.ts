@@ -1,10 +1,18 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { MEASURING_NOTICE_MS, useMeasuringStore } from './useMeasuringStore';
+import type { Shot } from '../types/shot';
+import { SHOT_GRACE_MS, useMeasuringStore } from './useMeasuringStore';
+import { useShotStore } from './useShotStore';
+
+const store = () => useMeasuringStore.getState();
+const ingest: ReturnType<typeof store>['ingest'] = (message) => store().ingest(message);
+const shotAt = (timestamp: string) => ({ timestamp }) as Shot;
 
 describe('useMeasuringStore', () => {
   beforeEach(() => {
     vi.useFakeTimers();
-    useMeasuringStore.getState().goOffline();
+    useMeasuringStore.setState(useMeasuringStore.getInitialState());
+    useShotStore.getState().clearShots();
+    store().goOffline();
   });
 
   afterEach(() => {
@@ -52,32 +60,19 @@ describe('useMeasuringStore', () => {
     expect(useMeasuringStore.getState().notice).toBeNull();
   });
 
-  it.each(['no_ball', 'failed'] as const)('says %s for a moment, then just ready', (result) => {
-    useMeasuringStore.getState().ingest({ state: 'ready', result });
-    expect(useMeasuringStore.getState().notice).toBe(result);
+  it.each(['no_ball', 'failed'] as const)('says %s until the next swing', (result) => {
+    ingest({ state: 'measuring', expected_s: 7.3 });
+    ingest({ state: 'ready', result });
+    vi.advanceTimersByTime(60_000);
+    ingest({ state: 'ready' });
 
-    vi.advanceTimersByTime(MEASURING_NOTICE_MS - 1);
-    expect(useMeasuringStore.getState().notice).toBe(result);
-    vi.advanceTimersByTime(1);
-
-    expect(useMeasuringStore.getState().notice).toBeNull();
-    expect(useMeasuringStore.getState().state).toBe('ready');
-  });
-
-  it('keeps the notice when the server repeats Ready for another screen', () => {
-    useMeasuringStore.getState().ingest({ state: 'ready', result: 'no_ball' });
-
-    useMeasuringStore.getState().ingest({ state: 'ready' });
-
-    expect(useMeasuringStore.getState().notice).toBe('no_ball');
-    vi.advanceTimersByTime(MEASURING_NOTICE_MS);
-    expect(useMeasuringStore.getState().notice).toBeNull();
+    expect(store().notice).toBe(result);
+    expect(store().shotIsOld).toBe(true);
   });
 
   it('drops the notice as soon as the next swing starts', () => {
     useMeasuringStore.getState().ingest({ state: 'ready', result: 'no_ball' });
     useMeasuringStore.getState().ingest({ state: 'measuring', expected_s: 7.3 });
-    vi.advanceTimersByTime(MEASURING_NOTICE_MS);
 
     expect(useMeasuringStore.getState().notice).toBeNull();
     expect(useMeasuringStore.getState().state).toBe('measuring');
@@ -93,5 +88,90 @@ describe('useMeasuringStore', () => {
     useMeasuringStore.getState().goOffline();
     expect(useMeasuringStore.getState().state).toBe('offline');
     expect(useMeasuringStore.getState().notice).toBeNull();
+  });
+
+  it('marks the shown shot old from Measuring until a new one arrives', () => {
+    ingest({ state: 'ready' });
+    expect(store().shotIsOld).toBe(false);
+    ingest({ state: 'measuring' });
+    expect(store().shotIsOld).toBe(true);
+
+    store().shotArrived();
+    ingest({ state: 'ready', result: 'shot' });
+    vi.advanceTimersByTime(SHOT_GRACE_MS);
+
+    expect(store()).toMatchObject({ shotIsOld: false, notice: null });
+  });
+
+  it('keeps a new shot new when the server repeats Measuring for another screen', () => {
+    ingest({ state: 'ready' });
+    ingest({ state: 'measuring', elapsed_s: 0 });
+    store().shotArrived();
+    ingest({ state: 'measuring', elapsed_s: 2 });
+
+    expect(store().shotIsOld).toBe(false);
+  });
+
+  it('says a measured hit did not reach the screen, after a moment for a late one', () => {
+    ingest({ state: 'ready' });
+    ingest({ state: 'measuring' });
+    ingest({ state: 'ready', result: 'shot' });
+    vi.advanceTimersByTime(SHOT_GRACE_MS - 1);
+    expect(store().notice).toBeNull();
+    vi.advanceTimersByTime(1);
+
+    expect(store()).toMatchObject({ notice: 'not_shown', shotIsOld: true });
+    store().shotArrived();
+    expect(store()).toMatchObject({ notice: null, shotIsOld: false });
+  });
+
+  it('raises no false alarm when the shot is a little late', () => {
+    ingest({ state: 'ready' });
+    ingest({ state: 'measuring' });
+    ingest({ state: 'ready', result: 'shot' });
+    vi.advanceTimersByTime(SHOT_GRACE_MS - 1);
+    store().shotArrived();
+    vi.advanceTimersByTime(SHOT_GRACE_MS);
+
+    expect(store()).toMatchObject({ notice: null, shotIsOld: false });
+  });
+
+  it('raises no alarm on a page opened mid-wait, which cannot know', () => {
+    ingest({ state: 'measuring', elapsed_s: 3 });
+    ingest({ state: 'ready', result: 'shot' });
+    vi.advanceTimersByTime(SHOT_GRACE_MS);
+
+    expect(store()).toMatchObject({ notice: null, shotIsOld: false });
+  });
+
+  it('says nothing of a failure that came after the shot was shown', () => {
+    ingest({ state: 'ready' });
+    ingest({ state: 'measuring' });
+    store().shotArrived();
+    ingest({ state: 'ready', result: 'failed' });
+
+    expect(store()).toMatchObject({ notice: null, shotIsOld: false });
+  });
+
+  it('finds a shot missed during a lost connection when the session is read again', () => {
+    useShotStore.getState().setShots([shotAt('2026-12-20T10:00:00')]);
+    ingest({ state: 'ready' });
+    ingest({ state: 'measuring' });
+    store().goOffline();
+    ingest({ state: 'ready' });
+    store().sessionRead();
+    expect(store().shotIsOld).toBe(true);
+
+    useShotStore.getState().setShots([shotAt('2026-12-20T10:00:00'), shotAt('2026-12-20T10:00:09')]);
+    store().sessionRead();
+    expect(store().shotIsOld).toBe(false);
+  });
+
+  it('remembers that a recorder reported once it goes quiet, and not before', () => {
+    ingest({ state: 'offline' });
+    expect(store().recorderSeen).toBe(false);
+    ingest({ state: 'ready' });
+    ingest({ state: 'offline' });
+    expect(store()).toMatchObject({ recorderSeen: true, state: 'offline' });
   });
 });

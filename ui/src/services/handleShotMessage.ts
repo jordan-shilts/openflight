@@ -1,4 +1,5 @@
 import type { SessionStats, Shot } from '../types/shot';
+import { useMeasuringStore } from '../stores/useMeasuringStore';
 import { useShotStore } from '../stores/useShotStore';
 import { playSwingCapturedCue } from '../utils/audioCue';
 
@@ -25,6 +26,7 @@ export interface ShotUpdateMessage {
 export function handleShotMessage(data: ShotMessage) {
   const shotStore = useShotStore.getState();
   shotStore.addShot(data.shot);
+  useMeasuringStore.getState().shotArrived();
   if (data.pending?.iwr6843 && data.pending?.camera) {
     shotStore.startShotProcessing('hardware_enrichment', data.shot.timestamp);
   } else if (data.pending?.iwr6843) {
