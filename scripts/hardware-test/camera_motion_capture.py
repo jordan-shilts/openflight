@@ -176,6 +176,22 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         ),
     )
     radar.add_argument(
+        "--ti-power-cycle",
+        choices=("auto", "uhubctl", "sysfs", "off"),
+        default="auto",
+        help=(
+            "When the TI does not take its config at start, power-cycle its USB port "
+            "(sudo -n uhubctl, or the kernel's port disable file) before asking for "
+            "RESET. Only before the TI's first start, never while it records."
+        ),
+    )
+    radar.add_argument(
+        "--ti-ask-reset-after",
+        type=int,
+        default=6,
+        help="Failed TI starts before the kiosk asks for its RESET button",
+    )
+    radar.add_argument(
         "--iwr6843-config",
         type=Path,
         default=REPO_ROOT / "config" / "iwr6843_l3dump_ball_16f3ms_53bin_iq8.cfg",
@@ -1522,6 +1538,9 @@ class KioskStatus(threading.Thread):
         # A setup problem the radar found on its own (``NetWatch.notice``), or
         # None; asked on every report.
         self.radar_notice: Callable[[], str | None] | None = None
+        # The TI's start state (supervisor.TI_OK / TI_RESTARTING / TI_NEEDS_RESET),
+        # asked on every report; None when the TI is not supervised.
+        self.ti_radar_state: Callable[[], str | None] | None = None
         self._reports: queue.Queue[dict] = queue.Queue()
         self._state: str | None = None
 
@@ -1541,6 +1560,10 @@ class KioskStatus(threading.Thread):
         """The recorder runs but the TI radar does not answer: it needs its RESET."""
         self._reports.put({"state": "no_radar"})
 
+    def refresh(self) -> None:
+        """Send the current state again now, e.g. when the TI's state changed."""
+        self._reports.put({"refresh": True})
+
     def learn_wait(self, dump_s: float, analysis_s: float = ANALYSIS_S) -> None:
         """Set the next countdown from the last dump's real duration plus the
         time recent shots took from the end of the readout to the screen
@@ -1554,6 +1577,8 @@ class KioskStatus(threading.Thread):
             report = {**report, "speed_radar_ok": bool(self.speed_radar_ok())}
         if self.radar_notice is not None:
             report = {**report, "radar_notice": self.radar_notice()}
+        if self.ti_radar_state is not None and report.get("state") != "offline":
+            report = {**report, "ti_radar": self.ti_radar_state()}
         request = urllib.request.Request(
             self.url,
             data=json.dumps({k: v for k, v in report.items() if v is not None}).encode(),
@@ -1575,6 +1600,10 @@ class KioskStatus(threading.Thread):
                 report = self._reports.get(timeout=min(self.heartbeat_s, 0.25))
             except queue.Empty:
                 if self._state is None or time.monotonic() - last_post < self.heartbeat_s:
+                    continue
+                report = {"state": self._state}
+            if report.get("refresh"):
+                if self._state is None:
                     continue
                 report = {"state": self._state}
             self._state = report["state"]
@@ -2983,33 +3012,45 @@ def start_preview_server(
     return server
 
 
-def start_radar(
-    args: argparse.Namespace,
-    session_dir: Path,
-    trigger_observers: list[Callable[[float], None]] | None = None,
-):
-    """Configure the TI radar; return (monitor, calibration).
-
-    With --trigger camera the radar takes software triggers from the camera;
-    with --trigger sound it listens to the sound sensor's GATE on --sound-pin.
-    """
+def radar_calibration(args: argparse.Namespace):
+    """The TI calibration with this rig's command-line geometry."""
     # pylint: disable=import-outside-toplevel
     from openflight.iwr6843.calibration import Calibration
     from openflight.iwr6843.calibration_session import clone_calibration
-    from openflight.iwr6843.monitor import IWR6843CaptureMonitor
 
-    calibration = clone_calibration(
+    return clone_calibration(
         Calibration.load(str(args.iwr6843_cal)),
         tee_range_m=args.tee_m,
         tilt_deg=args.tilt_deg,
         radar_height_m=args.radar_height_m,
         ball_height_m=args.ball_height_m,
     )
+
+
+def start_radar(
+    args: argparse.Namespace,
+    session_dir: Path,
+    trigger_observers: list[Callable[[float], None]] | None = None,
+    *,
+    port: str | None = None,
+):
+    """Configure the TI radar; return (monitor, calibration).
+
+    With --trigger camera the radar takes software triggers from the camera;
+    with --trigger sound it listens to the sound sensor's GATE on --sound-pin.
+    The monitor's start sends the whole profile (sensorStop, flushCfg, every
+    line, sensorStart) and checks the TI is capturing, so this is also how a
+    TI is brought back after a power cycle or RESET.
+    """
+    # pylint: disable=import-outside-toplevel
+    from openflight.iwr6843.monitor import IWR6843CaptureMonitor
+
+    calibration = radar_calibration(args)
     sound = args.trigger == "sound"
     monitor = IWR6843CaptureMonitor(
         config_path=args.iwr6843_config,
         output_dir=session_dir / "iwr6843",
-        port=args.iwr6843_port,
+        port=port or args.iwr6843_port,
         gpio_pin=args.sound_pin,
         # None: the monitor opens the real GPIO input (gpiozero on lgpio).
         button_factory=None if sound else NoTriggerInput,
@@ -3026,6 +3067,60 @@ def start_radar(
             "Check gpiozero and lgpio in this Python, or use --trigger camera."
         ) from error
     return monitor, calibration
+
+
+def supervise_radar(
+    args: argparse.Namespace,
+    session_dir: Path,
+    kiosk_status: KioskStatus | None,
+    *,
+    detect: Callable[[], str | None] | None = None,
+    make_monitor: Callable[[str], object] | None = None,
+    power=None,
+):
+    """Start the TI in the background; return (switching monitor, calibration, supervisor).
+
+    Camera triggers reach the TI once it is up; until then each becomes a
+    capture without the TI, which the radar worker turns into a camera +
+    OPS243 shot. The supervisor re-sends the config, power-cycles the TI's
+    USB port and finally asks the kiosk for RESET (``supervisor`` module).
+    """
+    # pylint: disable=import-outside-toplevel
+    from openflight.iwr6843.supervisor import SwitchingMonitor, TiStartSupervisor, UsbPortPower
+
+    if detect is None:
+        from openflight.iwr6843.driver import IWR6843Radar
+
+        detect = IWR6843Radar.detect_port
+    if make_monitor is None:
+
+        def make_monitor(port: str):
+            return start_radar(args, session_dir, port=port)[0]
+
+    # Hand each swing without the TI to the worker when the TI's dump would
+    # have arrived, so the OPS243's own dump is in by then (OPS_RESULT_WAIT_S).
+    switch = SwitchingMonitor(hold_s=dump_seconds_from_config(args.iwr6843_config) or 2.5)
+    supervisor = TiStartSupervisor(
+        switch,
+        detect=detect,
+        make_monitor=make_monitor,
+        power=power if power is not None else UsbPortPower(args.ti_power_cycle),
+        log=print,
+        ask_reset_after=args.ti_ask_reset_after,
+        base_backoff_s=max(args.radar_retry_s, 0.5),
+        fixed_port=args.iwr6843_port,
+    )
+
+    def on_state(state: str) -> None:
+        if state == "ok":
+            print(f"TI radar armed on {switch.port}")
+        if kiosk_status is not None:
+            kiosk_status.refresh()  # the next report carries the new ti_radar state
+
+    supervisor.on_state = on_state
+    if kiosk_status is not None:
+        kiosk_status.ti_radar_state = lambda: supervisor.state
+    return switch, radar_calibration(args), supervisor
 
 
 # How often a speed radar that does not answer is tried again.
@@ -3068,7 +3163,11 @@ def main(argv: list[str] | None = None) -> int:
             args.status_to, dump_s=dump_seconds_from_config(args.iwr6843_config)
         )
         kiosk_status.start()
-    if args.iwr6843:
+    sound = args.trigger == "sound"
+    # The sound trigger's GPIO belongs to the TI monitor, so a sound-triggered
+    # recorder still waits for the TI. A camera-triggered one starts the TI in
+    # the background (supervise_radar) and records without it meanwhile.
+    if args.iwr6843 and sound:
         try:
             args.iwr6843_port = wait_for_radar(args, kiosk_status)
         except KeyboardInterrupt:
@@ -3103,19 +3202,22 @@ def main(argv: list[str] | None = None) -> int:
     radar_monitor = radar_worker = ball_sizes = ops_club_speed = preview = None
     camera_launch = case_pitch = None
     worker_holder: dict[str, TriggerWorker] = {}
-    sound = args.trigger == "sound"
+    ti_supervisor = None
     if args.iwr6843:
         if args.ops243_club_speed:
             ops_club_speed = start_ops243(args, session_dir)
             if kiosk_status is not None:
                 kiosk_status.speed_radar_ok = lambda: ops_club_speed.enabled
-        radar_monitor, calibration = start_radar(
-            args,
-            session_dir,
-            trigger_observers=(
-                [sound_trigger(worker_holder, kiosk_status, ops_club_speed)] if sound else None
-            ),
-        )
+        if sound:
+            radar_monitor, calibration = start_radar(
+                args,
+                session_dir,
+                trigger_observers=[sound_trigger(worker_holder, kiosk_status, ops_club_speed)],
+            )
+        else:
+            radar_monitor, calibration, ti_supervisor = supervise_radar(
+                args, session_dir, kiosk_status
+            )
         ball_sizes = BallSizes()
         if not args.no_camera_launch:
             camera_launch = CameraLaunchReader(args, ball_sizes)
@@ -3141,7 +3243,10 @@ def main(argv: list[str] | None = None) -> int:
             ops_club_speed=ops_club_speed,
         )
         geometry = "no --tee-m: ball speed only" if args.tee_m is None else f"tee {args.tee_m} m"
-        print(f"TI radar armed on {radar_monitor.port} ({geometry})")
+        if ti_supervisor is None:
+            print(f"TI radar armed on {radar_monitor.port} ({geometry})")
+        else:
+            print(f"TI radar starting in the background ({geometry})")
         if sound:
             print(f"Sound trigger on GPIO {args.sound_pin}: the strike starts each reading")
             if radar_monitor.trigger_input_active:
@@ -3175,6 +3280,9 @@ def main(argv: list[str] | None = None) -> int:
     if radar_worker is not None:
         radar_worker.start()
     runtime.start()
+    if ti_supervisor is not None:
+        # After the camera, so swings record while the TI is brought up.
+        ti_supervisor.start()
     status = runtime.auto_exposure_status()
     print(
         f"Camera armed at {args.width}x{args.height}, {args.fps:.0f} fps requested, "
@@ -3241,6 +3349,8 @@ def main(argv: list[str] | None = None) -> int:
             radar_worker.join(timeout=2.0)
         if radar_monitor is not None:
             radar_monitor.stop()
+        if ti_supervisor is not None and ti_supervisor.is_alive():
+            ti_supervisor.join(timeout=10.0)
         if ops_club_speed is not None:
             ops_club_speed.stop()
         if kiosk_status is not None:

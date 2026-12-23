@@ -1,6 +1,11 @@
 import type { CSSProperties } from 'react';
 import { useI18n } from '../../i18n/useI18n';
-import { useMeasuringStore, type MeasuringNotice, type MeasuringState } from '../../stores/useMeasuringStore';
+import {
+  useMeasuringStore,
+  type MeasuringNotice,
+  type MeasuringState,
+  type TiRadarState,
+} from '../../stores/useMeasuringStore';
 import { useSystemStore } from '../../stores/useSystemStore';
 import { simsReceiving } from '../../utils/simTarget';
 import './MeasuringBanner.css';
@@ -20,6 +25,8 @@ export interface MeasuringBannerViewProps {
   speedRadarOff?: boolean;
   /** A setup problem the recorder found (e.g. Setup's Net cuts the TI ball line). */
   radarNotice?: string | null;
+  /** The TI radar is still starting; swings record with the camera and speed radar meanwhile. */
+  tiRadar?: TiRadarState;
 }
 
 const NOTICE_KEYS = {
@@ -42,6 +49,7 @@ export function MeasuringBannerView({
   game,
   speedRadarOff = false,
   radarNotice = null,
+  tiRadar = 'ok',
 }: MeasuringBannerViewProps) {
   const { t } = useI18n();
   if (state === 'offline') return null;
@@ -80,6 +88,27 @@ export function MeasuringBannerView({
     );
   }
 
+  // Takes the place of Ready: swings still go in, from the camera and the speed radar.
+  if (tiRadar !== 'ok') {
+    const reset = tiRadar === 'needs_reset';
+    return (
+      <div
+        className="measuring-banner measuring-banner--no-radar"
+        role={reset ? 'alert' : 'status'}
+        aria-live={reset ? undefined : 'polite'}
+      >
+        <span className="measuring-banner__dot" aria-hidden="true" />
+        <span className="measuring-banner__label">
+          {t(reset ? 'measuring.tiNeedsReset' : 'measuring.tiRestarting')}
+        </span>
+        <span className="measuring-banner__detail">
+          {t(reset ? 'measuring.tiNeedsResetDetail' : 'measuring.tiRestartingDetail')}
+        </span>
+        {gameTag}
+      </div>
+    );
+  }
+
   // Takes the place of Ready: swings still go in, but soft hits are missed without it.
   if (speedRadarOff) {
     return (
@@ -112,6 +141,7 @@ export function MeasuringBanner() {
   const notice = useMeasuringStore((store) => store.notice);
   const speedRadarOff = useMeasuringStore((store) => store.speedRadarOff);
   const radarNotice = useMeasuringStore((store) => store.radarNotice);
+  const tiRadar = useMeasuringStore((store) => store.tiRadar);
   const simStatuses = useSystemStore((store) => store.simStatuses);
   const sims = Object.values(simStatuses);
   const game = sims.length ? simsReceiving(sims) : null;
@@ -125,6 +155,7 @@ export function MeasuringBanner() {
       game={game}
       speedRadarOff={speedRadarOff}
       radarNotice={radarNotice}
+      tiRadar={tiRadar}
     />
   );
 }

@@ -8,6 +8,13 @@ import { create } from 'zustand';
  */
 export type MeasuringState = 'offline' | 'ready' | 'measuring' | 'no_radar';
 
+/**
+ * The TI radar's start while the recorder already records camera + speed-radar
+ * swings without it: `restarting` while it re-sends the config or power-cycles
+ * the TI, `needs_reset` once only the RESET button is left.
+ */
+export type TiRadarState = 'ok' | 'restarting' | 'needs_reset';
+
 /** How the last wait ended, when that is worth telling the golfer. */
 export type MeasuringNotice = 'no_ball' | 'failed';
 
@@ -23,6 +30,8 @@ export interface MeasuringStatusMessage {
   speed_radar_ok?: boolean;
   /** A setup problem the recorder found on its own (e.g. Setup's Net cuts the TI ball line). */
   radar_notice?: string | null;
+  /** Sent while the TI radar is not capturing yet; absent means ok. */
+  ti_radar?: TiRadarState;
 }
 
 /** Long enough to read from the mat, short enough not to hide Ready. */
@@ -40,6 +49,8 @@ interface MeasuringStoreState {
   speedRadarOff: boolean;
   /** The recorder's setup notice, shown under Ready until it is fixed. */
   radarNotice: string | null;
+  /** The TI radar is still being brought up; swings record without it. */
+  tiRadar: TiRadarState;
   ingest: (message: MeasuringStatusMessage) => void;
   goOffline: () => void;
 }
@@ -60,10 +71,12 @@ export const useMeasuringStore = create<MeasuringStoreState>((set, get) => {
     notice: null,
     speedRadarOff: false,
     radarNotice: null,
+    tiRadar: 'ok',
     ingest: (message) => {
       set({
         speedRadarOff: message.speed_radar_ok === false,
         radarNotice: message.radar_notice ?? null,
+        tiRadar: message.ti_radar ?? 'ok',
       });
       // The server repeats the current state to every screen whenever one
       // connects. A repeated Ready must not cut short a notice still showing.
@@ -93,7 +106,15 @@ export const useMeasuringStore = create<MeasuringStoreState>((set, get) => {
     },
     goOffline: () => {
       clearNoticeTimer();
-      set({ state: 'offline', expectedS: null, elapsedS: 0, notice: null, speedRadarOff: false, radarNotice: null });
+      set({
+        state: 'offline',
+        expectedS: null,
+        elapsedS: 0,
+        notice: null,
+        speedRadarOff: false,
+        radarNotice: null,
+        tiRadar: 'ok',
+      });
     },
   };
 });

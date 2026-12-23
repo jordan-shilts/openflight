@@ -23,6 +23,11 @@ MEASURING = "measuring"
 # button after some power-ons); the screen asks for it.
 NO_RADAR = "no_radar"
 STATES = (OFFLINE, READY, MEASURING, NO_RADAR)
+# The TI's start, sent alongside ready/measuring by a recorder that records
+# camera + OPS243 swings while it brings the TI up: "restarting" while it
+# re-sends the config or power-cycles the TI, "needs_reset" once only the
+# RESET button is left. "ok" (or nothing) once the TI is capturing.
+TI_RADAR_STATES = ("ok", "restarting", "needs_reset")
 # What the last wait ended with; sent once, alongside the "ready" that follows it.
 RESULTS = ("shot", "no_ball", "failed")
 STALE_AFTER_S = 30.0
@@ -65,6 +70,11 @@ def parse_report(payload) -> dict:
         if not isinstance(radar_notice, str) or not radar_notice.strip():
             raise ValueError("radar_notice must be text")
         report["radar_notice"] = radar_notice.strip()[:MAX_NOTICE_CHARS]
+    ti_radar = payload.get("ti_radar")
+    if ti_radar is not None:
+        if ti_radar not in TI_RADAR_STATES:
+            raise ValueError(f"ti_radar must be one of: {', '.join(TI_RADAR_STATES)}")
+        report["ti_radar"] = ti_radar
     return report
 
 
@@ -88,6 +98,8 @@ class MeasuringStatus:
         # False once the recorder says the OPS243 does not answer.
         self._speed_radar_ok = True
         self._radar_notice: str | None = None
+        # The TI's start state from a recorder that records without it meanwhile.
+        self._ti_radar = "ok"
         self._expected_s: float | None = None
         self._started: float | None = None
         self._timer: threading.Timer | None = None
@@ -105,6 +117,7 @@ class MeasuringStatus:
         result: str | None = None,
         speed_radar_ok: bool = True,
         radar_notice: str | None = None,
+        ti_radar: str = "ok",
     ) -> dict:
         """Record what the recorder said; tell the screen only when it is news.
 
@@ -117,9 +130,11 @@ class MeasuringStatus:
                 moved
                 or speed_radar_ok != self._speed_radar_ok
                 or radar_notice != self._radar_notice
+                or ti_radar != self._ti_radar
             )
             self._speed_radar_ok = speed_radar_ok
             self._radar_notice = radar_notice
+            self._ti_radar = ti_radar
             if moved:
                 self._state = state
                 self._expected_s = expected_s if state == MEASURING else None
@@ -143,6 +158,8 @@ class MeasuringStatus:
             payload["speed_radar_ok"] = False
         if self._radar_notice is not None and self._state != OFFLINE:
             payload["radar_notice"] = self._radar_notice
+        if self._ti_radar != "ok" and self._state != OFFLINE:
+            payload["ti_radar"] = self._ti_radar
         if self._state == MEASURING:
             payload["expected_s"] = self._expected_s
             payload["elapsed_s"] = round(max(0.0, self._clock() - (self._started or 0.0)), 2)

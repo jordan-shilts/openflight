@@ -10,6 +10,7 @@ exiting into a systemd restart loop.
 import importlib.util
 import json
 import socket
+import time
 import urllib.request
 from pathlib import Path
 from types import SimpleNamespace
@@ -169,7 +170,7 @@ def test_the_recorder_waits_before_making_its_session_folder(tmp_path, monkeypat
 
     monkeypatch.setattr(recorder, "wait_for_radar", stop_after_wait)
     with pytest.raises(Stop):
-        recorder.main(["--iwr6843", "--outdir", str(tmp_path)])
+        recorder.main(["--iwr6843", "--trigger", "sound", "--outdir", str(tmp_path)])
     assert list(tmp_path.iterdir()) == []
 
 
@@ -179,8 +180,101 @@ def test_ctrl_c_while_waiting_exits_cleanly(tmp_path, monkeypatch):
 
     monkeypatch.setattr(recorder, "wait_for_radar", interrupted)
 
-    assert recorder.main(["--iwr6843", "--outdir", str(tmp_path)]) == 0
+    assert recorder.main(["--iwr6843", "--trigger", "sound", "--outdir", str(tmp_path)]) == 0
     assert list(tmp_path.iterdir()) == []
+
+
+def test_a_camera_triggered_recorder_does_not_wait_for_the_ti(tmp_path, monkeypatch):
+    """2026-12-23: 18 minutes of nothing while the TI waited for RESET. The camera
+    and the OPS243 now start at once; the TI comes up in the background."""
+
+    def must_not_wait(*_args, **_kwargs):
+        raise AssertionError("a camera-triggered recorder must not block on the TI")
+
+    class Started(Exception):
+        pass
+
+    seen = {}
+
+    def supervise(args, session_dir, kiosk_status, **_kwargs):
+        seen["session_dir"] = session_dir
+        raise Started
+
+    monkeypatch.setattr(recorder, "wait_for_radar", must_not_wait)
+    monkeypatch.setattr(recorder, "supervise_radar", supervise)
+    with pytest.raises(Started):
+        recorder.main(["--iwr6843", "--trigger", "ball", "--outdir", str(tmp_path)])
+    assert seen["session_dir"].parent == tmp_path
+
+
+def test_supervise_radar_reports_the_ti_state_to_the_kiosk(tmp_path):
+    kiosk = recorder.KioskStatus("http://127.0.0.1:1/api/shots/measuring")
+    args = recorder.parse_args(["--iwr6843", "--ti-power-cycle", "off"])
+
+    switch, _calibration, supervisor = recorder.supervise_radar(
+        args, tmp_path, kiosk, detect=lambda: None, make_monitor=lambda _port: None
+    )
+
+    assert kiosk.ti_radar_state() == "restarting"
+    assert supervisor.power.method == "off"
+    assert supervisor.ask_reset_after == 6
+    assert not switch.live
+    switch.stop()
+
+
+def test_the_kiosk_status_reporter_sends_the_ti_state_and_refreshes():
+    posted = []
+
+    class Response:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            return False
+
+        def read(self):
+            return b"{}"
+
+    def opener(request, timeout):
+        posted.append(json.loads(request.data))
+        return Response()
+
+    state = {"ti": "restarting"}
+    reporter = recorder.KioskStatus("http://127.0.0.1:8080/api/shots/measuring", opener=opener)
+    reporter.ti_radar_state = lambda: state["ti"]
+    reporter.start()
+    reporter.ready()
+    deadline = time.monotonic() + 2
+    while len(posted) < 1 and time.monotonic() < deadline:
+        time.sleep(0.01)
+    state["ti"] = "ok"
+    reporter.refresh()
+    reporter.close()
+
+    assert posted[0] == {"state": "ready", "ti_radar": "restarting"}
+    assert posted[1] == {"state": "ready", "ti_radar": "ok"}
+    assert posted[-1] == {"state": "offline"}
+
+
+def test_ti_radar_is_parsed_and_reaches_the_screen():
+    assert parse_report({"state": "ready", "ti_radar": "needs_reset"})["ti_radar"] == "needs_reset"
+    with pytest.raises(ValueError, match="ti_radar"):
+        parse_report({"state": "ready", "ti_radar": "on fire"})
+    seen = []
+    status = MeasuringStatus(seen.append)
+    try:
+        status.report(READY, ti_radar="restarting")
+        status.report(READY, ti_radar="restarting")  # heartbeat
+        status.report(READY, ti_radar="needs_reset")
+        status.report(READY)
+    finally:
+        status.stop()
+
+    assert seen == [
+        {"state": "ready", "ti_radar": "restarting"},
+        {"state": "ready", "ti_radar": "needs_reset"},
+        {"state": "ready"},
+    ]
 
 
 # --- the recorder's preview server ----------------------------------------

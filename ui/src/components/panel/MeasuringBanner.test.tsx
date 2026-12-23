@@ -34,6 +34,41 @@ describe('MeasuringBannerView', () => {
     expect(html).not.toContain('Swing when you like');
   });
 
+  it('says the TI radar is restarting while swings still record', () => {
+    const html = render({ tiRadar: 'restarting' });
+
+    expect(html).toContain('TI radar restarting');
+    expect(html).toContain('Swings still record');
+    expect(html).not.toContain('Swing when you like');
+  });
+
+  it('asks for the TI RESET once only the button is left, in place of Ready', () => {
+    const html = render({ tiRadar: 'needs_reset', speedRadarOff: true });
+
+    expect(html).toContain('Press RESET on the TI radar');
+    expect(html).toContain('role="alert"');
+    expect(html).not.toContain('Speed radar not answering');
+  });
+
+  it("shows the recorder's Net notice as the Ready line's detail", () => {
+    const html = render({ radarNotice: 'Setup Net cuts the TI ball line' });
+
+    expect(html).toContain('Ready');
+    expect(html).toContain('Setup Net cuts the TI ball line');
+    expect(html).not.toContain('Swing when you like');
+  });
+
+  it('asks for the TI RESET over the Net notice', () => {
+    const html = render({ tiRadar: 'needs_reset', radarNotice: 'Setup Net cuts the TI ball line' });
+
+    expect(html).toContain('Press RESET on the TI radar');
+    expect(html).not.toContain('Setup Net cuts the TI ball line');
+  });
+
+  it('shows the measuring wait over the TI state', () => {
+    expect(render({ state: 'measuring', tiRadar: 'needs_reset' })).not.toContain('Press RESET');
+  });
+
   it('says which game is getting the shots', () => {
     const html = render({ game: 'Mac' });
 
