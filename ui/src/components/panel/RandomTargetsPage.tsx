@@ -185,7 +185,7 @@ export function RandomTargets({
         <div className="page__row">
           <button
             type="button"
-            className="page__button page__button--primary practice__start"
+            className={`page__button practice__start${resumeAt === null ? ' page__button--primary' : ''}`}
             disabled={blocked !== null}
             onClick={onStart}
           >
