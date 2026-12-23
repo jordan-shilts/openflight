@@ -84,7 +84,7 @@ import queue
 import threading
 import time
 from collections import deque
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 from pathlib import Path
 from typing import Callable, Optional
 
@@ -130,6 +130,11 @@ TRIGGER_SPLIT_TOLERANCE_MS = 10.0
 BOARD_RATES_SPS = (30000, 10000, 20000, 50000, 100000)
 # How close the trigger must sit to a whole segment to name the board's setting.
 SEGMENT_FIT_TOLERANCE = 0.15
+
+
+def folding_speed_mph(sample_rate: int) -> float:
+    """The fastest speed a dump at ``sample_rate`` reads unfolded (I/Q: +-rate/2)."""
+    return sample_rate / 2.0 * RollingBufferProcessor.WAVELENGTH_M / 2.0 / 0.44704
 
 
 def settings_from_split(offset_ms: float, num_samples: int) -> Optional[tuple[int, int]]:
@@ -203,6 +208,9 @@ class OPSCapture:
     trigger_offset_ms: Optional[float] = None
     impact_ms: Optional[float] = None
     impact_source: Optional[str] = None
+    # Read at a rate below 30 ksps (``settings_from_split``): any speed above this
+    # folds back into the readings, so a full swing can look like a chip.
+    folds_above_mph: Optional[float] = None
     processed: Optional[ProcessedCapture] = field(default=None, repr=False, compare=False)
 
     @property
@@ -425,6 +433,9 @@ class SwingEvidence:
     chip_ball_mph: Optional[float] = None
     # a ball at a short shot's speed the chip rule leaves out; needs the camera's track
     short_ball_mph: Optional[float] = None
+    # the dump was read at a low rate (``OPSCapture.folds_above_mph``): its speeds
+    # need the camera's track before they stand for the ball
+    folds_above_mph: Optional[float] = None
 
     @property
     def full_swing(self) -> bool:
@@ -445,6 +456,7 @@ class SwingEvidence:
             "ball_mph": _rounded(self.ball_mph),
             "chip_ball_mph": _rounded(self.chip_ball_mph),
             "short_ball_mph": _rounded(self.short_ball_mph),
+            "folds_above_mph": self.folds_above_mph,
         }
 
 
@@ -452,6 +464,13 @@ def swing_evidence(capture: Optional[OPSCapture]) -> Optional[SwingEvidence]:
     """What this swing's OPS dump shows; None when the OPS never read the swing."""
     if capture is None or capture.status not in ("ok", "no_ball"):
         return None
+    evidence = _swing_evidence(capture)
+    if capture.folds_above_mph is not None:
+        evidence = replace(evidence, folds_above_mph=capture.folds_above_mph)
+    return evidence
+
+
+def _swing_evidence(capture: OPSCapture) -> SwingEvidence:
     processed = capture.processed
     if processed is None:
         return SwingEvidence(0, None, None)
@@ -519,6 +538,8 @@ def unseen_ti_ball(capture: Optional[OPSCapture], ti_ball_mph: Optional[float]) 
     """
     if capture is None or capture.processed is None or ti_ball_mph is None:
         return None
+    if capture.folds_above_mph is not None and ti_ball_mph >= 0.9 * capture.folds_above_mph:
+        return None  # read at a low rate, the OPS could not have seen a ball that fast
     own = _ops_ball_on_its_own(capture)
     if own is None:
         return None
@@ -940,6 +961,12 @@ class OPS243ClubSpeed(threading.Thread):
                     result.club_speed_mph = processed.club_speed_mph
                     result.impact_ms = processed.impact.timestamp_ms if processed.impact else None
                     result.impact_source = processed.impact.source if processed.impact else None
+                    if rate != SAMPLE_RATE_KSPS * 1000:
+                        # 2026-12-12 14:11: twelve 205 ms dumps read at 10 ksps gave
+                        # 17-61 mph for 9-irons the TI timed at 93-127 mph; only slow
+                        # shots read true (2026-12-23 seq 85, a 33 mph chip).
+                        result.folds_above_mph = round(folding_speed_mph(rate), 1)
+                        result.detail += f", speeds over {result.folds_above_mph:.0f} mph fold"
             self._save(result, capture)
             return result
         lag_ms = None

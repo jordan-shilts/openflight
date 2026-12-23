@@ -2125,6 +2125,15 @@ class RadarWorker(threading.Thread):
                 evidence = evidence_for(capture.trigger_timestamp, wait_s=OPS_RESULT_WAIT_S)
             except Exception as error:  # pylint: disable=broad-exception-caught
                 print(f"OPS #{capture.sequence}: swing check failed: {error}")
+        if evidence is not None and getattr(evidence, "folds_above_mph", None) is not None:
+            evidence = self.folded_evidence(
+                capture,
+                evidence,
+                record,
+                geometry=geometry,
+                case_pitch_deg=case_pitch_deg,
+                case_roll_deg=case_roll_deg,
+            )
         chip = evidence is not None and getattr(evidence, "chip", False)
         short_ball = getattr(evidence, "short_ball_mph", None)
         if short_ball is not None or (chip and not seen_leaving):
@@ -2195,6 +2204,31 @@ class RadarWorker(threading.Thread):
             case_roll_deg=case_roll_deg,
             speed_mph=speed,
         )
+
+    def folded_evidence(self, capture, evidence, record: dict, **rig):
+        """The OPS's evidence from a dump read at a low rate, or None when the camera
+        did not follow the ball at its speed.
+
+        At 10 ksps everything above ~70 mph folds back into the readings: on
+        2026-12-12 14:11 twelve such dumps gave 17-61 mph for 9-irons the TI
+        timed at 93-127 mph. A chip reads true (2026-12-23 seq 85, 33.2 mph, its
+        re-hit 31.9), and the camera following the ball at that speed tells the two
+        apart. Without it the strike is timed by the camera alone, as with no OPS.
+        """
+        speed = evidence.ball_mph or evidence.chip_ball_mph or evidence.short_ball_mph
+        followed = None if speed is None else self.camera_followed(capture, speed, record, **rig)
+        record["ops243_folded"] = {
+            "ball_mph": speed,
+            "folds_above_mph": evidence.folds_above_mph,
+            "camera_followed": followed is not None,
+        }
+        if followed is None:
+            print(
+                f"OPS #{capture.sequence}: the dump was read at a low rate and the camera"
+                f" did not follow a ball at {speed} mph: its speeds are not used"
+            )
+            return None
+        return evidence
 
     def camera_timed_strike(
         self,
