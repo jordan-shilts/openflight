@@ -8,6 +8,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **Live opens on a Shot screen.** One big number (carry until another is
+  tapped) over a drawn driving range with the flight, a plain line about the
+  shot, and a band under each number showing the player's usual with that club.
+  Tap the big number to fill the screen. Estimated numbers are outlined and
+  carry says "calculated". The Data and Flight views are one and two taps away.
+  `/api/history` now says where each ball speed and direction came from, so
+  unsure and unmeasured ones stay out of the usual ranges.
 - **Every real hit is kept, and what was not measured is said so** (round of
   2026-12-19: 134 triggers, 41 shots posted, 12 real hits lost). A wider camera
   search runs when the standard one fails (60 deg either side, 15 ms before

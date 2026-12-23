@@ -101,6 +101,39 @@ def test_device_history_reads_measured_shots_from_the_logs(logs):
     assert result["shots"][0]["session_id"] == SESSION["session_uuid"]
 
 
+def test_an_unsure_ball_speed_is_marked_so_it_stays_out_of_the_usual_numbers(tmp_path):
+    log = tmp_path / "session_20261119_214400_range.jsonl"
+    entries = [
+        SESSION,
+        shot(1, ball_speed_source="ops243"),
+        shot(2, ball_speed_source="unsure"),
+        shot(3),
+    ]
+    log.write_text("".join(json.dumps(entry) + "\n" for entry in entries))
+
+    result = history.load_history(tmp_path)
+
+    # Shots logged before the monitor said where the speed came from read None.
+    assert [s["ball_speed_source"] for s in result["shots"]] == ["ops243", "unsure", None]
+
+
+def test_the_cloud_is_asked_for_the_ball_speed_source_inside_the_stored_entry():
+    seen = []
+    history.cloud_history(CONFIG, opener=cloud_opener([], [], seen))
+
+    assert "ball_speed_source:data-%3E%3Eball_speed_source" in seen[0][0]
+
+
+def test_a_direction_nobody_measured_is_marked(tmp_path):
+    log = tmp_path / "session_20261119_214400_range.jsonl"
+    neutral = shot(1, launch_angle_horizontal=0.0, launch_angle_horizontal_source="estimated")
+    log.write_text(json.dumps(SESSION) + "\n" + json.dumps(neutral) + "\n")
+
+    (row,) = history.load_history(tmp_path)["shots"]
+
+    assert row["launch_angle_horizontal_source"] == "estimated"
+
+
 def test_with_no_supabase_linked_the_device_logs_are_shown(logs):
     result = history.load_history(logs)
 

@@ -1,5 +1,14 @@
 import { test } from '@playwright/test';
-import { expect, gotoApp, KIOSK_VIEWPORTS, resetSession, setClub, simulateShot, withControlSocket } from './helpers';
+import {
+  expect,
+  gotoApp,
+  openDataView,
+  KIOSK_VIEWPORTS,
+  resetSession,
+  setClub,
+  simulateShot,
+  withControlSocket,
+} from './helpers';
 
 /** Dismiss the club picker that opens on every load, keeping the default club. */
 async function dismissPicker(page: import('@playwright/test').Page) {
@@ -23,6 +32,7 @@ for (const viewport of [...KIOSK_VIEWPORTS, PHONE_PORTRAIT]) {
     test('shows the flight from above under the side view without squeezing it out', async ({ page }) => {
       await gotoApp(page);
       await dismissPicker(page);
+      await openDataView(page);
       await page.getByRole('button', { name: 'Flight', exact: true }).click();
 
       const side = page.locator('.flight-view__chart');

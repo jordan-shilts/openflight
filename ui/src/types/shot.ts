@@ -199,6 +199,15 @@ export function isPuttShot(shot: Shot): shot is Shot & { roll_distance_ft: numbe
   return shot.roll_distance_ft != null;
 }
 
+/** Whether the ball's start direction was read, rather than assumed dead straight. */
+export function hasMeasuredStartLine(shot: Shot): boolean {
+  return (
+    shot.launch_angle_horizontal !== null &&
+    shot.angle_source !== 'estimated' &&
+    shot.launch_angle_horizontal_source !== 'estimated'
+  );
+}
+
 /** Carries behind carry stats. A putt rolls, so its 0 carry is left out. */
 export function statsCarryYards(shots: Shot[]): number[] {
   return shots.filter((shot) => !isPuttShot(shot)).map(getDisplayCarryYards);

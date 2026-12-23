@@ -3,6 +3,7 @@ import { useShallow } from 'zustand/react/shallow';
 import { useSocket } from './hooks/useSocket';
 import { useSystemStore } from './stores/useSystemStore';
 import { useShotStore } from './stores/useShotStore';
+import { useShotHistoryStore } from './stores/useShotHistoryStore';
 import { useMeasuringStore } from './stores/useMeasuringStore';
 import { useCameraStore } from './stores/useCameraStore';
 import { useDebugStore } from './stores/useDebugStore';
@@ -128,7 +129,10 @@ function AppContent() {
   const [profileDialogName, setProfileDialogName] = useState('');
   const [clearSessionOpen, setClearSessionOpen] = useState(false);
   const [statsView, setStatsView] = useState<StatsView>('me');
-  const [liveView, setLiveView] = useState<LiveView>('metrics');
+  const [liveView, setLiveView] = useState<LiveView>('shot');
+  const [bigNumber, setBigNumber] = useState(false);
+  const shotHistory = useShotHistoryStore((state) => state.rows);
+  const loadShotHistory = useShotHistoryStore((state) => state.load);
   const { activeReplay, openReplay, closeReplay, reportPlaybackError } = useCameraReplayController();
 
   // Reflect a server-pushed club change (e.g. the club changed in the connected
@@ -151,8 +155,16 @@ function AppContent() {
     return socketService.onSessionCleared(() => {
       setClearSessionOpen(false);
       setCurrentView('live');
+      // The cleared shots left the screen but still count towards the usual ranges.
+      void loadShotHistory();
     });
-  }, []);
+  }, [loadShotHistory]);
+
+  useEffect(() => {
+    if (connected) {
+      void loadShotHistory();
+    }
+  }, [connected, loadShotHistory]);
 
   // Trigger explosion when a new shot is detected in Launch Daddy mode
   useEffect(() => {
@@ -351,6 +363,9 @@ function AppContent() {
                 }
                 recorderLive={recorderLive}
                 view={shownLiveView}
+                history={shotHistory}
+                bigNumber={bigNumber}
+                onBigNumberChange={setBigNumber}
                 playerStrip={
                   <PlayerStrip
                     profiles={profiles}
