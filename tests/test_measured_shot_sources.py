@@ -18,6 +18,7 @@ from openflight import server as server_module
 from openflight.ble.protocol import build_shot_event
 from openflight.clubs import ClubType
 from openflight.d_plane import SPIN_AXIS_MIN_HORIZONTAL_CONFIDENCE
+from openflight.gspro.codec import GSProCodec
 from openflight.launch_monitor import Shot
 from openflight.measured_shot import MeasuredLaunch, MeasuredSwing, parse_measured_shot
 from openflight.profiles import ProfileStore
@@ -1312,6 +1313,8 @@ class TestRound20261219:
 class TestTheSwingsOwnClubAndPlayer:
     @pytest.fixture
     def store(self, tmp_path, monkeypatch):
+        monkeypatch.setattr(server_module, "active_club", ClubType.IRON_7)
+        monkeypatch.setattr(server_module, "sim_player_state", server_module.SimPlayerState())
         store = ProfileStore(tmp_path / "profiles.json")
         monkeypatch.setattr(server_module, "profile_store", store)
         return store
@@ -1341,6 +1344,29 @@ class TestTheSwingsOwnClubAndPlayer:
             ClubType.DRIVER,
             ClubType.DRIVER,
         ]
+
+    def test_a_club_gspro_picks_counts_from_when_it_was_picked(self, kiosk, store):
+        clock = {"t": 5000.0}
+        server_module.monitor._club_history = SelectionHistory(
+            ClubType.IRON_7, clock=lambda: clock["t"]
+        )
+
+        def gspro_picks(code):
+            frame = json.dumps({"Code": 201, "Player": {"Handed": "RH", "Club": code}}).encode()
+            for event in GSProCodec().parse_inbound(frame):
+                server_module._sim_on_inbound("gspro", event)
+
+        clock["t"] += 10
+        gspro_picks("PW")
+        clock["t"] += 0.1  # the swing, just after
+        clock["t"] += 3
+        gspro_picks("DR")  # during the readout: for the next shot
+        clock["t"] += 4.5
+
+        assert post(camera_swing(swing_age_s=7.5)).status_code == 201
+        assert post(camera_swing(swing_age_s=1.0)).status_code == 201
+
+        assert [s["club"] for s in kiosk.logged_shots()] == ["pw", "driver"]
 
     @pytest.mark.parametrize("age", [-1, 121, "7", True])
     def test_a_senseless_age_is_refused(self, recorded, age):
