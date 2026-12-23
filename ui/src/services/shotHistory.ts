@@ -9,6 +9,7 @@ export interface HistoryRow {
   club_speed_mph: number | null;
   launch_v_deg: number | null;
   launch_h_deg: number | null;
+  spin_axis_deg?: number | null;
   carry_yards: number | null;
   /** `simulated` is the kiosk's test button. */
   source: string | null;

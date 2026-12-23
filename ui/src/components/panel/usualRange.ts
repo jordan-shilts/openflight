@@ -67,7 +67,8 @@ export function historyValues(row: HistoryRow): UsualValues | null {
   };
 }
 
-function isSameShot(row: HistoryRow, shot: Shot): boolean {
+/** Whether a stored shot is one that is also on screen. */
+export function isSameShot(row: HistoryRow, shot: Shot): boolean {
   return (
     row.shot_number != null &&
     row.shot_number === shot.shot_number &&

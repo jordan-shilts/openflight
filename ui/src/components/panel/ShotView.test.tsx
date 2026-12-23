@@ -2,6 +2,7 @@ import { renderToString } from 'react-dom/server';
 import { afterEach, describe, expect, it } from 'vitest';
 import { setActiveLocale } from '../../i18n';
 import type { HistoryRow } from '../../services/shotHistory';
+import type { Drill } from '../../stores/useDrillStore';
 import type { Shot } from '../../types/shot';
 import type { UnitSystem } from '../../utils/units';
 import { ShotView } from './ShotView';
@@ -66,9 +67,13 @@ interface Options {
   pinned?: string | null;
   units?: UnitSystem;
   big?: boolean;
+  drill?: Drill | null;
 }
 
-function render(shot: Shot, { history = HISTORY, pinned = null, units = 'imperial', big = false }: Options = {}) {
+function render(
+  shot: Shot,
+  { history = HISTORY, pinned = null, units = 'imperial', big = false, drill = null }: Options = {}
+) {
   return renderToString(
     <ShotView
       shot={shot}
@@ -78,6 +83,7 @@ function render(shot: Shot, { history = HISTORY, pinned = null, units = 'imperia
       unitSystem={units}
       selectedMetricId={pinned}
       bigNumber={big}
+      drill={drill}
     />
   ).replace(/<!-- -->/g, '');
 }
@@ -176,6 +182,24 @@ describe('ShotView', () => {
     const html = render(makeShot(), { big: true });
 
     expect(plain(html.slice(html.indexOf('shot-view__room')))).toContain('145 yds carry');
+  });
+
+  it('shows a running drill, and lets it say how the ball went', () => {
+    const drill: Drill = {
+      kind: 'test',
+      profileId: 'morgan',
+      targetYards: 120,
+      describe: () => ({ caption: 'Ball 3 of 10', headline: '120 yds target', action: 'Stop' }),
+      sentence: (shot) => (shot.timestamp === makeShot().timestamp ? '25 yds long.' : null),
+      onShot: () => {},
+      onAction: () => {},
+    };
+    const html = render(makeShot(), { drill });
+
+    expect(plain(html)).toContain('Ball 3 of 10 120 yds target Stop');
+    expect(sentence(html)).toBe('25 yds long.');
+    // A shot from before the drill keeps its own line.
+    expect(sentence(render(makeShot({ timestamp: 'earlier' }), { drill }))).toContain('longer than your usual');
   });
 
   it('speaks every language it is offered in', () => {

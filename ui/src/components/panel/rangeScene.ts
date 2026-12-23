@@ -288,10 +288,43 @@ export interface FlightDrawing {
   /** Where earlier shots with this club came down. */
   earlier: Array<{ distance: number; lateral: number }>;
   landingLabel: string;
+  /** A drill's target, drawn as a green with a flag. */
+  targetYards?: number;
+}
+
+const GREEN_RADIUS_SHARE = 0.06;
+
+function drawTarget(ctx: CanvasRenderingContext2D, view: SceneView, targetYards: number): void {
+  const unit = view.rem / 24;
+  const radius = targetYards * GREEN_RADIUS_SHARE;
+  const edge = Array.from({ length: 33 }, (_, index) => {
+    const angle = (index / 32) * Math.PI * 2;
+    return project(view, targetYards + Math.sin(angle) * radius, 0, Math.cos(angle) * radius);
+  });
+  ctx.fillStyle = 'rgba(190,226,150,0.75)';
+  trace(ctx, edge);
+  ctx.fill();
+  const base = project(view, targetYards, 0, 0);
+  // Taller than life, or a flag at 200 yards would be a speck.
+  const top = base.y - 46 * unit;
+  ctx.strokeStyle = '#ffffff';
+  ctx.lineWidth = 2.5 * unit;
+  trace(ctx, [base, { x: base.x, y: top }]);
+  ctx.stroke();
+  ctx.fillStyle = '#ff7352';
+  trace(ctx, [
+    { x: base.x, y: top },
+    { x: base.x + 26 * unit, y: top + 8 * unit },
+    { x: base.x, y: top + 17 * unit },
+  ]);
+  ctx.fill();
 }
 
 export function drawFlight(ctx: CanvasRenderingContext2D, view: SceneView, drawing: FlightDrawing): void {
   const unit = view.rem / 24;
+  if (drawing.targetYards !== undefined) {
+    drawTarget(ctx, view, drawing.targetYards);
+  }
   ctx.fillStyle = 'rgba(255,250,235,0.75)';
   for (const landing of drawing.earlier) {
     const spot = project(view, landing.distance, 0, landing.lateral);

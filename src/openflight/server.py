@@ -76,6 +76,7 @@ from .phone_orientation import (
     save_phone_orientation_calibration,
 )
 from .power import SUPPORTED_BATTERY_PROVIDERS, PowerMonitor, PowerStatus
+from .practice_records import PracticeRecords, RecordRefused, practice_path
 from .profiles import ProfileStore
 from .rig_setup import CAMERA_AIMED_STATUSES, RigSetupError, RigSetupStore
 from .rolling_buffer.monitor import estimate_carry_with_spin, get_optimal_spin_for_ball_speed
@@ -1888,6 +1889,41 @@ def shot_history_data():
         Path(log_dir), config=config, outbox=cloud_shots.Outbox() if config is not None else None
     )
     return jsonify(history), 200, {"Cache-Control": "no-store"}
+
+
+@app.route("/api/practice/<profile_id>")
+def practice_records(profile_id: str):
+    """What this player saved in practice, oldest first."""
+    try:
+        records = _practice_records().list(profile_id)
+    except OSError as error:
+        logger.error("[PRACTICE] could not read the records: %s", error)
+        return jsonify({"error": "The practice records could not be read"}), 500
+    return jsonify({"records": records}), 200, {"Cache-Control": "no-store"}
+
+
+@app.route("/api/practice/<profile_id>", methods=["POST"])
+def add_practice_record(profile_id: str):
+    """Save one wedge ball, target game or proving run for this player."""
+    if all(profile.id != profile_id for profile in get_profile_store().list()):
+        return jsonify({"error": "No such player"}), 404
+    body = request.get_json(silent=True)
+    if not isinstance(body, dict):
+        return jsonify({"error": "Send a JSON object"}), 400
+    try:
+        record = _practice_records().add(
+            profile_id, body.get("kind"), body.get("data"), body.get("id")
+        )
+    except RecordRefused as error:
+        return jsonify({"error": str(error)}), 400
+    except OSError as error:
+        logger.error("[PRACTICE] could not save a record: %s", error)
+        return jsonify({"error": "The practice record could not be saved"}), 500
+    return jsonify(record), 201
+
+
+def _practice_records() -> PracticeRecords:
+    return PracticeRecords(practice_path(get_profile_store().path))
 
 
 def _recorder_camera(path: str):

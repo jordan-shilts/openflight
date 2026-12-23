@@ -15,6 +15,8 @@ interface RangeSceneProps {
   showFlight: boolean;
   animate: boolean;
   unitSystem: UnitSystem;
+  /** A drill's target; the range is framed to hold it. */
+  targetYards?: number;
 }
 
 /** Used until the first measurement. */
@@ -42,7 +44,7 @@ function backdrop(view: SceneView, ratio: number, unitSystem: UnitSystem): HTMLC
 }
 
 /** The latest flight over a driving range. Decorative: the numbers beside it say the same in text. */
-export function RangeScene({ shot, earlierShots, showFlight, animate, unitSystem }: RangeSceneProps) {
+export function RangeScene({ shot, earlierShots, showFlight, animate, unitSystem, targetYards }: RangeSceneProps) {
   const holderRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const size = useChartSize(holderRef, DEFAULT_SIZE);
@@ -51,8 +53,8 @@ export function RangeScene({ shot, earlierShots, showFlight, animate, unitSystem
 
   const points = useMemo(() => (trajectory ? toRangePoints(trajectory) : []), [trajectory]);
   const view = useMemo(
-    () => sceneView(size, showFlight ? getDisplayCarryYards(shot) : 0, points),
-    [size, shot, showFlight, points]
+    () => sceneView(size, Math.max(showFlight ? getDisplayCarryYards(shot) : 0, targetYards ?? 0), points),
+    [size, shot, showFlight, points, targetYards]
   );
   const earlier = useMemo(
     () =>
@@ -89,8 +91,9 @@ export function RangeScene({ shot, earlierShots, showFlight, animate, unitSystem
       directionKnown,
       earlier,
       landingLabel,
+      targetYards,
     });
-  }, [view, points, time, trajectory, directionKnown, earlier, landingLabel, unitSystem]);
+  }, [targetYards, view, points, time, trajectory, directionKnown, earlier, landingLabel, unitSystem]);
 
   return (
     <div ref={holderRef} className="shot-view__range" aria-hidden="true">
