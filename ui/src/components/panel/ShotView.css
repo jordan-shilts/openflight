@@ -289,6 +289,11 @@
   .panel-app__main:has(.drill-banner) .simulate-bubble {
     top: calc(anchor(top) + 5rem);
   }
+
+  /* Unless the drill has its own row above the range. */
+  .panel-app__main:has(.drill-banner--choices) .simulate-bubble {
+    top: calc(anchor(top) + 12px);
+  }
 }
 
 @media (max-width: 640px) and (orientation: portrait) {

@@ -175,3 +175,77 @@
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+/*
+ * A drill that asks for an answer gets a row of its own over the range, never
+ * on it: big enough to read and press from the mat, and nothing is covered.
+ */
+.shot-view .drill-banner--choices {
+  position: static;
+  flex: none;
+}
+
+.drill-banner--choices {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 0.4rem;
+  padding: 0.4rem 0.6rem 0.4rem 1rem;
+  border-radius: 0;
+  background: #28523f;
+}
+
+.drill-banner--choices .drill-banner__text {
+  flex: 1 1 14rem;
+}
+
+.drill-banner--choices small {
+  color: inherit;
+  font-size: 0.75rem;
+}
+
+.drill-banner--choices strong {
+  font-size: 1.3rem;
+  line-height: 1.1;
+}
+
+.panel-app .drill-banner--choices button {
+  min-height: 3rem;
+  font-size: 0.8125rem;
+}
+
+.panel-app .drill-banner--choices .drill-banner__choice {
+  padding: 0 1.1rem;
+  background: #fffdf4;
+  color: #14140f;
+  font-weight: 700;
+  font-size: 1.125rem;
+}
+
+/* Before the first shot it sits in the same place as after it. */
+.panel__body--empty .drill-banner--choices {
+  position: absolute;
+  inset: 0 0 auto;
+}
+
+/* What that row takes from the range on an 800x400 screen comes out of the big number. */
+@container (max-height: 170px) {
+  .shot-view__big .shot-view__digits,
+  .shot-view__big .shot-view__digits--long {
+    font-size: 4rem;
+  }
+
+  .shot-view .shot-view__sentence {
+    max-width: none;
+  }
+}
+
+@media (max-width: 640px) and (orientation: portrait) {
+  .drill-banner--choices .drill-banner__text {
+    flex-basis: 100%;
+  }
+
+  .panel-app .drill-banner--choices .drill-banner__choice {
+    flex: 1;
+    padding: 0 0.5rem;
+  }
+}

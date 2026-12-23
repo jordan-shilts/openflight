@@ -34,10 +34,19 @@ export function quantile(values: number[], fraction: number): number {
   return sorted[below] + (sorted[above] - sorted[below]) * (position - below);
 }
 
+/** Made by the Simulate button. The rig's own server runs in mock mode too, but its real shots do not say so. */
+export function isSimulatedShot(shot: Shot): boolean {
+  return shot.mode === 'mock' || [shot.angle_source, shot.launch_angle_vertical_source].map(String).includes('mock');
+}
+
 /** What a live shot adds to the usual numbers, or null when none of it can be trusted. */
 export function shotValues(shot: Shot): UsualValues | null {
-  const simulated = [shot.angle_source, shot.launch_angle_vertical_source].map(String).includes('mock');
-  if (simulated || isPuttShot(shot) || isSwingSpeedShot(shot) || UNTRUSTED_SPEED.has(shot.ball_speed_source ?? '')) {
+  if (
+    isSimulatedShot(shot) ||
+    isPuttShot(shot) ||
+    isSwingSpeedShot(shot) ||
+    UNTRUSTED_SPEED.has(shot.ball_speed_source ?? '')
+  ) {
     return null;
   }
   const launchRead = shot.angle_source !== 'estimated' && shot.launch_angle_vertical !== null;

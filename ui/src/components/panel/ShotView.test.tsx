@@ -202,6 +202,29 @@ describe('ShotView', () => {
     expect(sentence(render(makeShot({ timestamp: 'earlier' }), { drill }))).toContain('longer than your usual');
   });
 
+  it('gives a drill with answers its own row above the range', () => {
+    const drill: Drill = {
+      kind: 'test',
+      profileId: 'morgan',
+      describe: () => ({
+        caption: 'Ball 1 of 18',
+        headline: 'Driver',
+        action: 'Stop',
+        choices: [
+          { label: 'Right', onPress: () => {} },
+          { label: 'Wrong', onPress: () => {} },
+        ],
+      }),
+      onShot: () => {},
+      onAction: () => {},
+    };
+    const html = render(makeShot(), { drill });
+
+    expect(plain(html)).toContain('Ball 1 of 18 Driver Right Wrong Stop');
+    expect(html.indexOf('drill-banner--choices')).toBeLessThan(html.indexOf('shot-view__scene'));
+    expect(html.match(/class="drill-banner /g)).toHaveLength(1);
+  });
+
   it('speaks every language it is offered in', () => {
     setActiveLocale('fr');
     expect(sentence(render(makeShot()))).toBe('7 yds de plus que d’habitude. Arrivée 7 yds à droite.');

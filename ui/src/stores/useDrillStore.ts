@@ -10,6 +10,15 @@ export interface DrillStatus {
   headline: string;
   /** The button beside it, e.g. "Stop" or "Done". */
   action: string;
+  /** Answers to tap for this ball. Even an empty list gives the drill its own large row, clear of the range. */
+  choices?: DrillChoice[];
+}
+
+export interface DrillChoice {
+  label: string;
+  /** Less in the way than an answer, e.g. Undo. */
+  quiet?: boolean;
+  onPress: () => void;
 }
 
 /**

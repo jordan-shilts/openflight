@@ -1,0 +1,44 @@
+# The proving run
+
+A proving run is a short, fixed list of real balls. You hit them outdoors after
+a software change and say, ball by ball, whether the monitor got it right.
+
+1. Press **Start**. The Shot screen opens with a row that says what to hit.
+2. Hit the ball. The row then says what to check. Press **Right** or **Wrong**.
+3. If nothing shows, press **It showed nothing**. That is saved as a missed
+   strike, which is just as useful as a wrong number.
+4. For a practice swing nothing may show. Press **Nothing showed**. A shot that
+   does show is saved as a false hit; **Undo** takes that back.
+
+You can stop at any time and press **Continue** later. Every mark is saved as you
+make it, so a reload or a restart loses nothing. The page has **Undo last mark**
+and **Skip this step**, and a reason to pick for each wrong ball if you want to.
+
+If you hit again before marking a ball, both shots are kept. Mark the earlier one
+on the page. A shot too many becomes an extra ball of the same step.
+
+## What counts
+
+- An unsure shot counts as shown, and is saved as unsure.
+- Simulated shots and other players' shots never count. The run pauses while
+  another player is up.
+- A run where every ball was right means those balls were right on that day. It
+  does not promise that every shot will be.
+
+## Changing the list
+
+The list is one file, `ui/src/data/provingRun.json`. Each step has:
+
+| Field | Meaning |
+| --- | --- |
+| `id` | A short name, different for each step |
+| `count` | How many balls |
+| `expect` | `shot`, or `nothing` for a practice swing |
+| `club` | Optional. A club id from `ui/src/data/clubs.ts`, saved with the run to compare with the club on each shot |
+| `do` | What to hit, up to 42 characters |
+| `check` | What has to be right on screen, up to 42 characters |
+
+Texts need `en`; `es`, `fr` and `pt` are optional. Change `version` with every
+edit: the next run then uses the new list, and earlier runs stay as they were.
+Keep balls with the same club together. `npx vitest run provingList` in `ui/`
+says what is wrong with the file, if anything.

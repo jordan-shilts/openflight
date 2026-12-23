@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **Proving run:** a short list of real balls to check the monitor outdoors, each marked right or wrong, with a saved result ([how it works](using/proving-run.md)).
 - **Live opens on a Shot screen.** One big number (carry until another is
   tapped) over a drawn driving range with the flight, a plain line about the
   shot, and a band under each number showing the player's usual with that club.
