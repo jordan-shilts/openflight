@@ -76,7 +76,8 @@ export const pt: Messages = {
   'square.picture': 'Imagem da câmera ao vivo',
   'square.lineUpBall':
     'Deslize o monitor até a bola ficar sobre a linha tracejada. O círculo não está na sua bola? Siga a bola',
-  'square.findBall': 'Bola não encontrada. Ela deve ficar sobre a linha tracejada',
+  'square.findBall': 'A bola deve ficar sobre a linha tracejada',
+  'square.noBall': 'Bola não encontrada',
   'square.lineUpTurn': 'Gire o monitor até a linha contínua ficar sobre a tracejada',
   'square.setFailed': 'Linha da câmera não definida. Tente de novo',
   'aim.movedTitle': 'Lateral não medida',

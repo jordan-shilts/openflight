@@ -1,11 +1,11 @@
 import { useI18n } from '../../i18n/useI18n';
-import type { CameraAimView } from '../../services/cameraAim';
+import type { CameraAimReport } from '../../services/cameraAim';
 import { pictureHint, type SquareTone } from './squareLevel';
 
 interface AimPictureProps {
   /** The newest camera picture (an object URL). */
   src: string;
-  view: CameraAimView | null;
+  report: CameraAimReport;
   /** The card's colour, so the line turns green when the words do. */
   tone: SquareTone;
 }
@@ -19,9 +19,10 @@ const BALL_RING_MIN_RADIUS = 12;
  * The live camera picture with the line to meet (dashed) and where things are
  * now (solid, and a ring on the spot taken for the ball).
  */
-export function AimPicture({ src, view, tone }: AimPictureProps) {
+export function AimPicture({ src, report, tone }: AimPictureProps) {
   const { t } = useI18n();
-  const hint = pictureHint(view, tone, t);
+  const { view } = report;
+  const hint = pictureHint(report, tone, t);
   return (
     <figure className="aim-picture">
       <div className="aim-picture__frame">

@@ -46,8 +46,10 @@ describe('startCameraPicture', () => {
     expect(revoke).toHaveBeenCalledWith('blob:1');
     stop();
     expect(revoke).toHaveBeenCalledWith('blob:2');
+    // The released picture is taken down, so it is not shown when watching resumes.
+    expect(show).toHaveBeenLastCalledWith(null);
     await vi.advanceTimersByTimeAsync(3000);
-    expect(show).toHaveBeenCalledTimes(2);
+    expect(show).toHaveBeenCalledTimes(3);
   });
 
   it('waits for a slow answer instead of piling on requests', async () => {

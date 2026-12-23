@@ -1,5 +1,5 @@
 import type { MessageKey } from '../../i18n/en';
-import type { CameraAimLevel, CameraAimState, CameraAimView } from '../../services/cameraAim';
+import type { CameraAimLevel, CameraAimReport, CameraAimState } from '../../services/cameraAim';
 
 type Translate = (key: MessageKey, params?: Record<string, string | number>) => string;
 
@@ -39,6 +39,10 @@ export function squareLine(state: CameraAimState, t: Translate): SquareLine | nu
           direction: t(report.turn_direction === 'right' ? 'square.right' : 'square.left'),
         }
       : null;
+  // Behind the ball is what the ball line asks for: without a ball, nothing says so.
+  if (report.ball_line && !report.ball_line.ball_seen && report.verdict !== 'no_camera') {
+    return { tone: 'warn', text: t('square.noBall') };
+  }
   switch (report.verdict) {
     case 'square':
       return { tone: 'good', text: t('square.square') };
@@ -72,10 +76,11 @@ export function squareLine(state: CameraAimState, t: Translate): SquareLine | nu
 }
 
 /** What to do with the lines on the live picture; null when there is nothing to do. */
-export function pictureHint(view: CameraAimView | null, tone: SquareTone, t: Translate): string | null {
+export function pictureHint(report: CameraAimReport, tone: SquareTone, t: Translate): string | null {
+  const { view } = report;
   if (!view?.guide || tone === 'good') return null;
-  if (view.ball) return t('square.lineUpBall');
-  return t(view.line ? 'square.lineUpTurn' : 'square.findBall');
+  if (report.ball_line) return t(view.ball ? 'square.lineUpBall' : 'square.findBall');
+  return view.line ? t('square.lineUpTurn') : null;
 }
 
 /** Level, as the change since the camera was calibrated (else as read now). */

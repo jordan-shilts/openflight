@@ -18,7 +18,7 @@ export async function fetchCameraPicture(fetcher: typeof fetch = fetch): Promise
  * Keeps showing the newest picture until stopped: a new request a moment after
  * the last answer (never two at once, so a slow recorder is not piled on). A
  * failed request shows null, not an old picture that looks live. Each object
- * URL is released once the next one has replaced it.
+ * URL is released once the next one has replaced it, or on stopping.
  */
 export function startCameraPicture(
   show: (src: string | null) => void,
@@ -40,7 +40,10 @@ export function startCameraPicture(
   return () => {
     stopped = true;
     if (timer) clearTimeout(timer);
-    if (shown !== null) URL.revokeObjectURL(shown);
+    if (shown !== null) {
+      show(null);
+      URL.revokeObjectURL(shown);
+    }
   };
 }
 

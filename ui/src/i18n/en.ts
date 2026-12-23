@@ -74,7 +74,8 @@ export const en = {
   'square.picture': 'Live camera picture',
   'square.lineUpBall':
     'Slide the monitor until the ball sits on the dashed line. Ring not on your ball? Go by the ball',
-  'square.findBall': "Can't find the ball. It should sit on the dashed line",
+  'square.findBall': 'The ball should sit on the dashed line',
+  'square.noBall': "Can't see the ball",
   'square.lineUpTurn': 'Turn the monitor until the solid line sits on the dashed one',
   'square.setFailed': 'Camera line not set. Try again',
   'aim.movedTitle': 'Sideways not measured',

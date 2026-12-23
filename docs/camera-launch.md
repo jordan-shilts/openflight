@@ -63,8 +63,10 @@ Setup's "Square & level" card shows the live camera picture while it is open:
 
 - **Dashed line**: where the ball belongs (with the ball line on), or where the
   straight line was when it was set.
-- **Solid line**: where it is now. Slide or turn the monitor until it lies on the
-  dashed one and turns green.
+- **Solid line**: where it is now. With the ball line on, slide the monitor until it
+  lies on the dashed one and turns green. Keep it facing the target while you
+  slide: turning it also brings the lines together, without being behind the
+  ball. With the ball line off, turn the monitor instead.
 - **Ring**: the spot the camera takes for the ball. If it is not on your ball,
   go by the ball in the picture, not by the inches.
 

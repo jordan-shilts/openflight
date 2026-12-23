@@ -1,6 +1,6 @@
 import { renderToString } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
-import type { AimVerdict, CameraAimState, CameraAimView } from '../../services/cameraAim';
+import type { AimVerdict, CameraAimBallLine, CameraAimState, CameraAimView } from '../../services/cameraAim';
 import { SquareLevelCard } from './SquareLevelCard';
 
 const VIEW: CameraAimView = {
@@ -17,7 +17,13 @@ const VIEW: CameraAimView = {
   ball: { x: 360.5, y: 230, diameter: 14 },
 };
 
-function aim(verdict: AimVerdict, view: CameraAimView | null | undefined = VIEW): CameraAimState {
+const SLIDE: CameraAimBallLine = { ball_seen: true, used: true, slide_in: 4.3, slide_direction: 'right' };
+
+function aim(
+  verdict: AimVerdict,
+  view: CameraAimView | null | undefined = VIEW,
+  ballLine: CameraAimBallLine | null = SLIDE
+): CameraAimState {
   return {
     kind: 'report',
     report: {
@@ -29,7 +35,7 @@ function aim(verdict: AimVerdict, view: CameraAimView | null | undefined = VIEW)
       turn_direction: 'left',
       scene_match: 0.9,
       target_yaw_deg: 0,
-      ball_line: { ball_seen: true, used: true, slide_in: 4.3, slide_direction: 'right' },
+      ball_line: ballLine,
       swings: { count: 0, needed: 3, median_hla_axis_deg: null, kept: 0 },
       level: null,
       view,
@@ -58,12 +64,30 @@ describe('SquareLevelCard live picture', () => {
     expect(html).not.toContain('aim-picture__hint');
   });
 
-  it('says so when the ball cannot be found', () => {
-    expect(render(aim('unknown', { ...VIEW, line: null, ball: null }))).toContain('find the ball');
+  it.each(['square', 'unknown', 'turned', 'hidden'] as const)(
+    'is never green while the ball line has no ball (%s)',
+    (verdict) => {
+      const html = render(aim(verdict, { ...VIEW, line: null, ball: null }, { ball_seen: false, used: false }));
+      expect(html).toContain('t see the ball');
+      expect(html).toContain('The ball should sit on the dashed line');
+      expect(html).toContain('square-level__line--warn');
+      expect(html).not.toContain('square-level__line--good');
+    }
+  );
+
+  it('still says there is no camera picture when that is why there is no ball', () => {
+    expect(render(aim('no_camera', null, { ball_seen: false, used: false }))).toContain('No camera picture');
+  });
+
+  it('does not ask for a ball when the ball line is off', () => {
+    const html = render(aim('hidden', { ...VIEW, line: null, ball: null }, null));
+    expect(html).toContain('step out of view');
+    expect(html).not.toContain('aim-picture__hint');
+    expect(html).not.toContain('t see the ball');
   });
 
   it('asks for a turn when the straight line was set by hand', () => {
-    expect(render(aim('off', { ...VIEW, ball: null }))).toContain('Turn the monitor until');
+    expect(render(aim('off', { ...VIEW, ball: null }, null))).toContain('Turn the monitor until');
   });
 
   it('shows the plain picture from a recorder that sends no lines', () => {

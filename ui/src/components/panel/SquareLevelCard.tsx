@@ -30,7 +30,7 @@ export function SquareLevelCard({ aim, picture = null }: SquareLevelCardProps & 
   return (
     <section className="square-level" aria-label={t('square.title')}>
       {aim.kind === 'report' && picture !== null ? (
-        <AimPicture src={picture} view={aim.report.view ?? null} tone={line.tone} />
+        <AimPicture src={picture} report={aim.report} tone={line.tone} />
       ) : null}
       <div className="square-level__reading">
         <span className="square-level__title">{t('square.title')}</span>
