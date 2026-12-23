@@ -26,12 +26,12 @@ async function openRun(page: Page) {
 /** The run is kept on the server, so an earlier test's unfinished one is replaced. */
 async function startRun(page: Page) {
   await expect(page.locator('.proving[aria-busy="false"]')).toBeVisible();
-  const again = page.getByRole('button', { name: 'Start a new run' });
-  if ((await again.count()) > 0) {
-    await again.click();
-    await page.locator('.proving__foot button').click();
+  const unfinished = page.locator('.proving__foot button');
+  if ((await unfinished.count()) > 0) {
+    await unfinished.click();
+    await unfinished.click();
   } else {
-    await page.getByRole('button', { name: 'Start', exact: true }).click();
+    await page.locator('.proving__card .page__button--primary').click();
   }
   await expect(page.locator('.drill-banner')).toContainText('Ball 1 of');
 }
