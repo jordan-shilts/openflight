@@ -126,6 +126,31 @@ MAX_CONSECUTIVE_FAILURES = 3
 # S#16, 30 ksps). Further off than this, it is not sampling at 30 ksps
 # (garage 2026-12-12: 205.0 ms, its 10 ksps default) and the dump is unreadable.
 TRIGGER_SPLIT_TOLERANCE_MS = 10.0
+# Rates the board can run at (its S= setting); 10 ksps is its power-on default.
+BOARD_RATES_SPS = (30000, 10000, 20000, 50000, 100000)
+# How close the trigger must sit to a whole segment to name the board's setting.
+SEGMENT_FIT_TOLERANCE = 0.15
+
+
+def settings_from_split(offset_ms: float, num_samples: int) -> Optional[tuple[int, int]]:
+    """(sample rate, pre-trigger segments) that put the board's trigger at ``offset_ms``.
+
+    2026-12-23 lost three real shots to "wrong_rate" dumps that were readable:
+    at 26 ms the board had fallen back to S#6 but still sampled at 30 ksps (the
+    3-hybrid's dump read 127.4 mph against the TI's 129.5); at 205 ms it had
+    kept S#16 but dropped to its 10 ksps default (a 33.2 mph chip). The trigger
+    sits on a whole segment only for the true setting; None when none fits.
+    """
+    segment = num_samples / SEGMENTS
+    for rate in BOARD_RATES_SPS:
+        index = offset_ms / 1000.0 * rate
+        if not 0 < index < num_samples:
+            continue
+        segments = index / segment
+        whole = round(segments)
+        if 1 <= whole < SEGMENTS and abs(segments - whole) <= SEGMENT_FIT_TOLERANCE:
+            return rate, whole
+    return None
 
 
 def split_ms(pre_trigger_segments: int) -> tuple[float, float]:
@@ -844,7 +869,8 @@ class OPS243ClubSpeed(threading.Thread):
                 return
         else:
             self._failures = 0
-        if result.status == "wrong_rate":
+        # a dump read at the board's fallen-back setting still means it must be set up again
+        if result.status == "wrong_rate" or "read as S#" in result.detail:
             self._configure_again(result.detail)
             return
         self._rearm()
@@ -902,6 +928,18 @@ class OPS243ClubSpeed(threading.Thread):
                 response_bytes=len(response),
                 trigger_offset_ms=offset_ms,
             )
+            settings = settings_from_split(offset_ms, capture.num_samples)
+            if settings is not None:
+                rate, segments = settings
+                processed = RollingBufferProcessor(sample_rate=rate).process_capture(capture)
+                if processed is not None:
+                    result.status = "ok"
+                    result.detail += f"; read as S#{segments} at {rate / 1000:g} ksps"
+                    result.processed = processed
+                    result.ball_speed_mph = processed.ball_speed_mph
+                    result.club_speed_mph = processed.club_speed_mph
+                    result.impact_ms = processed.impact.timestamp_ms if processed.impact else None
+                    result.impact_source = processed.impact.source if processed.impact else None
             self._save(result, capture)
             return result
         lag_ms = None

@@ -34,6 +34,7 @@ from openflight.ops243_club_speed import (
     OPSCapture,
     club_type_of,
     judge_club_speed,
+    settings_from_split,
     split_ms,
 )
 from openflight.rolling_buffer.processor import RollingBufferProcessor
@@ -964,12 +965,15 @@ def test_the_rolling_buffer_setup_takes_a_transmit_power():
     assert radar.rolling_buffer_armed
 
 
-def test_a_dump_at_the_wrong_sampling_rate_is_not_read_and_the_ops_is_set_up_again(stop_workers):
+def test_a_dump_at_the_wrong_sampling_rate_is_read_at_its_rate_and_the_ops_is_set_up_again(
+    stop_workers,
+):
     """Garage 2026-12-12 17:05-17:10: the board sampled at its 10 ksps default,
     so its trigger sat 205 ms into the buffer (16 segments of 12.8 ms), not 68.
     Read at 30 ksps that dump gave 25-65 mph "balls" and a 90 mph "club" that
-    sent a ~93 mph punch to the screen at 120 mph. Such a dump says nothing
-    about the swing; the board is configured again for the next one."""
+    sent a ~93 mph punch to the screen at 120 mph. 2026-12-23 lost a real chip
+    to such a dump left unread, so it is now read at the rate its split names.
+    The board is configured again for the next swing."""
     wrong = synthetic_dump(85.0, 120.0).replace('"10.068"', '"10.205"')
     radar = FakeRadar([wrong, synthetic_dump(85.0, 120.0)])
     worker, logs = started(radar)
@@ -980,8 +984,8 @@ def test_a_dump_at_the_wrong_sampling_rate_is_not_read_and_the_ops_is_set_up_aga
     verdict = worker.verdict_for(swing, 121.0, club="9-iron")
 
     assert verdict.club_speed_mph is None
-    assert verdict.capture["status"] == "wrong_rate"
-    assert worker.evidence_for(swing) is None
+    assert verdict.capture["status"] == "ok"
+    assert "read as S#16 at 10 ksps" in verdict.capture["detail"]
     assert wait_until(lambda: sum(1 for c in radar.calls if c[0] == "configure") == 2)
     assert ("rearm", 16) not in radar.calls
     assert any("not sampling at 30 ksps" in line for line in logs)
@@ -992,3 +996,13 @@ def test_a_dump_at_the_wrong_sampling_rate_is_not_read_and_the_ops_is_set_up_aga
     assert worker.verdict_for(later, 121.0, club="9-iron").club_speed_mph == pytest.approx(
         85.0, abs=0.2
     )
+
+
+@pytest.mark.parametrize(
+    ("offset_ms", "settings"),
+    [(68.0, (30000, 16)), (26.0, (30000, 6)), (205.0, (10000, 16)), (150.0, None)],
+)
+def test_the_boards_setting_is_read_from_where_its_trigger_sits(offset_ms, settings):
+    """2026-12-23: 26 ms is S#6 at 30 ksps (a 3-hybrid read 127.4 against the
+    TI's 129.5); 205 ms is S#16 at 10 ksps."""
+    assert settings_from_split(offset_ms, 4096) == settings
