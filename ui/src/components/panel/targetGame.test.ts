@@ -135,7 +135,14 @@ describe('the remembered range', () => {
     expect(readRange()).toEqual(DEFAULT_RANGE);
     keepRange({ min: 40, max: 90 });
     expect(readRange()).toEqual({ min: 40, max: 90 });
-    for (const bad of ['{', '{"min":90,"max":40}', '{"min":"40"}']) {
+    for (const bad of [
+      '{',
+      '{"min":90,"max":40}',
+      '{"min":"40"}',
+      '{"min":0.1,"max":0.2}',
+      '{"min":100,"max":101}',
+      '{"min":60,"max":9000}',
+    ]) {
       kept.set([...kept.keys()][0], bad);
       expect(readRange()).toEqual(DEFAULT_RANGE);
     }

@@ -3,6 +3,7 @@ import { getClubLabel, getClubName } from '../../data/clubs';
 import { useDragScroll } from '../../hooks/useDragScroll';
 import { useI18n } from '../../i18n/useI18n';
 import type { PracticeRecord } from '../../services/practiceRecords';
+import type { HistoryRow } from '../../services/shotHistory';
 import { useUnitPreference } from '../../state/useUnitPreference';
 import type { Shot } from '../../types/shot';
 import { filterShotsByProfile, isSwingSpeedShot } from '../../types/shot';
@@ -12,7 +13,7 @@ import { sessionRecap } from './bag';
 import { DispersionChart } from './DispersionChart';
 import { PanelAction } from './PanelAction';
 import { PanelHeader } from './PanelHeader';
-import { clubCounts, finishText, mostHitClub, shotDetail } from './sessionShots';
+import { clubCounts, earlierToday, finishText, mostHitClub, shotDetail } from './sessionShots';
 import { fullSwingPool, landings, partSwings, shotPool } from './shotPool';
 import { shotStats, sideText } from './shotReadout';
 import { isSimulatedShot, MIN_USUAL_SHOTS } from './usualRange';
@@ -22,6 +23,8 @@ interface SessionPanelProps {
   shots: Shot[];
   profileId: string;
   profileName: string;
+  /** Stored shots, for the balls hit before the monitor last restarted. */
+  history: HistoryRow[];
   practiceRecords: PracticeRecord[];
   onDeleteShot: (timestamp: string) => void;
   /** Open on a sheet; for tests, which cannot tap. */
@@ -182,6 +185,7 @@ export function SessionPanel({
   shots,
   profileId,
   profileName,
+  history,
   practiceRecords,
   onDeleteShot,
   initialSheet = null,
@@ -197,8 +201,13 @@ export function SessionPanel({
   const chipScroll = useDragScroll(chipsRef, 'x');
 
   const today = useMemo(() => filterShotsByProfile(shots, profileId), [shots, profileId]);
-  const counts = clubCounts(today);
-  const club = pickedClub !== null && counts.has(pickedClub) ? pickedClub : mostHitClub(today);
+  const earlier = useMemo(
+    () => earlierToday({ id: profileId, name: profileName }, today, history),
+    [today, history, profileId, profileName]
+  );
+  const everyBall = [...earlier, ...today];
+  const counts = clubCounts(everyBall);
+  const club = pickedClub !== null && counts.has(pickedClub) ? pickedClub : mostHitClub(everyBall);
 
   if (club === null) {
     return (
@@ -215,11 +224,13 @@ export function SessionPanel({
   // Numbered over the whole session, as on the Shots screen.
   const clubShots = today.map((shot, index) => ({ shot, number: index + 1 })).filter(({ shot }) => shot.club === club);
   const spots = landings(
-    shotPool({ id: profileId, name: profileName }, today, []).filter((shot) => shot.club === club)
+    shotPool({ id: profileId, name: profileName }, today, earlier).filter((shot) => shot.club === club)
   );
+  const earlierWithClub = earlier.filter((row) => row.club === club).length;
+  const clubTotal = clubShots.length + earlierWithClub;
   const open = today.findIndex((shot) => shot.timestamp === sheet);
   const fullSwings =
-    sheet === RECAP ? fullSwingPool({ id: profileId, name: profileName }, today, [], practiceRecords) : null;
+    sheet === RECAP ? fullSwingPool({ id: profileId, name: profileName }, today, earlier, practiceRecords) : null;
   const close = () => setSheet(null);
 
   return (
@@ -231,7 +242,7 @@ export function SessionPanel({
       />
       <div className="panel__body page" ref={pageRef} {...dragScroll}>
         <div className="session__top">
-          <h2 className="page__title">{t('session.count', { count: today.length })}</h2>
+          <h2 className="page__title">{t('session.count', { count: everyBall.length })}</h2>
           <div
             className="session__chips"
             role="group"
@@ -265,8 +276,11 @@ export function SessionPanel({
             ) : (
               <p className="page__no-pattern">{t('session.noPattern')}</p>
             )}
-            {spots.length < clubShots.length ? (
-              <p className="page__note">{t('session.leftOut', { count: spots.length, total: clubShots.length })}</p>
+            {spots.length < clubTotal ? (
+              <p className="page__note">{t('session.leftOut', { count: spots.length, total: clubTotal })}</p>
+            ) : null}
+            {earlierWithClub > 0 ? (
+              <p className="page__note">{t('session.earlier', { count: earlierWithClub })}</p>
             ) : null}
           </section>
           <ul className="session__list" aria-label={t('session.listLabel')}>
@@ -325,7 +339,7 @@ export function SessionPanel({
       ) : null}
       {fullSwings ? (
         <RecapSheet
-          count={today.length}
+          count={everyBall.length}
           recap={sessionRecap(fullSwings.pool)}
           partSwingCount={fullSwings.partSwingCount}
           unitSystem={unitSystem}

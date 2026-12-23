@@ -238,6 +238,7 @@ export const en = {
   'practice.swingSpeedOn': 'Swing speed training is on, so balls are not measured.',
   'practice.openLive': 'Open Live',
   'practice.loadFailed': 'Earlier results could not be read, so these numbers may be incomplete.',
+  'practice.refused': 'Results the monitor refused to save: {count}. They count here until this page closes.',
   'practice.waitingToSaveOne': '1 result is waiting to be saved. It already counts here.',
   'practice.waitingToSave': '{count} results are waiting to be saved. They already count here.',
 
@@ -267,6 +268,7 @@ export const en = {
   'wedge.saved': 'Square filled',
   'wedge.openChart': 'Open chart',
   'wedge.counted': 'That counts. {square} so far: {carry}.',
+  'wedge.squareFull': '{square} is already full, so this ball did not count. It stays out of your bag too.',
   'wedge.otherClub': 'Hit with the {club}, so it did not count for {square}.',
 
   'targets.title': 'Random targets',
@@ -274,6 +276,8 @@ export const en = {
   'targets.nearest': 'Nearest',
   'targets.farthest': 'Farthest',
   'targets.start': 'Start {count} balls',
+  'targets.interrupted': 'A game was cut off when this page closed. Balls hit since then do not count.',
+  'targets.resume': 'Go on with ball {ball} of {total}',
   'targets.savedAtEnd': 'The game is saved after ball {count}. Stopping early saves nothing.',
   'targets.reach': 'Your clubs usually carry {low} to {high} {unit}.',
   'targets.stopped': 'Stopped after {count} balls. Nothing was saved.',
@@ -346,6 +350,8 @@ export const en = {
   'session.noPattern': 'No pattern yet. It needs a ball with a sure speed and a direction that was read.',
   'session.leftOut':
     'In the pattern: {count} of {total}. Unsure, estimated and simulated balls stay out, and so do balls with no direction.',
+  'session.earlier':
+    'Hit today before the monitor restarted or the session was cleared: {count}. They count here but can no longer be opened.',
   'session.shotTitle': 'Ball {number}, {club}',
   'session.finished': 'Finished',
   'session.close': 'Close',
