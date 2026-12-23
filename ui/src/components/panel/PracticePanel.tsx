@@ -12,7 +12,7 @@ import { DrillBanner } from './DrillBanner';
 import { PanelAction } from './PanelAction';
 import { PanelHeader } from './PanelHeader';
 import { PRACTICE_CARDS } from './practiceCards';
-import { shotPool } from './shotPool';
+import { fullSwingPool } from './shotPool';
 import './PracticePanel.css';
 
 interface PracticePanelProps {
@@ -64,8 +64,10 @@ export function PracticePanel({
   }, [connected, profileId, load]);
 
   const pool = useMemo(
-    () => shotPool(profileName, filterShotsByProfile(shots, profileId), history),
-    [profileName, shots, profileId, history]
+    () =>
+      fullSwingPool({ id: profileId, name: profileName }, filterShotsByProfile(shots, profileId), history, records)
+        .pool,
+    [profileName, shots, profileId, history, records]
   );
 
   let blocked: string | null = null;

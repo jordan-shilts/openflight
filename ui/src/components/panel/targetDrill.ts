@@ -10,7 +10,7 @@ import { useUnitPreferenceStore } from '../../stores/useUnitPreferenceStore';
 import { runDrill, whenFinal } from './practiceDrill';
 import { readLanding, type BallProblem } from './practiceShot';
 import { ballResult, distanceText, problemText } from './practiceText';
-import { shotPool } from './shotPool';
+import { fullSwingPool } from './shotPool';
 import {
   drawTarget,
   GAME_BALLS,
@@ -43,11 +43,12 @@ const units = () => useUnitPreferenceStore.getState().unitSystem;
 /** The player's trusted shots, for the club that usually goes this far. */
 function pool(profileId: string) {
   const name = useProfileStore.getState().profiles.find((profile) => profile.id === profileId)?.name ?? '';
-  return shotPool(
-    name,
+  return fullSwingPool(
+    { id: profileId, name },
     filterShotsByProfile(useShotStore.getState().shots, profileId),
-    useShotHistoryStore.getState().rows
-  );
+    useShotHistoryStore.getState().rows,
+    usePracticeStore.getState().records
+  ).pool;
 }
 
 /** Ten balls, a new flag for each. Saved only when all ten are hit. */

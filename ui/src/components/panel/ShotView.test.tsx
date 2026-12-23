@@ -68,11 +68,12 @@ interface Options {
   units?: UnitSystem;
   big?: boolean;
   drill?: Drill | null;
+  status?: string;
 }
 
 function render(
   shot: Shot,
-  { history = HISTORY, pinned = null, units = 'imperial', big = false, drill = null }: Options = {}
+  { history = HISTORY, pinned = null, units = 'imperial', big = false, drill = null, status }: Options = {}
 ) {
   return renderToString(
     <ShotView
@@ -84,6 +85,7 @@ function render(
       selectedMetricId={pinned}
       bigNumber={big}
       drill={drill}
+      statusBanner={status}
     />
   ).replace(/<!-- -->/g, '');
 }
@@ -200,6 +202,40 @@ describe('ShotView', () => {
     expect(sentence(html)).toBe('25 yds long.');
     // A shot from before the drill keeps its own line.
     expect(sentence(render(makeShot({ timestamp: 'earlier' }), { drill }))).toContain('longer than your usual');
+  });
+
+  it('trusts a camera direction whose height had to be estimated', () => {
+    const html = render(makeShot({ angle_source: 'estimated', launch_angle_vertical_source: 'estimated' }));
+    expect(sentence(html)).toContain('Finished 7 yds right.');
+    expect(stat(html, 'Start direction')).not.toContain('estimated');
+    expect(stat(html, 'Launch')).toContain('estimated');
+  });
+
+  it('never passes off a direction read before the monitor was aimed', () => {
+    const html = render(makeShot({ camera_launch: { aim_status: 'unset' } }));
+    expect(sentence(html)).toContain('The monitor was not aimed, so left or right is not known.');
+    expect(sentence(html)).not.toContain('Finished');
+    expect(stat(html, 'Start direction')).toMatch(/not aimed.*shot-view__digits--outlined/s);
+    const turned = render(makeShot({ camera_launch: { aim_status: 'moved' }, launch_angle_horizontal: null }));
+    expect(sentence(turned)).toContain('The monitor was not aimed');
+  });
+
+  it('names an experimental club path and a simulated shot for what they are', () => {
+    const path = makeShot({
+      club_path_deg: null,
+      experimental_fused_club_path_deg: 2.1,
+      experimental_fused_status: 'candidate_available',
+      experimental_fused_club_path_confidence: 'low',
+    });
+    expect(plain(render(path, { pinned: 'club_path' }))).toContain('estimated');
+    const simulated = plain(render(makeShot({ mode: 'mock' }), { pinned: 'ball_speed' }));
+    expect(simulated).toContain('simulated');
+    expect(simulated).not.toContain('measured');
+  });
+
+  it('keeps the status line in view over the full screen number', () => {
+    const room = render(makeShot(), { big: true, status: 'No ball seen' }).split('shot-view__room"')[1];
+    expect(room).toContain('No ball seen');
   });
 
   it('speaks every language it is offered in', () => {

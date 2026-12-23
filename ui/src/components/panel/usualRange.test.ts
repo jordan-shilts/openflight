@@ -55,6 +55,14 @@ describe('usual ranges', () => {
     expect(usualRanges(shot({ profile_name: undefined }), [], stored(9, { profile_name: null }))).toEqual({});
   });
 
+  it('follows a player through a new name, and keeps two of the same name apart', () => {
+    const mine = stored(5, { profile_id: 'p1', profile_name: 'Old name' });
+    const namesake = stored(9, { profile_id: 'p2', carry_yards: 300 });
+    expect(usualRanges(shot({ profile_id: 'p1' }), [], [...mine, ...namesake]).carry?.median).toBe(132);
+    // Shots from before ids were stored still match by name.
+    expect(usualRanges(shot({ profile_id: 'p1' }), [], stored(5)).carry?.median).toBe(132);
+  });
+
   it('adds the earlier shots on screen, never the shot being judged', () => {
     const earlier = [shot({ shot_number: 48, carry_spin_adjusted: 200 })];
     const ranges = usualRanges(shot({ carry_spin_adjusted: 999 }), earlier, stored(4));
@@ -86,8 +94,8 @@ describe('what counts towards the usual numbers', () => {
     expect(shotValues(shot({ roll_distance_ft: 11 }))).toBeNull();
   });
 
-  it('keeps the measured speed of a shot whose angle was estimated, but not its angle or carry', () => {
-    const expected = { carry: null, launch_v: null, launch_h: null };
+  it('keeps the measured speed of a shot whose height was estimated, but not its height or carry', () => {
+    const expected = { carry: null, launch_v: null };
     expect(historyValues(row({ launch_source: 'estimated' }))).toMatchObject({ ...expected, ball_speed: 104.02 });
     expect(shotValues(shot({ angle_source: 'estimated' }))).toMatchObject({ ...expected, ball_speed: 110 });
   });
@@ -95,6 +103,23 @@ describe('what counts towards the usual numbers', () => {
   it('leaves out a direction nobody measured, which older shots stored as 0.0', () => {
     const neutral = { launch_h_deg: 0, launch_angle_horizontal_source: 'estimated' };
     expect(historyValues(row(neutral))).toMatchObject({ launch_h: null, carry: 140 });
+  });
+
+  it('counts a camera direction beside an estimated height', () => {
+    expect(shotValues(shot({ angle_source: 'estimated' }))).toMatchObject({ launch_v: null, launch_h: 2 });
+    expect(historyValues(row({ launch_source: 'estimated' }))).toMatchObject({ launch_v: null, launch_h: 1 });
+  });
+
+  it('leaves out a camera direction read before the monitor was aimed', () => {
+    for (const aim of ['unset', 'moved']) {
+      expect(shotValues(shot({ camera_launch: { aim_status: aim } }))).toMatchObject({ launch_h: null, carry: 150 });
+      expect(historyValues(row({ camera_aim_status: aim }))).toMatchObject({ launch_h: null, carry: 140 });
+    }
+    expect(shotValues(shot({ camera_launch: { aim_status: 'set' } }))?.launch_h).toBe(2);
+    // The camera's aim says nothing about the radar's own direction.
+    expect(historyValues(row({ camera_aim_status: 'unset', launch_angle_horizontal_source: 'radar' }))?.launch_h).toBe(
+      1
+    );
   });
 
   it('counts shots stored before the monitor said where a speed came from', () => {

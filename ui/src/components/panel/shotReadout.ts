@@ -1,13 +1,19 @@
 import type { Shot } from '../../types/shot';
-import { getDisplayCarryYards, hasMeasuredStartLine, isPuttShot } from '../../types/shot';
+import { getDisplayCarryYards, isPuttShot, startLineStatus } from '../../types/shot';
 import { t } from '../../i18n';
 import type { UnitSystem } from '../../utils/units';
 import { formatDistance, formatRollDistance, getDistanceUnit, getRollDistanceUnit } from '../../utils/units';
+import { selectAttackAngle, selectClubPath } from './clubDelivery';
 import { buildLiveMetrics, NO_VALUE } from './liveMetrics';
-import type { UsualMetricId, UsualRanges } from './usualRange';
+import { isSimulatedShot, type UsualMetricId, type UsualRanges } from './usualRange';
 
 /** How far a number can be trusted. Null when the metric's own subtext says it better. */
-export type Provenance = 'measured' | 'calculated' | 'estimated' | 'unsure';
+export type Provenance = 'measured' | 'calculated' | 'estimated' | 'unsure' | 'notAimed' | 'simulated';
+
+/** Not measured closely enough to trust: hollow digits, and always named. */
+export function isLoose(provenance: Provenance | null): provenance is 'estimated' | 'unsure' | 'notAimed' {
+  return provenance === 'estimated' || provenance === 'unsure' || provenance === 'notAimed';
+}
 
 export interface ShotStat {
   id: string;
@@ -16,6 +22,8 @@ export interface ShotStat {
   value: string | null;
   unit: string;
   provenance: Provenance | null;
+  /** The metric's own remark, e.g. "Fade" or where a club angle came from. */
+  note: string | null;
 }
 
 /** The numbers beside the big one, in this order; the big one steps out of the row. */
@@ -41,7 +49,12 @@ function carryProvenance(shot: Shot): Provenance {
   return shot.carry_spin_adjusted === null || shot.angle_source === 'estimated' ? 'estimated' : 'calculated';
 }
 
+const START_LINE_PROVENANCE = { measured: 'measured', notAimed: 'notAimed', notRead: 'estimated' } as const;
+
 function provenance(id: string, shot: Shot): Provenance | null {
+  if (isSimulatedShot(shot)) {
+    return 'simulated';
+  }
   switch (id) {
     case 'ball_speed':
       return speedProvenance(shot);
@@ -54,9 +67,13 @@ function provenance(id: string, shot: Shot): Provenance | null {
     case 'launch_v':
       return shot.angle_source === 'estimated' ? 'estimated' : 'measured';
     case 'launch_h':
-      return hasMeasuredStartLine(shot) ? 'measured' : 'estimated';
+      return START_LINE_PROVENANCE[startLineStatus(shot)];
     case 'spin':
       return shot.spin_source === 'measured' ? 'measured' : 'estimated';
+    case 'club_path':
+      return selectClubPath(shot).source === 'measured' ? 'measured' : 'estimated';
+    case 'club_aoa':
+      return selectAttackAngle(shot).source === 'measured' ? 'measured' : 'estimated';
     default:
       return null;
   }
@@ -73,6 +90,7 @@ export function shotStats(shot: Shot, unitSystem: UnitSystem): Map<string, ShotS
         value: metric.value === NO_VALUE ? null : metric.value,
         unit: metric.unit ?? '',
         provenance: provenance(metric.id, shot),
+        note: metric.subtext ?? null,
       };
       if (metric.id === 'launch_v') {
         stat.label = t('shot.launch');
@@ -128,9 +146,19 @@ function carrySentence(shot: Shot, ranges: UsualRanges, unitSystem: UnitSystem):
   });
 }
 
+/** How far from the target line, e.g. "12 yds right". */
+export function sideText(yards: number, unitSystem: UnitSystem): string {
+  const distance = formatDistance(Math.abs(yards), unitSystem, 0);
+  if (Number(distance) === 0) {
+    return t('flight.onLine');
+  }
+  return t(yards > 0 ? 'flight.offlineRight' : 'flight.offlineLeft', { distance, unit: getDistanceUnit(unitSystem) });
+}
+
 function directionSentence(shot: Shot, unitSystem: UnitSystem): string | null {
-  if (!hasMeasuredStartLine(shot)) {
-    return t('shot.directionNotRead');
+  const startLine = startLineStatus(shot);
+  if (startLine !== 'measured') {
+    return t(startLine === 'notAimed' ? 'shot.directionNotAimed' : 'shot.directionNotRead');
   }
   const landing = shot.trajectory?.points.at(-1);
   if (!landing) {
