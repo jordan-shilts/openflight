@@ -1,42 +1,181 @@
 {
-  "version": "2026-12-23 draft",
-  "title": { "en": "Proving run" },
+  "version": "2026-12-23 draft 2",
+  "title": {
+    "en": "Proving run"
+  },
   "steps": [
     {
-      "id": "driver-low-tee",
-      "count": 4,
-      "expect": "shot",
-      "club": "driver",
-      "do": { "en": "Driver off a low tee" },
-      "check": { "en": "A shot shows, with a direction" }
+      "id": "start-up",
+      "count": 1,
+      "expect": "check",
+      "do": {
+        "en": "Start-up: monitor on, Mac nearby"
+      },
+      "check": {
+        "en": "Clock right, radars ready, no RESET ask"
+      }
     },
     {
-      "id": "fast-long",
-      "count": 4,
-      "expect": "shot",
-      "do": { "en": "Full 5-wood or long iron" },
-      "check": { "en": "Speed and direction look right" }
+      "id": "reload",
+      "count": 1,
+      "expect": "check",
+      "do": {
+        "en": "Reload the kiosk screen"
+      },
+      "check": {
+        "en": "Sim, club and light show at once"
+      }
     },
     {
-      "id": "low-punch",
-      "count": 3,
-      "expect": "shot",
-      "do": { "en": "Low punch with a mid iron" },
-      "check": { "en": "Launch is low and carry is believable" }
-    },
-    {
-      "id": "soft-chip",
-      "count": 4,
-      "expect": "shot",
-      "do": { "en": "Soft chip with a wedge" },
-      "check": { "en": "It shows within a few seconds" }
+      "id": "setup",
+      "count": 1,
+      "expect": "check",
+      "do": {
+        "en": "Setup: tee a ball, follow aim steps"
+      },
+      "check": {
+        "en": "Line drawn, Setup goes green"
+      }
     },
     {
       "id": "practice-swing",
-      "count": 3,
+      "count": 1,
       "expect": "nothing",
-      "do": { "en": "Practice swing beside the ball" },
-      "check": { "en": "No shot may show" }
+      "do": {
+        "en": "Practice swing beside the ball"
+      },
+      "check": {
+        "en": "Nothing posts"
+      }
+    },
+    {
+      "id": "7-iron",
+      "count": 1,
+      "expect": "shot",
+      "club": "7-iron",
+      "do": {
+        "en": "7-iron, full swing"
+      },
+      "check": {
+        "en": "Club speed and direction shown"
+      }
+    },
+    {
+      "id": "8-iron",
+      "count": 1,
+      "expect": "shot",
+      "club": "8-iron",
+      "do": {
+        "en": "8-iron, full swing"
+      },
+      "check": {
+        "en": "Club speed and direction shown"
+      }
+    },
+    {
+      "id": "9-iron",
+      "count": 1,
+      "expect": "shot",
+      "club": "9-iron",
+      "do": {
+        "en": "9-iron, full swing"
+      },
+      "check": {
+        "en": "Club speed shown, GSPro club not 0"
+      }
+    },
+    {
+      "id": "driver-low-tee",
+      "count": 1,
+      "expect": "shot",
+      "club": "driver",
+      "do": {
+        "en": "Driver off a LOW tee"
+      },
+      "check": {
+        "en": "Posts, with direction"
+      }
+    },
+    {
+      "id": "driver",
+      "count": 1,
+      "expect": "shot",
+      "club": "driver",
+      "do": {
+        "en": "Driver off a normal tee"
+      },
+      "check": {
+        "en": "Speed matches feel, direction shown"
+      }
+    },
+    {
+      "id": "5-wood",
+      "count": 1,
+      "expect": "shot",
+      "club": "5-wood",
+      "do": {
+        "en": "5-wood off the mat"
+      },
+      "check": {
+        "en": "Posts, with direction"
+      }
+    },
+    {
+      "id": "quick-second",
+      "count": 1,
+      "expect": "shot",
+      "do": {
+        "en": "Hit, then swing again within 3 s"
+      },
+      "check": {
+        "en": "Posted, or screen says it was missed"
+      }
+    },
+    {
+      "id": "chip",
+      "count": 1,
+      "expect": "shot",
+      "do": {
+        "en": "Chip, 20 yd"
+      },
+      "check": {
+        "en": "Club speed shown, ready within 8 s"
+      }
+    },
+    {
+      "id": "wedge",
+      "count": 1,
+      "expect": "shot",
+      "club": "gw",
+      "do": {
+        "en": "52° wedge, ball in its usual spot"
+      },
+      "check": {
+        "en": "Posts, with direction"
+      }
+    },
+    {
+      "id": "wedge-left",
+      "count": 1,
+      "expect": "shot",
+      "club": "gw",
+      "do": {
+        "en": "Ball 2 in left, same 52° swing"
+      },
+      "check": {
+        "en": "Direction not pulled by the move"
+      }
+    },
+    {
+      "id": "shut-down",
+      "count": 1,
+      "expect": "check",
+      "do": {
+        "en": "Shut down from the kiosk"
+      },
+      "check": {
+        "en": "Screen off, then red light"
+      }
     }
   ]
 }

@@ -2,17 +2,22 @@ import { ALL_CLUBS } from '../../data/clubs';
 import rawList from '../../data/provingRun.json';
 import { LOCALES, type LocaleId } from '../../i18n';
 
+const EXPECTATIONS = ['shot', 'nothing', 'check'] as const;
+
 /** Only English is required; a language without a text shows the English one. */
 export type LocalText = { en: string } & Partial<Record<LocaleId, string>>;
 
 export interface ProvingStep {
   id: string;
   count: number;
-  /** `nothing`: a practice swing, which the monitor must ignore. */
-  expect: 'shot' | 'nothing';
+  /**
+   * `nothing`: a practice swing, which the monitor must ignore.
+   * `check`: no swing at all, such as a reload; answered without waiting for a shot.
+   */
+  expect: (typeof EXPECTATIONS)[number];
   /** A club id from data/clubs.ts. Leave it out where more than one club will do. */
   club?: string;
-  /** What to hit, e.g. "Driver off a low tee". */
+  /** What to hit or do, e.g. "Driver off a low tee". */
   do: LocalText;
   /** What has to be right on screen afterwards. */
   check: LocalText;
@@ -70,8 +75,8 @@ function stepProblems(step: unknown, index: number): string[] {
   if (!Number.isInteger(step.count) || Number(step.count) < 1 || Number(step.count) > MAX_STEP_BALLS) {
     problems.push(`${name} needs a count from 1 to ${MAX_STEP_BALLS}, not ${JSON.stringify(step.count)}.`);
   }
-  if (step.expect !== 'shot' && step.expect !== 'nothing') {
-    problems.push(`${name} must expect "shot" or "nothing", not ${JSON.stringify(step.expect)}.`);
+  if (!EXPECTATIONS.some((expectation) => expectation === step.expect)) {
+    problems.push(`${name} must expect "shot", "nothing" or "check", not ${JSON.stringify(step.expect)}.`);
   }
   if (step.club !== undefined && !ALL_CLUBS.some((club) => club.id === step.club)) {
     problems.push(

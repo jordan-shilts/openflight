@@ -60,6 +60,8 @@ export const useMeasuringStore = create<MeasuringStoreState>((set, get) => {
   let sawWaitStart = false;
   let shotThisWait = false;
   let shotBeforeWait: string | null = null;
+  // The recorder went away in the middle of a wait: it may come back without that swing.
+  let waitCutOff = false;
 
   const clearGraceTimer = () => {
     if (graceTimer) clearTimeout(graceTimer);
@@ -102,6 +104,7 @@ export const useMeasuringStore = create<MeasuringStoreState>((set, get) => {
       const previous = get().state;
       if (message.state === 'offline') {
         get().goOffline();
+        waitCutOff = previous === 'measuring';
         return;
       }
       set({ recorderSeen: true, speedRadarOff: message.speed_radar_ok === false });
@@ -109,6 +112,7 @@ export const useMeasuringStore = create<MeasuringStoreState>((set, get) => {
         clearGraceTimer();
         // The server repeats the current state to every screen whenever one
         // connects: a second Measuring in a row is the same wait.
+        waitCutOff = false;
         if (previous !== 'measuring') startWait(previous);
         set((current) => ({
           state: 'measuring',
@@ -122,7 +126,11 @@ export const useMeasuringStore = create<MeasuringStoreState>((set, get) => {
       if (message.result) {
         clearGraceTimer();
         endWait(message.result);
+      } else if (waitCutOff || previous === 'measuring') {
+        // No word on how the wait ended: the recorder restarted, and the swing is lost.
+        endWait('failed');
       }
+      waitCutOff = false;
     },
     shotArrived: () => {
       clearGraceTimer();
@@ -136,6 +144,7 @@ export const useMeasuringStore = create<MeasuringStoreState>((set, get) => {
     },
     goOffline: () => {
       clearGraceTimer();
+      waitCutOff = false;
       set({ state: 'offline', expectedS: null, elapsedS: 0, notice: null, speedRadarOff: false });
     },
   };

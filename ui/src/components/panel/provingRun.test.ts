@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { LIST, makeShot, recorder, shown } from './provingRun.fixtures';
+import { CHECK_LIST, LIST, makeShot, recorder, shown } from './provingRun.fixtures';
 import {
   ballInPlay,
   ballPlaces,
@@ -19,8 +19,8 @@ import {
   wentWrong,
 } from './provingRun';
 
-function start() {
-  const kept = recorder();
+function start(list = LIST) {
+  const kept = recorder(list);
   const { run, save } = kept;
   return {
     ...kept,
@@ -199,6 +199,21 @@ describe('a proving run', () => {
     vi.useRealTimers();
   });
 
+  it('gives a ball hit soon after a practice swing to the next step once the false hit is undone', () => {
+    const list = { ...LIST, steps: [...LIST.steps].reverse() };
+    const { hit, mark, undo, run, results, shots } = start(list);
+    mark('right');
+    hit(1);
+    expect(results()).toEqual(['false_hit', 'open', 'open']);
+    undo();
+    expect(results()).toEqual(['right', 'unmarked', 'open']);
+    expect(shots()).toEqual([null, 1, null]);
+    expect(ballInPlay(run())?.number).toBe(2);
+    mark('right');
+    undo();
+    expect(results()).toEqual(['right', 'unmarked', 'open']);
+  });
+
   it('gives shots heard of late to the balls marked as not shown', () => {
     vi.useFakeTimers({ now: Date.parse('2026-12-23T10:00:00Z') });
     const { mark, run, save, results, shots } = start();
@@ -234,6 +249,32 @@ describe('a proving run', () => {
     mark('right');
     vi.advanceTimersByTime(LATE_MS + 1);
     expect(shotEvent(run(), shown(9))).toBeNull();
+    vi.useRealTimers();
+  });
+});
+
+describe('steps without a swing', () => {
+  it('are answered without a shot and never take one', () => {
+    const { hit, mark, run, results, shots } = start(CHECK_LIST);
+    hit(1);
+    expect(results()).toEqual(['open', 'open', 'open', 'open']);
+    mark('wrong');
+    hit(2);
+    mark('right');
+    mark('right');
+    mark('right');
+    expect(shots()).toEqual([null, 2, null, null]);
+    expect(results()).toEqual(['wrong', 'right', 'right', 'right']);
+    expect(isFinished(run())).toBe(true);
+    expect(wentWrong(run()).map(({ number }) => number)).toEqual([1]);
+  });
+
+  it('do not take a shot heard of late from the ball it belongs to', () => {
+    vi.useFakeTimers({ now: Date.parse('2026-12-23T10:01:00Z') });
+    const { mark, run, save, shots } = start(CHECK_LIST);
+    mark('right');
+    save(shotEvent(run(), shown(1, { timestamp: '2026-12-23T10:00:50Z' })));
+    expect(shots()).toEqual([null, 1, null, null]);
     vi.useRealTimers();
   });
 });

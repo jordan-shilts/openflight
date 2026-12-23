@@ -94,6 +94,14 @@
   gap: 0.3rem;
 }
 
+.proving__step--single {
+  align-items: center;
+}
+
+.proving__step--single .proving__marks {
+  grid-column: 2;
+}
+
 .proving__mark {
   display: grid;
   place-items: center;

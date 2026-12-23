@@ -294,3 +294,13 @@
     height: 13vh;
   }
 }
+
+/* With answers in it the row needs the whole width; the way back goes below it. */
+.practice__running:has(.drill-banner--choices) {
+  flex-wrap: wrap;
+}
+
+.practice__running .drill-banner--choices {
+  flex: 1 0 100%;
+  border-radius: 0.6rem;
+}

@@ -167,6 +167,33 @@ describe('useMeasuringStore', () => {
     expect(store().shotIsOld).toBe(false);
   });
 
+  it.each([
+    ['at once', [{ state: 'ready' }]],
+    ['after going quiet', [{ state: 'offline' }, { state: 'ready' }]],
+    ['without its radar', [{ state: 'offline' }, { state: 'no_radar' }]],
+  ] as const)('says the swing was not read when the recorder restarts mid-wait and is back %s', (_how, reports) => {
+    ingest({ state: 'ready' });
+    ingest({ state: 'measuring' });
+    reports.forEach(ingest);
+    expect(store()).toMatchObject({ notice: 'failed', shotIsOld: true });
+    ingest({ state: 'ready' });
+    expect(store().notice).toBe('failed');
+  });
+
+  it('says nothing of a restart when that shot was shown, or when only this screen lost the monitor', () => {
+    ingest({ state: 'ready' });
+    ingest({ state: 'measuring' });
+    store().shotArrived();
+    ingest({ state: 'offline' });
+    ingest({ state: 'ready' });
+    expect(store().notice).toBeNull();
+
+    ingest({ state: 'measuring' });
+    store().goOffline();
+    ingest({ state: 'ready' });
+    expect(store().notice).toBeNull();
+  });
+
   it('remembers that a recorder reported once it goes quiet, and not before', () => {
     ingest({ state: 'offline' });
     expect(store().recorderSeen).toBe(false);
