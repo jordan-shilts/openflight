@@ -1,10 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Shot } from '../../types/shot';
 import { useDrillStore } from '../../stores/useDrillStore';
+import { useMeasuringStore } from '../../stores/useMeasuringStore';
 import { usePracticeStore } from '../../stores/usePracticeStore';
 import { useProfileStore } from '../../stores/useProfileStore';
 import { useShotStore } from '../../stores/useShotStore';
 import { useUnitPreferenceStore } from '../../stores/useUnitPreferenceStore';
+import { ASK_MS, SETTLE_MS } from '../../utils/armed';
 import { landed, makeShot, wedgeBall } from './practiceFixtures';
 import { RESULT_MS, startTargetDrill } from './targetDrill';
 import { squareBalls } from './wedgeChart';
@@ -40,6 +42,7 @@ beforeEach(() => {
 afterEach(() => {
   useDrillStore.getState().setDrill(null);
   useShotStore.getState().clearShots();
+  useMeasuringStore.getState().goOffline();
   vi.unstubAllGlobals();
   vi.useRealTimers();
 });
@@ -92,11 +95,11 @@ describe('hitting a wedge square', () => {
   });
 
   it.each([
-    ['Unsure read', { ball_speed_source: 'unsure' }],
-    ['simulated shot does not count', { mode: 'mock', launch_angle_vertical_source: 'mock' }],
-    ['launch was not read', { launch_angle_vertical: null }],
-    ['Hit with the Pitching Wedge', { club: 'pw' }],
-  ] as const)('says why a ball did not count: %s', async (words, overrides) => {
+    ['Unsure read', 'Unsure read', { ball_speed_source: 'unsure' }],
+    ['simulated shot does not count', 'Simulated', { mode: 'mock', launch_angle_vertical_source: 'mock' }],
+    ['launch was not read', 'Not fully measured', { launch_angle_vertical: null }],
+    ['Hit with the Pitching Wedge', 'Other club', { club: 'pw' }],
+  ] as const)('says why a ball did not count: %s', async (words, short, overrides) => {
     start();
     const shot = makeShot(overrides);
     await hit(shot);
@@ -104,6 +107,10 @@ describe('hitting a wedge square', () => {
     expect(drill().describe().headline).toBe('Ball 1 of 3');
     expect(drill().sentence!(shot)).toContain(words);
     expect(drill().sentence!(makeShot({ timestamp: 'earlier' }))).toBeNull();
+    // The card says it too: over the full screen number there is no such line.
+    expect(drill().describe().caption).toBe(`56° half. ${short}, not counted. Hit ball 1 again.`);
+    await hit(landed('a', 60, 0));
+    expect(drill().describe().caption).toBe('56° half');
   });
 
   it('waits for a launch that is read after the shot arrives', async () => {
@@ -116,6 +123,17 @@ describe('hitting a wedge square', () => {
     expect(records()).toEqual([]);
     useShotStore.getState().updateShot(makeShot());
     expect(records()[0].data.carry_yards).toBe(60);
+  });
+
+  it('says to hit again while the recorder reports no ball or a failed read', () => {
+    start();
+    const { ingest } = useMeasuringStore.getState();
+    ingest({ state: 'ready', result: 'no_ball' });
+    expect(drill().describe().caption).toBe('56° half. No ball seen. Hit ball 1 again.');
+    ingest({ state: 'measuring' });
+    expect(drill().describe().caption).toBe('56° half');
+    ingest({ state: 'ready', result: 'failed' });
+    expect(drill().describe().caption).toBe('56° half. The radar read failed. Hit ball 1 again.');
   });
 
   it('asks for a ball again when its shot is deleted', async () => {
@@ -155,17 +173,29 @@ describe('a target game', () => {
   it('scores a ball at the flag that was out, then puts out the next one', async () => {
     start();
     expect(drill().targetYards).toBe(100);
-    expect(drill().describe()).toEqual({ caption: 'Ball 1 of 10', headline: '100 yds target', action: 'Stop' });
+    expect(drill().describe()).toEqual({
+      caption: 'Ball 1 of 10',
+      number: '100',
+      headline: 'yds target',
+      large: true,
+      waiting: true,
+      action: 'Stop',
+    });
 
     const shot = landed('a', 104, 3);
     await hit(shot);
     expect(drill().targetYards).toBe(100);
-    expect(drill().describe()).toMatchObject({ caption: 'Ball 1 of 10, 75 in all', headline: '75 points' });
+    expect(drill().describe()).toMatchObject({
+      caption: '75 points, 3 right. Ball 1 of 10',
+      number: '4',
+      headline: 'long',
+    });
+    expect(drill().describe().waiting).toBeUndefined();
     expect(drill().sentence!(shot)).toBe('4 long and 3 right. 75 points.');
 
     vi.advanceTimersByTime(RESULT_MS);
     expect(drill().targetYards).toBe(105);
-    expect(drill().describe()).toMatchObject({ caption: 'Ball 2 of 10, 75 points', headline: '105 yds target' });
+    expect(drill().describe()).toMatchObject({ caption: 'Ball 2 of 10, 75 points', number: '105', waiting: true });
     expect(drill().sentence!(shot)).toBe('4 long and 3 right. 75 points. The flag was at 100 yds.');
   });
 
@@ -173,6 +203,7 @@ describe('a target game', () => {
     start();
     const shot = landed('a', 98, 0, { launch_angle_horizontal: null });
     await hit(shot);
+    expect(drill().describe().caption).toBe('90 points, direction not read. Ball 1 of 10');
     expect(drill().sentence!(shot)).toBe('2 short. 90 points. Direction was not read, so only the distance counts.');
   });
 
@@ -180,10 +211,31 @@ describe('a target game', () => {
     start();
     const unsure = makeShot({ ball_speed_source: 'unsure' });
     await hit(unsure);
+    expect(drill().describe().caption).toBe('Unsure read, not counted. Hit ball 1 again.');
     await hit(makeShot({ timestamp: 'b', mode: 'mock', angle_source: 'mock' as Shot['angle_source'] }));
-    expect(drill().describe().caption).toBe('Ball 1 of 10');
+    expect(drill().describe().caption).toBe('Simulated, not counted. Hit ball 1 again.');
     expect(drill().targetYards).toBe(100);
     expect(drill().sentence!(unsure)).toContain('did not count');
+  });
+
+  it('does not leave the last result up over a ball that did not count', async () => {
+    start();
+    await hit(landed('a', 100, 0));
+    expect(drill().describe().headline).toBe('Right distance');
+    await hit(makeShot({ timestamp: 'b', ball_speed_source: 'unsure' }));
+    expect(drill().describe()).toMatchObject({
+      caption: 'Unsure read, not counted. Hit ball 2 again.',
+      number: '105',
+    });
+  });
+
+  it('keeps the last shot in full view while it is still being read', async () => {
+    start();
+    const early = makeShot({ launch_angle_vertical: null });
+    useShotStore.getState().addShot(early);
+    useShotStore.getState().startShotProcessing('camera_processing', early.timestamp);
+    await settle();
+    expect(drill().describe().waiting).toBe(false);
   });
 
   it('suggests a club without changing anything', () => {
@@ -205,7 +257,11 @@ describe('a target game', () => {
     });
     expect(records()[0].data.balls).toHaveLength(10);
     expect(drill()).toMatchObject({ finished: true });
-    expect(drill().describe()).toEqual({ caption: 'Game finished', headline: '1000 points', action: 'Summary' });
+    expect(drill().describe()).toMatchObject({
+      caption: 'Game finished',
+      headline: '1000 points',
+      action: 'Summary',
+    });
     drill().onAction();
     expect(onEnd).toHaveBeenCalledWith(null);
   });
@@ -215,13 +271,28 @@ describe('a target game', () => {
     await hit(landed('a', 100, 0));
     drill().onAction();
     expect(onEnd).not.toHaveBeenCalled();
-    expect(drill().describe().caption).toBe('Nothing is saved if you stop now');
+    expect(drill().describe()).toMatchObject({
+      caption: 'Nothing is saved if you stop now',
+      confirm: { label: 'Yes, stop' },
+      action: 'Keep playing',
+      settling: true,
+    });
 
-    vi.advanceTimersByTime(10_000);
+    vi.advanceTimersByTime(ASK_MS);
     expect(drill().describe().caption).toContain('Ball 2 of 10');
 
     drill().onAction();
+    // A bounce of that press lands on either answer, and changes nothing.
+    drill().describe().confirm!.onPress();
     drill().onAction();
+    expect(drill().describe().settling).toBe(true);
+    vi.advanceTimersByTime(SETTLE_MS);
+    drill().onAction();
+    expect(drill().describe().action).toBe('Stop');
+
+    drill().onAction();
+    vi.advanceTimersByTime(SETTLE_MS);
+    drill().describe().confirm!.onPress();
     expect(useDrillStore.getState().drill).toBeNull();
     expect(onEnd).toHaveBeenCalledWith(1);
     expect(records()).toEqual([]);
@@ -248,6 +319,6 @@ describe('a target game', () => {
   it('shows metres to a metric player, on a round number', () => {
     useUnitPreferenceStore.setState({ unitSystem: 'metric' });
     start();
-    expect(drill().describe().headline).toBe('90 m target');
+    expect(drill().describe()).toMatchObject({ number: '90', headline: 'm target' });
   });
 });

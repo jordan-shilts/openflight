@@ -4,6 +4,7 @@ import { useDrillStore, type Drill, type DrillChoice, type DrillStatus } from '.
 import { usePracticeStore } from '../../stores/usePracticeStore';
 import { useProfileStore } from '../../stores/useProfileStore';
 import { useShotStore } from '../../stores/useShotStore';
+import { createSettle } from '../../utils/armed';
 import type { Shot } from '../../types/shot';
 import { localText, provingList } from './provingList';
 import {
@@ -25,11 +26,6 @@ import {
 import { isSimulatedShot } from './usualRange';
 
 export const PROVING_DRILL = 'proving_run';
-/**
- * The buttons change place with each ball. A second tap of the same press, or
- * one meant for "It showed nothing" as the shot arrives, must not count.
- */
-export const SETTLE_MS = 800;
 
 export function shotName(shot: { shot_number: number | null }): string {
   return shot.shot_number === null ? t('proving.shotNoNumber') : t('proving.shot', { number: shot.shot_number });
@@ -80,8 +76,8 @@ export function provingStatus(
       headline: localText(step.check, locale),
       action: t('proving.stop'),
       choices: [
-        { label: t('proving.right'), onPress: () => answer('right') },
-        { label: t('proving.wrong'), onPress: () => answer('wrong') },
+        { label: t('proving.right'), sign: 'check', onPress: () => answer('right') },
+        { label: t('proving.wrong'), sign: 'cross', onPress: () => answer('wrong') },
       ],
     };
   }
@@ -102,7 +98,6 @@ export function provingStatus(
 /** Puts the run on the Shot screen. Its state is always read back from the saved records. */
 export function startProvingDrill(profileId: string): void {
   const { setDrill } = useDrillStore.getState();
-  let changedAt = 0;
   const readRun = () => currentRun(readRuns(usePracticeStore.getState().records), provingList);
 
   const show = () => {
@@ -110,13 +105,20 @@ export function startProvingDrill(profileId: string): void {
     const run = readRun();
     setDrill({ ...drill, finished: run !== null && isFinished(run) });
   };
+  // The buttons change place with each ball, also as a shot arrives.
+  const settle = createSettle(() => {
+    // Stopped or replaced meanwhile: stay away.
+    if (useDrillStore.getState().drill?.describe === drill.describe) {
+      show();
+    }
+  });
   const press = (act: (run: ProvingRun) => void) => {
     const run = readRun();
-    if (!run || Date.now() - changedAt < SETTLE_MS) {
+    if (!run || settle.isSettling()) {
       return;
     }
     act(run);
-    changedAt = Date.now();
+    settle.start();
     show();
   };
   const answer = (result: 'right' | 'wrong' | 'missed') =>
@@ -134,7 +136,7 @@ export function startProvingDrill(profileId: string): void {
     describe: () => {
       const run = readRun();
       return run
-        ? provingStatus(run, answer, undo)
+        ? { ...provingStatus(run, answer, undo), settling: settle.isSettling() }
         : { caption: '', headline: t('proving.title'), action: t('proving.close') };
     },
     sentence: (shot: Shot) => {
@@ -152,10 +154,14 @@ export function startProvingDrill(profileId: string): void {
         return;
       }
       saveProvingEvent(profileId, shotEvent(run, provingShot(shot)));
-      changedAt = Date.now();
+      settle.start();
       show();
     },
-    onAction: () => setDrill(null),
+    onAction: () => {
+      if (!settle.isSettling()) {
+        setDrill(null);
+      }
+    },
   };
   setDrill(drill);
 }

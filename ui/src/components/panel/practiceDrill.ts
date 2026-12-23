@@ -1,8 +1,28 @@
 import type { Shot } from '../../types/shot';
+import { t, type MessageKey } from '../../i18n';
 import { useDrillStore, type Drill } from '../../stores/useDrillStore';
+import { useMeasuringStore } from '../../stores/useMeasuringStore';
 import { usePracticeStore } from '../../stores/usePracticeStore';
 import { useProfileStore } from '../../stores/useProfileStore';
 import { useShotStore } from '../../stores/useShotStore';
+import type { BallProblem } from './practiceShot';
+
+const NOTICE_TEXT = { no_ball: 'practice.noBall', failed: 'practice.readFailed' } as const;
+
+const WHY_AGAIN: Record<BallProblem | 'other_club', MessageKey> = {
+  unsure: 'practice.why.unsure',
+  simulated: 'practice.why.simulated',
+  no_flight: 'practice.why.noFlight',
+  not_read: 'practice.why.notRead',
+  other_club: 'practice.why.otherClub',
+};
+
+/** Why this ball has to be hit again, or null when nothing went wrong with the last swing. */
+export function againText(problem: BallProblem | 'other_club' | null, ball: number): string | null {
+  const { notice } = useMeasuringStore.getState();
+  const why = notice ? NOTICE_TEXT[notice] : problem && WHY_AGAIN[problem];
+  return why && `${t(why)} ${t('practice.again', { ball })}`;
+}
 
 export interface RunningDrill {
   /** Builds the drill again from its current state. */
@@ -47,6 +67,9 @@ export function runDrill(
     }),
     usePracticeStore.subscribe((state, previous) => {
       if (state.records !== previous.records) refresh();
+    }),
+    useMeasuringStore.subscribe((state, previous) => {
+      if (state.notice !== previous.notice) refresh();
     }),
     useDrillStore.subscribe(() => {
       // refresh() sets `current` before the store hears of it, so a mismatch means the end.

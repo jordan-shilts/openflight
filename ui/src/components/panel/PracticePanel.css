@@ -91,6 +91,11 @@
   justify-content: space-between;
 }
 
+/* Here it only reminds; the number to read from the ball is on the Shot screen. */
+.practice__running .drill-banner__number {
+  font-size: 2.75rem;
+}
+
 .practice__side {
   display: flex;
   flex-direction: column;
@@ -167,7 +172,7 @@
   justify-content: center;
   gap: 0.15rem;
   min-width: 0;
-  min-height: max(44px, 13.5vh);
+  min-height: max(2.75rem, 13.5vh);
   padding: 0.2rem;
   border: 1px dashed var(--color-border);
   border-radius: 0.6rem;
