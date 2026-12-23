@@ -67,15 +67,27 @@ def test_build_shot_sends_face_angle_and_loft_when_resolved():
     assert p["ShotDataOptions"]["ContainsClubData"] is True
 
 
-def test_build_shot_without_face_angle_or_loft_leaves_them_zero():
+def test_build_shot_without_face_angle_or_loft_leaves_them_out():
+    """Unmeasured face and loft are left out, not sent as 0.0 (GSPro shows zeros as readings)."""
     p = _build(GSProCodec(), _resolved())
-    assert p["ClubData"]["FaceToTarget"] == 0.0
-    assert p["ClubData"]["Loft"] == 0.0
+    assert "FaceToTarget" not in p["ClubData"]
+    assert "Loft" not in p["ClubData"]
 
 
-def test_build_shot_without_attack_angle_leaves_it_zero():
+def test_build_shot_without_attack_angle_leaves_it_out():
     p = _build(GSProCodec(), _resolved())
-    assert p["ClubData"]["AngleOfAttack"] == 0.0
+    assert "AngleOfAttack" not in p["ClubData"]
+
+
+def test_build_shot_sends_every_measured_club_field_and_only_those():
+    p = _build(
+        GSProCodec(),
+        _resolved(attack_angle_deg=-2.94, face_angle_deg=1.84, dynamic_loft_deg=13.36,
+                  provenance={"club_path": "measured"}),
+    )
+    assert p["ClubData"] == {
+        "Speed": 110.0, "Path": 0.5, "AngleOfAttack": -2.9, "FaceToTarget": 1.8, "Loft": 13.4,
+    }
 
 
 def test_build_shot_options_flags():
@@ -278,3 +290,47 @@ def test_gspro_still_hands_the_monitor_its_club():
 
     assert update.club is ClubType.IRON_5
     assert update.ignored_club is None
+
+
+def test_build_shot_sends_only_measured_club_fields():
+    """Unmeasured club fields are left out instead of sent as 0.0 (GSPro shows
+    zeros as real readings); an estimated path is dropped too."""
+    p = _build(GSProCodec(), _resolved(provenance={"club_path": "estimated"}))
+    assert p["ClubData"] == {"Speed": 110.0}
+    p = _build(GSProCodec(), _resolved(provenance={"club_path": "measured"}))
+    assert p["ClubData"] == {"Speed": 110.0, "Path": 0.5}
+
+
+def test_build_shot_wire_holds_only_measured_club_fields_compactly():
+    """The trimmed ClubData goes out through the one compact serializer (no re-encode)."""
+    wire = GSProCodec().build_shot(_resolved(provenance={"club_path": "measured"}))
+    assert b'"ClubData":{"Speed":110.0,"Path":0.5},' in wire
+    assert b" " not in wire
+    wire = GSProCodec().build_shot(
+        _resolved(club_speed_mph=None, provenance={"club_path": "estimated"})
+    )
+    assert b'"ClubData":{"Speed":0.0},' in wire
+    assert b'"ContainsClubData":false' in wire
+
+
+def test_club_data_without_a_club_speed_leaves_the_speed_out():
+    """A path or attack angle read without a club speed must not tell GSPro the club
+    moved at 0 mph: ContainsClubData is true for that shot, so 0.0 would be shown."""
+    path_only = _build(
+        GSProCodec(), _resolved(club_speed_mph=None, provenance={"club_path": "measured"})
+    )
+    assert path_only["ShotDataOptions"]["ContainsClubData"] is True
+    assert path_only["ClubData"] == {"Path": 0.5}
+
+    attack_only = _build(
+        GSProCodec(),
+        _resolved(club_speed_mph=None, attack_angle_deg=-3.04, provenance={"club_path": "estimated"}),
+    )
+    assert attack_only["ShotDataOptions"]["ContainsClubData"] is True
+    assert attack_only["ClubData"] == {"AngleOfAttack": -3.0}
+
+
+def test_no_club_data_at_all_keeps_the_placeholder_speed_behind_a_false_flag():
+    p = _build(GSProCodec(), _resolved(club_speed_mph=None, provenance={"club_path": "estimated"}))
+    assert p["ShotDataOptions"]["ContainsClubData"] is False
+    assert p["ClubData"] == {"Speed": 0.0}
