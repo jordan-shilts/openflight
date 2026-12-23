@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ALL_CLUBS, CLUBS_BY_TYPE, getClubName } from './clubs';
+import { ALL_CLUBS, BAG_CLUB_IDS, CLUBS_BY_TYPE, getClubLabel, getClubName } from './clubs';
 
 describe('clubs data', () => {
   it('flattens every grouped club into ALL_CLUBS', () => {
@@ -22,6 +22,17 @@ describe('clubs data', () => {
   it('has unique club ids', () => {
     const ids = ALL_CLUBS.map((c) => c.id);
     expect(new Set(ids).size).toBe(ids.length);
+  });
+});
+
+describe('bag order', () => {
+  it('holds every club but the putter once', () => {
+    const swung = ALL_CLUBS.map((club) => club.id).filter((id) => id !== 'putter');
+    expect([...BAG_CLUB_IDS].sort()).toEqual(swung.sort());
+  });
+
+  it('has a short label for a club and the id for anything else', () => {
+    expect([getClubLabel('gw'), getClubLabel('Swing Speed')]).toEqual(['52°', 'Swing Speed']);
   });
 });
 

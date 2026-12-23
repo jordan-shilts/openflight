@@ -3,6 +3,7 @@ import { getServerOrigin } from '../utils/serverOrigin';
 /** One stored shot from `GET /api/history`; only the fields the kiosk reads. */
 export interface HistoryRow {
   shot_number: number | null;
+  shot_at?: string | null;
   club: string | null;
   profile_name: string | null;
   ball_speed_mph: number | null;

@@ -16,6 +16,8 @@ export interface ShotStat {
   value: string | null;
   unit: string;
   provenance: Provenance | null;
+  /** The metric's own remark, e.g. "Fade" or where a club angle came from. */
+  note: string | null;
 }
 
 /** The numbers beside the big one, in this order; the big one steps out of the row. */
@@ -73,6 +75,7 @@ export function shotStats(shot: Shot, unitSystem: UnitSystem): Map<string, ShotS
         value: metric.value === NO_VALUE ? null : metric.value,
         unit: metric.unit ?? '',
         provenance: provenance(metric.id, shot),
+        note: metric.subtext ?? null,
       };
       if (metric.id === 'launch_v') {
         stat.label = t('shot.launch');
@@ -126,6 +129,15 @@ function carrySentence(shot: Shot, ranges: UsualRanges, unitSystem: UnitSystem):
     distance: Math.abs(difference),
     unit: getDistanceUnit(unitSystem),
   });
+}
+
+/** How far from the target line, e.g. "12 yds right". */
+export function sideText(yards: number, unitSystem: UnitSystem): string {
+  const distance = formatDistance(Math.abs(yards), unitSystem, 0);
+  if (Number(distance) === 0) {
+    return t('flight.onLine');
+  }
+  return t(yards > 0 ? 'flight.offlineRight' : 'flight.offlineLeft', { distance, unit: getDistanceUnit(unitSystem) });
 }
 
 function directionSentence(shot: Shot, unitSystem: UnitSystem): string | null {

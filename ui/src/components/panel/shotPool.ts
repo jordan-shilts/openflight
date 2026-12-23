@@ -1,6 +1,16 @@
 import type { HistoryRow } from '../../services/shotHistory';
+import type { PracticeRecord } from '../../services/practiceRecords';
 import type { Shot } from '../../types/shot';
-import { historyValues, isSameShot, shotValues, type UsualValues } from './usualRange';
+import type { Landing } from './DispersionChart';
+import {
+  historyValues,
+  isSameShot,
+  MIN_USUAL_SHOTS,
+  shotValues,
+  usualRange,
+  type UsualRange,
+  type UsualValues,
+} from './usualRange';
 
 /** One trusted shot, stored or from today, in yards, mph and degrees. */
 export interface PooledShot extends UsualValues {
@@ -65,4 +75,79 @@ export function median(values: number[]): number | null {
   const sorted = [...values].sort((a, b) => a - b);
   const middle = Math.floor(sorted.length / 2);
   return sorted.length % 2 === 1 ? sorted[middle] : (sorted[middle - 1] + sorted[middle]) / 2;
+}
+
+/** Far enough apart that no clock or time zone mix-up explains it. */
+const OTHER_DAY_MS = 36 * 60 * 60 * 1000;
+
+function onOtherDays(first: unknown, second: unknown): boolean {
+  // NaN when either time is missing, which is not "far apart".
+  return Math.abs(Date.parse(String(first)) - Date.parse(String(second))) > OTHER_DAY_MS;
+}
+
+/**
+ * Finds the balls of the wedge chart drill, which are part swings on purpose.
+ * A stored shot goes by shot number and ball speed, like `isSameShot`; numbers
+ * start over each session, so a match from another day is a different ball.
+ */
+export function partSwings(records: PracticeRecord[]) {
+  const timestamps = new Set<unknown>();
+  const byNumber = new Map<unknown, PracticeRecord['data'][]>();
+  for (const { kind, data } of records) {
+    if (kind !== 'wedge_ball') continue;
+    timestamps.add(data.shot_timestamp);
+    byNumber.set(data.shot_number, [...(byNumber.get(data.shot_number) ?? []), data]);
+  }
+  return {
+    hasShot: (shot: Shot) => timestamps.has(shot.timestamp),
+    hasRow: (row: HistoryRow) =>
+      (byNumber.get(row.shot_number) ?? []).some(
+        (data) =>
+          typeof data.ball_speed_mph === 'number' &&
+          isSameShot(row, { shot_number: row.shot_number, ball_speed_mph: data.ball_speed_mph }) &&
+          !onOtherDays(row.shot_at, data.shot_timestamp)
+      ),
+  };
+}
+
+/** The pool without wedge chart balls, and how many of them that left out. */
+export function fullSwingPool(
+  profileName: string,
+  sessionShots: Shot[],
+  history: HistoryRow[],
+  records: PracticeRecord[]
+): { pool: PooledShot[]; partSwingCount: number } {
+  const drill = partSwings(records);
+  const drillShots = new Set(sessionShots.filter(drill.hasShot).map((shot) => shot.timestamp));
+  // Today's shots stay in for the matching, so a stored copy of a drill ball is not counted instead.
+  const pool = shotPool(
+    profileName,
+    sessionShots,
+    history.filter((row) => !drill.hasRow(row))
+  ).filter((shot) => !drillShots.has(shot.key));
+  return { pool, partSwingCount: shotPool(profileName, sessionShots, history).length - pool.length };
+}
+
+/** The shots a pattern can show: those with both a carry and a side. */
+export function landings(pool: PooledShot[]): Landing[] {
+  return pool.flatMap(({ key, carry, side }) => (carry !== null && side !== null ? [{ key, carry, side }] : []));
+}
+
+export interface PoolSummary {
+  /** Shots with a carry. */
+  count: number;
+  /** Null for too few shots, as is `side`. */
+  carry: UsualRange | null;
+  /** Where the middle shot finishes. */
+  side: number | null;
+}
+
+export function summarize(pool: PooledShot[]): PoolSummary {
+  const carries = pool.flatMap((shot) => (shot.carry === null ? [] : [shot.carry]));
+  const sides = landings(pool).map((landing) => landing.side);
+  return {
+    count: carries.length,
+    carry: usualRange(carries),
+    side: sides.length >= MIN_USUAL_SHOTS ? median(sides) : null,
+  };
 }

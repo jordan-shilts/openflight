@@ -175,3 +175,52 @@
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+/* Label left, value right. */
+.page__facts {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 0.15rem 0.75rem;
+  margin: 0.3rem 0;
+  font-size: 0.875rem;
+  line-height: 1.35;
+}
+
+.page__facts dt {
+  color: var(--color-text-muted);
+}
+
+.page__facts dd {
+  margin: 0;
+  font-weight: 700;
+  text-align: right;
+}
+
+/* Where a pattern would be, when there is none to draw. */
+.page__no-pattern {
+  margin: 0;
+  padding: 1.5rem 1rem;
+  border: 1px dashed var(--color-border);
+  border-radius: 0.6rem;
+  color: var(--color-text-muted);
+  font-size: 0.875rem;
+  line-height: 1.35;
+}
+
+.page__note--warn {
+  color: var(--color-danger);
+}
+
+.page__empty {
+  gap: 0.6rem;
+  padding: 1rem;
+  text-align: center;
+}
+
+.page__empty .page__row {
+  justify-content: center;
+}
+
+.page__empty .page__note {
+  max-width: 34rem;
+}

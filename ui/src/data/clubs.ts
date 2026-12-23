@@ -40,6 +40,35 @@ export const CLUBS_BY_TYPE: Record<string, Club[]> = {
 
 export const ALL_CLUBS: Club[] = Object.values(CLUBS_BY_TYPE).flat();
 
+/** The full swing clubs, longest first, with hybrids beside the irons they replace. */
+export const BAG_CLUB_IDS: readonly string[] = [
+  'driver',
+  '3-wood',
+  '5-wood',
+  '7-wood',
+  '2-iron',
+  '3-hybrid',
+  '3-iron',
+  '4-iron',
+  '5-hybrid',
+  '5-iron',
+  '6-iron',
+  '7-hybrid',
+  '7-iron',
+  '8-iron',
+  '9-hybrid',
+  '9-iron',
+  'pw',
+  'gw',
+  'sw',
+  'lw',
+];
+
+/** Short name for tight spots, e.g. "7i"; the id for anything that is not a club. */
+export function getClubLabel(clubId: string): string {
+  return ALL_CLUBS.find((club) => club.id === clubId)?.label ?? clubId;
+}
+
 export function getClubName(clubId: string): string {
   return ALL_CLUBS.find((club) => club.id === clubId)?.name ?? clubId;
 }

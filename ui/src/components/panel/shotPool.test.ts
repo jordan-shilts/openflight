@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import type { HistoryRow } from '../../services/shotHistory';
 import type { Shot } from '../../types/shot';
-import { median, shotPool } from './shotPool';
+import type { PracticeRecord } from '../../services/practiceRecords';
+import { fullSwingPool, landings, median, partSwings, shotPool, summarize } from './shotPool';
 
 const row = (overrides: Partial<HistoryRow> = {}): HistoryRow => ({
   shot_number: 1,
@@ -71,5 +72,76 @@ describe('shot pool', () => {
 
   it('finds the middle of odd, even and empty lists', () => {
     expect([median([3, 1, 2]), median([4, 1, 2, 3]), median([])]).toEqual([2, 2.5, null]);
+  });
+});
+
+const wedgeBall = (
+  data: Record<string, unknown> = {},
+  kind: PracticeRecord['kind'] = 'wedge_ball'
+): PracticeRecord => ({
+  id: 'r1',
+  profile_id: 'morgan',
+  kind,
+  data: { shot_timestamp: '2026-12-22T10:00:00', shot_number: 9, ball_speed_mph: 60.1, ...data },
+});
+
+describe('wedge chart balls', () => {
+  const stored = row({ shot_number: 9, ball_speed_mph: 60.12, shot_at: '2026-12-22T18:00:00+00:00' });
+
+  it('are found on screen by timestamp', () => {
+    const { hasShot } = partSwings([wedgeBall()]);
+    expect(hasShot(shot({ timestamp: '2026-12-22T10:00:00' }))).toBe(true);
+    expect(hasShot(shot({ timestamp: '2026-12-22T10:01:00' }))).toBe(false);
+  });
+
+  it('are found in the history by shot number and ball speed', () => {
+    const { hasRow } = partSwings([wedgeBall({ ball_speed_mph: 88 }), wedgeBall()]);
+    expect(hasRow(stored)).toBe(true);
+    expect(hasRow({ ...stored, shot_at: undefined })).toBe(true);
+    expect(hasRow({ ...stored, shot_number: 8 })).toBe(false);
+    expect(hasRow({ ...stored, ball_speed_mph: 61 })).toBe(false);
+  });
+
+  it('are not mixed up with the same number and speed from another session', () => {
+    expect(partSwings([wedgeBall()]).hasRow({ ...stored, shot_at: '2026-11-02T18:00:00+00:00' })).toBe(false);
+  });
+
+  it('ignores other records and ones missing their fields', () => {
+    const { hasRow, hasShot } = partSwings([
+      wedgeBall({}, 'target_game'),
+      { ...wedgeBall(), data: {} },
+      wedgeBall({ shot_number: null }),
+    ]);
+    expect(hasRow(stored)).toBe(false);
+    expect(hasRow({ ...stored, shot_number: null })).toBe(false);
+    expect(hasShot(shot({ timestamp: 'other' }))).toBe(false);
+  });
+
+  it('leave the pool once each, whether stored, on screen or both', () => {
+    const onScreen = shot({ timestamp: '2026-12-22T10:00:00', shot_number: 9, ball_speed_mph: 60.1 });
+    for (const [shots, rows] of [
+      [[onScreen], []],
+      [[], [stored]],
+      [[onScreen], [stored]],
+      // The recorded speed can differ from the stored one; the shot on screen still ties them together.
+      [[{ ...onScreen, ball_speed_mph: 60.16 }], [{ ...stored, ball_speed_mph: 60.19 }]],
+    ] as [Shot[], HistoryRow[]][]) {
+      const { pool, partSwingCount } = fullSwingPool('Morgan', [...shots, shot()], [...rows, row()], [wedgeBall()]);
+      expect([pool.map((one) => one.carry), partSwingCount]).toEqual([[140, 150], 1]);
+    }
+  });
+});
+
+describe('summary', () => {
+  it('needs five carries for a band and five directions for a middle', () => {
+    const rows = Array.from({ length: 5 }, (_, index) => row({ shot_number: index, carry_yards: 140 + index }));
+    const pool = shotPool('Morgan', [], [...rows, row({ shot_number: 9, launch_source: 'estimated' })]);
+    expect(summarize(pool)).toMatchObject({ count: 5, carry: { median: 142 } });
+    expect(summarize(pool).side).toBeCloseTo(4.96, 2);
+
+    const oneUnread = shotPool('Morgan', [], [...rows.slice(1), row({ shot_number: 0, launch_h_deg: null })]);
+    expect(landings(oneUnread)).toHaveLength(4);
+    expect(summarize(oneUnread)).toMatchObject({ count: 5, side: null });
+    expect(summarize([])).toEqual({ count: 0, carry: null, side: null });
   });
 });

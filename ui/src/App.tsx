@@ -4,6 +4,8 @@ import { useSocket } from './hooks/useSocket';
 import { useSystemStore } from './stores/useSystemStore';
 import { useShotStore } from './stores/useShotStore';
 import { useShotHistoryStore } from './stores/useShotHistoryStore';
+import { usePracticeStore } from './stores/usePracticeStore';
+import { useValidationStore } from './stores/useValidationStore';
 import { useMeasuringStore } from './stores/useMeasuringStore';
 import { useCameraStore } from './stores/useCameraStore';
 import { useDebugStore } from './stores/useDebugStore';
@@ -18,7 +20,9 @@ import { ShotProcessingArea } from './components/ShotProcessingArea';
 import { ShutdownDialog, type ShutdownState } from './components/ShutdownDialog';
 import { CameraReplayDialog } from './components/CameraReplayDialog';
 import {
+  BagPanel,
   CameraPanel,
+  SessionPanel,
   SetupPanel,
   LivePanel,
   LiveViewToggle,
@@ -134,6 +138,9 @@ function AppContent() {
   const [bigNumber, setBigNumber] = useState(false);
   const shotHistory = useShotHistoryStore((state) => state.rows);
   const loadShotHistory = useShotHistoryStore((state) => state.load);
+  const shotHistoryStatus = useShotHistoryStore((state) => state.status);
+  const practiceRecords = usePracticeStore((state) => state.records);
+  const loadPracticeRecords = usePracticeStore((state) => state.load);
   const { activeReplay, openReplay, closeReplay, reportPlaybackError } = useCameraReplayController();
 
   // Reflect a server-pushed club change (e.g. the club changed in the connected
@@ -167,6 +174,12 @@ function AppContent() {
     }
   }, [connected, loadShotHistory]);
 
+  useEffect(() => {
+    if (connected && activeProfileId) {
+      void loadPracticeRecords(activeProfileId);
+    }
+  }, [connected, activeProfileId, loadPracticeRecords]);
+
   // Trigger explosion when a new shot is detected in Launch Daddy mode
   useEffect(() => {
     if (isNewShot && isLaunchDaddyMode) {
@@ -195,6 +208,11 @@ function AppContent() {
     // The server refuses to remove the active profile; don't offer it either.
     if (profileId === activeProfileId) return;
     socketService.removeProfile(profileId);
+  };
+
+  const handleDeleteShot = (timestamp: string) => {
+    useValidationStore.getState().removeEntry(timestamp);
+    socketService.deleteShot(timestamp);
   };
 
   const openAddProfile = () => {
@@ -420,10 +438,33 @@ function AppContent() {
             profileId={activeProfileId}
             profileName={activeProfileName}
             clubLabel={activeImplementLabel}
-            onDeleteShot={(timestamp) => socketService.deleteShot(timestamp)}
+            onDeleteShot={handleDeleteShot}
             onReplayShot={(shot) => {
               if (shot.camera_replay) openReplay(shot.camera_replay);
             }}
+          />
+        )}
+        {currentView === 'bag' && (
+          <BagPanel
+            // A new player starts on their own club.
+            key={activeProfileId}
+            shots={shots}
+            profileId={activeProfileId}
+            profileName={activeProfileName}
+            history={shotHistory}
+            historyStatus={shotHistoryStatus}
+            practiceRecords={practiceRecords}
+            onRetryHistory={() => void loadShotHistory()}
+          />
+        )}
+        {currentView === 'session' && (
+          <SessionPanel
+            key={activeProfileId}
+            shots={shots}
+            profileId={activeProfileId}
+            profileName={activeProfileName}
+            practiceRecords={practiceRecords}
+            onDeleteShot={handleDeleteShot}
           />
         )}
         {currentView === 'camera' && (
