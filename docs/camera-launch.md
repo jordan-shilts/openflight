@@ -57,6 +57,23 @@ it assumes your average shot starts on line.
 
 Until the line is set, sideways stays on the radar's own zero (as before).
 
+### 3. Line it up by eye
+
+Setup's "Square & level" card shows the live camera picture while it is open:
+
+- **Dashed line**: where the ball belongs (with the ball line on), or where the
+  straight line was when it was set.
+- **Solid line**: where it is now. Slide or turn the monitor until it lies on the
+  dashed one and turns green.
+- **Ring**: the spot the camera takes for the ball. If it is not on your ball,
+  go by the ball in the picture, not by the inches.
+
+The picture refreshes about three times a second and the lines about once. While
+a swing is being captured the last picture is shown again.
+
+![Setup with the ball off the line (simulated picture)](assets/images/setup-live-picture.png)
+![Setup with the ball on the line (simulated picture)](assets/images/setup-live-picture-lined-up.png)
+
 ## While playing
 
 Each swing prints one `CAMERA #n:` line in

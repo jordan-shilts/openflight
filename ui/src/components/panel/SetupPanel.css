@@ -17,12 +17,69 @@
 /* Square & level: one big line, read from the mat. */
 .square-level {
   display: flex;
-  flex-direction: column;
   flex-shrink: 0;
-  gap: 0.15rem;
+  align-items: center;
+  gap: 0.75rem;
   padding: 0.35rem 0.75rem;
   border: 1px solid var(--color-border);
   border-radius: 10px;
+}
+
+.square-level__reading {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  flex-direction: column;
+  gap: 0.15rem;
+}
+
+/* The live camera picture, with the line to meet drawn over it. */
+.aim-picture {
+  flex: 0 0 50%;
+  min-width: 0;
+  margin: 0;
+}
+
+.aim-picture__frame {
+  position: relative;
+  overflow: hidden;
+  border-radius: 6px;
+  background: #000;
+}
+
+.aim-picture__frame img {
+  display: block;
+  width: 100%;
+  height: auto;
+  /* A drag that starts on the picture scrolls the panel, not the image. */
+  pointer-events: none;
+}
+
+.aim-picture__overlay {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+.aim-picture__overlay * {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.5px;
+  vector-effect: non-scaling-stroke;
+}
+
+.aim-picture__overlay .aim-picture__guide {
+  stroke: #fff;
+  stroke-dasharray: 8 6;
+}
+
+.aim-picture__hint {
+  margin-top: 0.25rem;
+  color: var(--color-text-muted);
+  font-size: 0.7rem;
+  line-height: 1.25;
 }
 
 .square-level__title {
@@ -169,6 +226,11 @@
 }
 
 @media (max-width: 640px) and (orientation: portrait) {
+  .square-level {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
   .setup-panel__body {
     gap: var(--space-md);
     padding-inline: 16px;

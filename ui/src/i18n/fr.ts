@@ -75,6 +75,11 @@ export const fr: Messages = {
   'square.notBehind': 'Pas derrière la balle : glissez le moniteur de {inches} in à {direction}',
   'square.ballLineOn': 'Visée : ligne par la balle (activée)',
   'square.ballLineOff': 'Viser par la ligne de la balle',
+  'square.picture': 'Image de la caméra en direct',
+  'square.lineUpBall':
+    "Faites glisser le moniteur jusqu'à ce que la balle soit sur la ligne pointillée. Le cercle n'est pas sur votre balle ? Fiez-vous à la balle",
+  'square.findBall': 'Balle introuvable. Elle doit être sur la ligne pointillée',
+  'square.lineUpTurn': "Tournez le moniteur jusqu'à ce que la ligne pleine soit sur la ligne pointillée",
   'square.setFailed': 'Ligne de la caméra non réglée. Réessayez',
   'aim.movedTitle': 'Latéral non mesuré',
   'aim.movedDetail': 'Moniteur tourné. Réglages → Régler la ligne droite',

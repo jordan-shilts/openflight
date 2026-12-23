@@ -73,6 +73,11 @@ export const es: Messages = {
   'square.notBehind': 'No está detrás de la bola: desliza el monitor {inches} in a la {direction}',
   'square.ballLineOn': 'Dirección: línea por la bola (activada)',
   'square.ballLineOff': 'Usar la línea por la bola',
+  'square.picture': 'Imagen de la cámara en directo',
+  'square.lineUpBall':
+    'Desliza el monitor hasta que la bola quede sobre la línea discontinua. ¿El círculo no está en tu bola? Guíate por la bola',
+  'square.findBall': 'No se encuentra la bola. Debe quedar sobre la línea discontinua',
+  'square.lineUpTurn': 'Gira el monitor hasta que la línea continua quede sobre la discontinua',
   'square.setFailed': 'Línea de la cámara sin fijar. Inténtalo otra vez',
   'aim.movedTitle': 'Lateral sin medir',
   'aim.movedDetail': 'Monitor girado. Ajustes → Fijar línea recta',

@@ -8,6 +8,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **Setup's "Square & level" shows the live camera picture**, with a dashed line
+  where the ball (or the set straight line) belongs, a solid line where it is now,
+  and a ring on the spot taken for the ball. The picture refreshes about three
+  times a second while Setup is open; while a swing is being captured the
+  recorder serves the last picture again, so watching never delays a swing.
 - **Every real hit is kept, and what was not measured is said so** (round of
   2026-12-19: 134 triggers, 41 shots posted, 12 real hits lost). A wider camera
   search runs when the standard one fails (60 deg either side, 15 ms before

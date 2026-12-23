@@ -1,5 +1,5 @@
 import type { MessageKey } from '../../i18n/en';
-import type { CameraAimLevel, CameraAimState } from '../../services/cameraAim';
+import type { CameraAimLevel, CameraAimState, CameraAimView } from '../../services/cameraAim';
 
 type Translate = (key: MessageKey, params?: Record<string, string | number>) => string;
 
@@ -69,6 +69,13 @@ export function squareLine(state: CameraAimState, t: Translate): SquareLine | nu
     default:
       return { tone: 'muted', text: t('square.noCamera') };
   }
+}
+
+/** What to do with the lines on the live picture; null when there is nothing to do. */
+export function pictureHint(view: CameraAimView | null, tone: SquareTone, t: Translate): string | null {
+  if (!view?.guide || tone === 'good') return null;
+  if (view.ball) return t('square.lineUpBall');
+  return t(view.line ? 'square.lineUpTurn' : 'square.findBall');
 }
 
 /** Level, as the change since the camera was calibrated (else as read now). */
