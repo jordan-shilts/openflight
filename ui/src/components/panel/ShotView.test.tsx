@@ -209,6 +209,18 @@ describe('ShotView', () => {
     expect(sentence(render(makeShot({ timestamp: 'earlier' }), { drill }))).toContain('longer than your usual');
   });
 
+  it('steps back while a drill has a number out to play', () => {
+    const drill = (waiting: boolean): Drill => ({
+      kind: 'test',
+      profileId: 'morgan',
+      describe: () => ({ caption: 'Ball 3 of 10', headline: 'yds target', action: 'Stop', waiting }),
+      onShot: () => {},
+      onAction: () => {},
+    });
+    expect(render(makeShot(), { drill: drill(true) })).toContain('shot-view--waiting');
+    expect(render(makeShot(), { drill: drill(false) })).not.toContain('shot-view--waiting');
+  });
+
   it('gives a drill with answers its own row above the range', () => {
     const drill: Drill = {
       kind: 'test',

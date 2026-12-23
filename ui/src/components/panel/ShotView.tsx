@@ -165,10 +165,11 @@ export function ShotView({
   );
 
   const banner = drill ? <DrillBanner drill={drill} /> : null;
-  const bannerRow = Boolean(drill?.describe().choices);
+  const drillStatus = drill?.describe();
+  const bannerRow = Boolean(drillStatus?.choices);
 
   return (
-    <div className="shot-view">
+    <div className={drillStatus?.waiting ? 'shot-view shot-view--waiting' : 'shot-view'}>
       {bannerRow ? banner : null}
       <div className="shot-view__scene">
         <RangeScene
