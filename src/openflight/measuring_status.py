@@ -27,6 +27,9 @@ STATES = (OFFLINE, READY, MEASURING, NO_RADAR)
 RESULTS = ("shot", "no_ball", "failed")
 STALE_AFTER_S = 30.0
 MAX_EXPECTED_S = 60.0
+# A setup problem the recorder found on its own (e.g. a Setup Net that cuts the
+# TI ball line); repeated on every report while it holds, absent once it is fixed.
+MAX_NOTICE_CHARS = 240
 
 
 def parse_report(payload) -> dict:
@@ -57,6 +60,11 @@ def parse_report(payload) -> dict:
         if not isinstance(speed_radar_ok, bool):
             raise ValueError("speed_radar_ok must be true or false")
         report["speed_radar_ok"] = speed_radar_ok
+    radar_notice = payload.get("radar_notice")
+    if radar_notice is not None:
+        if not isinstance(radar_notice, str) or not radar_notice.strip():
+            raise ValueError("radar_notice must be text")
+        report["radar_notice"] = radar_notice.strip()[:MAX_NOTICE_CHARS]
     return report
 
 
@@ -79,6 +87,7 @@ class MeasuringStatus:
         self._state = OFFLINE
         # False once the recorder says the OPS243 does not answer.
         self._speed_radar_ok = True
+        self._radar_notice: str | None = None
         self._expected_s: float | None = None
         self._started: float | None = None
         self._timer: threading.Timer | None = None
@@ -95,6 +104,7 @@ class MeasuringStatus:
         expected_s: float | None = None,
         result: str | None = None,
         speed_radar_ok: bool = True,
+        radar_notice: str | None = None,
     ) -> dict:
         """Record what the recorder said; tell the screen only when it is news.
 
@@ -103,8 +113,13 @@ class MeasuringStatus:
         """
         with self._lock:
             moved = state != self._state or result is not None
-            changed = moved or speed_radar_ok != self._speed_radar_ok
+            changed = (
+                moved
+                or speed_radar_ok != self._speed_radar_ok
+                or radar_notice != self._radar_notice
+            )
             self._speed_radar_ok = speed_radar_ok
+            self._radar_notice = radar_notice
             if moved:
                 self._state = state
                 self._expected_s = expected_s if state == MEASURING else None
@@ -126,6 +141,8 @@ class MeasuringStatus:
         payload: dict = {"state": self._state}
         if not self._speed_radar_ok and self._state != OFFLINE:
             payload["speed_radar_ok"] = False
+        if self._radar_notice is not None and self._state != OFFLINE:
+            payload["radar_notice"] = self._radar_notice
         if self._state == MEASURING:
             payload["expected_s"] = self._expected_s
             payload["elapsed_s"] = round(max(0.0, self._clock() - (self._started or 0.0)), 2)

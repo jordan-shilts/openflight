@@ -1519,6 +1519,9 @@ class KioskStatus(threading.Thread):
         # Whether the OPS243 answers (``OPS243ClubSpeed.enabled``), asked on every
         # report; None on a rig without one.
         self.speed_radar_ok: Callable[[], bool] | None = None
+        # A setup problem the radar found on its own (``NetWatch.notice``), or
+        # None; asked on every report.
+        self.radar_notice: Callable[[], str | None] | None = None
         self._reports: queue.Queue[dict] = queue.Queue()
         self._state: str | None = None
 
@@ -1549,6 +1552,8 @@ class KioskStatus(threading.Thread):
         """Send one report; False when the kiosk did not take it."""
         if self.speed_radar_ok is not None:
             report = {**report, "speed_radar_ok": bool(self.speed_radar_ok())}
+        if self.radar_notice is not None:
+            report = {**report, "radar_notice": self.radar_notice()}
         request = urllib.request.Request(
             self.url,
             data=json.dumps({k: v for k, v in report.items() if v is not None}).encode(),
@@ -1655,6 +1660,36 @@ class RadarWorker(threading.Thread):
         self.results_path = outdir / "radar.jsonl"
         self.stop_event = threading.Event()
         self.recent_analysis_s: deque[float] = deque(maxlen=self.ANALYSIS_KEEP)
+        from openflight.iwr6843.net_limit import NetWatch  # pylint: disable=import-outside-toplevel
+
+        # Whether Setup's Net cuts the TI ball line (a wrong Net must never
+        # switch the radar off quietly); its notice goes to the log and kiosk.
+        self.net_watch = NetWatch()
+        self.net_notice: str | None = None
+        if kiosk_status is not None:
+            kiosk_status.radar_notice = lambda: self.net_notice
+
+    def watch_net(self, capture, measurement, net_m, record: dict) -> None:
+        """Feed one swing to the NetWatch; print its notice when it changes."""
+        from openflight.iwr6843 import net_limit  # pylint: disable=import-outside-toplevel
+
+        watch = getattr(self, "net_watch", None)
+        if watch is None:
+            return
+        limit = getattr(measurement, "net_limit", None)
+        if limit is not None and limit.net_range_m is None and net_m is not None:
+            # the session already stopped using this Net
+            limit.net_range_m = net_m
+            limit.status = net_limit.STATUS_SESSION_IGNORED
+        if limit is not None and limit.status != net_limit.STATUS_SESSION_IGNORED:
+            watch.observe(limit, credible_ball(measurement))
+        notice = watch.notice()
+        if notice != getattr(self, "net_notice", None):
+            self.net_notice = notice
+            if notice is not None:
+                print(f"RADAR #{capture.sequence}: {notice}")
+        if notice is not None:
+            record["net_notice"] = notice
 
     def run(self) -> None:
         while not self.stop_event.is_set():
@@ -2292,6 +2327,11 @@ class RadarWorker(threading.Thread):
             geometry = self.swing_geometry(capture, case_pitch)
             calibration = self.calibration_for(geometry)
             net_m = self.args.net_m if geometry is None else geometry.get("net_range_m")
+            setup_net_m = net_m
+            watch = getattr(self, "net_watch", None)
+            if watch is not None:
+                # None once this session's ball lines proved the Net wrong
+                net_m = watch.net_for_search(net_m)
             record["rig"] = geometry
             record["case_pitch_deg"] = None if case_pitch is None else round(case_pitch, 3)
             record["case_roll_deg"] = None if case_roll is None else round(case_roll, 3)
@@ -2334,6 +2374,7 @@ class RadarWorker(threading.Thread):
                 if payload is not None:
                     result = self.post(capture, payload, club, record, stages.total())
             else:
+                self.watch_net(capture, measurement, setup_net_m, record)
                 if self.keep_short_track(capture, measurement):
                     print(
                         f"RADAR #{capture.sequence}: short track kept, the camera saw the ball leave"

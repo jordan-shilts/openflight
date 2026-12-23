@@ -18,6 +18,8 @@ export interface MeasuringBannerViewProps {
   game?: string | null;
   /** The OPS243 speed radar does not answer. */
   speedRadarOff?: boolean;
+  /** A setup problem the recorder found (e.g. Setup's Net cuts the TI ball line). */
+  radarNotice?: string | null;
 }
 
 const NOTICE_KEYS = {
@@ -39,6 +41,7 @@ export function MeasuringBannerView({
   notice,
   game,
   speedRadarOff = false,
+  radarNotice = null,
 }: MeasuringBannerViewProps) {
   const { t } = useI18n();
   if (state === 'offline') return null;
@@ -93,7 +96,9 @@ export function MeasuringBannerView({
     <div className="measuring-banner measuring-banner--ready" role="status" aria-live="polite">
       <span className="measuring-banner__dot" aria-hidden="true" />
       <span className="measuring-banner__label">{t('live.ready')}</span>
-      <span className="measuring-banner__detail">{notice ? t(NOTICE_KEYS[notice]) : t('measuring.readyDetail')}</span>
+      <span className="measuring-banner__detail">
+        {notice ? t(NOTICE_KEYS[notice]) : (radarNotice ?? t('measuring.readyDetail'))}
+      </span>
       {gameTag}
     </div>
   );
@@ -106,6 +111,7 @@ export function MeasuringBanner() {
   const waitId = useMeasuringStore((store) => store.waitId);
   const notice = useMeasuringStore((store) => store.notice);
   const speedRadarOff = useMeasuringStore((store) => store.speedRadarOff);
+  const radarNotice = useMeasuringStore((store) => store.radarNotice);
   const simStatuses = useSystemStore((store) => store.simStatuses);
   const sims = Object.values(simStatuses);
   const game = sims.length ? simsReceiving(sims) : null;
@@ -118,6 +124,7 @@ export function MeasuringBanner() {
       notice={notice}
       game={game}
       speedRadarOff={speedRadarOff}
+      radarNotice={radarNotice}
     />
   );
 }

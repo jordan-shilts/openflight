@@ -21,6 +21,8 @@ export interface MeasuringStatusMessage {
   result?: 'shot' | MeasuringNotice;
   /** Sent as false while the OPS243 speed radar does not answer. */
   speed_radar_ok?: boolean;
+  /** A setup problem the recorder found on its own (e.g. Setup's Net cuts the TI ball line). */
+  radar_notice?: string | null;
 }
 
 /** Long enough to read from the mat, short enough not to hide Ready. */
@@ -36,6 +38,8 @@ interface MeasuringStoreState {
   notice: MeasuringNotice | null;
   /** The speed radar does not answer: hits can be missed until it does. */
   speedRadarOff: boolean;
+  /** The recorder's setup notice, shown under Ready until it is fixed. */
+  radarNotice: string | null;
   ingest: (message: MeasuringStatusMessage) => void;
   goOffline: () => void;
 }
@@ -55,8 +59,12 @@ export const useMeasuringStore = create<MeasuringStoreState>((set, get) => {
     waitId: 0,
     notice: null,
     speedRadarOff: false,
+    radarNotice: null,
     ingest: (message) => {
-      set({ speedRadarOff: message.speed_radar_ok === false });
+      set({
+        speedRadarOff: message.speed_radar_ok === false,
+        radarNotice: message.radar_notice ?? null,
+      });
       // The server repeats the current state to every screen whenever one
       // connects. A repeated Ready must not cut short a notice still showing.
       if (message.state === 'ready' && !message.result && get().state === 'ready') return;
@@ -85,7 +93,7 @@ export const useMeasuringStore = create<MeasuringStoreState>((set, get) => {
     },
     goOffline: () => {
       clearNoticeTimer();
-      set({ state: 'offline', expectedS: null, elapsedS: 0, notice: null, speedRadarOff: false });
+      set({ state: 'offline', expectedS: null, elapsedS: 0, notice: null, speedRadarOff: false, radarNotice: null });
     },
   };
 });

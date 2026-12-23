@@ -15,7 +15,7 @@ from typing import Callable
 
 import numpy as np
 
-from openflight.iwr6843 import doa, tracking, trajectory
+from openflight.iwr6843 import doa, net_limit, tracking, trajectory
 from openflight.iwr6843.calibration import Calibration
 from openflight.iwr6843.doa import TX2_VERTICAL_TDM_TAU_S  # noqa: F401 - re-exported
 from openflight.iwr6843.dump import is_range_snapshot, parse_dump, project_tx_pair
@@ -183,6 +183,8 @@ class ShotMeasurement:
     tdm_sign_used: int | None = None
     policy: str = ""  # far | anchored | anchored_ungated
     notch_recovered: bool = False  # window-scope MTI retry used
+    # how the Setup Net limited the ball search (net_limit.NetLimit)
+    net_limit: net_limit.NetLimit | None = None
     # the cosine correction's factor at any launch angle, for this track
     speed_factor_at: Callable[[float], float] | None = field(
         default=None, repr=False, compare=False
@@ -236,6 +238,7 @@ class ShotMeasurement:
             "tdm_sign_used": self.tdm_sign_used,
             "policy": self.policy,
             "notch_recovered": self.notch_recovered,
+            "net_limit": None if self.net_limit is None else self.net_limit.to_dict(),
         }
 
     def summary(self) -> str:
@@ -371,6 +374,66 @@ def prepare_shot_dump(
     )
 
 
+def _search_ball(prepared: PreparedShotDump, max_r: float | None):
+    """(mti, track, notch_used) for one range limit: burst MTI, window MTI on a notch."""
+    mti = prepared.mti()
+    track = prepared.ball_track("burst", max_r)
+    notch_used = False
+    if track_broken(track) or (track is not None and near_mti_notch(track.speed_ms)):
+        # burst-MTI notches balls near n x 26.93 m/s and shatters their
+        # range walk; the window-scope filter keeps them (statics still
+        # cancel over the full window)
+        mti_w = prepared.mti("window")
+        track_w = prepared.ball_track("window", max_r)
+        if not track_broken(track_w) and (
+            track_broken(track)
+            or track_w.rms_bins < track.rms_bins
+            or track_w.n_inliers >= track.n_inliers
+        ):
+            mti, track, notch_used = mti_w, track_w, True
+    return mti, track, notch_used
+
+
+def _clean_ball(track: BallTrack | None) -> bool:
+    """A whole, confident line: what a wrong Net hides."""
+    return (
+        track is not None
+        and (not track_broken(track) or thin_but_whole(track))
+        and not track.low_confidence
+    )
+
+
+def _past_net(
+    open_track: BallTrack | None,
+    capped: BallTrack | None,
+    range_res_m: float,
+    max_r: float,
+    net_range_m: float,
+) -> str | None:
+    """Why the uncapped search's ball replaces the capped one, or None to keep the capped.
+
+    ``net_limit.STATUS_OVERRUN``: a clean ball at least about as fast as the
+    capped line runs well past the Net itself, so the Net is wrong (a ball
+    riding up a real net slows down). ``net_limit.STATUS_CUT``: the limit cut
+    the ball line short and slower clubhead clutter won under it (2026-12-23:
+    59-79 mph clutter under the limit, the 130-165 mph ball past it). Any
+    clean open ball past the limit beats a capped search with no clean line.
+    """
+    if not _clean_ball(open_track):
+        return None
+    end = net_limit.line_end_m(open_track, range_res_m)
+    if end is None or end < max_r + net_limit.LIMIT_TOUCH_M:
+        return None
+    capped_clean = _clean_ball(capped)
+    if capped_clean and open_track.speed_ms < 0.85 * capped.speed_ms:
+        return None
+    if end >= net_range_m + net_limit.OVERRUN_PAST_NET_M:
+        return net_limit.STATUS_OVERRUN
+    if not capped_clean or open_track.speed_ms > 1.15 * capped.speed_ms:
+        return net_limit.STATUS_CUT
+    return None
+
+
 def process_dump(
     raw: bytes,
     cal: Calibration,
@@ -413,29 +476,28 @@ def process_dump(
                 tdm_tau_s = TX2_VERTICAL_TDM_TAU_S
         prepared = prepare_shot_dump(raw, loop_period_s=loop_period_s)
     geo = prepared.geometry
-    mti = prepared.mti()
     # keep everything 25 cm short of the net: a ball riding up the net is
-    # an upward mover that tilts every angle fit high (user setup: net
-    # ~3 m past the tee)
-    max_r = (net_range_m - 0.25) if net_range_m else None
+    # an upward mover that tilts every angle fit high. A Net that would cut
+    # the ball line short is never allowed to hide the ball (net_limit).
+    max_r, net_status = net_limit.search_limit(net_range_m, cal.tee_range_m)
     # The ball is told from the clubhead by how it moves (tracking.pick_ball),
     # not by a per-club speed floor: a punch or a soft swing with any club
     # selected is a real shot (user, 2026-11-15).
-    track = prepared.ball_track("burst", max_r)
-
-    notch_used = False
-    if track_broken(track) or (track is not None and near_mti_notch(track.speed_ms)):
-        # burst-MTI notches balls near n x 26.93 m/s and shatters their
-        # range walk; the window-scope filter keeps them (statics still
-        # cancel over the full window)
-        mti_w = prepared.mti("window")
-        track_w = prepared.ball_track("window", max_r)
-        if not track_broken(track_w) and (
-            track_broken(track)
-            or track_w.rms_bins < track.rms_bins
-            or track_w.n_inliers >= track.n_inliers
-        ):
-            mti, track, notch_used = mti_w, track_w, True
+    mti, track, notch_used = _search_ball(prepared, max_r)
+    capped_end = open_end = open_track = None
+    if max_r is not None and max_r < net_limit.window_top_m(geo) - net_limit.NEAR_TOP_M:
+        # Under a limit the ball line can be cut short and lose to the clubhead
+        # even when the clutter line is clean, so the whole window is searched
+        # too (RadarWorker's NetWatch drops the limit once a session shows the
+        # Net is wrong, which ends this second search). A limit near the top
+        # of the capture window trims a frame or two at most and is left alone.
+        open_mti, open_track, open_notch = _search_ball(prepared, None)
+        capped_end = net_limit.line_end_m(track, geo.range_res_m)
+        open_end = net_limit.line_end_m(open_track, geo.range_res_m)
+        why = _past_net(open_track, track, geo.range_res_m, max_r, net_range_m)
+        if why is not None:
+            mti, track, notch_used = open_mti, open_track, open_notch
+            max_r, net_status = None, why
     result = ShotMeasurement(
         geometry=geo,
         ball_found=track is not None,
@@ -444,6 +506,14 @@ def process_dump(
         tx_order=tx_order,
         tdm_sign_policy=tdm_sign_policy,
         notch_recovered=notch_used,
+        net_limit=net_limit.NetLimit(
+            net_range_m=net_range_m,
+            search_limit_m=max_r,
+            status=net_status,
+            line_end_m=net_limit.line_end_m(track, geo.range_res_m),
+            capped_line_end_m=capped_end,
+            open_line_end_m=open_end if _clean_ball(open_track) else None,
+        ),
     )
     if track is None:
         return result
