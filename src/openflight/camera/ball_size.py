@@ -47,6 +47,9 @@ class BallSize:
     y: float
     diameter_px: float
     contrast: float
+    # which search found it: "candidates" (the strict shape), "split", "opened"
+    # (a tee opened away) or "loose" (the loose shape, often the floor reflection)
+    found_by: str | None = None
 
 
 def _half_height_width(row: np.ndarray, center: int, half: float) -> float | None:
@@ -200,6 +203,65 @@ def _split_candidates(signal: np.ndarray) -> list[tuple[float, tuple[slice, slic
     return found
 
 
+# A ball on a low tee leaves one blob with its tee, the tee's shadow and the
+# mat edge under it (2026-12-23: 18x26, 23x26, 19x30 and 61x25 px on the four
+# lost driver strikes, seq 21, 22, 36 and 63), which the shape tests refuse.
+# Opening the departure mask with a disc a little smaller than the ball cuts
+# the thin tee and streaks away and leaves the ball, at its own spot and size
+# (12.3-12.6 px). Tried only when the strict shape found nothing, and only for a
+# strong departure in the band of rows where a resting ball sits (teed or on the
+# mat), so an arm, a shaft or a ball set down in front of the mat never counts.
+# (A band around the last swing's ball row instead let a ball being set down
+# 13 px lower count, 2026-12-23 seq 13; the fixed band changed nothing in 8
+# older sessions.)
+OPEN_RADIUS_PX = 3
+OPENED_MIN_CONTRAST = 100.0
+OPENED_ROW_BAND = (0.51, 0.60)  # fractions of the frame height, the ball's centre
+
+
+def _opened_candidates(signal: np.ndarray) -> list[tuple[float, tuple[slice, slice]]]:
+    """Ball-shaped departures once thin attachments (a tee, a shaft) are opened away."""
+    radius = OPEN_RADIUS_PX
+    yy, xx = np.mgrid[-radius : radius + 1, -radius : radius + 1]
+    disc = xx * xx + yy * yy <= radius * radius + 0.5
+    opened = ndimage.binary_opening(_departure_mask(signal), structure=disc)
+    labels, _count = ndimage.label(opened)
+    low, high = (fraction * signal.shape[0] for fraction in OPENED_ROW_BAND)
+    found = []
+    for index, box in enumerate(ndimage.find_objects(labels), start=1):
+        if box is None:
+            continue
+        region = labels[box] == index
+        centre_row = (box[0].start + box[0].stop - 1) / 2.0
+        if not low <= centre_row <= high or not _ball_like(region, box):
+            continue
+        contrast = float(np.mean(signal[box][region]))
+        if contrast >= OPENED_MIN_CONTRAST:
+            found.append((contrast, box))
+    return found
+
+
+@dataclass(frozen=True)
+class _Pass:
+    """One try of the departure search: its finders, shape limit and lowest row."""
+
+    finders: tuple
+    tall_aspect: float
+    loose: bool = False
+
+
+# In order: the strict shape (and its split pieces), the tee opened away, and
+# last the loose shape low in the frame. The loose pass often finds the ball's
+# floor reflection (9-10 px, ~30 px under the ball), not the ball: it is kept
+# for the one strike only it saw (2026-12-23 seq 97, a sand wedge), and the
+# strike check (strike_check.py) reports the resting ball's spot for it instead.
+_PASSES = (
+    _Pass((_candidates, _split_candidates), TALL_ASPECT_STRICT),
+    _Pass((_opened_candidates,), TALL_ASPECT_STRICT),
+    _Pass((_candidates, _split_candidates), TALL_ASPECT_LOOSE, loose=True),
+)
+
+
 def measure_ball_before_impact(
     frames: np.ndarray,
     *,
@@ -219,12 +281,13 @@ def measure_ball_before_impact(
 
     global _tall_aspect  # pylint: disable=global-statement
     best = None
+    found_by = None
     try:
-        for aspect in (TALL_ASPECT_STRICT, TALL_ASPECT_LOOSE):
-            _tall_aspect = aspect
-            for finder in (_candidates, _split_candidates):  # split blobs only when nothing else left
+        for search in _PASSES:
+            _tall_aspect = search.tall_aspect
+            for finder in search.finders:  # split blobs only when nothing else left
                 departures = sorted(finder(signal), key=lambda item: item[0], reverse=True)
-                if aspect != TALL_ASPECT_STRICT:
+                if search.loose:
                     floor_row = LOOSE_MIN_ROW_FRACTION * signal.shape[0]
                     departures = [item for item in departures if item[1][0].start >= floor_row]
                 best = next(
@@ -232,6 +295,7 @@ def measure_ball_before_impact(
                     None,
                 )
                 if best is not None:
+                    found_by = "loose" if search.loose else finder.__name__.strip("_").split("_")[0]
                     break
             if best is not None:
                 break
@@ -269,6 +333,7 @@ def measure_ball_before_impact(
         y=float((rows.start + rows.stop - 1) / 2.0),
         diameter_px=diameter,
         contrast=contrast,
+        found_by=found_by,
     )
 
 
