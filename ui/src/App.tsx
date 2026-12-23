@@ -503,6 +503,7 @@ function AppContent() {
             shots={shots}
             profileId={activeProfileId}
             profileName={activeProfileName}
+            history={shotHistory}
             practiceRecords={practiceRecords}
             onDeleteShot={handleDeleteShot}
           />

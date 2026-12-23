@@ -11,8 +11,8 @@ export const en = {
   'nav.setup': 'Setup',
   'nav.debug': 'Debug',
   'nav.more': 'More',
-  'more.shots': 'Every ball today. Export or upload them, or clear the session.',
-  'more.stats': 'Averages, bests and a comparison of players.',
+  'more.shots': 'Every ball today. Export, upload or delete them.',
+  'more.stats': 'Averages, bests, a comparison of players, and clearing the session.',
   'more.club': 'Club path, face and attack angle.',
   'more.camera': 'The live picture and its settings.',
   'more.setup': 'Where the monitor stands, level and straight line.',
@@ -84,6 +84,12 @@ export const en = {
   'square.notBehind': 'Not behind the ball — slide the monitor {inches} in {direction}',
   'square.ballLineOn': 'Aim: line through the ball (on)',
   'square.ballLineOff': 'Aim from the line through the ball',
+  'square.picture': 'Live camera picture',
+  'square.lineUpBall':
+    'Slide the monitor until the ball sits on the dashed line. Ring not on your ball? Go by the ball',
+  'square.findBall': 'The ball should sit on the dashed line',
+  'square.noBall': "Can't see the ball",
+  'square.lineUpTurn': 'Turn the monitor until the solid line sits on the dashed one',
   'square.setFailed': 'Camera line not set. Try again',
   'aim.movedTitle': 'Sideways not measured',
   'aim.movedDetail': 'Monitor turned. Setup → Set straight line',
@@ -248,6 +254,7 @@ export const en = {
   'practice.swingSpeedOn': 'Swing speed training is on, so balls are not measured.',
   'practice.openLive': 'Open Live',
   'practice.loadFailed': 'Earlier results could not be read, so these numbers may be incomplete.',
+  'practice.refused': 'Results the monitor refused to save: {count}. They count here until this page closes.',
   'practice.waitingToSaveOne': '1 result is waiting to be saved. It already counts here.',
   'practice.waitingToSave': '{count} results are waiting to be saved. They already count here.',
 
@@ -277,6 +284,7 @@ export const en = {
   'wedge.saved': 'Square filled',
   'wedge.openChart': 'Open chart',
   'wedge.counted': 'That counts. {square} so far: {carry}.',
+  'wedge.squareFull': '{square} is already full, so this ball did not count. It stays out of your bag too.',
   'wedge.otherClub': 'Hit with the {club}, so it did not count for {square}.',
 
   'targets.title': 'Random targets',
@@ -284,6 +292,8 @@ export const en = {
   'targets.nearest': 'Nearest',
   'targets.farthest': 'Farthest',
   'targets.start': 'Start {count} balls',
+  'targets.interrupted': 'A game was cut off when this page closed. Balls hit since then do not count.',
+  'targets.resume': 'Go on with ball {ball} of {total}',
   'targets.savedAtEnd': 'The game is saved after ball {count}. Stopping early saves nothing.',
   'targets.reach': 'Your clubs usually carry {low} to {high} {unit}.',
   'targets.stopped': 'Stopped after {count} balls. Nothing was saved.',
@@ -356,6 +366,8 @@ export const en = {
   'session.noPattern': 'No pattern yet. It needs a ball with a sure speed and a direction that was read.',
   'session.leftOut':
     'In the pattern: {count} of {total}. Unsure, estimated and simulated balls stay out, and so do balls with no direction.',
+  'session.earlier':
+    'Hit today before the monitor restarted or the session was cleared: {count}. They count here but can no longer be opened.',
   'session.shotTitle': 'Ball {number}, {club}',
   'session.finished': 'Finished',
   'session.close': 'Close',

@@ -29,10 +29,24 @@ describe('a running drill', () => {
     addShot(shot('a'));
     updateShot(shot('a'));
     addShot(shot('b', 'taylor'));
-    setShots([shot('a'), shot('c')]);
+    setShots([shot('a')]);
     addShot(shot('d'));
 
     expect(onShot.mock.calls.map(([heard]) => heard.timestamp)).toEqual(['a', 'd']);
+  });
+
+  it('hears the shots that arrived while the screen was asleep, once and in order', () => {
+    const { addShot, setShots } = useShotStore.getState();
+    setShots([shot('before')]);
+    const onShot = vi.fn();
+    start(onShot);
+    addShot(shot('e'));
+    setShots([shot('before'), shot('e'), shot('f'), shot('g', 'taylor'), shot('h')]);
+    setShots([shot('e'), shot('f'), shot('h')]);
+    // The monitor restarted, and its list with it.
+    setShots([]);
+    setShots([shot('i')]);
+    expect(onShot.mock.calls.map(([known]) => known.timestamp)).toEqual(['e', 'f', 'h', 'i']);
   });
 
   it('hears nothing after it stops', () => {
