@@ -235,26 +235,51 @@
   white-space: nowrap;
 }
 
-/* Above the header, tabs and processing notes; below the club picker and dialogs. */
-.shot-view .shot-view__room {
+/* Above the header and tabs; below processing notes, the club picker and dialogs. */
+.shot-view__room {
   position: fixed;
   inset: 0;
-  z-index: 35;
+  z-index: 25;
+  display: flex;
+  flex-direction: column;
+  background: var(--shot-ground);
+}
+
+.shot-view .shot-view__room-number {
+  flex: 1;
+  min-height: 0;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
   gap: 2vh;
-  background: var(--shot-ground);
   text-align: center;
 }
 
+/* Read from the ball like the number, so "No ball seen" is not missed. */
+.shot-view__room .measuring-banner {
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0 0.8rem;
+  padding-block: 0.4rem;
+}
+
+.shot-view__room .measuring-banner__label,
+.shot-view__room .measuring-banner__detail {
+  font-size: clamp(1.1rem, 3vw, 1.6rem);
+  white-space: normal;
+}
+
+.shot-view__room .measuring-banner__game {
+  margin-left: 0;
+}
+
 .shot-view__room .shot-view__digits {
-  font-size: min(82vh, 52vw);
+  font-size: min(68vh, 52vw);
 }
 
 .shot-view__room .shot-view__digits--long {
-  font-size: min(82vh, 36vw);
+  font-size: min(68vh, 36vw);
 }
 
 .shot-view__room .shot-view__words {

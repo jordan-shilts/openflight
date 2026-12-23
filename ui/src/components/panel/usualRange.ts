@@ -1,6 +1,6 @@
 import type { HistoryRow } from '../../services/shotHistory';
 import type { Shot } from '../../types/shot';
-import { getDisplayCarryYards, hasMeasuredStartLine, isPuttShot, isSwingSpeedShot } from '../../types/shot';
+import { getDisplayCarryYards, hasMeasuredStartLine, isPuttShot, isSwingSpeedShot, isUnaimed } from '../../types/shot';
 
 /** Spin is left out: this monitor estimates it, so its spread would say nothing about the player. */
 export type UsualMetricId = 'carry' | 'ball_speed' | 'club_speed' | 'launch_v' | 'launch_h';
@@ -34,10 +34,19 @@ export function quantile(values: number[], fraction: number): number {
   return sorted[below] + (sorted[above] - sorted[below]) * (position - below);
 }
 
+/** Made by the Simulate shot button, not hit. */
+export function isSimulatedShot(shot: Shot): boolean {
+  return shot.mode === 'mock' || [shot.angle_source, shot.launch_angle_vertical_source].map(String).includes('mock');
+}
+
 /** What a live shot adds to the usual numbers, or null when none of it can be trusted. */
 export function shotValues(shot: Shot): UsualValues | null {
-  const simulated = [shot.angle_source, shot.launch_angle_vertical_source].map(String).includes('mock');
-  if (simulated || isPuttShot(shot) || isSwingSpeedShot(shot) || UNTRUSTED_SPEED.has(shot.ball_speed_source ?? '')) {
+  if (
+    isSimulatedShot(shot) ||
+    isPuttShot(shot) ||
+    isSwingSpeedShot(shot) ||
+    UNTRUSTED_SPEED.has(shot.ball_speed_source ?? '')
+  ) {
     return null;
   }
   const launchRead = shot.angle_source !== 'estimated' && shot.launch_angle_vertical !== null;
@@ -57,7 +66,9 @@ export function historyValues(row: HistoryRow): UsualValues | null {
     return null;
   }
   const launchRead = row.launch_source !== 'estimated' && row.launch_v_deg !== null;
-  const directionRead = row.launch_source !== 'estimated' && row.launch_angle_horizontal_source !== 'estimated';
+  const directionSource = row.launch_angle_horizontal_source ?? row.launch_source;
+  const directionRead =
+    directionSource !== 'estimated' && !(directionSource === 'camera' && isUnaimed(row.camera_aim_status));
   return {
     carry: launchRead ? row.carry_yards : null,
     ball_speed: row.ball_speed_mph,
@@ -65,6 +76,14 @@ export function historyValues(row: HistoryRow): UsualValues | null {
     launch_v: launchRead ? row.launch_v_deg : null,
     launch_h: directionRead ? row.launch_h_deg : null,
   };
+}
+
+/** Stored under this player's id, so a new name keeps the old shots; older shots have only a name. */
+export function isPlayersRow(row: HistoryRow, profileId: string | undefined, profileName: string | undefined): boolean {
+  if (row.profile_id && profileId) {
+    return row.profile_id === profileId;
+  }
+  return Boolean(profileName) && row.profile_name === profileName;
 }
 
 function isSameShot(row: HistoryRow, shot: Shot): boolean {
@@ -87,8 +106,7 @@ export function usualRanges(shot: Shot, earlierShots: Shot[], history: HistoryRo
   const stored = history.filter(
     (row) =>
       row.club === shot.club &&
-      Boolean(shot.profile_name) &&
-      row.profile_name === shot.profile_name &&
+      isPlayersRow(row, shot.profile_id, shot.profile_name) &&
       !onScreen.some((shown) => isSameShot(row, shown))
   );
   const values = [...stored.map(historyValues), ...sameClub.map(shotValues)].filter((entry) => entry !== null);

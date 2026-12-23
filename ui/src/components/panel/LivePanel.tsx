@@ -134,7 +134,7 @@ export function LivePanel({
     return (
       <div className="panel">
         {header}
-        {statusBanner}
+        {bigNumber ? null : statusBanner}
         <div className="panel__body live-panel__body live-panel__body--shot">
           <ShotView
             key={displayedShot.timestamp}
@@ -147,6 +147,7 @@ export function LivePanel({
             onSelectMetric={onSelectMetric}
             bigNumber={bigNumber}
             onBigNumberChange={onBigNumberChange}
+            statusBanner={statusBanner}
           />
         </div>
       </div>
