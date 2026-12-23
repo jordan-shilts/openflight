@@ -260,8 +260,8 @@ def measure_spin(
     """Spin of one shot, or the reason it was not measured.
 
     ``iq`` is ``centered_iq(capture)`` and ``onset_sample`` where the ball
-    starts. ``expected_rpm`` is the club's typical spin, which rules out
-    the rhythm or half of it, or refuses both. ``flight_m`` is ball to screen: past it the echo is the
+    starts. ``expected_rpm`` is the club's typical spin: it rules
+    out the rhythm or half of it, or refuses both. ``flight_m`` is ball to screen: past it the echo is the
     screen's, so it is not read.
     """
     if ball_speed_mph <= 0 or expected_rpm <= 0:
