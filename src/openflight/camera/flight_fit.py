@@ -192,6 +192,25 @@ RECOVERY_CAP_THRESHOLDS = 2.0
 # Of the frames in which the fitted ball is in the picture, it must be seen in
 # this share (on 2026-12-19 a shank read at 69% fitted three unlike directions).
 RECOVERY_MIN_SEEN = 0.75
+# A fast ball (garage round 2026-12-23: 150-166 mph) is lit only near the mat:
+# it is plain for 4-8 frames after it clears the club and then fades as it
+# climbs out of the light and shrinks, while the fitted track runs on to the
+# top of the picture. Frames after the last one that saw it are not misses of
+# a ball that should have been there, so for the share above they are left
+# out, but only when the ball's own centres, measured blob by blob in the
+# frames that saw it, lie on the fitted track: a glint or a leg that happens
+# to cross a track is not a round spot on it frame after frame. (After the
+# ball reaches the screen, ~1.5 m on, a dark dent can run on along the track,
+# 2026-12-23 #7 +6..+9; it is not the ball and is not used.)
+# the spot is centred within this many resting-ball diameters of the track
+FADE_CENTRE_RADIUS = 0.8
+# the centres are gathered within these distances of the track, refitted after each
+FADE_SEARCH_OFFSETS_PX = (4.0, 2.5, 1.5)
+FADE_MAX_OFFSET_PX = 1.5
+FADE_MAX_RMS_PX = 1.0
+FADE_MIN_CENTRES = 4
+FADE_MAX_SHIFT_DEG = 1.5
+FADE_GAP_FRAMES = 2
 RECOVERABLE = ("edge_of_search", "ball_not_seen", "ball_stayed")
 # The last try: the standard search without downward paths. On 2026-12-19, once
 # the ball had moved on the mat, fast shots locked onto something bright at -3
@@ -257,7 +276,8 @@ class CameraLaunch:
     pitch_deg: float | None = None
     ball_lateral_m: float | None = None
     # "standard"; "slow" (the chip search, at the given speed); "recovery" (the
-    # wider search, when the standard one failed); "camera_speed"
+    # wider search, when the standard one failed); "recovery_faded" (the same,
+    # accepted on a fast ball that faded, see FADE_*); "camera_speed"
     # (``finish_launch_without_speed``, at the camera's own speed)
     method: str = "standard"
     # the camera's own reading of the ball speed, where the track was long
@@ -1108,13 +1128,15 @@ def _recover_launch(
     hits, moving_frames = _count_hits(prepared, flight, track)
     u, v, travel = track
     in_view = (travel > MIN_TRAVEL_M) & (u >= 0) & (u < width - 1) & (v >= 0) & (v < bottom - 1)
-    if (
-        on_edge
-        or hits < MIN_HITS
-        or moving_frames < MIN_MOVING_FRAMES
-        or hits < RECOVERY_MIN_SEEN * int(in_view.sum())
-    ):
+    if on_edge or hits < MIN_HITS or moving_frames < MIN_MOVING_FRAMES:
         return None
+    method, rms = "recovery", None
+    if hits < RECOVERY_MIN_SEEN * int(in_view.sum()):
+        faded = _faded_ball(prepared, flight, camera, speed_mps, (hla, vla, impact), track, in_view)
+        if faded is None:
+            return None
+        (hla, vla, impact), rms = faded
+        method = "recovery_faded"
     return CameraLaunch(
         accepted=True,
         status="ok",
@@ -1128,8 +1150,128 @@ def _recover_launch(
         ball_v=prepared.ball.v,
         pitch_deg=math.degrees(camera.pitch),
         ball_lateral_m=camera.ball_x,
-        method="recovery",
+        method=method,
+        track_rms_px=rms,
     )
+
+
+def _hit_mask(prepared: PreparedClip, flight: FlightFrames, track) -> np.ndarray:
+    """Per frame, whether ``_count_hits`` counts it as a hit."""
+    r0, _r1, c0, _c1 = prepared.window
+    u, v, travel = track
+    frame_idx = np.arange(len(flight.maps))
+    seen = _sample(flight.maps, frame_idx, u - c0, v - r0) > prepared.hit_threshold
+    fresh = _sample(flight.fresh_maps, frame_idx, u - c0, v - r0) > prepared.hit_threshold
+    return seen & fresh & (travel > MIN_TRAVEL_M)
+
+
+def _spot_centre(
+    image: np.ndarray, u: float, v: float, radius: int
+) -> tuple[float, float] | None:
+    """The centre of the bright spot at (u, v): its half-peak region,
+    weighted, within ``radius``; None where there is none or it runs past
+    ``radius`` (part of something bigger than a ball)."""
+    x, y = int(round(u)), int(round(v))
+    if not (radius <= y < image.shape[0] - radius and radius <= x < image.shape[1] - radius):
+        return None
+    patch = image[y - radius : y + radius + 1, x - radius : x + radius + 1]
+    peak = float(patch.max())
+    if peak <= 0:
+        return None
+    labels, _count = ndimage.label(patch > peak / 2)
+    py, px = np.unravel_index(int(np.argmax(patch)), patch.shape)
+    region = labels == labels[py, px]
+    if region[0].any() or region[-1].any() or region[:, 0].any() or region[:, -1].any():
+        return None
+    weights = np.where(region, patch, 0.0)
+    yy, xx = np.mgrid[-radius : radius + 1, -radius : radius + 1]
+    total = float(weights.sum())
+    return float((weights * xx).sum() / total) + x, float((weights * yy).sum() / total) + y
+
+
+def _spot_centres(prepared, flight, camera, params, speed_mps, max_offset, first):
+    """Centres of round new spots within ``max_offset`` of the flight
+    ``params`` (hla, vla, impact), in the in-picture frames from ``first`` on:
+    (frame numbers, times, centres)."""
+    hla, vla, impact = params
+    u, v, travel = camera.flight(hla, vla, impact, flight.times_s, speed_mps, gravity=True)
+    frames, background = prepared.frames, prepared.background
+    radius = max(int(math.ceil(FADE_CENTRE_RADIUS * prepared.ball.diameter_px)), 4)
+    ks, centres = [], []
+    for k in range(first, len(flight.indices)):
+        if travel[k] <= MIN_TRAVEL_M:
+            continue
+        index = int(flight.indices[k])
+        image = frames[index].astype(np.float32)
+        spot = np.minimum(
+            image - background, image - frames[index - FRESH_GAP_FRAMES].astype(np.float32)
+        )
+        centre = _spot_centre(np.clip(spot, 0.0, None), float(u[k]), float(v[k]), radius)
+        if centre is not None and math.hypot(centre[0] - u[k], centre[1] - v[k]) <= max_offset:
+            ks.append(k)
+            centres.append(centre)
+    return np.array(ks, dtype=int), np.array(centres).reshape(-1, 2)
+
+
+def _leading_run(ks: np.ndarray, centres: np.ndarray, in_view: np.ndarray):
+    """The centres up to the first FADE_GAP_FRAMES in-picture frames in a row
+    without one: once the ball has faded, a later spot is not counted (for or
+    against)."""
+    for n in range(1, len(ks)):
+        if int(in_view[ks[n - 1] + 1 : ks[n]].sum()) >= FADE_GAP_FRAMES:
+            return ks[:n], centres[:n]
+    return ks, centres
+
+
+def _faded_ball(  # pylint: disable=too-many-arguments
+    prepared: PreparedClip, flight: FlightFrames, camera, speed_mps, params, track, in_view
+):
+    """A recovery fit's flight re-fitted to the ball's centres, when its misses
+    are a fast ball fading after it was seen (see FADE_*); else None.
+
+    From the first hit on, round new spots near the blob track are centred
+    and (hla, vla, impact) fitted to them at the radar's speed, under
+    gravity (a robust fit), three times, each time gathering the spots closer to the last fit
+    (FADE_SEARCH_OFFSETS_PX). Kept only with
+    FADE_MIN_CENTRES centres within FADE_MAX_OFFSET_PX of the fit before the
+    ball fades (``_leading_run``), at FADE_MAX_RMS_PX, seen in
+    RECOVERY_MIN_SEEN of the in-picture frames from the first to the last of
+    them, and within FADE_MAX_SHIFT_DEG of the blob
+    fit (the two must be the same flight)."""
+    hit = _hit_mask(prepared, flight, track)
+    if not hit.any():
+        return None
+    first = int(np.nonzero(hit)[0][0])
+    current = np.asarray(params, dtype=float)
+    fit = ks = None
+    for offset in FADE_SEARCH_OFFSETS_PX:
+        ks, centres = _spot_centres(
+            prepared, flight, camera, current, speed_mps, offset, first
+        )
+        ks, centres = _leading_run(ks, centres, in_view)
+        if len(ks) < FADE_MIN_CENTRES:
+            return None
+        times = flight.times_s[ks]
+
+        def residuals(x, times=times, centres=centres):
+            u, v, _travel = camera.flight(x[0], x[1], x[2], times, speed_mps, gravity=True)
+            return np.concatenate([u - centres[:, 0], v - centres[:, 1]])
+
+        fit = least_squares(residuals, current, loss="soft_l1", f_scale=1.0)
+        current = fit.x
+    ks, centres = _spot_centres(
+        prepared, flight, camera, current, speed_mps, FADE_MAX_OFFSET_PX, first
+    )
+    ks, centres = _leading_run(ks, centres, in_view)
+    if len(ks) < FADE_MIN_CENTRES:
+        return None
+    u, v, _travel = camera.flight(*current, flight.times_s[ks], speed_mps, gravity=True)
+    rms = math.sqrt(float(np.mean((u - centres[:, 0]) ** 2 + (v - centres[:, 1]) ** 2)))
+    span = int(in_view[ks[0] : ks[-1] + 1].sum())
+    shift = math.degrees(max(abs(current[0] - params[0]), abs(current[1] - params[1])))
+    if rms > FADE_MAX_RMS_PX or len(ks) < RECOVERY_MIN_SEEN * span or shift > FADE_MAX_SHIFT_DEG:
+        return None
+    return current, rms
 
 
 def _slow_launch(prepared: PreparedClip, camera: CameraModel, speed_mps: float) -> CameraLaunch:

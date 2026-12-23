@@ -42,6 +42,8 @@ def make_clip(
     still_club: bool = False,
     drop_after: int | None = None,
     fps: float = FPS,
+    speed_mps: float = SPEED_MPS,
+    visible_frames: int | None = None,
 ):
     """Frames, timestamps and trigger index of a dim garage-like swing."""
     geometry = geometry or CameraGeometry()
@@ -53,7 +55,7 @@ def make_clip(
     times = (stamps - stamps[TRIGGER]) / 1e9
     camera = CameraModel(geometry, WIDTH, HEIGHT, RestingBall(*BALL_UV, 15.0, 40.0))
     u, v, travel = camera.flight(
-        math.radians(hla_deg), math.radians(vla_deg), impact_s, times, SPEED_MPS
+        math.radians(hla_deg), math.radians(vla_deg), impact_s, times, speed_mps
     )
     depth0 = geometry.ball_distance_m
     out = np.empty((frames, HEIGHT, WIDTH), dtype=np.float32)
@@ -62,6 +64,9 @@ def make_clip(
         frame += rng.normal(0.0, 3.0, frame.shape)
         if ball:
             if flies and travel[k] > 0:
+                if visible_frames is not None and k > TRIGGER + visible_frames:
+                    out[k] = frame  # the fast ball has left the light
+                    continue
                 depth = depth0 + travel[k] * math.cos(math.radians(vla_deg))
                 _disc(frame, u[k], v[k], 7.5 * depth0 / depth, 35.0)
             else:
@@ -482,3 +487,46 @@ def test_a_glint_on_a_downward_path_does_not_hide_the_ball(monkeypatch):
     assert result.method == "rising"
     assert result.hla_axis_deg == pytest.approx(2.0, abs=0.7)
     assert result.vla_deg == pytest.approx(12.0, abs=1.0)
+
+
+# -- a fast ball that fades (garage round 2026-12-23) ------------------------------
+
+FAST_MPS = 67.0  # 150 mph
+# struck before the standard search's earliest impact, as on 2026-12-23, so
+# only the recovery search can read it
+EARLY_IMPACT_S = -0.008
+
+
+@pytest.mark.parametrize("hla, vla", [(4.0, 9.0), (-3.5, 6.0), (-1.0, 14.0)])
+def test_a_fast_ball_that_fades_after_six_frames_is_read(hla, vla):
+    frames, stamps, trig = make_clip(
+        hla, vla, EARLY_IMPACT_S, speed_mps=FAST_MPS, visible_frames=6
+    )
+
+    result = ff.measure_launch(frames, stamps, trig, FAST_MPS, CameraGeometry())
+
+    assert result.accepted, result.status
+    assert result.method == "recovery_faded"
+    assert result.hla_axis_deg == pytest.approx(hla, abs=0.2)
+    # the centre fit allows for gravity, which the synthetic flight leaves out
+    assert result.vla_deg == pytest.approx(vla, abs=0.5)
+    assert result.track_rms_px is not None and result.track_rms_px < 0.6
+
+
+def test_a_fast_ball_seen_in_too_few_frames_stays_unread():
+    frames, stamps, trig = make_clip(
+        4.0, 9.0, EARLY_IMPACT_S, speed_mps=FAST_MPS, visible_frames=4
+    )
+
+    result = ff.measure_launch(frames, stamps, trig, FAST_MPS, CameraGeometry())
+
+    assert not result.accepted
+
+
+def test_a_fast_ball_seen_throughout_keeps_the_plain_reading():
+    frames, stamps, trig = make_clip(4.0, 9.0, 0.002, speed_mps=FAST_MPS)
+
+    result = ff.measure_launch(frames, stamps, trig, FAST_MPS, CameraGeometry())
+
+    assert result.accepted
+    assert result.method == "standard"
