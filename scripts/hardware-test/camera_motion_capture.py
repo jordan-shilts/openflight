@@ -722,6 +722,7 @@ def camera_diagnostics(camera: CameraLaunch, aim: AimReading, hla_target: float 
         "bump_yaw_deg": _rounded(aim.bump_deg),
         "aim_status": aim.status,
         "aim_source": aim.source,
+        "aim_confidence": aim.confidence,
         "hits": camera.hits,
         "frames": camera.moving_frames,
         "t0_ms": _rounded(camera.impact_ms),
@@ -1026,12 +1027,16 @@ class CameraLaunchReader:
 
         Only a full swing's resting ball reads the monitor's turn: chips and
         putts are often hit from elsewhere on the mat (garage 2026-12-11, three
-        sand-wedge chips in a minute rested 60 px apart, the monitor still)."""
+        sand-wedge chips in a minute rested 60 px apart, the monitor still).
+        With the ball line on, the ball is never read as a turn: the line is
+        taken from it once per placement and the scene follows it after that
+        (``CameraAim.ball_line_aim``; course 2026-12-23, the teed ball crept
+        2 deg left over the round with the monitor still)."""
         prepared = self._prepared_clip(clip)
         quiet_mean = prepared.quiet_mean
         if quiet_mean is None:  # a malformed clip; the fit says which way
             quiet_mean = prepared.frames[:QUIET_FRAMES].astype(np.float32).mean(axis=0)
-        ball = prepared.ball if full_swing else None
+        ball = prepared.ball if full_swing and not self.aim.ball_line else None
         # the resting ball's spot measures a turn of the monitor the scene missed
         aim = self.aim.read(quiet_mean, ball=None if ball is None else (ball.u, ball.v))
         geometry, record["camera_geometry"] = self.swing_geometry(
@@ -1041,9 +1046,7 @@ class CameraLaunchReader:
         bearing = resting_ball_bearing(geometry, quiet_mean.shape, prepared.ball)
         if bearing is not None:
             record["ball_bearing_deg"] = round(bearing, 2)
-        by_ball = self.aim.ball_line_reading(bearing, full_swing=full_swing)
-        if by_ball is not None:
-            aim = by_ball
+        aim = self.aim.ball_line_aim(aim, bearing, quiet_mean, full_swing=full_swing)
         if self.aim.ball_line and full_swing and prepared.ball is not None:
             self.aim.remember_ball_px((prepared.ball.u, prepared.ball.v))
         return prepared, aim, geometry
@@ -2901,15 +2904,16 @@ class AimCheck:
             if still is not None:
                 resting = find_resting_ball(still[0])
                 ball = None if resting is None else (resting.u, resting.v)
-                reading = self.aim.peek(still[0], ball=ball)
+                reading = self.aim.peek(still[0], ball=None if self.aim.ball_line else ball)
                 if self.geometry is not None and self.aim.ball_line:
                     geometry = self.geometry()
                     distance = geometry.ball_distance_m
                     teed = find_resting_ball(still[0], hint=self._teed_ball_hint(still[0].shape))
                     bearing = resting_ball_bearing(geometry, still[0].shape, teed)
-                by_ball = self.aim.ball_line_reading(bearing, full_swing=True, learn=False)
-                if by_ball is not None:
-                    reading = by_ball
+                if reading is not None:
+                    reading = self.aim.ball_line_aim(
+                        reading, bearing, None, full_swing=True, learn=False
+                    )
             body = aim_report(
                 self.aim,
                 reading,
