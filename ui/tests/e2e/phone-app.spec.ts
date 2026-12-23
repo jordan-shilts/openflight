@@ -162,7 +162,7 @@ test.describe('phone held upright (390×844)', () => {
     expect(await sidewaysOverflow(page)).toEqual([]);
     await page.getByRole('dialog', { name: 'Menu' }).getByRole('button', { name: 'Shut down' }).tap();
 
-    await expect(page.getByRole('dialog', { name: 'Shut down OpenFlight?' })).toBeVisible();
+    await expect(page.getByRole('dialog', { name: 'Turn off the monitor?' })).toBeVisible();
     expect(await sidewaysOverflow(page)).toEqual([]);
     await expect(page.getByRole('button', { name: 'Cancel' })).toBeInViewport({ ratio: 1 });
   });

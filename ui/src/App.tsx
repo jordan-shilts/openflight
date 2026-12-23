@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import { useShallow } from 'zustand/react/shallow';
-import { useSocket } from './hooks/useSocket';
+import { useSocket, ShutdownRequestError, type ShutdownMode } from './hooks/useSocket';
 import { useSystemStore } from './stores/useSystemStore';
 import { useShotStore } from './stores/useShotStore';
 import { useMeasuringStore } from './stores/useMeasuringStore';
@@ -55,8 +55,9 @@ import './components/panel/panel.css';
 
 function AppContent() {
   const { t } = useI18n();
-  const { shutdown, sleepScreen } = useSocket();
+  const { shutdown, getShutdownInfo, sleepScreen } = useSocket();
   const recorderLive = useMeasuringStore((state) => state.state !== 'offline');
+  const swingMeasuring = useMeasuringStore((state) => state.state === 'measuring');
   const { connected, mockMode, debugMode, latestSimShots, serverClub } = useSystemStore(
     useShallow((state) => ({
       connected: state.connected,
@@ -120,6 +121,9 @@ function AppContent() {
   const [phoneLinkOpen, setPhoneLinkOpen] = useState(false);
   const [showShutdown, setShowShutdown] = useState(false);
   const [shutdownState, setShutdownState] = useState<ShutdownState>('confirm');
+  const [shutdownMode, setShutdownMode] = useState<ShutdownMode>('app');
+  const [shutdownErrorCode, setShutdownErrorCode] = useState<string | undefined>();
+  const [serverSwingInProgress, setServerSwingInProgress] = useState(false);
   // Open on every app load so the user confirms their club before the first
   // shot; dismissing keeps the default. The /display route returns early below,
   // so this never appears in the passive TV view.
@@ -232,18 +236,39 @@ function AppContent() {
     }
   };
 
-  const handleShutdown = async () => {
+  // Learn early what Shut down does here, so the dialog opens with the right words.
+  useEffect(() => {
+    void getShutdownInfo().then((info) => setShutdownMode(info.mode));
+  }, [getShutdownInfo]);
+
+  const openShutdown = () => {
+    setShutdownState('confirm');
+    setShutdownErrorCode(undefined);
+    setShowShutdown(true);
+    // What the button does on this machine: power the Pi off, or close the app.
+    void getShutdownInfo().then((info) => {
+      setShutdownMode(info.mode);
+      setServerSwingInProgress(info.swing_in_progress);
+    });
+  };
+
+  const runShutdown = async (target: ShutdownMode) => {
+    if (target === 'app') setShutdownMode('app');
     setShutdownState('pending');
     try {
-      await shutdown();
-    } catch {
+      await shutdown(target);
+    } catch (error) {
+      setShutdownErrorCode(error instanceof ShutdownRequestError ? error.code : undefined);
       setShutdownState('error');
     }
   };
 
+  const handleShutdown = () => runShutdown(shutdownMode);
+
   const closeShutdown = () => {
     setShowShutdown(false);
     setShutdownState('confirm');
+    setShutdownErrorCode(undefined);
   };
 
   const profileShots = filterShotsByProfile(shots, activeProfileId);
@@ -311,9 +336,14 @@ function AppContent() {
       {showShutdown ? (
         <ShutdownDialog
           state={shutdownState}
+          mode={shutdownMode}
+          // The live measuring state takes over once the socket reports it.
+          swingInProgress={swingMeasuring || (serverSwingInProgress && !recorderLive)}
+          errorCode={shutdownErrorCode}
           onConfirm={handleShutdown}
           onCancel={closeShutdown}
           onSleep={handleSleepScreen}
+          onCloseApp={() => void runShutdown('app')}
         />
       ) : null}
 
@@ -459,8 +489,7 @@ function AppContent() {
           onClose={() => setMenuOpen(false)}
           onShutdown={() => {
             setMenuOpen(false);
-            setShutdownState('confirm');
-            setShowShutdown(true);
+            openShutdown();
           }}
           onOpenPhoneLink={() => {
             setMenuOpen(false);
@@ -508,10 +537,7 @@ function AppContent() {
         shotCount={profileShots.length}
         debugRecording={debugMode}
         brand={isLaunchDaddyMode ? <LaunchDaddyBrand /> : undefined}
-        onShutdown={() => {
-          setShutdownState('confirm');
-          setShowShutdown(true);
-        }}
+        onShutdown={openShutdown}
       />
     </div>
   );

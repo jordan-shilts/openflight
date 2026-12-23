@@ -464,10 +464,23 @@
   font-size: 0.8125rem;
 }
 
+.shutdown-dialog__detail {
+  display: block;
+  max-width: 28rem;
+  margin: -0.75rem auto 1.25rem;
+  color: var(--color-text-muted);
+  font-size: 0.9375rem;
+}
+
 .shutdown-dialog__buttons {
   display: flex;
   justify-content: center;
   gap: 0.75rem;
+}
+
+.shutdown-dialog__confirm:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
 }
 
 .shutdown-dialog__confirm,

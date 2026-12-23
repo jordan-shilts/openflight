@@ -53,7 +53,9 @@ from .clubs.physics import (
 from .d_plane import estimate_club_delivery
 from .launch_monitor import SPIN_CONFIDENCE_HIGH, SPIN_CONFIDENCE_RELIABLE, Shot, summarize_shots
 from .measured_shot import ClubDelivery, parse_measured_shot
+from . import system_power
 from .measuring_status import (
+    MEASURING,
     NO_RADAR as MEASURING_NO_RADAR,
     OFFLINE,
     READY,
@@ -558,6 +560,80 @@ def _shutdown_process_after_delay(delay_s: float = 0.5) -> None:
         return
     logger.info("[SERVER] Goodbye")
     os._exit(0)
+
+
+def _stop_swing_recorder() -> None:
+    if not system_power.stop_recorder():
+        logger.warning("[SERVER] Swing recorder did not stop cleanly; powering off anyway")
+
+
+def _power_off_after_delay(delay_s: float = 0.5) -> None:
+    """Turn the whole monitor off: recorder, this server's hardware, sync, poweroff.
+
+    The recorder goes first so its last clip and ``radar.jsonl`` line are on
+    the card before anything else stops. If systemd refuses the power-off the
+    hardware is already stopped, so exit non-zero: the openflight unit's
+    ``Restart=on-failure`` brings the app back instead of leaving a dead screen.
+    """
+    time.sleep(delay_s)
+    with shutdown_lock:
+        if shutdown_cleanup_started:
+            logger.info("[SERVER] Shutdown cleanup already started")
+            return
+    logger.info("[SERVER] Turning the monitor off")
+    _run_shutdown_step("swing recorder stop", _stop_swing_recorder)
+    if not _cleanup_hardware_for_shutdown():
+        return
+    _run_shutdown_step("disk sync", os.sync)
+    if system_power.power_off():
+        logger.info("[SERVER] Power-off accepted; systemd stops the rest")
+        return
+    logger.error("[SERVER] systemctl poweroff was refused; exiting so the app restarts")
+    os._exit(1)
+
+
+def _swing_in_progress() -> bool:
+    """The recorder is still reading or measuring a swing (its "measuring" state)."""
+    return measuring_status.snapshot().get("state") == MEASURING
+
+
+def _shutdown_info() -> dict:
+    mode = system_power.shutdown_mode()
+    return {"mode": mode, "swing_in_progress": _swing_in_progress()}
+
+
+def _begin_shutdown(target: str | None, *, force: bool = False) -> tuple[dict, int]:
+    """Validate a Shut down request and start it; returns (body, HTTP status).
+
+    ``target`` is ``system`` (power the monitor off) or ``app`` (stop this
+    server only); None means what this machine does by default. A swing the
+    recorder is still measuring blocks it unless ``force``: its clip and radar
+    line are written when the measurement ends.
+    """
+    mode = system_power.shutdown_mode()
+    target = target or mode
+    if target not in system_power.MODES:
+        return {"error": "bad_target", "message": "target must be system or app"}, 400
+    if target == system_power.SYSTEM and mode != system_power.SYSTEM:
+        return {
+            "error": "power_off_unavailable",
+            "message": "This computer was not started by the OpenFlight service",
+        }, 409
+    if _swing_in_progress() and not force:
+        return {
+            "error": "swing_in_progress",
+            "message": "A swing is still being measured",
+        }, 409
+    if target == system_power.SYSTEM:
+        if not system_power.can_power_off():
+            return {
+                "error": "power_off_not_allowed",
+                "message": "sudo does not allow systemctl poweroff; see docs/setup/power-off.md",
+            }, 503
+        threading.Thread(target=_power_off_after_delay, daemon=True).start()
+        return {"status": "powering_off", "target": target}, 200
+    threading.Thread(target=_shutdown_process_after_delay, daemon=True).start()
+    return {"status": "shutting_down", "target": target}, 200
 
 
 # Max smash factor adjustment in degrees (clamped to prevent floor-dependence)
@@ -1427,12 +1503,27 @@ def api_screen_sleep():
         return jsonify({"error": "Unable to control backlight"}), 500
 
 
+@app.route("/api/shutdown", methods=["GET"])
+def api_shutdown_info():
+    """What Shut down does here (``system`` or ``app``) and whether it must wait."""
+    return jsonify(_shutdown_info())
+
+
 @app.route("/api/shutdown", methods=["POST"])
 def api_shutdown():
-    """Cleanly shut down the server via REST API."""
-    logger.info("[SERVER] Shutdown requested via REST API")
-    threading.Thread(target=_shutdown_process_after_delay, daemon=True).start()
-    return {"status": "shutting_down"}, 200
+    """Turn the monitor off (or close the app only) via REST API.
+
+    Optional JSON body: ``{"target": "system" | "app", "force": false}``.
+    """
+    payload = request.get_json(silent=True) or {}
+    if not isinstance(payload, dict):
+        payload = {}
+    target = payload.get("target")
+    logger.info("[SERVER] Shutdown requested via REST API (target=%s)", target or "default")
+    body, status = _begin_shutdown(target, force=payload.get("force") is True)
+    if status != 200:
+        logger.warning("[SERVER] Shutdown refused: %s", body.get("error"))
+    return jsonify(body), status
 
 
 def init_camera_capture(
@@ -3182,8 +3273,11 @@ def handle_set_radar_config(data):
 def handle_shutdown():
     """Cleanly shut down the server and all hardware."""
     logger.info("[SERVER] Shutdown requested from UI (WebSocket)")
-    socketio.emit("shutdown_ack", {"message": "Shutting down..."})
-    threading.Thread(target=_shutdown_process_after_delay, daemon=True).start()
+    body, status = _begin_shutdown(None)
+    if status != 200:
+        socketio.emit("shutdown_error", body)
+        return
+    socketio.emit("shutdown_ack", {"message": "Shutting down...", **body})
 
 
 def on_shot_processing(state: str) -> None:

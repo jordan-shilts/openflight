@@ -82,3 +82,14 @@ describe('MenuSheet battery', () => {
     useSystemStore.setState({ powerStatus: null });
   });
 });
+
+describe('MenuSheet shut down', () => {
+  it('keeps one Shut down entry, which opens the turn-off dialog', () => {
+    const html = renderMenu();
+
+    expect(html.match(/menu-sheet__shutdown/g)).toHaveLength(1);
+    expect(html).toContain('menu-sheet__shutdown">Shut down</button>');
+    // The menu does not power anything off itself: it only opens the dialog.
+    expect(html).not.toContain('Turn off the monitor?');
+  });
+});

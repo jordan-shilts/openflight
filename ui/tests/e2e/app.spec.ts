@@ -96,8 +96,8 @@ test('keeps shutdown visible and asks for confirmation', async ({ page }) => {
 
   await page.getByRole('button', { name: 'Shut down' }).click();
 
-  await expect(page.getByRole('dialog', { name: 'Shut down OpenFlight?' })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Shut Down', exact: true })).toBeVisible();
+  await expect(page.getByRole('dialog', { name: 'Turn off the monitor?' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Turn Off', exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Cancel' })).toBeVisible();
 });
 
