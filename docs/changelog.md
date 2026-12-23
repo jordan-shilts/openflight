@@ -8,6 +8,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **A Practice tab with a wedge chart and random targets.** Three balls fill a
+  square of the chart; ten balls at new distances make a scored game. See
+  [Practice](using/practice.md).
 - **Live opens on a Shot screen.** One big number (carry until another is
   tapped) over a drawn driving range with the flight, a plain line about the
   shot, and a band under each number showing the player's usual with that club.

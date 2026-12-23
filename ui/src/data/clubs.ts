@@ -40,6 +40,11 @@ export const CLUBS_BY_TYPE: Record<string, Club[]> = {
 
 export const ALL_CLUBS: Club[] = Object.values(CLUBS_BY_TYPE).flat();
 
+/** Compact label, e.g. "56°"; the id itself for a club this app does not know. */
+export function getClubLabel(clubId: string): string {
+  return ALL_CLUBS.find((club) => club.id === clubId)?.label ?? clubId;
+}
+
 export function getClubName(clubId: string): string {
   return ALL_CLUBS.find((club) => club.id === clubId)?.name ?? clubId;
 }

@@ -38,6 +38,8 @@ interface PracticeState {
   records: PracticeRecord[];
   /** Waiting for the server: shown as such, and sent again on the next load or save. */
   unsaved: PracticeRecord[];
+  /** The last load got no answer, so earlier records may be missing from the screen. */
+  loadFailed: boolean;
   load: (profileId: string) => Promise<void>;
   /** Counts at once on screen; the save follows. */
   add: (profileId: string, kind: PracticeKind, data: Record<string, unknown>) => Promise<void>;
@@ -80,15 +82,16 @@ export const usePracticeStore = create<PracticeState>((set, get) => {
     profileId: '',
     records: [],
     unsaved: typeof window === 'undefined' ? [] : readUnsaved(),
+    loadFailed: false,
     load: async (profileId) => {
       if (get().profileId !== profileId) {
-        set({ profileId, records: merge([], get().unsaved, profileId) });
+        set({ profileId, records: merge([], get().unsaved, profileId), loadFailed: false });
       }
       await send();
       const saved = await fetchPracticeRecords(profileId);
       // The player may have changed while the answer was on its way.
-      if (saved && get().profileId === profileId) {
-        set({ records: merge(saved, get().records, profileId) });
+      if (get().profileId === profileId) {
+        set(saved ? { records: merge(saved, get().records, profileId), loadFailed: false } : { loadFailed: true });
       }
     },
     add: async (profileId, kind, data) => {

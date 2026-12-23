@@ -32,6 +32,16 @@ describe('practice results', () => {
     expect(usePracticeStore.getState().unsaved).toEqual([]);
   });
 
+  it('says when the saved records could not be read, until they can', async () => {
+    const remote = server();
+    remote.up = false;
+    await usePracticeStore.getState().load('morgan');
+    expect(usePracticeStore.getState().loadFailed).toBe(true);
+    remote.up = true;
+    await usePracticeStore.getState().load('morgan');
+    expect(usePracticeStore.getState().loadFailed).toBe(false);
+  });
+
   it('keeps what it could not save, and sends it once the server is back', async () => {
     const remote = server();
     const { load, add } = usePracticeStore.getState();

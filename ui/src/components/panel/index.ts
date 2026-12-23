@@ -9,6 +9,7 @@ export { LivePanel } from './LivePanel';
 export { ClubPanel } from './ClubPanel';
 export type { LiveView } from './liveView';
 export { LiveViewToggle } from './LiveViewToggle';
+export { PracticePanel } from './PracticePanel';
 export { PlayerStrip } from './PlayerStrip';
 export { ProfilesPanel } from './ProfilesPanel';
 export { SetupPanel } from './SetupPanel';

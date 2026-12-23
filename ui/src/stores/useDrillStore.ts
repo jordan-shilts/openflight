@@ -29,6 +29,8 @@ export interface Drill {
   /** Every new shot of this player, unsure and simulated ones included: the drill decides what counts. */
   onShot: (shot: Shot) => void;
   onAction: () => void;
+  /** Its result is in: another drill may replace it without losing anything. */
+  finished?: boolean;
 }
 
 interface DrillState {

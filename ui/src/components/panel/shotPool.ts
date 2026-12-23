@@ -26,7 +26,7 @@ function storedSide(row: HistoryRow, values: UsualValues): number | null {
   return values.carry * Math.tan(values.launch_h * RADIANS);
 }
 
-function shownSide(shot: Shot, values: UsualValues): number | null {
+export function shownSide(shot: Shot, values: UsualValues): number | null {
   return values.launch_h === null ? null : (shot.trajectory?.points.at(-1)?.[2] ?? null);
 }
 
