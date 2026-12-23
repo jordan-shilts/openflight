@@ -22,7 +22,7 @@ import statistics
 import sys
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Optional
+from typing import Any, Iterator, Optional
 
 import numpy as np
 from scipy.signal import butter, sosfiltfilt
@@ -93,18 +93,33 @@ def _to_int(value: Any) -> Optional[int]:
     return int(number) if number is not None else None
 
 
+def _json_entries(path: Path) -> Iterator[dict]:
+    """Each JSON object in a JSONL file, naming any line it has to skip.
+
+    A power loss can cut a line short. That must not cost the rest of the log.
+    """
+    with path.open("r", encoding="utf-8", errors="replace") as handle:
+        for number, line in enumerate(handle, start=1):
+            if not line.strip():
+                continue
+            try:
+                entry = json.loads(line)
+            except ValueError:
+                entry = None
+            if isinstance(entry, dict):
+                yield entry
+            else:
+                print(f"{path.name}: skipped unreadable line {number}", file=sys.stderr)
+
+
 def _load_session_entries(path: Path) -> tuple[list[dict], list[dict]]:
     shots = []
     captures = []
-    with path.open("r", encoding="utf-8") as handle:
-        for line in handle:
-            if not line.strip():
-                continue
-            entry = json.loads(line)
-            if entry.get("type") == "shot_detected":
-                shots.append(entry)
-            elif entry.get("type") == "rolling_buffer_capture":
-                captures.append(entry)
+    for entry in _json_entries(path):
+        if entry.get("type") == "shot_detected":
+            shots.append(entry)
+        elif entry.get("type") == "rolling_buffer_capture":
+            captures.append(entry)
     return shots, captures
 
 

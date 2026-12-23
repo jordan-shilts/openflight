@@ -93,6 +93,7 @@ from openflight.camera.self_geometry import (  # noqa: E402
     CalibrationFile,
     auto_height,
 )
+from openflight.camera.aim_view import aim_view  # noqa: E402
 from openflight.camera.square_level import aim_report, level_report  # noqa: E402
 from openflight.clubs.physics import get_club_physics  # noqa: E402
 from openflight.durable import sync_soon, wait_for_sync  # noqa: E402
@@ -2722,18 +2723,21 @@ class AimCheck:
             reading = None
             bearing = None
             distance = None
+            view = None
             if still is not None:
                 resting = find_resting_ball(still[0])
                 ball = None if resting is None else (resting.u, resting.v)
                 reading = self.aim.peek(still[0], ball=ball)
-                if self.geometry is not None and self.aim.ball_line:
-                    geometry = self.geometry()
+                geometry = None if self.geometry is None else self.geometry()
+                teed = None
+                if geometry is not None and self.aim.ball_line:
                     distance = geometry.ball_distance_m
                     teed = find_resting_ball(still[0], hint=self._teed_ball_hint(still[0].shape))
                     bearing = resting_ball_bearing(geometry, still[0].shape, teed)
                 by_ball = self.aim.ball_line_reading(bearing, full_swing=True, learn=False)
                 if by_ball is not None:
                     reading = by_ball
+                view = aim_view(self.aim, reading, geometry, still[0].shape, teed)
             body = aim_report(
                 self.aim,
                 reading,
@@ -2742,6 +2746,7 @@ class AimCheck:
                 ball_distance_m=distance,
             )
             body["level"] = self._level()
+            body["view"] = view
             self._cached = (now, body)
             return {**body, "age_s": 0.0, "stale": False}
 
@@ -2814,7 +2819,9 @@ class PreviewServer(threading.Thread):
 
     The recorder owns the camera, so the kiosk cannot open it; the kiosk asks
     here instead (``--recorder-camera-url``). A JPEG is made only when asked,
-    and the tab polls every few seconds, so this costs nothing between asks.
+    so this costs nothing between asks. Setup asks a few times a second; while
+    a swing is being captured the last JPEG is served again, so watching the
+    picture never takes time from the swing.
     For the camera's self-calibration it also serves an averaged still
     (``/still.npy?frames=N``) and the case tilt (``/tilt.json?samples=N``),
     since only the recorder may hold the camera and the tilt sensor.
@@ -2838,12 +2845,21 @@ class PreviewServer(threading.Thread):
         self.httpd = ThreadingHTTPServer((host, port), self._handler())
         self.httpd.daemon_threads = True
         self.port = self.httpd.server_address[1]
+        self._last_jpeg: bytes | None = None
+
+    def preview_jpeg(self) -> bytes | None:
+        """The camera's picture now, or the last one while a swing is captured."""
+        if self._last_jpeg is not None and getattr(self.runtime, "capture_busy", False):
+            return self._last_jpeg
+        self._last_jpeg = self.runtime.capture_preview_jpeg()
+        return self._last_jpeg
 
     def _handler(self):
         runtime = self.runtime
         case_pitch = self.case_pitch
         still_timeout_s = self.still_timeout_s
         aim_check = self.aim_check
+        preview_jpeg = self.preview_jpeg
 
         class Handler(BaseHTTPRequestHandler):
             def do_GET(self):  # noqa: N802 (http.server's name)
@@ -2855,7 +2871,7 @@ class PreviewServer(threading.Thread):
                 elif path == "/tilt.json":
                     self._tilt(query)
                 elif path == "/preview.jpg":
-                    jpeg = runtime.capture_preview_jpeg()
+                    jpeg = preview_jpeg()
                     if jpeg is None:
                         self._send(503, b"Camera not running", "text/plain")
                     else:
@@ -2934,7 +2950,7 @@ class PreviewServer(threading.Thread):
                 self.end_headers()
                 self.wfile.write(body)
 
-            def log_message(self, *_args):  # quiet: the tab polls every few seconds
+            def log_message(self, *_args):  # quiet: the screen polls
                 return
 
         return Handler

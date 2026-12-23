@@ -178,7 +178,7 @@ def display_trajectory(
 
     return {
         "points": [
-            [round(p.x, 1), round(p.z * FT_PER_YD, 1), round(p.y, 1), round(p.t, 2)] for p in kept
+            [round(p.x, 2), round(p.z * FT_PER_YD, 1), round(p.y, 2), round(p.t, 2)] for p in kept
         ],
         "carry_yards": round(trajectory.carry_yards, 1),
         "apex_ft": round(trajectory.apex_yards * FT_PER_YD, 1),

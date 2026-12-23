@@ -47,10 +47,10 @@ describe('App shell', () => {
     expect(html).toContain('panel-header__title">Live<');
   });
 
-  it('opens the Flight view from the Live header, leaving the footer tabs as they were', () => {
+  it('offers the next Live view from the header, leaving the footer tabs as they were', () => {
     const html = renderToString(<App />);
 
-    expect(html).toMatch(/panel-header__actions">[^]*?aria-label="Flight"[^]*?Change club/);
+    expect(html).toMatch(/panel-header__actions">[^]*?aria-label="Data"[^]*?Change club/);
     expect(html.match(/class="nav__button[ "]/g)).toHaveLength(PANEL_VIEWS.length);
   });
 

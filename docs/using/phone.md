@@ -40,6 +40,7 @@ IP address because a `.local` name does not resolve on every network; the
 
 Every tab fits a phone held upright:
 
+![Live's Shot screen on a phone held upright](images/shot-screen-phone.png){ width="320" }
 ![Live's Flight view on a phone held upright](images/phone-flight-view.png){ width="320" }
 
 ## Limits

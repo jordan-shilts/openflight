@@ -436,4 +436,14 @@ describe('LivePanel', () => {
       expect(html).not.toContain('flight-chart');
     });
   });
+
+  it('opens the Shot screen for a ball strike and keeps swing speed on its own tiles', () => {
+    const renderShot = (shot: Shot) =>
+      renderToString(
+        <LivePanel shot={shot} shots={[shot]} profileId="james" profileName="James" clubLabel="DR" view="shot" />
+      );
+
+    expect(renderShot(makeShot())).toContain('class="shot-view"');
+    expect(renderShot(makeShot({ mode: 'swing-speed' }))).not.toContain('class="shot-view"');
+  });
 });

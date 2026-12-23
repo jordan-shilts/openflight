@@ -12,6 +12,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   confirmed. The session log keeps the simulator's reply to each shot and how
   long it took (`sim_reply`), and every shot that did not get through
   (`sim_problem`). See docs/using/simulator/index.md.
+- **Live opens on a Shot screen.** One big number (carry until another is
+  tapped) over a drawn driving range with the flight, a plain line about the
+  shot, and a band under each number showing the player's usual with that club.
+  Tap the big number to fill the screen. Estimated numbers are outlined and
+  carry says "calculated". The Data and Flight views are one and two taps away.
+  `/api/history` now says where each ball speed and direction came from, so
+  unsure and unmeasured ones stay out of the usual ranges.
+- **Setup's "Square & level" shows the live camera picture**, with a dashed line
+  where the ball (or the set straight line) belongs, a solid line where it is now,
+  and a ring on the spot taken for the ball. The picture refreshes about three
+  times a second while Setup is open; while a swing is being captured the
+  recorder serves the last picture again, so watching never delays a swing.
+- **Offline measured spin for wedges and irons** (`rolling_buffer/spin_harmonics.py`,
+  `scripts/analysis/replay_spin_harmonics.py`). Reads spin from recorded raw
+  OPS243 dumps, including the swing recorder's `ops243.jsonl`, and says "not
+  measured" when the evidence is thin. No live shot or simulator uses it yet.
 - **Every real hit is kept, and what was not measured is said so** (round of
   2026-12-19: 134 triggers, 41 shots posted, 12 real hits lost). A wider camera
   search runs when the standard one fails (60 deg either side, 15 ms before

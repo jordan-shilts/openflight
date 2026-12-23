@@ -3,6 +3,7 @@ import type { Socket } from 'socket.io-client';
 import {
   expect,
   gotoApp,
+  openDataView,
   KIOSK_VIEWPORTS,
   overflowingLiveMetricMetadata,
   overflowingLiveMetricValues,
@@ -59,6 +60,7 @@ test.describe('player strip', () => {
     await gotoApp(page);
     await dismissPicker(page);
 
+    await openDataView(page);
     await expect(page.locator('.live-panel__grid .metric-card')).toHaveCount(10);
     await expect(page.locator('.player-strip')).toHaveCount(0);
   });
@@ -81,6 +83,7 @@ test.describe('player strip', () => {
     await expect(strip.getByRole('button', { name: 'Profile 1 0' })).toHaveAttribute('aria-pressed', 'false');
     await expect(page.locator('.panel-header__title')).toHaveText('Live');
     await expect(page.locator('.panel-header__subtitle')).toHaveText('Alex');
+    await openDataView(page);
     await expect(page.locator('.live-panel__grid .metric-card')).toHaveCount(10);
   });
 
@@ -137,6 +140,7 @@ for (const viewport of KIOSK_VIEWPORTS) {
       await dismissPicker(page);
 
       await expect(page.locator('.player-strip')).toBeVisible();
+      await openDataView(page);
       await expect(page.locator('.live-panel__grid .metric-card')).toHaveCount(10);
       expect(await overflowingLiveMetricValues(page)).toEqual([]);
       expect(await overflowingLiveMetricMetadata(page)).toEqual([]);

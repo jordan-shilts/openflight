@@ -1,0 +1,218 @@
+import { useMemo, useState, type ReactNode } from 'react';
+import type { HistoryRow } from '../../services/shotHistory';
+import type { Shot } from '../../types/shot';
+import { isPuttShot } from '../../types/shot';
+import { t as translate } from '../../i18n';
+import { useI18n } from '../../i18n/useI18n';
+import type { UnitSystem } from '../../utils/units';
+import { formatDistance, formatSpeed } from '../../utils/units';
+import { RangeScene } from './RangeScene';
+import { heroStatId, isLoose, SHOT_STAT_IDS, shotSentence, shotStats, usualValue, type ShotStat } from './shotReadout';
+import { rangeBar, usualRanges, type UsualMetricId, type UsualRange } from './usualRange';
+import './ShotView.css';
+
+interface ShotViewProps {
+  shot: Shot;
+  earlierShots: Shot[];
+  /** Shots stored in earlier sessions, for the usual ranges. */
+  history: HistoryRow[];
+  /** Play the flight once on mount; otherwise draw it landed. */
+  animate: boolean;
+  unitSystem: UnitSystem;
+  selectedMetricId: string | null;
+  onSelectMetric?: (id: string) => void;
+  /** One number across the whole screen, to read from the ball. Kept by the parent, so it outlasts a shot. */
+  bigNumber: boolean;
+  onBigNumberChange?: (big: boolean) => void;
+  /** Ready, measuring and warning lines, kept in view over the full screen number. */
+  statusBanner?: ReactNode;
+}
+
+function formatUsual(id: UsualMetricId, value: number, unitSystem: UnitSystem): string {
+  if (id === 'carry') return formatDistance(value, unitSystem, 0);
+  if (id === 'ball_speed' || id === 'club_speed') return formatSpeed(value, unitSystem, 0);
+  if (id === 'launch_v') return `${value.toFixed(1)}°`;
+  const side = value.toFixed(1);
+  if (Number(side) === 0) return '0.0°';
+  return `${Math.abs(value).toFixed(1)}${translate(value > 0 ? 'shot.degreesRight' : 'shot.degreesLeft')}`;
+}
+
+/** The band eight of ten shots fall in, with this one marked on it. */
+function UsualBar({
+  id,
+  range,
+  value,
+  unitSystem,
+}: {
+  id: UsualMetricId;
+  range: UsualRange;
+  value: number;
+  unitSystem: UnitSystem;
+}) {
+  const { t } = useI18n();
+  const bar = rangeBar(range, value);
+  return (
+    <span className="shot-view__usual">
+      <span className="shot-view__sr">
+        {t('shot.usualRange', {
+          low: formatUsual(id, range.low, unitSystem),
+          high: formatUsual(id, range.high, unitSystem),
+        })}
+      </span>
+      <span className="shot-view__usual-band" style={{ left: `${bar.left}%`, width: `${bar.width}%` }} />
+      <span className="shot-view__usual-mark" style={{ left: `${bar.mark}%` }} />
+    </span>
+  );
+}
+
+/** Spin's "6,100" needs smaller digits than "145" to fit the same spot. */
+const LONG_NUMBER_CHARS = 5;
+
+/** Outlined digits mean the number was not measured closely enough to trust. */
+function digitsClass(stat: ShotStat): string {
+  const long = (stat.value?.length ?? 0) >= LONG_NUMBER_CHARS;
+  return [
+    'shot-view__digits',
+    isLoose(stat.provenance) && 'shot-view__digits--outlined',
+    long && 'shot-view__digits--long',
+  ]
+    .filter(Boolean)
+    .join(' ');
+}
+
+/** The latest shot as one big number over the range, with the rest beneath it. */
+export function ShotView({
+  shot,
+  earlierShots,
+  history,
+  animate,
+  unitSystem,
+  selectedMetricId,
+  onSelectMetric,
+  bigNumber,
+  onBigNumberChange,
+  statusBanner,
+}: ShotViewProps) {
+  const { t, locale } = useI18n();
+  const [replays, setReplays] = useState(0);
+  // An enriched shot can get its trajectory after mounting; play it when it lands.
+  const [mountedWithoutTrajectory] = useState(() => !shot.trajectory);
+
+  const sameClub = useMemo(
+    () => earlierShots.filter((earlier) => earlier.club === shot.club),
+    [earlierShots, shot.club]
+  );
+  const ranges = useMemo(() => usualRanges(shot, earlierShots, history), [shot, earlierShots, history]);
+  // t() is a stable import, so the language has to be named as an input.
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- see above
+  const stats = useMemo(() => shotStats(shot, unitSystem), [shot, unitSystem, locale]);
+
+  const unsure = shot.ball_speed_source === 'unsure';
+  const hero = stats.get(heroStatId(stats, selectedMetricId));
+  const strip = SHOT_STAT_IDS.flatMap((id) => {
+    const stat = stats.get(id);
+    return stat && id !== hero?.id ? [stat] : [];
+  });
+  const showFlight = !unsure && !isPuttShot(shot);
+  const canReplay = showFlight && (shot.trajectory?.points.length ?? 0) >= 2;
+
+  if (!hero) {
+    return null;
+  }
+
+  const readable = !unsure && hero.value !== null;
+  const words = unsure ? t('shot.unsureTitle') : t('shot.notRead');
+  const caption = (
+    <span className="shot-view__caption">
+      <span>{readable ? `${hero.unit} ${hero.label.toLocaleLowerCase()}`.trim() : unsure ? null : hero.label}</span>
+      {readable && hero.provenance ? (
+        <span className="shot-view__provenance">{t(`shot.${hero.provenance}`)}</span>
+      ) : null}
+    </span>
+  );
+  const heroNumber = readable ? (
+    <span className={digitsClass(hero)}>{hero.value}</span>
+  ) : (
+    <span className="shot-view__words">{words}</span>
+  );
+
+  return (
+    <div className="shot-view">
+      <div className="shot-view__scene">
+        <RangeScene
+          key={replays}
+          shot={shot}
+          earlierShots={sameClub}
+          showFlight={showFlight}
+          animate={animate || mountedWithoutTrajectory || replays > 0}
+          unitSystem={unitSystem}
+        />
+        <div className="shot-view__hero">
+          <button
+            type="button"
+            className="shot-view__big"
+            onClick={() => onBigNumberChange?.(true)}
+            title={t('shot.showBig', { metric: hero.label })}
+          >
+            {heroNumber}
+            {caption}
+          </button>
+          <p className="shot-view__sentence">{shotSentence(shot, ranges, unitSystem)}</p>
+        </div>
+        {canReplay ? (
+          <button type="button" className="shot-view__replay" onClick={() => setReplays((count) => count + 1)}>
+            {t('shot.replayFlight')}
+          </button>
+        ) : null}
+      </div>
+
+      <div className={`shot-view__strip shot-view__strip--of-${strip.length}`}>
+        {strip.map((stat) => {
+          const id = stat.id as UsualMetricId;
+          const range = ranges[id];
+          const value =
+            range && !unsure && !isLoose(stat.provenance) && stat.value !== null ? usualValue(id, shot) : null;
+          return (
+            <button
+              key={stat.id}
+              type="button"
+              className="shot-view__stat"
+              onClick={onSelectMetric ? () => onSelectMetric(stat.id) : undefined}
+            >
+              <span className="shot-view__label">
+                {stat.label}
+                {stat.value !== null && isLoose(stat.provenance) ? <em>{t(`shot.${stat.provenance}`)}</em> : null}
+              </span>
+              {stat.value === null ? (
+                <span className="shot-view__missing">{t('shot.notRead')}</span>
+              ) : (
+                <span className="shot-view__value">
+                  <span className={digitsClass(stat)}>{stat.value}</span>
+                  <span className="shot-view__unit">{stat.unit}</span>
+                </span>
+              )}
+              {range && value !== null ? (
+                <UsualBar id={id} range={range} value={value} unitSystem={unitSystem} />
+              ) : null}
+            </button>
+          );
+        })}
+      </div>
+
+      {bigNumber ? (
+        <div className="shot-view__room">
+          {statusBanner}
+          <button
+            type="button"
+            className="shot-view__room-number"
+            onClick={() => onBigNumberChange?.(false)}
+            title={t('shot.closeBig')}
+          >
+            {heroNumber}
+            {caption}
+          </button>
+        </div>
+      ) : null}
+    </div>
+  );
+}

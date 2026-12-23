@@ -45,7 +45,21 @@ SHOT_COLUMNS = (
     "dynamic_loft_deg",
     "source",
     "launch_source",
+    "ball_speed_source",
+    "launch_angle_horizontal_source",
+    "camera_aim_status",
+    "profile_id",
 )
+# Kept inside the stored entry rather than in columns of their own. The kiosk
+# needs them: an "unsure" speed, a direction nobody measured (stored as 0.0
+# until 2026-12-19) and one read before the camera was aimed must not count
+# towards a player's usual numbers, and a renamed player keeps theirs.
+DATA_COLUMNS = {
+    "ball_speed_source": ("ball_speed_source",),
+    "launch_angle_horizontal_source": ("launch_angle_horizontal_source",),
+    "camera_aim_status": ("camera_launch", "aim_status"),
+    "profile_id": ("profile_id",),
+}
 SESSION_COLUMNS = ("id", "started_at", "info")
 CLOUD_TIMEOUT_S = 4.0
 CLOUD_CACHE_S = 10.0
@@ -72,13 +86,34 @@ def _get(config: CloudConfig, path: str, opener: Callable) -> list:
         raise CloudUnavailable(str(error)) from error
 
 
+def _cloud_select() -> str:
+    """The select list, reading DATA_COLUMNS out of the ``data`` JSON (``->>``, escaped)."""
+
+    def selected(column: str) -> str:
+        path = DATA_COLUMNS.get(column)
+        if path is None:
+            return column
+        *parents, key = path
+        return f"{column}:data" + "".join(f"-%3E{parent}" for parent in parents) + f"-%3E%3E{key}"
+
+    return ",".join(selected(column) for column in SHOT_COLUMNS)
+
+
+def _from_data(data: dict, path: tuple):
+    value = data
+    for key in path:
+        value = value.get(key) if isinstance(value, dict) else None
+    return value
+
+
 def cloud_history(config: CloudConfig, *, opener: Callable = urllib.request.urlopen) -> dict:
     """Every stored shot and session for this device, oldest first."""
+    # Newest first, so a long history loses its oldest shots to the limit, not today's.
     shots = _get(
         config,
-        f"{SHOTS}?select={','.join(SHOT_COLUMNS)}&order=shot_at.asc&limit={MAX_SHOTS}",
+        f"{SHOTS}?select={_cloud_select()}&order=shot_at.desc.nullslast&limit={MAX_SHOTS}",
         opener,
-    )
+    )[::-1]
     sessions = _get(
         config, f"{SESSIONS}?select={','.join(SESSION_COLUMNS)}&order=started_at.asc", opener
     )
@@ -87,6 +122,14 @@ def cloud_history(config: CloudConfig, *, opener: Callable = urllib.request.urlo
 
 def _columns(row: dict, columns: tuple) -> dict:
     return {key: row.get(key) for key in columns}
+
+
+def _shot_columns(row: dict) -> dict:
+    """An upload row (``shot_row``) as the page's flat shot."""
+    data = row.get("data") or {}
+    return _columns(
+        {**row, **{key: _from_data(data, path) for key, path in DATA_COLUMNS.items()}}, SHOT_COLUMNS
+    )
 
 
 def device_history(log_dir: Path) -> dict:
@@ -99,9 +142,7 @@ def device_history(log_dir: Path) -> dict:
             if entry.get("type") == "session_start":
                 session = session_row(entry, LOCAL_DEVICE_ID)
             elif entry.get("type") == "shot_detected" and not is_simulated(entry):
-                shots.append(
-                    _columns(shot_row(entry, session["id"], LOCAL_DEVICE_ID), SHOT_COLUMNS)
-                )
+                shots.append(_shot_columns(shot_row(entry, session["id"], LOCAL_DEVICE_ID)))
                 found = True
         if found:
             sessions.append(_columns(session, SESSION_COLUMNS))
@@ -118,7 +159,7 @@ def _add_pending(history: dict, outbox: Outbox) -> int:
         if item["table"] == SHOTS:
             pending += 1
             if row["id"] not in have_shots:
-                history["shots"].append(_columns(row, SHOT_COLUMNS))
+                history["shots"].append(_shot_columns(row))
                 have_shots.add(row["id"])
         elif row["id"] not in have_sessions:
             history["sessions"].append(_columns(row, SESSION_COLUMNS))

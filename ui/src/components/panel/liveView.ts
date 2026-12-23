@@ -1,6 +1,9 @@
-/** What the Live body shows under its header: the metric table or the side-view flight. */
-export type LiveView = 'metrics' | 'flight';
+/** What the Live body shows: the big-number Shot screen, the metric table or the flight charts. */
+export type LiveView = 'shot' | 'metrics' | 'flight';
 
-export function otherLiveView(view: LiveView): LiveView {
-  return view === 'metrics' ? 'flight' : 'metrics';
+const NEXT_VIEW: Record<LiveView, LiveView> = { shot: 'metrics', metrics: 'flight', flight: 'shot' };
+
+/** The view the header button opens next; three taps come back to the start. */
+export function nextLiveView(view: LiveView): LiveView {
+  return NEXT_VIEW[view];
 }
