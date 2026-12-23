@@ -93,12 +93,13 @@ requirements and setup specific to GSPro.
 | `BallData.SpinAxis` | spin axis derived from launch direction and club path ([D-plane](../../how-it-works/ballistics.md#curve-spin-axis-from-the-d-plane)), else `0`. Irons and wedges only, unless `--wood-spin-axis` |
 | `BallData.BackSpin` / `SideSpin` | derived from total spin + axis |
 | `BallData.CarryDistance` | OpenFlight's carry estimate |
-| `ClubData.Speed` | measured if available |
-| `ClubData.Path` | a club radar's path, or the camera-fused path at tier high or medium, else `0` |
-| `ClubData.AngleOfAttack` | the camera-fused attack angle at tier high or medium, else `0` |
-| `ClubData.FaceToTarget` / `Loft` | face angle and dynamic loft derived from measured launch and the path and attack angle above, else `0` |
+| `ClubData.Speed` | measured club speed. Left out when it was not measured but other club data was; `0` only when there is no club data at all (`ContainsClubData` false) |
+| `ClubData.Path` | a club radar's path, or the camera-fused path at tier high or medium; left out when the path was estimated |
+| `ClubData.AngleOfAttack` | the camera-fused attack angle at tier high or medium, else left out |
+| `ClubData.FaceToTarget` / `Loft` | face angle and dynamic loft derived from measured launch and the path and attack angle above, else left out |
 
-`ContainsClubData` is set when any club field was sent.
+Unmeasured club fields are left out instead of sent as `0`, because GSPro shows a
+`0` as a reading. `ContainsClubData` is set when any measured club field was sent.
 
 ## Club selection
 

@@ -145,6 +145,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (800-900 rpm up) and 7-iron to lob wedge (500 rpm down). On the 22
   TrackMan-measured shots in the repo the shared table's median error is 14%,
   against 20% for the one it replaces.
+- **OPS243 shots are handed over sooner.** The sound trigger returns an accepted
+  capture at once and runs the post-dump clock sync and re-arm on a helper thread,
+  about 1.35 s of serial work that no longer delays the shot.
+  The status light waits for that re-arm before showing ready, and a manual
+  radar reset is refused while it still runs.
 - **The OPS sound-trigger hardware test defaults to the Pi GPIO UART.**
   `scripts/hardware-test/test_sound_trigger.py` now uses `/dev/ttyAMA0`
   when `--port` is omitted. For USB, pass the device explicitly, for example
@@ -193,6 +198,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   9 ms, since the ball always leaves first. Replayed on 173 saved swings, 20
   change, all from half speed to 95-129 mph, and none get worse. The club
   estimator's searches are unchanged.
+- **The UI gets the current state when it connects, with python-socketio
+  5.19.1 too.** The server broadcast that state from its connect handler, and
+  that release no longer delivers a broadcast to a client whose connect handler
+  is still running. On a fresh install the UI then got no simulator or battery
+  status until the next update of each, and was not told that the server runs
+  in mock or debug mode. The state is now addressed to the connecting client.
+- **GSPro no longer shows unmeasured club fields as zero.** Shots send club speed
+  when it was measured, club path only when it was measured, and attack angle,
+  face and loft only when they were resolved, instead of the full club schema
+  with zero defaults. A shot with a path or attack angle but no club speed leaves
+  the speed out rather than sending 0 mph.
 - **Simulator output tags estimated launch angles as estimated.** When the
   server fills in a launch angle before the sim fan-out, the resolver tagged
   it, and the carry built on it, as measured. It now reads the angle's source,
