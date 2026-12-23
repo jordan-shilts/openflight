@@ -15,7 +15,7 @@ import {
 import { formatRigDistance, rigDistanceStepMeters, type UnitSystem } from '../../utils/units';
 import { SegmentedControl } from '../ui/SegmentedControl';
 import { cameraSetFailure } from './squareLevel';
-import { SquareLevelCard } from './SquareLevelCard';
+import { LiveSquareLevelCard } from './SquareLevelCard';
 import { Stepper } from './Stepper';
 import './SetupPanel.css';
 
@@ -141,7 +141,7 @@ export function SetupPanelView({
         onPointerCancel={dragScroll.onPointerCancel}
         onClickCapture={dragScroll.onClickCapture}
       >
-        <SquareLevelCard aim={aim} />
+        <LiveSquareLevelCard aim={aim} />
 
         <SegmentedControl<RigSetupId>
           ariaLabel={t('setup.location')}

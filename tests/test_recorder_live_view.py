@@ -203,6 +203,23 @@ def test_preview_server_sends_the_latest_frame(preview):
     assert body == JPEG
 
 
+def test_watching_the_picture_leaves_the_camera_alone_during_a_swing():
+    runtime = FakeRuntime()
+    runtime.capture_busy = False
+    server = recorder.PreviewServer(runtime, 0)
+    server.start()
+    url = f"http://127.0.0.1:{server.port}/preview.jpg"
+    try:
+        assert fetch(url)[2] == JPEG
+        runtime.jpeg = b"next"
+        runtime.capture_busy = True
+        assert fetch(url)[2] == JPEG  # the last picture again: nothing encoded
+        runtime.capture_busy = False
+        assert fetch(url)[2] == b"next"
+    finally:
+        server.close()
+
+
 def test_preview_server_sends_exposure_with_auto_exposure(preview):
     status, _, body = fetch(f"http://127.0.0.1:{preview.port}/exposure-quality")
 

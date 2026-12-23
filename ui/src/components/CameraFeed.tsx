@@ -2,7 +2,7 @@ import { useEffect, useState, type CSSProperties } from 'react';
 import { useCameraPointerDragScroll } from '../hooks/useCameraPointerDragScroll';
 import type { CameraAutoExposureStatus, CameraCaptureSettings } from '../stores/useCameraStore';
 import { verticalViewTargets } from '../utils/cameraView';
-import { previewFailureMessage, previewSource } from '../utils/cameraPreview';
+import { previewFailureMessage, previewSource, previewUrl } from '../utils/cameraPreview';
 import { getServerOrigin } from '../utils/serverOrigin';
 import './CameraFeed.css';
 
@@ -19,7 +19,6 @@ interface CaptureSettingsPanelProps {
   onUpdate: (settings: Partial<CameraCaptureSettings>) => void;
 }
 
-const PREVIEW_URL = `${getServerOrigin()}/api/camera/preview.jpg`;
 const EXPOSURE_QUALITY_URL = `${getServerOrigin()}/api/camera/exposure-quality`;
 const PREVIEW_REFRESH_MS = 5000;
 const BALL_GUIDE_X_PCT = 50;
@@ -228,7 +227,7 @@ export function CameraFeed({ captureSettings, captureSettingsError, onUpdateCapt
 
     const refresh = async () => {
       try {
-        const response = await fetch(`${PREVIEW_URL}?t=${Date.now()}`, { cache: 'no-store' });
+        const response = await fetch(previewUrl(), { cache: 'no-store' });
         if (cancelled) return;
         if (response.status === 404) {
           setPreviewState('unavailable');

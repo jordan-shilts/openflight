@@ -158,6 +158,35 @@ def test_aim_reports_the_turn_and_the_level_live(tmp_path, scene, geometry):
     assert json.loads((tmp_path / "aim.json").read_text())["last_bump_deg"] == 0.0
 
 
+def test_aim_says_what_to_draw_over_the_live_picture(tmp_path, scene):
+    camera = Camera(scene, shift=-22)
+    aim, check = make_check(tmp_path, camera)
+    aim.set_straight(frame_from(scene, 0), 1.66, "clubs")
+    assert check.report()["view"] is None  # no camera geometry
+
+    check.geometry = CameraGeometry
+    check._cached = None  # pylint: disable=protected-access
+    server, url = serve(camera, check)
+    try:
+        view = get_json(f"{url}/aim")[1]["view"]
+    finally:
+        server.close()
+    assert [view["height"], view["width"]] == list(camera.latest_frame().image.shape)
+    # turned right: the straight line slid left of where it was set
+    assert view["line"][5][0] < view["guide"][5][0] - 15
+
+
+def test_aim_rings_the_ball_the_ball_line_uses(tmp_path, scene):
+    camera = Camera(scene)
+    aim, check = make_check(tmp_path, camera)
+    aim.set_ball_line(True)
+    check.geometry = CameraGeometry
+    body = check.report()
+    ball = body["view"]["ball"]
+    assert (ball is not None) == body["ball_line"]["ball_seen"]
+    assert body["view"]["guide"]
+
+
 def test_aim_without_a_tilt_sensor_has_a_null_level(tmp_path, scene):
     camera = Camera(scene)
     _aim, check = make_check(tmp_path, camera)
