@@ -101,7 +101,7 @@ describe('the wedge chart', () => {
   it('names the widest hole in words', () => {
     expect(chart(filled('sw', 'half', 55))).toContain('Fill two squares');
     expect(chart([...filled('sw', 'half', 55), ...filled('sw', 'full', 85)])).toContain(
-      'Widest hole: 55 to 85 yds, between 56° half and 56° full.'
+      'Widest gap: 55 to 85 yds, between 56° half and 56° full.'
     );
     expect(chart([...filled('sw', 'half', 55), ...filled('sw', 'full', 64)])).toContain('No hole wider than 10 yds');
   });
