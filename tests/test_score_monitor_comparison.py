@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import csv
 import json
+import random
 import sys
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -99,6 +100,7 @@ class TestParsing:
             ("3.2 L", -3.2),
             ("L3.2", -3.2),
             ("3.2R", 3.2),
+            ("3.2° L", -3.2),
             ("Left 1", -1.0),
             ("-2.5", -2.5),
             ("\u22122.5", -2.5),
@@ -107,23 +109,43 @@ class TestParsing:
             ("--", None),
         ],
     )
-    def test_side(self, cell, expected):
-        assert rx.parse_side(cell) == expected
+    def test_sideways(self, cell, expected):
+        assert rx.parse_cell(cell, rx.SIDEWAYS) == (expected, None)
 
-    def test_side_refuses_words(self):
-        with pytest.raises(ValueError):
-            rx.parse_side("straight")
+    @pytest.mark.parametrize("cell, expected", [("3.2 D", -3.2), ("Up 2", 2.0), ("-1", -1.0)])
+    def test_up_and_down(self, cell, expected):
+        assert rx.parse_cell(cell, rx.UP_DOWN)[0] == expected
+
+    @pytest.mark.parametrize(
+        "cell, comma, expected",
+        [
+            ("5,491.6", False, 5491.6),
+            ("5,491", False, 5491.0),
+            ("5\u202f491", False, 5491.0),
+            ("5'491", False, 5491.0),
+            ("5.491,6", True, 5491.6),
+            ("5.491", True, 5491.0),
+            ("101,5", True, 101.5),
+            (".5", False, 0.5),
+        ],
+    )
+    def test_separators(self, cell, comma, expected):
+        assert rx.parse_cell(cell, decimal_comma=comma)[0] == expected
 
     @pytest.mark.parametrize(
         "cell, expected",
-        [("5,491.6", 5491.6), ("5,491", 5491.0), ("118 mph", 118.0), ("", None), (".5", 0.5)],
+        [("118 mph", "mph"), ("53.6 m/s", "m/s"), ("150yds", "yd"), ("9 rpm", None)],
     )
-    def test_number(self, cell, expected):
-        assert rx.parse_number(cell) == expected
+    def test_unit_in_the_cell(self, cell, expected):
+        assert rx.parse_cell(cell)[1] == expected
 
-    def test_number_refuses_words(self):
+    @pytest.mark.parametrize(
+        "cell, signs",
+        [("straight", rx.SIDEWAYS), ("3.2 D", rx.SIDEWAYS), ("3 L", None), ("101,5", None)],
+    )
+    def test_refuses_what_it_does_not_understand(self, cell, signs):
         with pytest.raises(ValueError):
-            rx.parse_number("n/a?")
+            rx.parse_cell(cell, signs)
 
 
 class TestLoadReference:
@@ -142,7 +164,61 @@ class TestLoadReference:
         assert log.shots[0].values["ball_speed"] == pytest.approx(100.0)
         assert log.shots[0].values["carry"] == pytest.approx(109.3613)
         assert [shot.values["launch_h"] for shot in log.shots] == [-2.0, 1.0]
+        assert log.notes == ["1 summary row(s), such as averages, were not counted as shots."]
+
+    @pytest.mark.parametrize(
+        "label",
+        ["Session Average", "Min", "Max", "St Dev", "Std. Dev.", "7 Iron Average", "7 Iron Max"]
+        + ["Driver Min", "Driver Max", "Avg.", "SD", "Total", "Overall Minimum"],
+    )
+    @pytest.mark.parametrize("place", ["shot", "club"])
+    def test_summary_rows_are_not_shots(self, tmp_path, label, place):
+        cells = f"{label}," if place == "shot" else f",{label}"
+        path = write_csv(
+            tmp_path / "a.csv", f"Shot,Club,Ball Speed (mph)\n1,7 Iron,118\n{cells},118\n"
+        )
+        assert len(rx.load_reference(path).shots) == 1
+
+    @pytest.mark.parametrize("player, club", [("Max", "7 Iron"), ("Morgan", "Driver Max")])
+    def test_names_that_sound_like_summaries_are_still_shots(self, tmp_path, player, club):
+        path = write_csv(
+            tmp_path / "a.csv", f"Player,Shot,Club,Ball Speed (mph)\n{player},1,{club},118\n"
+        )
+        assert len(rx.load_reference(path).shots) == 1
+
+    def test_unit_written_in_the_cell_wins(self, tmp_path):
+        path = write_csv(
+            tmp_path / "a.csv", "Ball Speed,Carry,Attack Angle\n53.6 m/s,150 yd,3.2 D\n"
+        )
+        log = rx.load_reference(path)
+        assert log.shots[0].values["ball_speed"] == pytest.approx(119.9, abs=0.01)
+        assert log.shots[0].values["attack_angle"] == -3.2
         assert not log.notes
+
+    def test_wrong_kind_of_unit_is_not_read(self, tmp_path):
+        path = write_csv(tmp_path / "a.csv", "Ball Speed (mph),Carry\n118,150 mph\n")
+        log = rx.load_reference(path)
+        assert "carry" not in log.shots[0].values
+        assert any("Carry" in note for note in log.notes)
+
+    @pytest.mark.parametrize("club_speed, kept", [("0", False), ("", False), ("85", True)])
+    def test_zero_club_data_counts_only_when_the_club_was_seen(self, tmp_path, club_speed, kept):
+        path = write_csv(
+            tmp_path / "a.csv",
+            "Ball Speed (mph),Club Speed (mph),Club Path,Attack Angle,Spin Rate,Spin Axis\n"
+            f"118,{club_speed},0,0,0,0\n",
+        )
+        values = rx.load_reference(path).shots[0].values
+        assert (values.get("club_path") == 0.0, values.get("attack_angle") == 0.0) == (kept, kept)
+        assert "spin_axis" not in values
+
+    @pytest.mark.parametrize(
+        "encoding", ["utf-16", "utf-16-le", "utf-16-be", "cp1252", "utf-8-sig"]
+    )
+    def test_encodings(self, tmp_path, encoding):
+        path = tmp_path / "a.csv"
+        path.write_bytes("Ball Speed (mph),Launch Direction\n118,2.0° L\n".encode(encoding))
+        assert rx.load_reference(path).shots[0].values["launch_h"] == -2.0
 
     def test_back_and_side_spin_become_total_and_axis(self, tmp_path):
         path = write_csv(
@@ -156,6 +232,16 @@ class TestLoadReference:
         path = write_csv(tmp_path / "a.csv", "Club;Ball Speed (mph);Spin Rate\nPW;101,5;8421,9\n")
         values = rx.load_reference(path).shots[0].values
         assert (values["ball_speed"], values["spin"]) == (101.5, 8421.9)
+
+    def test_semicolons_with_decimal_points(self, tmp_path):
+        path = write_csv(
+            tmp_path / "a.csv", "Ball Speed (mph);Spin Rate\n101.456;8,421\n99.5;8,300\n"
+        )
+        assert rx.load_reference(path).shots[0].values == {"ball_speed": 101.456, "spin": 8421.0}
+
+    def test_european_thousands(self, tmp_path):
+        path = write_csv(tmp_path / "a.csv", 'Ball Speed (mph),Spin Rate\n"101,5","8.421"\n')
+        assert rx.load_reference(path).shots[0].values == {"ball_speed": 101.5, "spin": 8421.0}
 
     def test_zero_is_no_reading_but_a_straight_shot_is(self, tmp_path):
         path = write_csv(
@@ -212,6 +298,61 @@ class TestLoadReference:
         log = rx.load_reference(write_csv(tmp_path / "a.csv", text), **options)
         assert [shot.values["ball_speed"] for shot in log.shots] == [100, 120]
 
+    def speeds(self, tmp_path, stamps, header="Date"):
+        """The speeds in the order read, from rows numbered down the file, and the notes."""
+        rows = [f'"{stamp}",{100 + i}' for i, stamp in enumerate(stamps)]
+        path = write_csv(tmp_path / "a.csv", "\n".join([f"{header},Ball Speed (mph)", *rows]))
+        log = rx.load_reference(path)
+        return [shot.values["ball_speed"] - 100 for shot in log.shots], log
+
+    def test_minute_only_times_listed_newest_first(self, tmp_path):
+        stamps = ["2026-01-01 10:02", "2026-01-01 10:01", "2026-01-01 10:01", "2026-01-01 10:00"]
+        order, log = self.speeds(tmp_path, stamps)
+        assert order == [3, 2, 1, 0]
+        assert any("only to the minute" in note for note in log.notes)
+        assert all(shot.shot.timestamp is None for shot in log.shots)
+
+    @pytest.mark.parametrize("newest_first", [False, True])
+    def test_session_across_midnight(self, tmp_path, newest_first):
+        stamps = ["23:58:10", "23:59:20", "00:00:15", "00:01:40"]
+        wanted = [0, 1, 2, 3]
+        if newest_first:
+            stamps, wanted = stamps[::-1], wanted[::-1]
+        order, log = self.speeds(tmp_path, stamps, "Time")
+        assert order == wanted
+        times_read = [shot.shot.timestamp for shot in log.shots]
+        assert (times_read[-1] - times_read[0]).total_seconds() == 210
+
+    @pytest.mark.parametrize(
+        "newer, older",
+        [
+            ("23.12.2026 19:05:01", "23.12.2026 19:04:01"),
+            ("Dec 23, 2026 7:05:01 PM", "Dec 23, 2026 7:04:01 PM"),
+            ("23/12/2026 19:05:01", "23/12/2026 19:04:01"),
+            ("12/23/26, 1:00:01 PM", "12/23/26, 12:59:01 PM"),
+            ("2026-12-23T19:05:01Z", "2026-12-23T19:04:01Z"),
+            ("13/12/2026 00:01:01", "12/12/2026 23:59:01"),
+        ],
+    )
+    def test_date_formats(self, tmp_path, newer, older):
+        order, log = self.speeds(tmp_path, [newer, older])
+        assert order == [1, 0]
+        assert log.shots[1].shot.timestamp - log.shots[0].shot.timestamp <= timedelta(minutes=2)
+        assert not log.notes
+
+    def test_unread_times_are_reported(self, tmp_path):
+        order, log = self.speeds(tmp_path, ["10:00:99", "10:01:99"], "Time")
+        assert order == [0, 1]
+        assert any("could not be read on 2 of 2" in note for note in log.notes)
+        assert any("--newest-first" in note for note in log.notes)
+
+    def test_shot_numbers_that_restart_with_each_club(self, tmp_path):
+        path = write_csv(
+            tmp_path / "a.csv", "Shot,Ball Speed (mph)\n3,105\n2,104\n1,103\n2,102\n1,101\n"
+        )
+        speeds = [shot.values["ball_speed"] for shot in rx.load_reference(path).shots]
+        assert speeds == [101, 102, 103, 104, 105]
+
     def test_separate_date_and_time_columns(self, tmp_path):
         path = write_csv(
             tmp_path / "a.csv", "Date,Time,Ball Speed (mph)\n01/02/2026,3:04:05 PM,100\n"
@@ -258,6 +399,18 @@ class TestOpenflightShot:
     def test_test_button_shots_are_left_out(self, tmp_path):
         assert self.shot(tmp_path, angle_source="mock") is None
 
+    @pytest.mark.parametrize("tier, estimated", [("low", True), ("medium", False), ("high", False)])
+    def test_low_confidence_club_delivery_is_not_a_measurement(self, tmp_path, tier, estimated):
+        shot = self.shot(
+            tmp_path,
+            experimental_fused_club_path_deg=2.0,
+            experimental_fused_club_path_confidence=tier,
+            experimental_fused_attack_angle_deg=-3.0,
+            experimental_fused_attack_angle_confidence=tier,
+        )
+        assert (shot.values["club_path"], shot.values["attack_angle"]) == (2.0, -3.0)
+        assert ({"club_path", "attack_angle"} <= shot.estimated) is estimated
+
 
 class TestPairing:
     def test_a_missed_shot_does_not_shift_the_rest(self):
@@ -284,6 +437,57 @@ class TestPairing:
         del mine[3], theirs[4]
         pairing = smc.pair_swings(mine, theirs)
         assert (None, 4) in numbers(pairing) and (5, None) in numbers(pairing)
+
+    def test_quick_balls_pair_with_the_nearer_time(self):
+        """Balls 12 s apart with equal speeds: the clocks allow a neighbour, but not as well."""
+        same, clocks = [118.0] * 13, [*times(), times()[-1] + timedelta(seconds=12)]
+        mine, theirs = swings(same, clocks), swings(same, clocks)
+        mine[11].shot.timestamp += timedelta(seconds=3)
+        del mine[12]
+        pairing = smc.pair_swings(mine, theirs)
+        assert [p.ref.shot.shot_number for p in pairing.missed] == [13]
+
+    @pytest.mark.parametrize("seed", range(20))
+    def test_quick_balls_matched_to_a_neighbour_are_always_doubted(self, seed):
+        """12-20 s apart, both monitors missing some: a neighbour also fits within 10 s."""
+        rng = random.Random(seed)
+        clock, mine, theirs = datetime(2026, 1, 1, 10, 0), [], []
+        for ball in range(20):
+            clock += timedelta(seconds=rng.uniform(12, 20))
+            for side, ahead in ((mine, 0), (theirs, 10800)):
+                if rng.random() > 0.12:
+                    seen = clock + timedelta(seconds=ahead + rng.gauss(0, 0.5))
+                    side.append(swing(118.0 + rng.gauss(0, 2), ball, when=seen))
+        pairing = smc.pair_swings(mine, theirs)
+        same = [p.of.shot.shot_number == p.ref.shot.shot_number for p in pairing.both]
+        assert all(right or p.doubt for right, p in zip(same, pairing.both))
+        assert all(same) or pairing.clock_offset is None
+
+    def test_times_that_settle_nothing_leave_every_pair_in_doubt(self):
+        """An even rhythm, and one ball missed by each: no difference stands out."""
+        clocks = [datetime(2026, 1, 1, 10, 0) + timedelta(seconds=15 * i) for i in range(12)]
+        mine = swings([118.0] * 11, clocks[1:])
+        theirs = swings([118.0] * 11, clocks[:-1])
+        pairing = smc.pair_swings(mine, theirs)
+        assert pairing.clock_offset is None
+        assert pairing.both and all(p.doubt for p in pairing.both)
+
+    def test_times_that_barely_fit_are_doubted(self):
+        mine, theirs = swings(clocks=times()), swings(clocks=times())
+        mine[5].shot.timestamp += timedelta(seconds=8)
+        pairing = smc.pair_swings(mine, theirs)
+        assert [bool(p.doubt) for p in pairing.pairs] == [i == 5 for i in range(12)]
+        assert [p.match_quality for p in smc.shared_pairs(pairing)].count("unsure_pair") == 1
+        assert "1 pair(s) may still be two different swings" in smc.build_report(pairing)
+
+    def test_by_order_a_missing_shot_puts_its_club_in_doubt(self):
+        mine = [swing(s, i, club=c) for i, (s, c) in enumerate([(100, "pw"), (150, "driver")])]
+        theirs = [
+            swing(s, i, club=c)
+            for i, (s, c) in enumerate([(100, "pw"), (100, "pw"), (150, "driver")])
+        ]
+        quality = [p.match_quality for p in smc.shared_pairs(smc.pair_swings(mine, theirs))]
+        assert sorted(quality) == ["good", "unmatched_trackman", "unsure_pair"]
 
     def test_even_rhythm_without_distinct_speeds_does_not_trust_the_clocks(self):
         clocks = [START + timedelta(seconds=30 * i) for i in range(8)]
@@ -397,6 +601,30 @@ class TestRecorder:
         report = smc.build_report(pairing, recorded=found)
         assert "Recorded as swing 6 but never shown" in report
 
+    def test_doubtful_pairs_are_not_spin_truth(self, tmp_path):
+        posted = [1, 2, 3, 4, None, 5, 6, 7, 8, 9, 10, 11]
+        pairing = self.pairing()
+        pairing.pairs[2].of.values["ball_speed"] += 40
+        pairing.pairs[7].doubt = "times 8 s off the usual difference"
+        found = smc.match_recorder(pairing, smc.load_recorder(self.folder(tmp_path, posted)))
+        truth = {p.of.shot_number: p.match_quality for p in smc.spin_truth_pairs(pairing, found)}
+        assert truth.pop(3) == "ball_speed_mismatch"
+        assert truth.pop(8) == "unsure_pair"
+        assert set(truth.values()) == {"good"}
+
+    def test_one_radar_dump_is_one_ball(self, tmp_path):
+        """Two missed shots near one unshown swing: only the nearer gets it."""
+        posted = [1, 2, 3, 4, None, 5, 6, 7, 8, 9, 10, 11]
+        pairing = self.pairing()
+        missed = pairing.missed[0].ref
+        twin = swing(118.0, 99, when=missed.shot.timestamp + timedelta(seconds=3))
+        twin.shot.spin_rpm = 9999.0
+        pairing.pairs.append(smc.ScoredPair(None, twin))
+        found = smc.match_recorder(pairing, smc.load_recorder(self.folder(tmp_path, posted)))
+        dumps = [p.of.shot_number for p in smc.spin_truth_pairs(pairing, found)]
+        assert len(dumps) == len(set(dumps)) == 12
+        assert 12 not in found
+
     def test_reused_shot_number_from_before_a_restart_is_not_matched(self, tmp_path):
         posted = [11, 2, 3, 4, None, 5, 6, 7, 8, 9, 10, 11]
         pairing = self.pairing()
@@ -451,6 +679,19 @@ class TestTrackmanSession:
 def test_every_scored_metric_can_be_read_from_an_export():
     assert tuple(metric.key for metric in smc.METRICS) == rx.METRIC_KEYS
     assert set(rx.METRIC_KEYS) <= set(rx.REFERENCE_COLUMNS)
+
+
+def test_results_never_replace_an_input_or_an_earlier_report(tmp_path, capsys):
+    export = tmp_path / "comparison.csv"
+    export.write_bytes(TRACKMAN_CSV.read_bytes())
+    args = ["--openflight", str(SESSION_LOG), "--reference", str(export), "--output-dir"]
+    assert smc.main([*args, str(tmp_path), "--overwrite"]) == 2
+    assert "one of the inputs" in capsys.readouterr().err
+    assert export.read_bytes() == TRACKMAN_CSV.read_bytes()
+    assert smc.main([*args, str(tmp_path / "out")]) == 0
+    assert smc.main([*args, str(tmp_path / "out")]) == 2
+    assert "--overwrite" in capsys.readouterr().err
+    assert smc.main([*args, str(tmp_path / "out"), "--overwrite"]) == 0
 
 
 @pytest.mark.parametrize(

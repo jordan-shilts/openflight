@@ -14,13 +14,13 @@ import re
 import sys
 from collections import Counter
 from dataclasses import dataclass, field, replace
-from datetime import datetime
 from pathlib import Path
-from typing import Callable, Iterable, Optional
+from typing import Iterable, Optional
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import compare_trackman as ct  # noqa: E402  pylint: disable=wrong-import-position
+from export_times import order_rows  # noqa: E402  pylint: disable=wrong-import-position
 
 METRIC_KEYS = (
     "ball_speed",
@@ -131,7 +131,17 @@ REFERENCE_COLUMNS: dict[str, tuple[str, ...]] = {
     "club_path": ("club path", "swing path", "path"),
     "attack_angle": ("attack angle", "angle of attack", "aoa"),
 }
-SIGNED_COLUMNS = ("launch_h", "side_spin", "spin_axis", "club_path")
+# Which letters may stand in for a sign, and which one is negative.
+SIDEWAYS = {"l": -1, "left": -1, "r": 1, "right": 1}
+UP_DOWN = {"d": -1, "dn": -1, "down": -1, "u": 1, "up": 1}
+SIGN_WORDS = {
+    "launch_h": SIDEWAYS,
+    "side_spin": SIDEWAYS,
+    "spin_axis": SIDEWAYS,
+    "club_path": SIDEWAYS,
+    "launch_v": UP_DOWN,
+    "attack_angle": UP_DOWN,
+}
 OVERRIDABLE_COLUMNS = tuple(REFERENCE_COLUMNS)
 
 _SPEED_TO_MPH = {"mph": 1.0, "kph": 1 / 1.609344, "m/s": 2.236936}
@@ -154,14 +164,18 @@ _UNIT_WORDS = {
     "ft": "ft",
     "feet": "ft",
 }
-_SUMMARY_ROWS = re.compile(
-    r"^(average|avg\.?|mean|median|total|std\.?\s*dev.*|standard deviation|consistency|deviation)$",
+_OTHER_UNITS = ("", "°", "deg", "degrees", "rpm", "%")
+_BLANKS = ("", "-", "--", "\u2013", "\u2014", "n/a", "na", "null", "none")
+_CELL = re.compile(r"(?P<before>[a-z]*)\s*(?P<number>[-+]?\d*\.?\d+)\s*(?P<after>[a-z°/%\s]*)")
+
+# A row labelled with one of these is never a shot...
+_SUMMARY_WORDS = re.compile(
+    r"\b(averages?|avg|mean|median|st\.? ?dev|std|standard deviation|deviation|consistency)\b",
     re.IGNORECASE,
 )
-_SIDED_NUMBER = re.compile(
-    r"^(?P<before>[LR]|left|right)?\s*(?P<number>[-+]?\d*\.?\d+)\s*(?:°|deg|rpm)?\s*"
-    r"(?P<after>[LR]|left|right)?$",
-    re.IGNORECASE,
+# ...and these only as the whole label or after a club or "session": a club may be a "Max".
+_SUMMARY_ENDINGS = re.compile(
+    r"^(?P<of>.*?)\s*\b(min|max|minimum|maximum|totals?|range|best|worst|sd)\.?$", re.IGNORECASE
 )
 
 
@@ -186,34 +200,46 @@ def _plain_header(header: str) -> str:
     return without_unit
 
 
-def parse_side(cell: object) -> Optional[float]:
-    """A sideways number, right positive: "3.2 L" and "L3.2" are -3.2.
+def _plain_number(text: str, decimal_comma: bool) -> str:
+    """Digits with a decimal point and no thousands separators."""
+    text = re.sub(r"(?<=\d)[\s'\u2019](?=\d{3}(\D|$))", "", text)
+    if decimal_comma:
+        return re.sub(r"(?<=\d)\.(?=\d{3}(\D|$))", "", text).replace(",", ".")
+    return re.sub(r"(?<=\d),(?=\d{3}(\D|$))", "", text)
 
-    Raises ValueError for text that is neither blank nor a number.
+
+def parse_cell(
+    cell: object, signs: Optional[dict[str, int]] = None, *, decimal_comma: bool = False
+) -> tuple[Optional[float], Optional[str]]:
+    """(value, unit written in the cell): "3.2 L" is -3.2, "53.6 m/s" is (53.6, "m/s").
+
+    A blank is (None, None). Raises ValueError for text it does not understand.
     """
-    text = str(cell or "").strip().replace("\u2212", "-")
-    if text in ("", "-", "--"):
-        return None
-    match = _SIDED_NUMBER.match(text)
-    if match is None or (match["before"] and match["after"]):
-        raise ValueError(f"not a sideways number: {text}")
-    value = float(match["number"])
-    side = (match["before"] or match["after"] or "").lower()[:1]
-    if side == "l":
-        return -abs(value)
-    return abs(value) if side == "r" else value
-
-
-def parse_number(cell: object) -> Optional[float]:
-    """A plain number, None when blank; ValueError for any other text."""
-    text = str(cell or "").strip().replace("\u2212", "-")
-    if text in ("", "-", "--"):
-        return None
-    text = re.sub(r"(?<=\d),(?=\d{3}(\D|$))", "", text)
-    match = re.fullmatch(r"([-+]?\d*\.?\d+)\s*(?:°|[a-z/%]+)?", text, re.IGNORECASE)
+    text = str(cell or "").strip().lower().replace("\u2212", "-")
+    if text in _BLANKS:
+        return None, None
+    match = _CELL.fullmatch(_plain_number(text, decimal_comma))
     if match is None:
         raise ValueError(f"not a number: {text}")
-    return float(match[1])
+    value, sign, unit = float(match["number"]), None, None
+    for word in (match["before"], *match["after"].replace("°", " ").split()):
+        if signs and word in signs and sign is None:
+            sign = signs[word]
+        elif word in _UNIT_WORDS and word != match["before"]:
+            unit = _UNIT_WORDS[word]
+        elif word not in _OTHER_UNITS:
+            raise ValueError(f"not a number: {text}")
+    return (value if sign is None else sign * abs(value)), unit
+
+
+def _uses_decimal_comma(cells: Iterable[str], delimiter: str) -> bool:
+    """Whether 101,5 means 101.5 in this file, judged on every number in it."""
+    commas = points = 0
+    for cell in cells:
+        text = re.sub(r"[^\d.,]", "", cell)
+        commas += bool(re.search(r"\.\d{3},|^\d*,(\d{1,2}|\d{4,})$", text))
+        points += bool(re.search(r",\d{3}\.|^\d*\.(\d{1,2}|\d{4,})$", text))
+    return commas > points if commas or points else delimiter == ";"
 
 
 @dataclass
@@ -225,10 +251,24 @@ class ReferenceLog:
     notes: list[str] = field(default_factory=list)
 
 
-def _read_table(path: Path) -> tuple[list[str], list[list[str]], bool]:
-    """(headers, rows, decimal comma) from a CSV with any preamble and separator."""
-    text = path.read_text(encoding="utf-8-sig", errors="replace").lstrip("\ufeff")
-    lines = text.splitlines()
+def _read_text(path: Path) -> str:
+    """The file's text; Excel saves "Unicode text" as UTF-16 and older files as Windows-1252."""
+    data = path.read_bytes()
+    if data.startswith((b"\xff\xfe", b"\xfe\xff")):
+        text = data.decode("utf-16")
+    elif b"\x00" in data[:200]:
+        text = data.decode("utf-16-le" if data[1:2] == b"\x00" else "utf-16-be")
+    else:
+        try:
+            text = data.decode("utf-8")
+        except UnicodeDecodeError:
+            text = data.decode("cp1252", errors="replace")
+    return text.lstrip("\ufeff")
+
+
+def _read_table(path: Path) -> tuple[list[str], list[list[str]], str]:
+    """(headers, rows, separator) from a CSV with any preamble and separator."""
+    lines = _read_text(path).splitlines()
     ball_speed = set(REFERENCE_COLUMNS["ball_speed"])
     for start, line in enumerate(lines):
         delimiter = max(",;\t", key=line.count)
@@ -237,7 +277,7 @@ def _read_table(path: Path) -> tuple[list[str], list[list[str]], bool]:
         headers = next(csv.reader([line], delimiter=delimiter))
         if ball_speed & {_plain_header(header) for header in headers}:
             rows = list(csv.reader(lines[start + 1 :], delimiter=delimiter))
-            return [header.strip() for header in headers], rows, delimiter == ";"
+            return [header.strip() for header in headers], rows, delimiter
     raise ValueError(
         f"No ball speed column found in {path.name}. If the export names it differently, "
         "rename that heading to 'Ball Speed'."
@@ -264,11 +304,18 @@ def _is_units_row(row: list[str]) -> bool:
     return bool(filled) and all(re.fullmatch(r"[\[(].*[\])]", cell) for cell in filled)
 
 
-def _is_not_a_shot(row: list[str], headers: list[str]) -> bool:
-    cells = [cell.strip() for cell in row]
-    if not any(cells) or cells == headers:
-        return True
-    return any(_SUMMARY_ROWS.match(cell) for cell in cells[:4])
+_KNOWN_CLUB = re.compile(r"driver|putter|[pgsl]w|\d-(iron|wood|hybrid)")
+
+
+def _is_summary(label: str) -> bool:
+    """Whether a label such as "Session Max" or "7 Iron Min" names an extreme."""
+    ending = _SUMMARY_ENDINGS.match(" ".join(label.replace("_", " ").split()))
+    if ending is None:
+        return False
+    subject = ending["of"].strip(" -:").lower()
+    return subject in ("", "session", "overall", "all", "club", "shot", "shots") or bool(
+        _KNOWN_CLUB.fullmatch(club_name(subject))
+    )
 
 
 def load_reference(
@@ -281,34 +328,43 @@ def load_reference(
     newest_first: bool = False,
 ) -> ReferenceLog:
     """Read another monitor's export into shots, right-positive, mph and yards."""
-    headers, rows, decimal_comma = _read_table(path)
+    headers, rows, delimiter = _read_table(path)
     found = _find_columns(headers, columns or {})
     units = {name: _header_unit(headers[index]) for name, index in found.items()}
-    unreadable: Counter[str] = Counter()
     log = ReferenceLog([], {name: headers[index] for name, index in found.items()})
-
-    def cell(row: list[str], name: str) -> str:
-        index = found.get(name)
-        return row[index].strip() if index is not None and index < len(row) else ""
-
-    def number(row: list[str], name: str) -> Optional[float]:
-        text = cell(row, name)
-        if decimal_comma:
-            text = text.replace(",", ".")
-        try:
-            return parse_side(text) if name in SIGNED_COLUMNS else parse_number(text)
-        except ValueError:
-            unreadable[headers[found[name]]] += 1
-            return None
-
+    measured = [index for name, index in found.items() if name not in _LABEL_COLUMNS]
+    reader = _RowReader(
+        found,
+        units,
+        _uses_decimal_comma(
+            (row[index] for row in rows for index in measured if index < len(row)), delimiter
+        ),
+        renames,
+    )
+    # The first column often holds the row's label under no name, or a wrong one.
+    labels = {found[name] for name in _LABEL_COLUMNS if name in found} | (
+        set() if _plain_header(headers[0]) in ("player", "golfer", "name", "ball") else {0}
+    )
+    summaries = 0
+    kept: list[tuple[MonitorShot, str]] = []
     for row in rows:
+        cells = [cell.strip() for cell in row]
+        if not any(cells) or cells == headers:
+            continue
         if _is_units_row(row):
-            for name, index in found.items():
-                units[name] = _header_unit(row[index]) if index < len(row) else units[name]
+            units.update(
+                {name: _header_unit(row[at]) for name, at in found.items() if at < len(row)}
+            )
             continue
-        if _is_not_a_shot(row, headers):
+        named = [cells[index] for index in labels if index < len(cells)]
+        # "Driver Max" is also a real club: with a time or number of its own it is a shot.
+        if any(_SUMMARY_WORDS.search(label) for label in named) or (
+            any(_is_summary(label) for label in named)
+            and not (":" in reader.when(row) or reader.text(row, "shot_number").isdigit())
+        ):
+            summaries += 1
             continue
-        shot = _reference_shot(row, cell, number, units, renames)
+        shot = reader.shot(row)
         if not shot.values:
             continue
         if flip_direction:
@@ -317,13 +373,29 @@ def load_reference(
                     shot.values[name] = -shot.values[name]
         shot.estimated |= set(not_measured) & set(shot.values)
         shot.shot = _as_shared_record(shot)
+        kept.append((shot, reader.when(row)))
+
+    order, stamps, order_notes = order_rows(
+        [when for _, when in kept],
+        [shot.shot.shot_number for shot, _ in kept],
+        newest_first=newest_first,
+    )
+    for row_number in order:
+        shot = kept[row_number][0]
+        shot.shot.timestamp = stamps[row_number]
         log.shots.append(shot)
 
-    _put_in_order(log.shots, newest_first)
-    for header, count in unreadable.items():
-        log.notes.append(f"{count} value(s) under '{header}' could not be read and were left out.")
+    log.notes += order_notes
+    if summaries:
+        log.notes.append(
+            f"{summaries} summary row(s), such as averages, were not counted as shots."
+        )
+    for name, count in reader.unreadable.items():
+        log.notes.append(
+            f"{count} value(s) under '{headers[found[name]]}' could not be read and were left out."
+        )
     for name, kind in (("ball_speed", "mph"), ("club_speed", "mph"), ("carry", "yards")):
-        if name in found and units[name] is None:
+        if reader.unitless[name]:
             log.notes.append(f"'{headers[found[name]]}' names no unit, so {kind} was assumed.")
     estimated = sum("spin" in shot.estimated for shot in log.shots)
     if estimated:
@@ -334,76 +406,78 @@ def load_reference(
     return log
 
 
-def _put_in_order(shots: list[MonitorShot], newest_first: bool) -> None:
-    """Oldest first: by time, else by shot number, else as listed (or told)."""
-    stamps = [shot.shot.timestamp for shot in shots]
-    numbers = [shot.shot.shot_number for shot in shots]
-    if None not in stamps:
-        shots.sort(key=lambda shot: shot.shot.timestamp)
-    elif newest_first or (
-        None not in numbers and len(shots) > 1 and numbers == sorted(set(numbers), reverse=True)
-    ):
-        shots.reverse()
+_LABEL_COLUMNS = ("club", "shot_number", "timestamp", "time", "spin_type")
+_CONVERSIONS = {"ball_speed": _SPEED_TO_MPH, "club_speed": _SPEED_TO_MPH, "carry": _LENGTH_TO_YD}
 
 
-def _reference_shot(
-    row: list[str],
-    cell: Callable[[list[str], str], str],
-    number: Callable[[list[str], str], Optional[float]],
-    units: dict[str, Optional[str]],
-    renames: Optional[dict[str, str]],
-) -> MonitorShot:
-    """One export row as a shot, before direction flips."""
-    values = {key: number(row, key) for key in METRIC_KEYS}
-    for key in ("ball_speed", "club_speed"):
-        if values[key] is not None:
-            values[key] *= _SPEED_TO_MPH.get(units.get(key) or "mph", 1.0)
-    if values["carry"] is not None:
-        values["carry"] *= _LENGTH_TO_YD.get(units.get("carry") or "yd", 1.0)
-    back, side = number(row, "back_spin"), number(row, "side_spin")
-    if back is not None and side is not None:
-        if values["spin"] is None:
-            values["spin"] = math.hypot(back, side)
-        if values["spin_axis"] is None and back:
-            values["spin_axis"] = math.degrees(math.atan2(side, back))
-    # A monitor that has no reading for these writes 0, and no swing has one.
-    for key in ("ball_speed", "club_speed", "spin", "carry"):
-        if values[key] == 0:
-            values[key] = None
-    when = cell(row, "timestamp")
-    clock = cell(row, "time")
-    stamp = _timestamp(f"{when} {clock}".strip()) or _timestamp(when) or _timestamp(clock)
-    shot_number = ct._to_int(cell(row, "shot_number"))  # pylint: disable=protected-access
-    shot = ct.Shot("tm", shot_number, stamp, club_name(cell(row, "club"), renames))
-    present = {key: value for key, value in values.items() if value is not None}
-    estimated = {"carry"} & set(present)
-    if cell(row, "spin_type").lower() not in ("", "measured"):
-        estimated |= {"spin", "spin_axis"} & set(present)
-    return MonitorShot(shot, present, estimated)
+@dataclass
+class _RowReader:
+    """Turns one export row into a shot, counting what it could not read."""
 
+    found: dict[str, int]
+    units: dict[str, Optional[str]]
+    decimal_comma: bool
+    renames: Optional[dict[str, str]]
+    unreadable: Counter[str] = field(default_factory=Counter)
+    unitless: Counter[str] = field(default_factory=Counter)
 
-_TIMES_ONLY = ("%H:%M:%S", "%I:%M:%S %p", "%H:%M", "%I:%M %p")
+    def text(self, row: list[str], name: str) -> str:
+        """The cell under a column, or an empty string."""
+        index = self.found.get(name)
+        return row[index].strip() if index is not None and index < len(row) else ""
 
+    def when(self, row: list[str]) -> str:
+        """The row's date and time as written, joined when in two columns."""
+        when, clock = self.text(row, "timestamp"), self.text(row, "time")
+        return when if ":" in when or not clock else f"{when} {clock}".strip()
 
-def _timestamp(text: str) -> Optional[datetime]:
-    """A naive wall-clock time that can order swings, or None (a bare date)."""
-    if ":" not in text:
-        return None
-    stamp = ct._parse_timestamp(text)  # pylint: disable=protected-access
-    if stamp is not None:
-        return stamp.replace(tzinfo=None)
-    for pattern in ("%m/%d/%Y %I:%M %p", "%m/%d/%Y %H:%M", "%Y-%m-%d %I:%M:%S %p"):
+    def number(self, row: list[str], name: str) -> Optional[float]:
+        """One value in mph, yards, degrees or rpm. The cell's own unit wins."""
         try:
-            return datetime.strptime(text, pattern)
+            value, unit = parse_cell(
+                self.text(row, name), SIGN_WORDS.get(name), decimal_comma=self.decimal_comma
+            )
+            if value is None or name not in _CONVERSIONS:
+                return value
+            unit = unit or self.units.get(name)
+            if unit is None:
+                self.unitless[name] += 1
+                return value
+            if unit not in _CONVERSIONS[name]:
+                raise ValueError(f"{name} in {unit}")
         except ValueError:
-            continue
-    for pattern in _TIMES_ONLY:
-        try:
-            clock = datetime.strptime(text, pattern)
-        except ValueError:
-            continue
-        return clock.replace(year=2000)
-    return None
+            self.unreadable[name] += 1
+            return None
+        return value * _CONVERSIONS[name][unit]
+
+    def shot(self, row: list[str]) -> MonitorShot:
+        """The row as a shot, before direction flips and without its time."""
+        values = {key: self.number(row, key) for key in METRIC_KEYS}
+        back, side = self.number(row, "back_spin"), self.number(row, "side_spin")
+        if back is not None and side is not None:
+            if values["spin"] is None:
+                values["spin"] = math.hypot(back, side)
+            if values["spin_axis"] is None and back:
+                values["spin_axis"] = math.degrees(math.atan2(side, back))
+        # A monitor that has no reading for these writes 0, and no swing has one.
+        for key in ("ball_speed", "club_speed", "spin", "carry"):
+            if values[key] == 0:
+                values[key] = None
+        # A 0 here can be real, but not from a monitor that never saw the club or the spin.
+        for key, needs in (
+            ("club_path", "club_speed"),
+            ("attack_angle", "club_speed"),
+            ("spin_axis", "spin"),
+        ):
+            if values[key] == 0 and values[needs] is None:
+                values[key] = None
+        number = ct._to_int(self.text(row, "shot_number"))  # pylint: disable=protected-access
+        shot = ct.Shot("tm", number, None, club_name(self.text(row, "club"), self.renames))
+        present = {key: value for key, value in values.items() if value is not None}
+        estimated = {"carry"} & set(present)
+        if self.text(row, "spin_type").lower() not in ("", "measured"):
+            estimated |= {"spin", "spin_axis"} & set(present)
+        return MonitorShot(shot, present, estimated)
 
 
 def _as_shared_record(shot: MonitorShot) -> ct.Shot:

@@ -27,7 +27,8 @@ uv run python scripts/analysis/score_monitor_comparison.py \
 | `spin_truth.csv` | Only with `--recorder`: reference spin for each raw radar dump |
 
 `--hit` is the number of balls you counted. Without it, a ball that both
-monitors missed cannot show up.
+monitors missed cannot show up. Results are never written over an input file, and
+over an earlier result only with `--overwrite`.
 
 ## How shots are paired
 
@@ -40,6 +41,14 @@ with each of the 24 shots removed in turn, times named the right missing shot
 all 24 times. Order and ball speed alone managed 7: similar shots with one club
 can't be told apart. The report says which way was used.
 
+Times need seconds. If they only go to the minute, or can't be read, the report
+says so and pairs by order. Leave 20 seconds or more between balls: closer than
+that, a shot can look like its neighbour.
+
+A pair that could be two different swings is still scored, but the report lists
+it and `comparison.csv` marks it `unsure_pair`, so other scripts don't take it as
+truth.
+
 A pair whose ball speeds are more than 5 mph apart is listed to check by hand.
 It still counts, because the error may be OpenFlight's.
 
@@ -47,7 +56,8 @@ It still counts, because the error may be OpenFlight's.
 
 Columns are found by name, and mph, km/h, m/s, yards, metres and feet are
 converted. A hand-typed CSV works too: it needs `Ball Speed (mph)` and at least
-one other column.
+one other column. Rows such as "Average" or "St Dev" are left out, and the report
+says how many.
 
 | If | Use |
 | --- | --- |
@@ -60,11 +70,13 @@ one other column.
 
 Spin that a TrackMan export marks as `Estimated` is never used to judge spin.
 OpenFlight's own estimates (spin from the club, launch from the club table) are
-scored in separate tables from what it measured.
+scored in separate tables from what it measured, and so are its low-confidence
+club path and attack angle.
 
 ## Check spin measured from the radar
 
 Point `--recorder` at the swing recorder's session folder, the one holding
 `radar.jsonl` and `ops243.jsonl`. `spin_truth.csv` then lists the reference spin
 under each radar dump's own number, in the layout the spin replay scripts take as
-`--comparison`. It also says whether each missed shot was recorded but never shown.
+`--comparison`. Doubtful pairs keep their mark, and only rows marked `good` are
+truth. Each dump is used once. The report also says whether each missed shot was recorded but never shown.

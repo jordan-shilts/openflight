@@ -92,6 +92,11 @@ CHECK_SPEED_MPH = 5.0
 # How far a swing may sit from the clocks' usual difference. The kiosk stamps a
 # shot after a readout that takes a few seconds, never the same number twice.
 SAME_SWING_S = 10.0
+# Beyond this the times alone do not settle it: the next ball can be 15 s away.
+SURE_SWING_S = 5.0
+# How closely the swings must agree on the clocks' difference, tightest first. With
+# balls 12-20 s apart, matching each to its neighbour also agrees to within 10 s.
+CLOCK_WINDOWS_S = (2.0, 4.0, SAME_SWING_S)
 # Two clocks are trusted only if this share of the shorter list lines up...
 MIN_CLOCK_SHARE = 0.6
 # ...and no other difference between them explains nearly as many shots.
@@ -100,9 +105,9 @@ MIN_CLOCK_SHOTS = 3
 # Alignment costs. Two skips cost more than the worst pair, so a badly read
 # shot stays paired with its swing instead of becoming a miss plus an extra.
 SKIP_COST = 2.5
-MAX_SPEED_COST = 3.0
+MAX_SPEED_COST = 2.5
 UNKNOWN_SPEED_COST = 1.0
-CLUB_MISMATCH_COST = 1.0
+CLUB_MISMATCH_COST = 1.0  # and up to 1.0 more for times that differ
 
 MEASURED_ANGLE_SOURCES = ("radar", "camera")
 UNTIMED_BALL_SPEED = ("estimated", "unsure")
@@ -145,6 +150,13 @@ def openflight_shot(shot: ct.Shot) -> MonitorShot:
         "attack_angle": _first(data, "club_angle_deg", "experimental_fused_attack_angle_deg"),
     }
     estimated = {"spin_axis", "carry"}  # always worked out, never read by a sensor
+    for key, radar, camera in (
+        ("club_path", "club_path_deg", "experimental_fused_club_path"),
+        ("attack_angle", "club_angle_deg", "experimental_fused_attack_angle"),
+    ):
+        # The kiosk never acts on a low-confidence camera reading, so it is no measurement.
+        if data.get(radar) is None and data.get(f"{camera}_confidence") == "low":
+            estimated.add(key)
     if data.get("ball_speed_source") in UNTIMED_BALL_SPEED:
         estimated.add("ball_speed")
     for key, axis in (("launch_v", "vertical"), ("launch_h", "horizontal")):
@@ -182,6 +194,7 @@ class ScoredPair:
 
     of: Optional[MonitorShot]
     ref: Optional[MonitorShot]
+    doubt: str = ""  # why these may not be the same swing
 
     @property
     def club(self) -> str:
@@ -243,7 +256,7 @@ def find_clock_offset(of: list[MonitorShot], ref: list[MonitorShot]) -> Optional
 
     The right difference is the one under which the most swings coincide with
     similar ball speeds. It has to explain most shots, and clearly more than
-    any other difference does.
+    any other difference does. A tight agreement is looked for first.
     """
     offsets = []
     for mine in of:
@@ -255,18 +268,26 @@ def find_clock_offset(of: list[MonitorShot], ref: list[MonitorShot]) -> Optional
             if gap is None or gap <= 2 * CHECK_SPEED_MPH:
                 offsets.append(offset)
     offsets.sort()
-    # Every run of offsets no wider than one swing's jitter.
+    needed = max(MIN_CLOCK_SHOTS, MIN_CLOCK_SHARE * min(len(of), len(ref)))
+    for window in CLOCK_WINDOWS_S:
+        best = _busiest_offset(offsets, window, needed)
+        if best is not None:
+            return best
+    return None
+
+
+def _busiest_offset(offsets: list[float], window: float, needed: float) -> Optional[float]:
+    """The middle of the busiest ``window`` seconds, if it clearly beats the others."""
     runs = []
     end = 0
     for start, low in enumerate(offsets):
-        while end < len(offsets) and offsets[end] <= low + SAME_SWING_S:
+        while end < len(offsets) and offsets[end] <= low + window:
             end += 1
         runs.append((end - start, statistics.median(offsets[start:end])))
     if not runs:
         return None
     count, best = max(runs)
-    others = [size for size, middle in runs if abs(middle - best) > SAME_SWING_S]
-    needed = max(MIN_CLOCK_SHOTS, MIN_CLOCK_SHARE * min(len(of), len(ref)))
+    others = [size for size, middle in runs if abs(middle - best) > window]
     if count < needed or max(others, default=0) > MAX_RUNNER_UP_SHARE * count:
         return None
     return best
@@ -288,8 +309,11 @@ def pair_swings(
     def cost(mine: MonitorShot, theirs: MonitorShot) -> float:
         if offset is not None:
             apart = _offset_s(mine, theirs)
-            if apart is not None and abs(apart - offset) > SAME_SWING_S:
-                return math.inf
+            if apart is not None:
+                late = abs(apart - offset)
+                if late > SAME_SWING_S:
+                    return math.inf
+                return _pair_cost(mine, theirs) + late / SAME_SWING_S
         return _pair_cost(mine, theirs)
 
     # best[i][j]: the cheapest way to line up the first i and first j shots.
@@ -317,7 +341,29 @@ def pair_swings(
             j -= 1
             pairs.append(ScoredPair(None, ref[j]))
     pairs.reverse()
+    _mark_doubts(pairs, offset, unsettled=use_clocks and offset is None)
     return Pairing(pairs, None if offset is None else timedelta(seconds=offset))
+
+
+def _mark_doubts(pairs: list[ScoredPair], offset: Optional[float], *, unsettled: bool) -> None:
+    """Say which pairs could be two different swings.
+
+    ``unsettled``: the times were tried, and did not show the clocks' difference.
+    """
+    skipped = {pair.club for pair in pairs if pair.of is None or pair.ref is None}
+    for pair in pairs:
+        if pair.of is None or pair.ref is None:
+            continue
+        apart = _offset_s(pair.of, pair.ref)
+        if apart is not None and offset is not None:
+            if abs(apart - offset) > SURE_SWING_S:
+                pair.doubt = f"times {abs(apart - offset):.0f} s off the usual difference"
+        elif apart is not None and unsettled:
+            pair.doubt = "paired by order, and the times could not confirm it"
+        elif pair.club in skipped:
+            pair.doubt = "paired by order, and a shot with this club is missing"
+        elif pair.speed_gap is None:
+            pair.doubt = "paired by order, with no ball speed to confirm it"
 
 
 # ---------------------------------------------------------------------------
@@ -429,14 +475,14 @@ def load_recorder(folder: Path) -> list[RecordedSwing]:
         trigger = entry.get("trigger_timestamp")
         if trigger is None:
             continue
-        near = [number for when, number in dumps if abs(when - trigger) <= 0.5]
+        near = sorted((abs(when - trigger), number) for when, number in dumps)
         posted = re.match(r"on screen as shot (\d+)", str(entry.get("kiosk") or ""))
         swings.append(
             RecordedSwing(
                 sequence=entry.get("sequence"),
                 trigger=float(trigger),
                 kiosk_shot=int(posted[1]) if posted else None,
-                dump_number=near[0] if near else None,
+                dump_number=near[0][1] if near and near[0][0] <= 0.5 else None,
             )
         )
     return swings
@@ -463,24 +509,28 @@ def match_recorder(pairing: Pairing, swings: list[RecordedSwing]) -> dict[int, R
         return {}
     # Shot numbers restart with the kiosk, so keep only the usual difference.
     lag = max(lags, key=lambda one: sum(abs(one - other) <= SAME_SWING_S for other in lags))
-    matched: dict[int, RecordedSwing] = {}
+    candidates = []  # (seconds apart, pair, swing)
     for index, pair in enumerate(pairing.pairs):
         if pair.of is not None:
-            stamp = pair.of.shot.timestamp
+            stamp, allowed = pair.of.shot.timestamp, SAME_SWING_S
         elif pairing.clock_offset is not None and pair.ref.shot.timestamp is not None:
-            stamp = pair.ref.shot.timestamp - pairing.clock_offset
+            stamp, allowed = pair.ref.shot.timestamp - pairing.clock_offset, SURE_SWING_S
         else:
             continue
         if stamp is None:
             continue
         shown_as = pair.of.shot.shot_number if pair.of else None
-        near = [
-            (abs(_wall_clock_s(stamp) - swing.trigger - lag), position)
-            for position, swing in enumerate(swings)
-            if swing.kiosk_shot == shown_as
-        ]
-        if near and min(near)[0] <= SAME_SWING_S:
-            matched[index] = swings[min(near)[1]]
+        for position, swing in enumerate(swings):
+            apart = abs(_wall_clock_s(stamp) - swing.trigger - lag)
+            if swing.kiosk_shot == shown_as and apart <= allowed:
+                candidates.append((apart, index, position))
+    # Closest first, and each swing once: one radar dump is one ball.
+    matched: dict[int, RecordedSwing] = {}
+    taken: set[int] = set()
+    for _, index, position in sorted(candidates):
+        if index not in matched and position not in taken:
+            matched[index] = swings[position]
+            taken.add(position)
     return matched
 
 
@@ -489,8 +539,8 @@ def match_recorder(pairing: Pairing, swings: list[RecordedSwing]) -> dict[int, R
 # ---------------------------------------------------------------------------
 
 
-def _shared_pair(pair: ScoredPair, clocks: bool) -> ct.Pair:
-    """The compare_trackman row, so the other analysis scripts can read it."""
+def _shared_pair(pair: ScoredPair) -> ct.Pair:
+    """The compare_trackman row. Other scripts take only "good" ones as truth."""
     of = pair.of.shot if pair.of else None
     ref = pair.ref.shot if pair.ref else None
     if ref is None:
@@ -499,25 +549,34 @@ def _shared_pair(pair: ScoredPair, clocks: bool) -> ct.Pair:
         return ct.Pair(None, ref, "unmatched_trackman", "OpenFlight missed this shot")
     of = replace(of, club=pair.club)
     if pair.speed_gap is not None and pair.speed_gap > CHECK_SPEED_MPH:
-        how = "same moment on both clocks" if clocks else "paired by order"
-        return ct.Pair(of, ref, "ball_speed_mismatch", f"{pair.speed_gap:.1f} mph apart; {how}")
-    return ct.Pair(of, ref, "good")
+        notes = "; ".join(filter(None, (f"{pair.speed_gap:.1f} mph apart", pair.doubt)))
+        return ct.Pair(of, ref, "ball_speed_mismatch", notes)
+    return ct.Pair(of, ref, "unsure_pair" if pair.doubt else "good", pair.doubt)
 
 
 def shared_pairs(pairing: Pairing) -> list[ct.Pair]:
     """All pairs in compare_trackman's own form."""
-    return [_shared_pair(pair, pairing.clock_offset is not None) for pair in pairing.pairs]
+    return [_shared_pair(pair) for pair in pairing.pairs]
 
 
 def spin_truth_pairs(pairing: Pairing, recorded: dict[int, RecordedSwing]) -> list[ct.Pair]:
-    """Reference spin keyed by the recorder's radar dump instead of the shot number."""
+    """Reference spin keyed by the recorder's radar dump instead of the shot number.
+
+    Doubtful pairs keep their label, so a script that takes only "good" rows as
+    truth never judges a radar reading by another swing's spin.
+    """
     rows = []
     for index, swing in sorted(recorded.items()):
         pair = pairing.pairs[index]
         if pair.ref is None or swing.dump_number is None or pair.ref.shot.spin_rpm is None:
             continue
-        base = pair.of.shot if pair.of else ct.Shot("of", None, None, pair.club)
-        rows.append(ct.Pair(replace(base, shot_number=swing.dump_number), pair.ref.shot, "good"))
+        if pair.of is None:
+            # Never on screen, so only its time says which swing it was.
+            shot = ct.Shot("of", swing.dump_number, None, pair.club)
+            rows.append(ct.Pair(shot, pair.ref.shot, "good", "never shown; matched by time"))
+            continue
+        row = _shared_pair(pair)
+        rows.append(replace(row, of=replace(row.of, shot_number=swing.dump_number)))
     return rows
 
 
@@ -617,7 +676,13 @@ def _shot_lists(
         lines += [f"## Only on OpenFlight ({name} missed it, or it was not a shot)", ""]
         lines += [f"- {p.club}, {_speed(p.of)}, {_where(p, pairing)}" for p in pairing.extra]
         lines.append("")
-    check = [p for p in pairing.both if (p.speed_gap or 0) > CHECK_SPEED_MPH or p.clubs_differ]
+    # Paired by order, every shot near a missing one is in doubt; the report says so once.
+    by_time = pairing.clock_offset is not None
+    check = [
+        pair
+        for pair in pairing.both
+        if (pair.speed_gap or 0) > CHECK_SPEED_MPH or pair.clubs_differ or (by_time and pair.doubt)
+    ]
     if check:
         lines += ["## Check these by hand (they still count above)", ""]
         for pair in check:
@@ -625,6 +690,8 @@ def _shot_lists(
             line += f"{name} {_speed(pair.ref)}"
             if pair.clubs_differ:
                 line += f" (OpenFlight had {pair.of.club}, {name} had {pair.ref.club})"
+            if by_time and pair.doubt:
+                line += f". Perhaps two different swings: {pair.doubt}"
             lines.append(line)
         lines.append("")
     return lines
@@ -642,7 +709,8 @@ def _metric_sections(pairing: Pairing, metrics: Iterable[Metric]) -> list[str]:
             if metric.key == "carry":
                 title += ", calculated by both"
             elif estimates:
-                title += ", OpenFlight's estimate"
+                low = metric.key in ("club_path", "attack_angle")
+                title += ", low-confidence readings" if low else ", OpenFlight's estimate"
             lines += [title, "", f"On target means within {metric.target:g} {metric.unit}.", ""]
             lines += _TABLE_HEAD
             for club in clubs:
@@ -687,7 +755,11 @@ def build_report(
             )
     lines += [*scored, ""] if scored else []
     if pairing.clock_offset is not None:
-        lines += ["Shots were matched by time, so each pair is the same swing.", ""]
+        unsure = sum(bool(pair.doubt) for pair in pairing.both)
+        line = "Shots were matched by time."
+        if unsure:
+            line += f" {unsure} pair(s) may still be two different swings; they are listed below."
+        lines += [line, ""]
     else:
         lines += [
             "Shots were matched by order, club and ball speed because the clocks could not be "
@@ -767,8 +839,19 @@ def _parser() -> argparse.ArgumentParser:
     )
     add("--flip-direction", action="store_true", help="the reference counts left as positive")
     add("--newest-first", action="store_true", help="the export lists the last shot first")
+    add("--overwrite", action="store_true", help="replace an earlier report in --output-dir")
     add("--pair-by", choices=("time", "order"), default="time")
     return parser
+
+
+def _check_outputs(outputs: list[Path], inputs: list[Path], overwrite: bool) -> None:
+    """Never write over an input, nor over an earlier report unless told to."""
+    sources = {path.resolve() for path in inputs}
+    for path in outputs:
+        if path.resolve() in sources:
+            raise ValueError(f"{path} is one of the inputs. Choose another --output-dir")
+        if path.exists() and not overwrite:
+            raise ValueError(f"{path} already exists. Add --overwrite or choose another folder")
 
 
 def run(args: argparse.Namespace) -> str:
@@ -786,6 +869,10 @@ def run(args: argparse.Namespace) -> str:
     metrics = [
         replace(metric, target=float(targets.get(metric.key, metric.target))) for metric in METRICS
     ]
+    outputs = [args.output_dir / name for name in ("report.md", "comparison.csv")]
+    if args.recorder:
+        outputs.append(args.output_dir / "spin_truth.csv")
+    _check_outputs(outputs, [*args.openflight, args.reference], args.overwrite)
     mine = load_openflight(args.openflight)
     reference = load_reference(
         args.reference,
