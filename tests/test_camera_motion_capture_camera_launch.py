@@ -534,3 +534,106 @@ def test_behind_the_ball_the_ball_sets_straight(tmp_path, monkeypatch):
     assert out["launch_angle_horizontal"] == pytest.approx(
         axis - record["ball_bearing_deg"], abs=0.02
     )
+
+
+# --- the last accepted swing's resting ball (previous_ball) -------------------
+
+
+def _apply(reader, speed_mps, timestamp=100.2):
+    measurement = SimpleNamespace(
+        ball_speed_corrected_mph=speed_mps / 0.44704, ball_speed_mph=speed_mps / 0.44704
+    )
+    record: dict = {}
+    reader.apply(
+        SimpleNamespace(trigger_timestamp=timestamp, sequence=7),
+        measurement,
+        radar_launch(-1.0),
+        dict(RADAR_PAYLOAD),
+        {"tee_range_m": 1.549},
+        record,
+    )
+    return record
+
+
+def test_an_accepted_fit_keeps_its_resting_ball_for_the_next_clip(tmp_path, monkeypatch):
+    clip, speed_mps = _write_clip(tmp_path / "clip")
+    sizes = recorder.BallSizes()
+    sizes.add(100.0, 15.0, clip_path=clip, ball_xy=None)
+    reader = recorder.CameraLaunchReader(reader_args(tmp_path), sizes)
+    assert reader.previous_ball is None
+
+    record = _apply(reader, speed_mps)
+
+    assert record["camera_launch"]["accepted"] is True
+    ball = reader._prepared_clip(sizes.clip_near(100.0)).ball  # pylint: disable=protected-access
+    assert reader.previous_ball == pytest.approx((ball.u, ball.v))
+
+    seen = []
+    real = recorder.prepare_launch
+    monkeypatch.setattr(
+        recorder,
+        "prepare_launch",
+        lambda *a, **k: seen.append(k.get("previous_ball")) or real(*a, **k),
+    )
+    reader.prepare(clip, None)
+    reader._prepared[Path(clip)].result(timeout=10)  # pylint: disable=protected-access
+    assert seen == [reader.previous_ball]
+
+
+def test_a_fit_that_was_not_accepted_leaves_the_last_ball_alone(tmp_path, monkeypatch):
+    clip, speed_mps = _write_clip(tmp_path / "clip")
+    sizes = recorder.BallSizes()
+    sizes.add(100.0, 15.0, clip_path=clip, ball_xy=None)
+    reader = recorder.CameraLaunchReader(reader_args(tmp_path), sizes)
+    reader.previous_ball = (301.0, 233.0)
+    monkeypatch.setattr(
+        recorder, "finish_launch", lambda *_a, **_k: camera(accepted=False, status="ball_stayed")
+    )
+
+    record = _apply(reader, speed_mps)
+
+    assert record["camera_launch"]["accepted"] is False
+    assert reader.previous_ball == (301.0, 233.0)
+
+
+def test_the_clip_check_uses_the_last_ball_and_hints_the_fit(tmp_path, monkeypatch):
+    from openflight.camera.ball_size import BallSize  # noqa: PLC0415
+    from openflight.camera.strike_check import StrikeCheck  # noqa: PLC0415
+
+    asked = []
+    spot = BallSize(x=300.0, y=234.0, diameter_px=12.4, contrast=200.0, found_by="resting_ball")
+    found = BallSize(x=300.0, y=264.0, diameter_px=9.4, contrast=23.0, found_by="loose")
+
+    def fake_check(path, previous=None):
+        asked.append(previous)
+        return StrikeCheck(spot, found, None, True, "the resting ball left")
+
+    monkeypatch.setattr(recorder, "check_strike_in_clip", fake_check)
+    sizes = recorder.BallSizes()
+    reader = SimpleNamespace(previous_ball=(298.0, 233.0), prepared=[])
+    reader.prepare = lambda path, xy: reader.prepared.append(xy)
+
+    recorder.check_saved_clip(tmp_path, 50.0, sizes, reader)
+
+    assert asked == [(298.0, 233.0)]
+    assert reader.prepared == [(300.0, 234.0)]  # the ball's spot, not the reflection
+    clip = sizes.clip_near(50.0)
+    assert clip.diameter_px == 12.4
+    assert clip.check["rest_left"] is True
+
+
+def test_a_vetoed_clip_tells_the_radar_worker_no_ball_left(tmp_path, monkeypatch):
+    from openflight.camera.ball_size import BallSize  # noqa: PLC0415
+    from openflight.camera.strike_check import StrikeCheck  # noqa: PLC0415
+
+    legs = BallSize(x=70.0, y=110.0, diameter_px=7.3, contrast=21.6, found_by="candidates")
+    monkeypatch.setattr(
+        recorder,
+        "check_strike_in_clip",
+        lambda path, previous=None: StrikeCheck(None, legs, None, False, "the resting ball stayed"),
+    )
+    sizes = recorder.BallSizes()
+
+    recorder.check_saved_clip(tmp_path, 60.0, sizes, None)
+
+    assert sizes.left_near(60.0) is False

@@ -545,3 +545,94 @@ def test_a_short_ball_the_camera_did_not_follow_is_not_posted(tmp_path, monkeypa
 
     assert measure(worker, monkeypatch) == "no_ball"
     assert posted == []
+
+
+# --- the ball's own spot watched (strike_check), and OPS dumps read at 10 ksps ---
+
+
+def watched_sizes(left):
+    """BallSizes whose clip check watched the resting ball's spot."""
+    clip = SimpleNamespace(check={"left": left, "watched": True, "note": "spot"})
+    return SimpleNamespace(left_near=lambda _t: left, clip_near=lambda _t: clip)
+
+
+def test_a_track_never_overrules_a_watched_spot_that_stayed(tmp_path, monkeypatch):
+    """2026-12-19 15:28 (folder 20261212_230200) clip 11: no one hit a ball;
+    the OPS read a 29.6 mph "chip" off hands near the lens, the camera's fit
+    followed something for 13 frames, and it posted. The ball's own spot was
+    watched and nothing left it."""
+    worker, posted = worker_for(
+        tmp_path,
+        monkeypatch,
+        FakeSwingOps(CHIP),
+        camera_left=False,
+        camera=FollowingCamera(method="slow"),
+    )
+    worker.ball_sizes = watched_sizes(False)
+
+    assert measure(worker, monkeypatch) == "no_ball"
+    assert posted == []
+
+
+def test_a_watched_spot_that_emptied_posts_the_chip(tmp_path, monkeypatch):
+    worker, posted = worker_for(tmp_path, monkeypatch, FakeSwingOps(CHIP), camera_left=True)
+    worker.ball_sizes = watched_sizes(True)
+
+    assert measure(worker, monkeypatch) == "shot"
+    assert posted[0]["ball_speed_mph"] == 29.8
+
+
+FOLDED_CHIP = SwingEvidence(
+    fast_readings=0,
+    fastest_clear_mph=None,
+    ball_mph=None,
+    chip_ball_mph=33.2,
+    folds_above_mph=69.5,
+)
+
+
+def test_a_chip_read_at_10_ksps_is_posted_when_the_ti_saw_nothing_fast(tmp_path, monkeypatch):
+    """2026-12-23 seq 85, a gap wedge chip: the OPS sampled at 10 ksps (205 ms
+    split) and read 33.2 mph off a 23.7 mph club; the TI read no ball. Under
+    ~70 mph nothing folds."""
+    worker, posted = worker_for(
+        tmp_path, monkeypatch, FakeSwingOps(FOLDED_CHIP), shot=measurement(found=False)
+    )
+
+    assert measure(worker, monkeypatch) == "shot"
+    assert posted[0]["ball_speed_mph"] == 33.2
+    assert logged(tmp_path)["ops243_folded"]["camera_followed"] is False
+
+
+def fast_ti_reject():
+    shot = measurement(corrected=92.9, low=True, quality="reject")
+    shot.track.rms_bins = 0.31
+    return shot
+
+
+def test_a_10_ksps_read_under_a_fast_ti_ball_is_not_the_balls_speed(tmp_path, monkeypatch):
+    """2026-12-12 14:11 seq 10, a 9-iron: the 10 ksps dump read 21.8 mph off a
+    folded swing while the TI timed 92.9 mph (at low quality); 21.8 mph was
+    posted as the 9-iron's ball."""
+    shot = fast_ti_reject()
+    worker, posted = worker_for(tmp_path, monkeypatch, FakeSwingOps(FOLDED_CHIP), shot=shot)
+
+    measure(worker, monkeypatch, shot=shot)
+
+    assert all(p.get("ball_speed_mph") != 33.2 for p in posted)
+    assert logged(tmp_path)["ops243_folded"]["ti_mph"] == 92.9
+
+
+def test_a_10_ksps_read_the_camera_followed_stands_under_a_fast_ti_ball(tmp_path, monkeypatch):
+    shot = fast_ti_reject()
+    worker, posted = worker_for(
+        tmp_path,
+        monkeypatch,
+        FakeSwingOps(FOLDED_CHIP),
+        shot=shot,
+        camera=FollowingCamera(method="slow"),
+    )
+
+    measure(worker, monkeypatch, shot=shot)
+
+    assert posted and posted[0]["ball_speed_mph"] == 33.2

@@ -234,3 +234,16 @@ def test_the_search_that_found_the_ball_is_named():
         "candidates"
     )
     assert measure_ball_before_impact(teed_clip(), trigger_frame_index=TRIGGER).found_by == "opened"
+
+
+def test_the_opened_search_follows_the_resting_balls_row():
+    """2026-12-19's ball sat at row ~248 (0.62 of the frame), below the fixed
+    band: six wedge strikes from the mat went unseen. With the resting ball's
+    row known, the band is taken around it."""
+    frames = teed_clip(cy=250.0)
+
+    assert measure_ball_before_impact(frames, trigger_frame_index=TRIGGER) is None
+    ball = measure_ball_before_impact(frames, trigger_frame_index=TRIGGER, rest_row=250.0)
+    assert ball is not None and ball.found_by == "opened"
+    assert ball.y == pytest.approx(250.0, abs=2.0)
+    assert measure_ball_before_impact(frames, trigger_frame_index=TRIGGER, rest_row=180.0) is None

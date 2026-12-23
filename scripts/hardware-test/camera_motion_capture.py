@@ -62,7 +62,6 @@ from openflight.camera.aim import (  # noqa: E402
     ball_bearing_deg,
 )
 from openflight.camera.ball_leaves_trigger import BallLeavesTrigger  # noqa: E402
-from openflight.camera.ball_size import measure_ball_in_clip  # noqa: E402
 from openflight.camera.capture_runtime import (  # noqa: E402
     CameraCaptureRuntime,
     CameraCaptureSettings,
@@ -94,6 +93,7 @@ from openflight.camera.self_geometry import (  # noqa: E402
     auto_height,
 )
 from openflight.camera.square_level import aim_report, level_report  # noqa: E402
+from openflight.camera.strike_check import StrikeCheck, check_strike_in_clip  # noqa: E402
 from openflight.clubs.physics import get_club_physics  # noqa: E402
 from openflight.durable import sync_soon, wait_for_sync  # noqa: E402
 from openflight.ops243_club_speed import ball_tolerance_mph, club_type_of  # noqa: E402
@@ -864,6 +864,11 @@ class CameraLaunchReader:
         self._last_prepared: tuple[Path, PreparedClip] | None = None
         self._prepared_lock = threading.Lock()
         self._preparer = ThreadPoolExecutor(max_workers=1, thread_name_prefix="camera-prepare")
+        # The resting ball of the last swing whose flight fit was accepted, in
+        # pixels: where to look for the ball when no spot emptied in a clip (a
+        # waggle, a practice swing). Never from a swing that was not accepted,
+        # whose pick may be a lamp leg or a hand (flight_fit.choose_resting_ball).
+        self.previous_ball: tuple[float, float] | None = None
 
     def prepare(self, clip_path: Path | str, ball_xy: tuple[float, float] | None) -> None:
         """Start a saved clip's speed-independent fit work now, while the radar
@@ -873,16 +878,26 @@ class CameraLaunchReader:
         (the replay tool, or one evicted) it prepares the clip itself, with
         the same result."""
         path = Path(clip_path)
-        future = self._preparer.submit(self._prepare_clip, path, ball_xy)
+        future = self._preparer.submit(self._prepare_clip, path, ball_xy, self.previous_ball)
         with self._prepared_lock:
             self._prepared[path] = future
             while len(self._prepared) > PREPARED_KEEP:
                 self._prepared.pop(next(iter(self._prepared)))
 
-    def _prepare_clip(self, path: Path, ball_xy: tuple[float, float] | None) -> PreparedClip:
+    def _prepare_clip(
+        self,
+        path: Path,
+        ball_xy: tuple[float, float] | None,
+        previous_ball: tuple[float, float] | None = None,
+    ) -> PreparedClip:
         frames, stamps, trigger_index = load_clip(path)
         return prepare_launch(
-            frames, stamps, trigger_index, focal_px=self.args.camera_focal_px, ball_hint=ball_xy
+            frames,
+            stamps,
+            trigger_index,
+            focal_px=self.args.camera_focal_px,
+            ball_hint=ball_xy,
+            previous_ball=previous_ball,
         )
 
     def _prepared_clip(self, clip: ClipBall) -> PreparedClip:
@@ -904,7 +919,7 @@ class CameraLaunchReader:
                 print(
                     f"CAMERA: preparing {clip.clip_path.name} ahead failed ({error!r}); redoing it"
                 )
-        return self._prepare_clip(clip.clip_path, clip.ball_xy)
+        return self._prepare_clip(clip.clip_path, clip.ball_xy, self.previous_ball)
 
     def geometry(self, rig: dict | None) -> CameraGeometry:
         """The fixed camera geometry; the ball distance follows the kiosk's setup
@@ -1067,6 +1082,8 @@ class CameraLaunchReader:
             camera = finish_launch(prepared, speed_mps, geometry)
             if camera.accepted:  # for Setup's one-tap "Set straight"
                 self.aim.remember_swing(camera.hla_axis_deg, speed_mps / 0.44704, aim)
+            if camera.accepted and prepared.ball is not None:
+                self.previous_ball = (prepared.ball.u, prepared.ball.v)
             if camera.accepted:
                 self._club_inputs = (
                     prepared.frames,
@@ -1260,6 +1277,7 @@ class ClipBall(NamedTuple):
     diameter_px: float | None
     clip_path: Path | None = None
     ball_xy: tuple[float, float] | None = None
+    check: dict | None = None  # the clip check's record (StrikeCheck.to_record)
 
 
 class BallSizes:
@@ -1275,6 +1293,7 @@ class BallSizes:
         diameter_px: float | None,
         clip_path: Path | str | None = None,
         ball_xy: tuple[float, float] | None = None,
+        check: dict | None = None,
     ) -> None:
         """Remember one clip's result, including that it found no ball."""
         item = ClipBall(
@@ -1282,6 +1301,7 @@ class BallSizes:
             diameter_px,
             None if clip_path is None else Path(clip_path),
             ball_xy,
+            check,
         )
         with self._lock:
             self._items.append(item)
@@ -1307,6 +1327,37 @@ class BallSizes:
         """Whether the clip triggered with this swing saw a ball leave; None without a clip."""
         clip = self.clip_near(timestamp, tolerance_s)
         return None if clip is None else clip.diameter_px is not None
+
+
+def check_saved_clip(
+    clip_path: Path | str,
+    trigger_timestamp: float,
+    ball_sizes: BallSizes,
+    camera_launch: "CameraLaunchReader | None" = None,
+) -> StrikeCheck:
+    """The camera loop's work on one saved clip: did a ball leave (``check_strike``),
+    told to the radar worker (``BallSizes``), and the clip's fit prepared ahead.
+
+    The check is made against the resting ball of the last accepted swing
+    (``CameraLaunchReader.previous_ball``); the spot it reports, the ball's own
+    and not a reflection, is the flight fit's hint.
+    """
+    previous = None if camera_launch is None else camera_launch.previous_ball
+    check = check_strike_in_clip(clip_path, previous=previous)
+    ball = check.ball
+    ball_xy = (ball.x, ball.y) if ball else None
+    ball_sizes.add(
+        trigger_timestamp,
+        ball.diameter_px if ball else None,
+        clip_path=clip_path,
+        ball_xy=ball_xy,
+        check=check.to_record(),
+    )
+    if check.found is not None and ball is not check.found:
+        print(f"CAMERA: clip check of {Path(clip_path).name}: {check.note}")
+    if camera_launch is not None:
+        camera_launch.prepare(clip_path, ball_xy)
+    return check
 
 
 class CasePitch:
@@ -1621,6 +1672,20 @@ class KioskStatus(threading.Thread):
             self.join(timeout=3.0)
 
 
+def _ti_ball_mph(measurement) -> float | None:
+    """The TI's ball speed at any quality, None when it found no ball."""
+    if measurement is None or not getattr(measurement, "ball_found", False):
+        return None
+    return getattr(measurement, "ball_speed_corrected_mph", None) or getattr(
+        measurement, "ball_speed_mph", None
+    )
+
+
+# A TI ball this fraction of an OPS dump's folding speed or faster says the OPS's
+# low-rate read can be a folded one (``RadarWorker.folded_evidence``).
+FOLDED_TI_FRACTION = 0.9
+
+
 class RadarWorker(threading.Thread):
     """Analyze each TI dump with the radar-only pipeline as it arrives."""
 
@@ -1821,7 +1886,10 @@ class RadarWorker(threading.Thread):
         radars' speeds. Only when the speed radar has no say on the swing (it is off)
         is its clip check enough, with a long TI track: with the
         radar's word that nothing swung, that is a waggle at address.
+        Never when the clip check watched the ball's own spot and no ball left it.
         """
+        if self.camera_verdict(capture) is False and self.spot_watched(capture):
+            return None
         ops = getattr(self, "ops_club_speed", None)
         near = getattr(ops, "near", None)
         heard = near(capture.trigger_timestamp) if near is not None else None
@@ -2130,12 +2198,19 @@ class RadarWorker(threading.Thread):
                 capture,
                 evidence,
                 record,
+                ti_mph=_ti_ball_mph(measurement),
                 geometry=geometry,
                 case_pitch_deg=case_pitch_deg,
                 case_roll_deg=case_roll_deg,
             )
         chip = evidence is not None and getattr(evidence, "chip", False)
         short_ball = getattr(evidence, "short_ball_mph", None)
+        if not seen_leaving and self.spot_watched(capture):
+            # The ball's own spot was watched and no ball left it: the camera's
+            # track is not to overrule that. 2026-12-19 15:28 (folder
+            # 20261212_230200) clip 11: a 29.6 mph OPS "chip" and a 13-frame track
+            # with nobody hitting, only hands near the lens.
+            return None
         if short_ball is not None or (chip and not seen_leaving):
             # Round of 2026-12-19: the clip check missed four chips the OPS had read.
             # The camera following the ball at the OPS's speed is proof too, but not
@@ -2205,27 +2280,40 @@ class RadarWorker(threading.Thread):
             speed_mph=speed,
         )
 
-    def folded_evidence(self, capture, evidence, record: dict, **rig):
-        """The OPS's evidence from a dump read at a low rate, or None when the camera
-        did not follow the ball at its speed.
+    def spot_watched(self, capture) -> bool:
+        """Whether this swing's clip check watched the resting ball's spot
+        (``strike_check``), so that its "no ball left" is its word."""
+        clip_near = getattr(getattr(self, "ball_sizes", None), "clip_near", None)
+        clip = None if clip_near is None else clip_near(capture.trigger_timestamp)
+        check = getattr(clip, "check", None)
+        return bool(check and check.get("watched"))
+
+    def folded_evidence(self, capture, evidence, record: dict, *, ti_mph=None, **rig):
+        """The OPS's evidence from a dump read at a low rate, or None when it can
+        have folded.
 
         At 10 ksps everything above ~70 mph folds back into the readings: on
         2026-12-12 14:11 twelve such dumps gave 17-61 mph for 9-irons the TI
-        timed at 93-127 mph. A chip reads true (2026-12-23 seq 85, 33.2 mph, its
-        re-hit 31.9), and the camera following the ball at that speed tells the two
-        apart. Without it the strike is timed by the camera alone, as with no OPS.
+        timed at 93-127 mph (seq 10: OPS 21.8, TI 92.9 at low quality). A chip
+        reads true (2026-12-23 seq 85, 33.2 mph, its re-hit 31.9; the TI read
+        nothing). So the evidence stands when the camera followed a ball at its
+        speed, or when the TI read no ball near the folding speed or above; else
+        the strike is timed by the camera alone, as with no OPS.
         """
         speed = evidence.ball_mph or evidence.chip_ball_mph or evidence.short_ball_mph
+        fold = evidence.folds_above_mph
+        ti_fast = ti_mph is not None and ti_mph >= FOLDED_TI_FRACTION * fold
         followed = None if speed is None else self.camera_followed(capture, speed, record, **rig)
         record["ops243_folded"] = {
             "ball_mph": speed,
-            "folds_above_mph": evidence.folds_above_mph,
+            "folds_above_mph": fold,
+            "ti_mph": None if ti_mph is None else round(ti_mph, 1),
             "camera_followed": followed is not None,
         }
-        if followed is None:
+        if followed is None and ti_fast:
             print(
-                f"OPS #{capture.sequence}: the dump was read at a low rate and the camera"
-                f" did not follow a ball at {speed} mph: its speeds are not used"
+                f"OPS #{capture.sequence}: the dump was read at a low rate (speeds over"
+                f" {fold:.0f} mph fold) and the TI read {ti_mph:.0f} mph: its speeds are not used"
             )
             return None
         return evidence
@@ -2549,6 +2637,11 @@ class RadarWorker(threading.Thread):
             # went. Posting it to the kiosk (post_s) and the club log come after.
             record["analysis_s"] = round(stages.total(), 3)
             record["analysis_stages_s"] = stages.rounded()
+        clip_near = getattr(getattr(self, "ball_sizes", None), "clip_near", None)
+        clip = None if clip_near is None else clip_near(capture.trigger_timestamp)
+        check = getattr(clip, "check", None)
+        if check is not None:
+            record["clip_check"] = check
         with self.results_path.open("a", encoding="utf-8") as handle:
             handle.write(json.dumps(record, default=str) + "\n")
         sync_soon(self.results_path)
@@ -3357,16 +3450,9 @@ def main(argv: list[str] | None = None) -> int:
                 continue
             saved += 1
             if ball_sizes is not None:
-                ball = measure_ball_in_clip(capture.path)
-                ball_xy = (ball.x, ball.y) if ball else None
-                ball_sizes.add(
-                    capture.trigger_timestamp,
-                    ball.diameter_px if ball else None,
-                    clip_path=capture.path,
-                    ball_xy=ball_xy,
+                check_saved_clip(
+                    capture.path, capture.trigger_timestamp, ball_sizes, camera_launch
                 )
-                if camera_launch is not None:
-                    camera_launch.prepare(capture.path, ball_xy)
             peak = save_contact_sheet(Path(capture.path), args.roi)
             sync_soon(Path(capture.path) / "sheet.jpg")
             where = "" if peak is None else f", biggest change at frame {peak:+d} from the trigger"

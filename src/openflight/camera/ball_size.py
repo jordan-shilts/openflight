@@ -217,6 +217,12 @@ def _split_candidates(signal: np.ndarray) -> list[tuple[float, tuple[slice, slic
 OPEN_RADIUS_PX = 3
 OPENED_MIN_CONTRAST = 100.0
 OPENED_ROW_BAND = (0.51, 0.60)  # fractions of the frame height, the ball's centre
+# With the resting ball's row known (``strike_check``), the band follows it:
+# Dec 19's ball sat at row ~248 (0.62), outside the fixed band, and six of its
+# wedge strikes from the mat were missed.
+OPENED_ROWS_ABOVE_REST_PX = 30.0
+OPENED_ROWS_BELOW_REST_PX = 15.0
+_opened_rows: tuple[float, float] | None = None
 
 
 def _opened_candidates(signal: np.ndarray) -> list[tuple[float, tuple[slice, slice]]]:
@@ -226,7 +232,10 @@ def _opened_candidates(signal: np.ndarray) -> list[tuple[float, tuple[slice, sli
     disc = xx * xx + yy * yy <= radius * radius + 0.5
     opened = ndimage.binary_opening(_departure_mask(signal), structure=disc)
     labels, _count = ndimage.label(opened)
-    low, high = (fraction * signal.shape[0] for fraction in OPENED_ROW_BAND)
+    if _opened_rows is not None:
+        low, high = _opened_rows
+    else:
+        low, high = (fraction * signal.shape[0] for fraction in OPENED_ROW_BAND)
     found = []
     for index, box in enumerate(ndimage.find_objects(labels), start=1):
         if box is None:
@@ -266,8 +275,13 @@ def measure_ball_before_impact(
     frames: np.ndarray,
     *,
     trigger_frame_index: int,
+    rest_row: float | None = None,
 ) -> BallSize | None:
-    """The ball that left during this clip, or None if no ball clearly did."""
+    """The ball that left during this clip, or None if no ball clearly did.
+
+    ``rest_row``: the resting ball's row, when known; the opened search keeps to
+    the rows around it instead of the fixed ``OPENED_ROW_BAND``.
+    """
     if frames.ndim != 3 or len(frames) < MIN_FRAMES:
         return None
     if not 0 <= trigger_frame_index < len(frames):
@@ -279,9 +293,11 @@ def measure_ball_before_impact(
     after = np.median(frames[after_start : after_start + AFTER_FRAMES], axis=0).astype(np.float32)
     signal = ndimage.gaussian_filter(before - after, sigma=0.6)
 
-    global _tall_aspect  # pylint: disable=global-statement
+    global _tall_aspect, _opened_rows  # pylint: disable=global-statement
     best = None
     found_by = None
+    if rest_row is not None:
+        _opened_rows = (rest_row - OPENED_ROWS_ABOVE_REST_PX, rest_row + OPENED_ROWS_BELOW_REST_PX)
     try:
         for search in _PASSES:
             _tall_aspect = search.tall_aspect
@@ -301,6 +317,7 @@ def measure_ball_before_impact(
                 break
     finally:
         _tall_aspect = TALL_ASPECT_STRICT
+        _opened_rows = None
     if best is None:
         return None
     contrast, (rows, columns) = best
@@ -343,6 +360,6 @@ def measure_ball_in_clip(clip_dir: Path | str) -> BallSize | None:
         with np.load(Path(clip_dir) / "frames.npz") as archive:
             frames = archive["frames"]
             trigger_frame_index = int(archive["pre_trigger_count"]) - 1
-    except (OSError, KeyError, ValueError):
+    except (OSError, KeyError, ValueError, EOFError):
         return None
     return measure_ball_before_impact(frames, trigger_frame_index=trigger_frame_index)
