@@ -104,10 +104,13 @@ describe('PlayerStrip', () => {
     expect(css).toMatch(/\.player-strip__name \{[^}]*text-overflow: ellipsis/);
   });
 
-  it('wraps under the header title, but sits beside it on 800x400 so the grid keeps its height', () => {
+  it('wraps under the header title, but sits beside it on a kiosk so the screen keeps its height', () => {
     expect(css).toMatch(/\.panel-header:has\(> \.player-strip\) \{[^}]*flex-wrap: wrap/);
     expect(css).toMatch(/\.player-strip \{[^}]*flex: 1 0 100%/);
-    const short = css.match(/@media \(max-height: 440px\) \{([\s\S]*?)\n\}/)?.[1] ?? '';
+    const short =
+      css.match(
+        /\/\* A second header row[\s\S]*?@media \(max-height: 640px\) and \(orientation: landscape\) \{([\s\S]*?)\n\}/
+      )?.[1] ?? '';
     expect(short).toMatch(/\.panel-header:has\(> \.player-strip\) \{[^}]*flex-wrap: nowrap/);
     expect(short).toMatch(/\.player-strip \{[^}]*flex: 1 1 0/);
   });

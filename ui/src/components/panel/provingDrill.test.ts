@@ -3,7 +3,8 @@ import { useDrillStore } from '../../stores/useDrillStore';
 import { usePracticeStore } from '../../stores/usePracticeStore';
 import { useProfileStore } from '../../stores/useProfileStore';
 import { useShotStore } from '../../stores/useShotStore';
-import { saveProvingEvent, SETTLE_MS, startProvingDrill } from './provingDrill';
+import { SETTLE_MS } from '../../utils/armed';
+import { saveProvingEvent, startProvingDrill } from './provingDrill';
 import { provingList } from './provingList';
 import { makeShot } from './provingRun.fixtures';
 import { ballPlaces, currentRun, LATE_MS, readRuns, startEvent } from './provingRun';
@@ -84,6 +85,24 @@ describe('the proving run on the Shot screen', () => {
     useShotStore.getState().addShot(makeShot(2));
     status().choices![0].onPress();
     expect(results()).toEqual(['right', 'unmarked']);
+  });
+
+  it('looks inactive and keeps Stop shut until the buttons have settled', () => {
+    useShotStore.getState().addShot(makeShot(1));
+    expect(status().settling).toBe(true);
+    drill().onAction();
+    expect(useDrillStore.getState().drill).not.toBeNull();
+    vi.advanceTimersByTime(SETTLE_MS);
+    expect(status().settling).toBe(false);
+    drill().onAction();
+    expect(useDrillStore.getState().drill).toBeNull();
+  });
+
+  it('stays stopped when another player takes over while the buttons settle', () => {
+    useShotStore.getState().addShot(makeShot(1));
+    useProfileStore.getState().applySnapshot(profile('taylor'));
+    vi.advanceTimersByTime(SETTLE_MS);
+    expect(useDrillStore.getState().drill).toBeNull();
   });
 
   it('points to the page for a shot that was passed over', () => {

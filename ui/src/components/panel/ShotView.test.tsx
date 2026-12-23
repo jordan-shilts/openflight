@@ -120,6 +120,11 @@ describe('ShotView', () => {
     expect(stat(html, 'Carry')).toContain('145');
   });
 
+  it('puts carry where the pinned number was, and moves no other', () => {
+    const labels = [...render(makeShot(), { pinned: 'launch_v' }).matchAll(/shot-view__label">([^<]+)/g)];
+    expect(labels.map(([, label]) => label)).toEqual(['Ball speed', 'Club speed', 'Carry', 'Start direction', 'Spin']);
+  });
+
   it('compares with the player’s usual and says where it finished', () => {
     expect(sentence(render(makeShot()))).toBe('7 yds longer than your usual. Finished 7 yds right.');
     expect(sentence(render(makeShot({ carry_spin_adjusted: 130 })))).toMatch(/^8 yds shorter than your usual\./);
@@ -217,6 +222,18 @@ describe('ShotView', () => {
     expect(sentence(html)).toBe('25 yds long.');
     // A shot from before the drill keeps its own line.
     expect(sentence(render(makeShot({ timestamp: 'earlier' }), { drill }))).toContain('longer than your usual');
+  });
+
+  it('steps back while a drill has a number out to play', () => {
+    const drill = (waiting: boolean): Drill => ({
+      kind: 'test',
+      profileId: 'morgan',
+      describe: () => ({ caption: 'Ball 3 of 10', headline: 'yds target', action: 'Stop', waiting }),
+      onShot: () => {},
+      onAction: () => {},
+    });
+    expect(render(makeShot(), { drill: drill(true) })).toContain('shot-view--old');
+    expect(render(makeShot(), { drill: drill(false) })).not.toContain('shot-view--old');
   });
 
   it('gives a drill with answers its own row above the range', () => {

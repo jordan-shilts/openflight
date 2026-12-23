@@ -30,6 +30,13 @@ function tabOf(label: string): string {
   return ['Live', 'Practice', 'Bag', 'Session'].includes(label) ? label : 'More';
 }
 
+/** The phone has no menu button in the footer; the menu is a card on More. */
+async function openMenu(page: Page) {
+  await openTab(page, 'More');
+  await expect(page.locator('.panel-footer__menu, .panel-footer__power').first()).toBeHidden();
+  await page.locator('.more__card').last().tap();
+}
+
 async function openTab(page: Page, label: string) {
   await openView(page, label);
   await expect(footerTab(page, tabOf(label))).toHaveAttribute('aria-pressed', 'true');
@@ -122,6 +129,15 @@ const TAB_CHECKS: Record<string, (page: Page) => Promise<void>> = {
     // The five tabs fit without scrolling.
     const tabs = page.locator('.panel-footer__tabs');
     expect(await tabs.evaluate((row) => row.scrollWidth - row.clientWidth)).toBeLessThanOrEqual(0);
+    // They touch each other from edge to edge.
+    const boxes = await Promise.all((await tabs.getByRole('button').all()).map((tab) => tab.boundingBox()));
+    let end = 0;
+    for (const box of boxes) {
+      expect(Math.abs(box!.x - end)).toBeLessThanOrEqual(1);
+      expect(box!.height).toBeGreaterThanOrEqual(54);
+      end = box!.x + box!.width;
+    }
+    expect(Math.abs(end - PHONE.width)).toBeLessThanOrEqual(1);
   },
   Camera: async (page) => {
     const message = await page.locator('.camera-feed__message p').boundingBox();
@@ -187,7 +203,7 @@ test.describe('phone held upright (390×844)', () => {
     await expect(page.getByRole('button', { name: '60°', exact: true })).toBeInViewport({ ratio: 1 });
     await dismissPicker(page);
 
-    await page.getByRole('button', { name: 'Open menu' }).tap();
+    await openMenu(page);
     await expect(page.getByRole('dialog', { name: 'Menu' })).toBeInViewport({ ratio: 1 });
     expect(await sidewaysOverflow(page)).toEqual([]);
     await page.getByRole('dialog', { name: 'Menu' }).getByRole('button', { name: 'Shut down' }).tap();
@@ -200,7 +216,7 @@ test.describe('phone held upright (390×844)', () => {
   test('does not offer "Open on your phone" when it already is the phone', async ({ page }) => {
     await gotoApp(page);
     await dismissPicker(page);
-    await page.getByRole('button', { name: 'Open menu' }).tap();
+    await openMenu(page);
 
     await expect(page.getByRole('dialog', { name: 'Menu' })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Open on your phone' })).toBeHidden();

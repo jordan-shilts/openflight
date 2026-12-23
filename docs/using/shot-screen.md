@@ -5,7 +5,7 @@ over the range the ball flew down.
 
 ![The Shot screen after a 7 iron: 145 yards of carry over a driving range, with the other numbers beneath](images/shot-screen.png)
 
-- **Tap a small number** to make it the big one. The monitor remembers it.
+- **Tap a small number** to make it the big one. The two change places. The monitor remembers it.
 - **Tap the big number** to fill the whole screen with it. It stays that way
   from shot to shot; tap again to go back.
   The full screen number also names the shot ("Shot 24") and says which side it

@@ -1,10 +1,12 @@
 import { useEffect, useMemo, useState } from 'react';
 import { getClubName } from '../../data/clubs';
 import { getHtmlLang } from '../../i18n';
+import { useArmed, useSettle } from '../../hooks/useArmed';
 import { useI18n } from '../../i18n/useI18n';
 import { useDrillStore } from '../../stores/useDrillStore';
 import { usePracticeStore } from '../../stores/usePracticeStore';
 import { formatSpeed, getSpeedUnit } from '../../utils/units';
+import { AnswerSign } from './AnswerSign';
 import { PracticeNotes } from './PracticeNotes';
 import type { PracticePageProps } from './practicePages';
 import { markBall, PROVING_DRILL, saveProvingEvent, shotName, startProvingDrill } from './provingDrill';
@@ -98,7 +100,10 @@ export function ProvingRunView({
   onShowShot,
 }: ProvingRunViewProps) {
   const { t, locale } = useI18n();
-  const [confirmNew, setConfirmNew] = useState(false);
+  const newRun = useArmed();
+  // The rows below a marked one slide up under the finger.
+  const rows = useSettle();
+  const settling = rows.isSettling();
   const runs = useMemo(() => readRuns(records), [records]);
   const run = currentRun(runs, list);
   const past = runs.filter((entry) => entry !== run).reverse();
@@ -107,6 +112,17 @@ export function ProvingRunView({
   const toMark = run ? unmarkedPlaces(run) : [];
   const problems = run ? wentWrong(run) : [];
 
+  const answer = (place: BallPlace, result: 'right' | 'wrong') => {
+    if (run && !rows.isSettling()) {
+      rows.start();
+      markBall(profileId, run, place, result);
+    }
+  };
+  const giveReason = (place: BallPlace, id: (typeof PROVING_REASONS)[number]) => {
+    if (run && !rows.isSettling()) {
+      saveProvingEvent(profileId, reasonEvent(run, place, id));
+    }
+  };
   const hit = () => {
     startProvingDrill(profileId);
     onShowShot();
@@ -301,8 +317,10 @@ export function ProvingRunView({
                         key={result}
                         type="button"
                         className="page__button proving__answer"
-                        onClick={() => markBall(profileId, run, place, result)}
+                        aria-disabled={settling || undefined}
+                        onClick={() => answer(place, result)}
                       >
+                        <AnswerSign sign={result === 'right' ? 'check' : 'cross'} />
                         {t(`proving.${result}`)}
                       </button>
                     ))}
@@ -335,7 +353,8 @@ export function ProvingRunView({
                             type="button"
                             className="page__button"
                             aria-pressed={reason === id}
-                            onClick={() => saveProvingEvent(profileId, reasonEvent(run, place, id))}
+                            aria-disabled={settling || undefined}
+                            onClick={() => giveReason(place, id)}
                           >
                             {t(`proving.reason.${id}`)}
                           </button>
@@ -363,9 +382,10 @@ export function ProvingRunView({
               <button
                 type="button"
                 className="page__button"
-                onClick={() => (confirmNew ? startNew() : setConfirmNew(true))}
+                aria-disabled={newRun.isSettling() || undefined}
+                onClick={() => newRun.press(startNew)}
               >
-                {t(confirmNew ? 'proving.newRunConfirm' : 'proving.newRun')}
+                {t(newRun.isArmed() ? 'proving.newRunConfirm' : 'proving.newRun')}
               </button>
             ) : null}
           </div>
