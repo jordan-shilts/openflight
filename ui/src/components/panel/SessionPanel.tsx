@@ -1,6 +1,7 @@
 import { useMemo, useRef, useState, type ReactNode } from 'react';
 import { getClubLabel, getClubName } from '../../data/clubs';
 import { useDragScroll } from '../../hooks/useDragScroll';
+import { useArmed } from '../../hooks/useArmed';
 import { useI18n } from '../../i18n/useI18n';
 import type { PracticeRecord } from '../../services/practiceRecords';
 import { useUnitPreference } from '../../state/useUnitPreference';
@@ -65,7 +66,8 @@ function ShotSheet({
   onClose: () => void;
 }) {
   const { t } = useI18n();
-  const [confirming, setConfirming] = useState(false);
+  const deleting = useArmed();
+  const settling = deleting.isSettling() || undefined;
   const remark =
     shot.ball_speed_source === 'unsure'
       ? t('shot.unsureDetail')
@@ -91,20 +93,20 @@ function ShotSheet({
         ))}
       </dl>
       <div className="session-sheet__actions">
-        {confirming ? (
+        {deleting.isArmed() ? (
           <>
             <p className="page__note">{t('session.deleteDetail')}</p>
-            <PanelAction variant="danger" onClick={onDelete}>
+            <PanelAction variant="danger" aria-disabled={settling} onClick={() => deleting.press(onDelete)}>
               {t('session.deleteConfirm')}
             </PanelAction>
-            <PanelAction variant="secondary" onClick={() => setConfirming(false)}>
+            <PanelAction variant="secondary" aria-disabled={settling} onClick={deleting.keep}>
               {t('session.keepShot')}
             </PanelAction>
           </>
         ) : (
           <>
             <PanelAction onClick={onClose}>{t('session.close')}</PanelAction>
-            <PanelAction variant="danger" onClick={() => setConfirming(true)}>
+            <PanelAction variant="danger" onClick={() => deleting.press(onDelete)}>
               {t('session.delete')}
             </PanelAction>
           </>
