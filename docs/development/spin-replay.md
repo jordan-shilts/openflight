@@ -163,6 +163,91 @@ The two failure buckets are both visible in the per-shot CSV:
    and the comb picks noise. Needs a comb-score confidence gate before any
    value is reported.
 
+## Harmonic method (2026-12-23)
+
+`openflight/rolling_buffer/spin_harmonics.py` starts from the same dechirped
+echo, then divides out the remaining smooth phase and strength and scores each
+spin rate by its first four harmonics in both. It reports a spin only when the
+peak stands clear of every unrelated rate and both ends of the flight find it
+separately.
+
+The rhythm is the spin, or twice it when the ball looks alike every half turn.
+The club's typical spin and the echo have to agree on which:
+
+- When the rhythm and half of it would both suit the club, it is refused.
+- Half is given only when the echo also has a line at the half rate, and the
+  rhythm itself only when it has none.
+- The rhythm is never doubled. An earlier version did double it, and turned a
+  true 7,651 rpm shot logged under the wrong club into 15,320.
+- A peak at either end of the search is refused (`edge_peak`).
+
+```bash
+uv run --no-sync python scripts/analysis/replay_spin_harmonics.py \
+    session_logs/session_20260506_152406_range.jsonl \
+    --comparison session_logs/comparison_20260506.csv --flight-ft 8.5
+```
+
+It also reads the swing recorder's `ops243.jsonl`, taking each club from the
+`radar.jsonl` beside it. Dumps the recorder marked `wrong_rate` are listed and
+never measured, and an unreadable line is named and skipped.
+
+Results on the 22 TrackMan-paired shots of 2026-05-06, cutting each capture off
+at the distance shown:
+
+| Radar sees | Wedges measured | 7-irons measured | Drivers measured | Worst error |
+|---|---|---|---|---|
+| whole flight | 5 of 7 | 3 of 8 | 0 of 7 | 0.4% |
+| 8.5 ft | 5 of 7 | 3 of 8 | 0 of 7 | 0.6% |
+| 6.75 ft | 3 of 7 | 2 of 8 | 0 of 7 | 0.2% |
+
+The same shots were replayed with every one labelled SW, LW, GW, PW, 9-iron,
+7-iron, 5-iron or driver. A wrong label cost shots, but no reading was wrong.
+
+What this does not show:
+
+- **It is not a held-out result.** The method was developed on these shots. The
+  acceptance threshold was set on echoes with no ball in them instead, where
+  at most 2 in 100 still pass every check. The half-rate threshold was set on
+  the TrackMan shots themselves.
+- **It can still be twice the true spin** when a ball looks alike every half
+  turn and spins at less than about 55% of the club's typical. Nothing in the
+  echo tells that apart. Made-up 5,000 rpm shots like that, with a typical spin
+  of 10,000, read 10,000.
+- A spin over 13,000 rpm is not searched, and can be read as half.
+- One player, one day, one rig, and balls whose markings are not recorded.
+- A ball that ripples only once a turn is refused below about 7,000 rpm on
+  made-up 60 ms echoes.
+- Drivers turn too few times before the net, and spin under 2,500 rpm is not
+  searched.
+
+Nothing uses it on live shots. That needs truth-paired shots it has not seen.
+
+### The ball sets the read rate
+
+On a second rig (2026-12-23, plain balls, no reference monitor) it read 1 of 11
+full 52-degree shots. A second one, 8,905 rpm, was given by the earlier version
+and is now refused: its echo has a line at the half rate, which would mean
+4,450 rpm, and that does not suit the club. The radar was not the limit: the ball's echo was stronger
+than in the TrackMan session, with a similar floor. What was missing was
+the ripple. After the smooth motion is removed, the phase varied by 0.06 rad
+(median) against 0.43 rad for the TrackMan session's wedges.
+
+Putting the TrackMan wedges' ripple onto those plain-ball echoes gives an idea
+of what a marked ball would do (84 combinations, whole flight):
+
+| Ripple strength | Read within 3% | Wrong |
+|---|---|---|
+| as in the TrackMan session | 50 | 0 |
+| half | 28 | 0 |
+| a quarter | 13 | 0 |
+| an eighth (about what the plain balls gave) | 2 | 1 |
+
+That is a simulation, and it assumes a marked ball ripples like the balls in
+that session, whose markings are not recorded. Moving the start of the window
+past the impact and repairing clipped samples were also tried: neither gained
+more than one 52-degree shot, nor helped consistently on the TrackMan shots, so
+the method is unchanged.
+
 ## Next steps (in value order)
 
 1. Strengthen 1×/2× disambiguation (use odd-harmonic evidence more

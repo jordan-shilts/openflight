@@ -8,6 +8,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **Offline measured spin for wedges and irons** (`rolling_buffer/spin_harmonics.py`,
+  `scripts/analysis/replay_spin_harmonics.py`). Reads spin from recorded raw
+  OPS243 dumps, including the swing recorder's `ops243.jsonl`, and says "not
+  measured" when the evidence is thin. No live shot or simulator uses it yet.
 - **Every real hit is kept, and what was not measured is said so** (round of
   2026-12-19: 134 triggers, 41 shots posted, 12 real hits lost). A wider camera
   search runs when the standard one fails (60 deg either side, 15 ms before
