@@ -257,6 +257,8 @@ export const en = {
   'session.noPattern': 'No pattern yet. It needs a ball with a sure speed and a direction that was read.',
   'session.leftOut':
     'In the pattern: {count} of {total}. Unsure, estimated and simulated balls stay out, and so do balls with no direction.',
+  'session.earlier':
+    'Hit today before the monitor restarted or the session was cleared: {count}. They count here but can no longer be opened.',
   'session.shotTitle': 'Ball {number}, {club}',
   'session.finished': 'Finished',
   'session.close': 'Close',

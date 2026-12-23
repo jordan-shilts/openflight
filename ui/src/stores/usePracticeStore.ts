@@ -8,10 +8,18 @@ import {
 
 const UNSAVED_KEY = 'openflight.practice-unsaved';
 
-function readUnsaved(): PracticeRecord[] {
+function isRecord(entry: unknown): entry is PracticeRecord {
+  const { id, profile_id, kind, data } = (entry ?? {}) as Partial<Record<keyof PracticeRecord, unknown>>;
+  return (
+    [id, profile_id, kind].every((field) => typeof field === 'string') && typeof data === 'object' && data !== null
+  );
+}
+
+/** A damaged entry is left out, so it cannot keep the good ones from loading. */
+export function readUnsaved(): PracticeRecord[] {
   try {
     const stored: unknown = JSON.parse(window.localStorage.getItem(UNSAVED_KEY) ?? '[]');
-    return Array.isArray(stored) ? (stored as PracticeRecord[]) : [];
+    return Array.isArray(stored) ? stored.filter(isRecord) : [];
   } catch {
     return [];
   }
@@ -38,6 +46,8 @@ interface PracticeState {
   records: PracticeRecord[];
   /** Waiting for the server: shown as such, and sent again on the next load or save. */
   unsaved: PracticeRecord[];
+  /** The server turned these down for good, so they are lost when this page closes. The screen says so. */
+  refused: PracticeRecord[];
   load: (profileId: string) => Promise<void>;
   /** Counts at once on screen; the save follows. */
   add: (profileId: string, kind: PracticeKind, data: Record<string, unknown>) => Promise<void>;
@@ -62,7 +72,7 @@ export const usePracticeStore = create<PracticeState>((set, get) => {
       }
       const unsaved = get().unsaved.filter((waiting) => waiting.id !== record.id);
       keepUnsaved(unsaved);
-      set({ unsaved });
+      set((state) => ({ unsaved, refused: outcome === 'refused' ? [...state.refused, record] : state.refused }));
     }
   };
   /** One sender at a time; a record added meanwhile goes out right after. */
@@ -80,6 +90,7 @@ export const usePracticeStore = create<PracticeState>((set, get) => {
     profileId: '',
     records: [],
     unsaved: typeof window === 'undefined' ? [] : readUnsaved(),
+    refused: [],
     load: async (profileId) => {
       if (get().profileId !== profileId) {
         set({ profileId, records: merge([], get().unsaved, profileId) });

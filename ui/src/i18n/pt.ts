@@ -257,6 +257,8 @@ export const pt: Messages = {
   'session.partSwing': 'Uma bola da tabela de wedges. É meio swing, então fica fora da bolsa e do resumo.',
   'session.noPattern': 'Ainda não há padrão. É preciso uma bola com velocidade certa e direção lida.',
   'session.leftOut': 'No padrão: {count} de {total}. Bolas incertas, estimadas, simuladas ou sem direção ficam fora.',
+  'session.earlier':
+    'Batidas hoje antes de o monitor reiniciar ou de a sessão ser limpa: {count}. Contam aqui, mas já não podem ser abertas.',
   'session.shotTitle': 'Bola {number}, {club}',
   'session.finished': 'Terminou',
   'session.close': 'Fechar',

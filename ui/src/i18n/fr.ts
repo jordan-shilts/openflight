@@ -262,6 +262,8 @@ export const fr: Messages = {
   'session.noPattern': 'Pas encore de dispersion. Il faut une balle avec une vitesse sûre et une direction lue.',
   'session.leftOut':
     'Dans la dispersion : {count} sur {total}. Les balles incertaines, estimées, simulées ou sans direction n’y sont pas.',
+  'session.earlier':
+    'Frappées aujourd’hui avant le redémarrage du moniteur ou l’effacement de la séance : {count}. Elles comptent ici, mais ne s’ouvrent plus.',
   'session.shotTitle': 'Balle {number}, {club}',
   'session.finished': 'Arrivée',
   'session.close': 'Fermer',

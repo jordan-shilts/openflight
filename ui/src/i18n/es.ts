@@ -258,6 +258,8 @@ export const es: Messages = {
   'session.noPattern': 'Aún no hay patrón. Hace falta una bola con velocidad segura y dirección leída.',
   'session.leftOut':
     'En el patrón: {count} de {total}. Quedan fuera las bolas dudosas, estimadas, simuladas o sin dirección.',
+  'session.earlier':
+    'Pegadas hoy antes de reiniciar el monitor o borrar la sesión: {count}. Cuentan aquí, pero ya no se pueden abrir.',
   'session.shotTitle': 'Bola {number}, {club}',
   'session.finished': 'Terminó',
   'session.close': 'Cerrar',
