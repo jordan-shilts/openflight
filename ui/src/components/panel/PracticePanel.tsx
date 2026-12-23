@@ -53,7 +53,7 @@ export function PracticePanel({
   const storePage = usePracticePageStore((state) => state.page);
   const openPage = usePracticePageStore((state) => state.open);
   const storeDrill = useDrillStore((state) => state.drill);
-  const { records, unsaved, loadFailed, load, profileId: loadedProfileId } = usePracticeStore();
+  const { records, unsaved, refused, loadFailed, load, profileId: loadedProfileId } = usePracticeStore();
   const drill = drillProp !== undefined ? drillProp : storeDrill;
   const page = pageProp !== undefined ? pageProp : storePage;
   const card = PRACTICE_CARDS.find((entry) => entry.id === page);
@@ -119,6 +119,7 @@ export function PracticePanel({
               profileId={profileId}
               records={loadedProfileId === profileId ? records : []}
               waiting={unsaved.filter((record) => record.profile_id === profileId).length}
+              refused={refused.filter((record) => record.profile_id === profileId).length}
               loadFailed={loadFailed}
               pool={pool}
               unitSystem={unitSystem}

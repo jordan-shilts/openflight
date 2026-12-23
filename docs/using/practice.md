@@ -3,7 +3,8 @@
 The **Practice** tab holds a wedge chart and a target game. You hit real balls
 for both, on the Shot screen. Results are saved for the active player, on the
 monitor. If the monitor cannot be reached, they wait on this device and are sent later.
-The page says so while they wait.
+The page says so while they wait. Balls hit while the screen was asleep or
+disconnected still count once it is back.
 
 ![The wedge chart, with six squares filled](images/practice-wedges.png)
 ![A ball hit at a random target](images/practice-targets.png)
@@ -25,7 +26,8 @@ ball counts only if the shot was made with that club.
   longest.
 - Later balls keep improving it: the number comes from the latest ten.
 - A filled square takes three more balls each time you press **Hit**. Balls
-  after that do not count, so a different swing cannot slip in.
+  after that do not count, so a different swing cannot slip in. With a half or
+  three-quarter square they stay out of the bag too, until you leave the drill.
 - The page names the widest gap between two neighbouring filled numbers.
 
 **Remove last ball** takes one ball out. **Start this square again** makes all of
@@ -45,7 +47,8 @@ direction was not read, only the distance counts, and the screen says so.
 
 The flag stays for five seconds after each ball. The game is saved after ball
 ten. Stopping early saves nothing. A saved game keeps its score, even if one of
-its shots is deleted later.
+its shots is deleted later. If the page closes during a game, **Random targets**
+offers to go on with it.
 
 ## Swing speed training
 

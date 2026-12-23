@@ -13,8 +13,8 @@ export const es: Messages = {
   'nav.setup': 'Ajustes',
   'nav.debug': 'Depuración',
   'nav.more': 'Más',
-  'more.shots': 'Cada bola de hoy. Expórtalas o súbelas, o borra la sesión.',
-  'more.stats': 'Medias, récords y comparación de jugadores.',
+  'more.shots': 'Cada bola de hoy. Expórtalas, súbelas o bórralas.',
+  'more.stats': 'Medias, récords, comparación de jugadores y borrar la sesión.',
   'more.club': 'Trayectoria, cara y ángulo de ataque.',
   'more.camera': 'La imagen en vivo y sus ajustes.',
   'more.setup': 'Dónde está el monitor, su nivel y la línea recta.',
@@ -86,6 +86,12 @@ export const es: Messages = {
   'square.notBehind': 'No está detrás de la bola: desliza el monitor {inches} in a la {direction}',
   'square.ballLineOn': 'Dirección: línea por la bola (activada)',
   'square.ballLineOff': 'Usar la línea por la bola',
+  'square.picture': 'Imagen de la cámara en directo',
+  'square.lineUpBall':
+    'Desliza el monitor hasta que la bola quede sobre la línea discontinua. ¿El círculo no está en tu bola? Guíate por la bola',
+  'square.findBall': 'La bola debe quedar sobre la línea discontinua',
+  'square.noBall': 'No se ve la bola',
+  'square.lineUpTurn': 'Gira el monitor hasta que la línea continua quede sobre la discontinua',
   'square.setFailed': 'Línea de la cámara sin fijar. Inténtalo otra vez',
   'aim.movedTitle': 'Lateral sin medir',
   'aim.movedDetail': 'Monitor girado. Ajustes → Fijar línea recta',
@@ -254,6 +260,8 @@ export const es: Messages = {
   'practice.swingSpeedOn': 'El entrenamiento de velocidad está activo, así que no se miden bolas.',
   'practice.openLive': 'Abrir En vivo',
   'practice.loadFailed': 'No se pudieron leer los resultados anteriores: estos números pueden estar incompletos.',
+  'practice.refused':
+    'Resultados que el monitor no quiso guardar: {count}. Cuentan aquí hasta que se cierre esta página.',
   'practice.waitingToSaveOne': '1 resultado espera a guardarse. Aquí ya cuenta.',
   'practice.waitingToSave': '{count} resultados esperan a guardarse. Aquí ya cuentan.',
 
@@ -283,6 +291,7 @@ export const es: Messages = {
   'wedge.saved': 'Casilla llena',
   'wedge.openChart': 'Ver tabla',
   'wedge.counted': 'Cuenta. {square} hasta ahora: {carry}.',
+  'wedge.squareFull': '{square} ya está completo, así que esta bola no contó. Tampoco entra en tu bolsa.',
   'wedge.otherClub': 'Palo usado: {club}. No contó para {square}.',
 
   'targets.title': 'Objetivos al azar',
@@ -290,6 +299,8 @@ export const es: Messages = {
   'targets.nearest': 'Más cerca',
   'targets.farthest': 'Más lejos',
   'targets.start': 'Empezar {count} bolas',
+  'targets.interrupted': 'Una partida se cortó al cerrarse esta página. Las bolas pegadas desde entonces no cuentan.',
+  'targets.resume': 'Seguir con la bola {ball} de {total}',
   'targets.savedAtEnd': 'La partida se guarda tras la bola {count}. Si paras antes, no se guarda nada.',
   'targets.reach': 'Tus palos suelen volar de {low} a {high} {unit}.',
   'targets.stopped': 'Parada tras {count} bolas. No se guardó nada.',
@@ -362,6 +373,8 @@ export const es: Messages = {
   'session.noPattern': 'Aún no hay patrón. Hace falta una bola con velocidad segura y dirección leída.',
   'session.leftOut':
     'En el patrón: {count} de {total}. Quedan fuera las bolas dudosas, estimadas, simuladas o sin dirección.',
+  'session.earlier':
+    'Pegadas hoy antes de reiniciar el monitor o borrar la sesión: {count}. Cuentan aquí, pero ya no se pueden abrir.',
   'session.shotTitle': 'Bola {number}, {club}',
   'session.finished': 'Terminó',
   'session.close': 'Cerrar',
@@ -474,6 +487,8 @@ export const es: Messages = {
   'clearSession.confirm': '¿Borrar la sesión de {name}?',
   'clearSession.detail': 'Esto elimina los golpes de {name}. Los demás perfiles se conservan.',
   'clearSession.close': 'Cerrar borrar sesión',
+  'app.deletionNotSaved': 'Fuera de la lista, pero sin guardar',
+  'app.deletionNotSavedDetail': 'Esta bola puede seguir contando en Bolsa y en tus números habituales.',
   'app.stopRecording': 'Parar grabación',
   'app.record': 'Grabar',
   'app.debugRecording': 'Grabando',

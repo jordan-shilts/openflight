@@ -1,6 +1,7 @@
 import { renderToString } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import type { PracticeRecord } from '../../services/practiceRecords';
+import type { HistoryRow } from '../../services/shotHistory';
 import type { Shot } from '../../types/shot';
 import { SessionPanel } from './SessionPanel';
 
@@ -41,12 +42,18 @@ const shot = (id: string, overrides: Partial<Shot> = {}) =>
     ...overrides,
   }) as Shot;
 
-const render = (shots: Shot[], initialSheet: string | null = null, practiceRecords: PracticeRecord[] = []) =>
+const render = (
+  shots: Shot[],
+  initialSheet: string | null = null,
+  practiceRecords: PracticeRecord[] = [],
+  history: HistoryRow[] = []
+) =>
   renderToString(
     <SessionPanel
       shots={shots}
       profileId="morgan"
       profileName="Morgan"
+      history={history}
       practiceRecords={practiceRecords}
       onDeleteShot={() => {}}
       initialSheet={initialSheet}
@@ -145,11 +152,56 @@ describe('SessionPanel', () => {
     expect(html).toContain('Nothing stands out.');
   });
 
+  it('still counts the balls hit before the monitor restarted', () => {
+    const stored = (overrides: Partial<HistoryRow> = {}) =>
+      ({
+        shot_number: 7,
+        shot_at: new Date().toISOString(),
+        club: '7-iron',
+        profile_id: 'morgan',
+        profile_name: 'Morgan',
+        ball_speed_mph: 101,
+        club_speed_mph: 76,
+        launch_v_deg: 17,
+        launch_h_deg: 1,
+        carry_yards: 141,
+        source: 'measured',
+        launch_source: 'camera',
+        ...overrides,
+      }) as HistoryRow;
+    const history = [
+      stored(),
+      stored({ shot_number: 8, club: 'pw' }),
+      // Not today's, not this player's, not hit, and on screen already.
+      stored({ shot_at: '2020-01-01T12:00:00Z' }),
+      stored({ shot_at: null }),
+      stored({ profile_id: 'taylor', profile_name: 'Taylor' }),
+      stored({ source: 'simulated' }),
+      stored({ deleted: true }),
+      stored({ shot_number: 1, ball_speed_mph: 104.02 }),
+    ];
+    const html = render([shot('a')], null, [], history);
+    expect(html).toContain('Balls today: 3');
+    expect(html).toMatch(/aria-label="7 Iron, 2"/);
+    expect(html.match(/class="session__shot"/g)).toHaveLength(1);
+    expect(html.match(/class="dispersion__shot/g)).toHaveLength(2);
+    expect(html).toContain('before the monitor restarted or the session was cleared: 1.');
+    // Right after the restart nothing is on screen yet.
+    expect(render([], null, [], history.slice(0, 2))).toContain('Balls today: 2');
+  });
+
   it('has an empty state, and one for no player', () => {
     expect(render([])).toContain('No balls yet');
     expect(
       renderToString(
-        <SessionPanel shots={[shot('a')]} profileId="" profileName="" practiceRecords={[]} onDeleteShot={() => {}} />
+        <SessionPanel
+          shots={[shot('a')]}
+          profileId=""
+          profileName=""
+          history={[]}
+          practiceRecords={[]}
+          onDeleteShot={() => {}}
+        />
       )
     ).toContain('No player picked');
   });

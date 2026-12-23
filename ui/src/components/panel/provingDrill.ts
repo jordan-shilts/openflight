@@ -11,6 +11,7 @@ import {
   ballPlaces,
   currentRun,
   isFinished,
+  LATE_MS,
   markEvent,
   provingShot,
   readRuns,
@@ -61,9 +62,11 @@ export function provingStatus(
   const laterNote = later > 0 ? [t('proving.toMarkLater', { count: later })] : [];
   const undoChoice: DrillChoice[] = run.lastMark ? [{ label: t('proving.undo'), quiet: true, onPress: undo }] : [];
 
+  const falseHit = run.lastMark?.ball?.result === 'false_hit' ? [t('proving.falseHitSaved')] : [];
+
   if (!place) {
     return {
-      caption: [localText(run.title, locale), ...laterNote].join('. '),
+      caption: [localText(run.title, locale), ...falseHit, ...laterNote].join('. '),
       headline: t(later > 0 ? 'proving.allHit' : 'proving.allDone'),
       action: t('proving.close'),
       choices: undoChoice,
@@ -85,7 +88,6 @@ export function provingStatus(
       ],
     };
   }
-  const falseHit = run.lastMark?.ball?.result === 'false_hit' ? [t('proving.falseHitSaved')] : [];
   return {
     caption: [progress, ...falseHit, ...laterNote].join('. '),
     headline: localText(step.do, locale),
@@ -97,6 +99,29 @@ export function provingStatus(
       ...undoChoice,
     ],
   };
+}
+
+/** Closing the run right after the last practice swing must not hide a false hit that is still on its way. */
+function hearLateShots(profileId: string, readRun: () => ProvingRun | null): void {
+  const blankAt = readRun()?.lastMark?.ball?.blankAt ?? null;
+  const left = blankAt === null ? 0 : blankAt + LATE_MS - Date.now();
+  if (left <= 0) {
+    return;
+  }
+  const stop = useShotStore.subscribe(({ shots }, previous) => {
+    // The records on screen are another player's once the player changes.
+    if (usePracticeStore.getState().profileId !== profileId) {
+      return;
+    }
+    for (const shot of shots) {
+      const run = previous.shots.includes(shot) || shot.profile_id !== profileId ? null : readRun();
+      const event = run && !isSimulatedShot(shot) ? shotEvent(run, provingShot(shot)) : null;
+      if (event && 'late' in event) {
+        saveProvingEvent(profileId, event);
+      }
+    }
+  });
+  setTimeout(stop, left);
 }
 
 /** Puts the run on the Shot screen. Its state is always read back from the saved records. */
@@ -155,7 +180,10 @@ export function startProvingDrill(profileId: string): void {
       changedAt = Date.now();
       show();
     },
-    onAction: () => setDrill(null),
+    onAction: () => {
+      setDrill(null);
+      hearLateShots(profileId, readRun);
+    },
   };
   setDrill(drill);
 }

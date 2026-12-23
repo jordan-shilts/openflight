@@ -25,7 +25,7 @@ interface WedgeDrillOptions {
   onEnd: () => void;
 }
 
-type Verdict = 'reading' | 'counted' | 'other_club' | BallProblem;
+type Verdict = 'reading' | 'counted' | 'other_club' | 'square_full' | BallProblem;
 
 /**
  * Hits balls for one square: until it is filled, or three more when it already
@@ -45,26 +45,43 @@ export function startWedgeDrill({ profileId, square, onEnd }: WedgeDrillOptions)
     return wasFilled ? balls.filter((ball) => verdicts.has(ball.shotTimestamp ?? '')).length : balls.length;
   };
 
+  const save = (shot: Shot, carry: number | null) =>
+    void usePracticeStore.getState().add(profileId, 'wedge_ball', {
+      club: square.club,
+      swing: square.swing,
+      carry_yards: carry,
+      ball_speed_mph: shot.ball_speed_mph,
+      shot_number: shot.shot_number ?? null,
+      shot_timestamp: shot.timestamp,
+    });
+  /**
+   * A part swing that does not count for the square must still not pass for a
+   * full one in the bag. Saved without a carry, it is known there and left out here.
+   */
+  const setAside = (shot: Shot) => {
+    if (square.swing !== 'full') save(shot, null);
+  };
+
   const judge = (shot: Shot): void => {
+    const landing = readLanding(shot);
     if (ballsDone() >= FILL_BALLS) {
-      verdicts.delete(shot.timestamp);
+      const partSwing = square.swing !== 'full' && shot.club === square.club;
+      if (partSwing && (typeof landing !== 'string' || landing === 'not_read')) {
+        verdicts.set(shot.timestamp, 'square_full');
+        setAside(shot);
+      } else {
+        verdicts.delete(shot.timestamp);
+      }
       return;
     }
-    const landing = readLanding(shot);
     if (typeof landing === 'string') {
       verdicts.set(shot.timestamp, landing);
+      if (landing === 'not_read' && shot.club === square.club) setAside(shot);
     } else if (shot.club !== square.club) {
       verdicts.set(shot.timestamp, 'other_club');
     } else {
       verdicts.set(shot.timestamp, 'counted');
-      void usePracticeStore.getState().add(profileId, 'wedge_ball', {
-        club: square.club,
-        swing: square.swing,
-        carry_yards: landing.carry,
-        ball_speed_mph: shot.ball_speed_mph,
-        shot_number: shot.shot_number ?? null,
-        shot_timestamp: shot.timestamp,
-      });
+      save(shot, landing.carry);
     }
   };
 
@@ -77,6 +94,8 @@ export function startWedgeDrill({ profileId, square, onEnd }: WedgeDrillOptions)
         return t('practice.reading');
       case 'other_club':
         return t('wedge.otherClub', { club: getClubName(shot.club), square: squareName(square) });
+      case 'square_full':
+        return t('wedge.squareFull', { square: squareName(square) });
       case 'counted': {
         const { median } = squareSummary(chartRecords(), square);
         const { unitSystem } = useUnitPreferenceStore.getState();
@@ -112,7 +131,6 @@ export function startWedgeDrill({ profileId, square, onEnd }: WedgeDrillOptions)
       },
       sentence,
       onShot: (shot) => {
-        if (ballsDone() >= FILL_BALLS) return;
         verdicts.set(shot.timestamp, 'reading');
         whenFinal(shot.timestamp, (final) => {
           if (!drill.isRunning()) return;

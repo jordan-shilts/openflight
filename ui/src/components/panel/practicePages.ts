@@ -10,6 +10,8 @@ export interface PracticePageProps {
   records: PracticeRecord[];
   /** Results of this player not saved yet. */
   waiting: number;
+  /** Results the monitor would not save. */
+  refused: number;
   loadFailed: boolean;
   pool: PooledShot[];
   unitSystem: UnitSystem;

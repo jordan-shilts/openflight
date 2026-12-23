@@ -145,6 +145,7 @@ function AppContent() {
   const [bigNumber, setBigNumber] = useState(false);
   const shotHistory = useShotHistoryStore((state) => state.rows);
   const loadShotHistory = useShotHistoryStore((state) => state.load);
+  const deletionNotSaved = useSystemStore((state) => state.deletionNotSaved);
   const shotHistoryStatus = useShotHistoryStore((state) => state.status);
   const practiceRecords = usePracticeStore((state) => state.records);
   const loadPracticeRecords = usePracticeStore((state) => state.load);
@@ -360,6 +361,18 @@ function AppContent() {
         </div>
       )}
 
+      {deletionNotSaved && (
+        <div className="iwr-alert" role="alert">
+          <div>
+            <strong>{t('app.deletionNotSaved')}</strong>
+            <span>{t('app.deletionNotSavedDetail')}</span>
+          </div>
+          <button type="button" onClick={() => useSystemStore.getState().setDeletionNotSaved(false)}>
+            {t('live.dismiss')}
+          </button>
+        </div>
+      )}
+
       {showShutdown ? (
         <ShutdownDialog
           state={shutdownState}
@@ -508,6 +521,7 @@ function AppContent() {
             shots={shots}
             profileId={activeProfileId}
             profileName={activeProfileName}
+            history={shotHistory}
             practiceRecords={practiceRecords}
             onDeleteShot={handleDeleteShot}
           />

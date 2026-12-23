@@ -37,8 +37,25 @@ def _moment(text) -> datetime | None:
         return None
 
 
+def _clock(moment: datetime | None) -> datetime | None:
+    """What this device's clock says at that instant, without a zone."""
+    return moment and moment.astimezone().replace(tzinfo=None)
+
+
+def _clock_time(text) -> datetime | None:
+    try:
+        return datetime.fromisoformat(text)
+    except (TypeError, ValueError):
+        return None
+
+
 class DeletedShots:
-    """Remembers deleted shots by the moment they were hit, which every stored copy has."""
+    """Remembers deleted shots by the moment they were hit, which every stored copy has.
+
+    The session log has that moment as the device's clock showed it, without a
+    zone, so it names another instant once the device moves to a new time zone.
+    The clock time is kept beside the instant and either one is a match.
+    """
 
     def __init__(self, path: Path):
         self._path = Path(path)
@@ -50,17 +67,19 @@ class DeletedShots:
             return
         entry = {
             "shot_at": moment.isoformat(),
+            "clock": _clock(moment).isoformat(),
             "deleted_at": datetime.now(timezone.utc).isoformat(),
         }
         append_line(self._path, json.dumps(entry))
 
-    def _moments(self) -> set[datetime]:
+    def _moments(self) -> tuple[set[datetime], set[datetime]]:
+        """The deleted instants, and the clock times they had."""
         try:
             lines = read_lines(self._path)
         except OSError as error:
             logger.warning("[HISTORY] could not read the deleted shots: %s", error)
-            return set()
-        moments = set()
+            return set(), set()
+        moments, clocks = set(), set()
         for line in lines:
             try:
                 entry = json.loads(line)
@@ -69,12 +88,17 @@ class DeletedShots:
                 continue
             if isinstance(entry, dict):
                 moments.add(_moment(entry.get("shot_at")))
-        return moments - {None}
+                clocks.add(_clock_time(entry.get("clock")))
+        return moments - {None}, clocks - {None}
 
     def mark(self, shots: Iterable[dict]) -> list[dict]:
         """Copies of the history's shots, each saying whether it was ``deleted``."""
-        moments = self._moments()
-        return [
-            {**shot, "deleted": bool(moments) and _moment(shot.get("shot_at")) in moments}
-            for shot in shots
-        ]
+        moments, clocks = self._moments()
+
+        def is_deleted(shot: dict) -> bool:
+            if not moments:
+                return False
+            moment = _moment(shot.get("shot_at"))
+            return moment in moments or _clock(moment) in clocks
+
+        return [{**shot, "deleted": is_deleted(shot)} for shot in shots]

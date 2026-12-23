@@ -178,7 +178,8 @@ class SocketService {
       this.sessionClearedListeners.forEach((listener) => listener());
     });
 
-    this.socket.on('shot_deleted', () => {
+    this.socket.on('shot_deleted', (data?: { remembered?: boolean }) => {
+      useSystemStore.getState().setDeletionNotSaved(data?.remembered === false);
       this.shotDeletedListeners.forEach((listener) => listener());
     });
 

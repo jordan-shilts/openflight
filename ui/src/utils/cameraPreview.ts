@@ -1,4 +1,11 @@
-// How the Camera tab reads the server's answer to a preview request.
+import { getServerOrigin } from './serverOrigin';
+
+// How the Camera tab and Setup's live picture ask for a preview and read the answer.
+
+/** The camera's picture now; the time keeps a browser from showing an old one. */
+export function previewUrl(now: number = Date.now()): string {
+  return `${getServerOrigin()}/api/camera/preview.jpg?t=${now}`;
+}
 
 /** Who serves the picture: this server's own capture runtime, or the swing recorder. */
 export function previewSource(header: string | null): 'server' | 'recorder' {

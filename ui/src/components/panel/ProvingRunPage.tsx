@@ -12,6 +12,7 @@ import { localText, provingList, type ProvingList } from './provingList';
 import {
   ballInPlay,
   ballPlaces,
+  emptyBall,
   currentRun,
   isFinished,
   isUnmarked,
@@ -62,7 +63,7 @@ export function ProvingRunPage(props: PracticePageProps) {
 
 interface ProvingRunViewProps extends Pick<
   PracticePageProps,
-  'profileId' | 'records' | 'waiting' | 'loadFailed' | 'unitSystem' | 'blocked' | 'onShowShot'
+  'profileId' | 'records' | 'waiting' | 'refused' | 'loadFailed' | 'unitSystem' | 'blocked' | 'onShowShot'
 > {
   loaded: boolean;
   list?: ProvingList;
@@ -89,6 +90,7 @@ export function ProvingRunView({
   records,
   loaded,
   waiting,
+  refused,
   loadFailed,
   unitSystem,
   blocked,
@@ -254,7 +256,7 @@ export function ProvingRunView({
     run?.steps ??
     list.steps.map((step) => ({
       step,
-      balls: Array.from({ length: step.count }, () => ({ shot: null, result: null, reason: null })),
+      balls: Array.from({ length: step.count }, emptyBall),
     }));
 
   const pastRow = (entry: ProvingRun) => (
@@ -276,7 +278,7 @@ export function ProvingRunView({
         <p className="page__note">{t('proving.loading')}</p>
       ) : (
         <>
-          <PracticeNotes waiting={waiting} loadFailed={loadFailed} />
+          <PracticeNotes waiting={waiting} refused={refused} loadFailed={loadFailed} />
           {blocked ? <p className="page__note">{blocked}</p> : null}
           <div className="page__columns proving__top">
             <section className="proving__card">{card()}</section>

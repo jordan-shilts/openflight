@@ -3045,12 +3045,15 @@ def apply_delete_shot(payload):
 
     try:
         _deleted_shots().add(timestamp)
+        remembered = True
     except OSError as error:
+        remembered = False
         logger.error("[HISTORY] could not remember a deleted shot: %s", error)
 
     socketio.emit("session_state", _session_state_payload())
     # The stored shots now carry the mark, so a screen can read them again.
-    socketio.emit("shot_deleted", {"timestamp": timestamp})
+    # When the mark could not be saved, the screen says that the shot still counts.
+    socketio.emit("shot_deleted", {"timestamp": timestamp, "remembered": remembered})
     # Remembered so a phone that is away now hears of it when it reconnects.
     phone_shot_cache.remember_deletion(timestamp)
     _publish_phone_event(build_shot_deleted_event(timestamp))
