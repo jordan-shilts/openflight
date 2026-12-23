@@ -71,6 +71,12 @@ export const en = {
   'square.notBehind': 'Not behind the ball — slide the monitor {inches} in {direction}',
   'square.ballLineOn': 'Aim: line through the ball (on)',
   'square.ballLineOff': 'Aim from the line through the ball',
+  'square.picture': 'Live camera picture',
+  'square.lineUpBall':
+    'Slide the monitor until the ball sits on the dashed line. Ring not on your ball? Go by the ball',
+  'square.findBall': 'The ball should sit on the dashed line',
+  'square.noBall': "Can't see the ball",
+  'square.lineUpTurn': 'Turn the monitor until the solid line sits on the dashed one',
   'square.setFailed': 'Camera line not set. Try again',
   'aim.movedTitle': 'Sideways not measured',
   'aim.movedDetail': 'Monitor turned. Setup → Set straight line',
