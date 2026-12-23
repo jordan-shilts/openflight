@@ -456,6 +456,28 @@ class SessionLogger:
             },
         )
 
+    def log_sim_reply(self, target: str, ok: bool, message: str, since_shot_s: float):
+        """Log a simulator's answer to a shot: its exact words and how long it took."""
+        if not self.enabled:
+            return
+
+        self._write_entry(
+            "sim_reply",
+            {"target": target, "ok": ok, "message": message, "since_shot_s": since_shot_s},
+        )
+
+    def log_sim_problem(self, target: str, shot_number: int, problem: str):
+        """Log a shot a simulator did not get, or never confirmed.
+
+        ``problem`` is one of the ``SHOT_*`` values in ``openflight.sim.transport``.
+        """
+        if not self.enabled:
+            return
+
+        self._write_entry(
+            "sim_problem", {"target": target, "shot_number": shot_number, "problem": problem}
+        )
+
     def log_sim_status(
         self,
         target: str,

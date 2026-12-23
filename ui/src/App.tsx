@@ -33,6 +33,7 @@ import {
   AimBanner,
   MeasuringBanner,
   MorePanel,
+  SimProblemBanner,
   MenuSheet,
   PanelFooter,
   PanelHeader,
@@ -411,6 +412,7 @@ function AppContent() {
                 statusBanner={
                   <>
                     <AimBanner />
+                    <SimProblemBanner />
                     <MeasuringBanner />
                   </>
                 }

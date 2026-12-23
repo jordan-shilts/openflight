@@ -137,7 +137,7 @@ def main(argv=None) -> int:
             record.get("case_pitch_deg"),
             record.get("case_roll_deg"),
         )
-        worker.current_club = lambda record=record: record.get("club") or worker.args.club
+        worker.club_for = lambda _capture, record=record: record.get("club") or worker.args.club
         capture = SimpleNamespace(
             raw=raw,
             sequence=record.get("sequence"),

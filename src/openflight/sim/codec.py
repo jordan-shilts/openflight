@@ -108,17 +108,26 @@ class SimConnector:
         """True while the sim has refused long enough to count as not running."""
         return self._client.away
 
+    @property
+    def was_connected(self) -> bool:
+        """True once the sim has been connected, even if it is gone now."""
+        return self._client.was_connected
+
     def send_shot(self, resolved: ResolvedShot) -> None:
         """Serialize and send a resolved shot. Raises OSError if the socket fails."""
         self._client.send_raw(self.codec.build_shot(resolved))
 
-    def deliver_shot(self, resolved: ResolvedShot, on_delivered=None) -> bool:
+    def deliver_shot(self, resolved: ResolvedShot, on_delivered=None, on_problem=None) -> bool:
         """Send a shot, or hold it through a dropped link or network switch.
 
         Never raises. True when it went out now; False when it is waiting for
         the connection (it is sent, and ``on_delivered`` called, once it does).
+        ``on_problem`` hears of a shot that was given up or never confirmed
+        (see ``TcpSimClient.deliver``).
         """
-        return self._client.deliver(self.codec.build_shot(resolved), on_delivered=on_delivered)
+        return self._client.deliver(
+            self.codec.build_shot(resolved), on_delivered=on_delivered, on_problem=on_problem
+        )
 
 
 def _codec_for(cfg: "ConnectorConfig") -> Codec:

@@ -21,6 +21,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Union
 
+from .selection_history import SelectionHistory
+
 logger = logging.getLogger(__name__)
 
 DEFAULT_PROFILES_PATH = Path.home() / ".config" / "openflight" / "profiles.json"
@@ -110,6 +112,7 @@ class ProfileStore:
         self._profiles: List[Profile] = []
         self._active_id: str = ""
         self._load()
+        self._active_history = SelectionHistory(self._active_id)
 
     # -- reads ---------------------------------------------------------
 
@@ -129,6 +132,10 @@ class ProfileStore:
                 return profile
         return self._profiles[0]
 
+    def active_at(self, age_s: float) -> Profile:
+        """Who was active ``age_s`` seconds ago; the active one if since removed."""
+        return self._find(self._active_history.at(age_s)) or self.get_active()
+
     def snapshot(self) -> dict:
         """The authoritative payload broadcast on the socket."""
         with self._lock:
@@ -146,6 +153,7 @@ class ProfileStore:
             profile = Profile(id=uuid.uuid4().hex, name=cleaned, created_at=_utc_now_iso())
             self._profiles.append(profile)
             self._active_id = profile.id
+            self._active_history.record(profile.id)
         self.save()
         return profile
 
@@ -180,6 +188,7 @@ class ProfileStore:
             if profile is None:
                 return False
             self._active_id = profile.id
+            self._active_history.record(profile.id)
         self.save()
         return True
 

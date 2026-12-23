@@ -1,0 +1,28 @@
+/* A shot the game did not get: a line like the measuring banner's, tap to clear. */
+.sim-problem {
+  width: 100%;
+  border-inline: 0;
+  border-bottom: 0;
+  border-top-color: var(--color-error, #e5484d);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.sim-problem .measuring-banner__label {
+  color: var(--color-error, #e5484d);
+  letter-spacing: 0.04em;
+  text-transform: none;
+}
+
+.sim-problem .measuring-banner__detail {
+  color: var(--color-text);
+}
+
+.sim-problem--waiting {
+  border-top-color: var(--color-warning);
+}
+
+.sim-problem--waiting .measuring-banner__label {
+  color: var(--color-warning);
+}
