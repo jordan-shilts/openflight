@@ -131,18 +131,38 @@ class StrikeCheck:
         return record
 
 
-def _spots(before: np.ndarray, previous: tuple[float, float] | None) -> list[tuple[int, int]]:
-    height, width = before.shape
-    tophat = ndimage.uniform_filter(before - ndimage.uniform_filter(before, 25), 5)
-    window = np.full(tophat.shape, -1e9, np.float32)
-    r0, r1 = int(SPOT_ROWS[0] * height), int(SPOT_ROWS[1] * height)
-    c0, c1 = int(SPOT_COLS[0] * width), int(SPOT_COLS[1] * width)
-    window[r0:r1, c0:c1] = tophat[r0:r1, c0:c1]
-    if previous is not None:
+# Only the frames' part around the search areas is read (the whole frame took
+# twice as long); this margin keeps every filter, ring and background median
+# the same as on the whole frame.
+CROP_MARGIN_PX = 45
+
+
+def _areas(height: int, width: int, previous) -> list[tuple[int, int, int, int]]:
+    """The search areas (r0, r1, c0, c1): the usual window, and around the last ball."""
+    areas = [
+        (
+            int(SPOT_ROWS[0] * height),
+            int(SPOT_ROWS[1] * height),
+            int(SPOT_COLS[0] * width),
+            int(SPOT_COLS[1] * width),
+        )
+    ]
+    if previous is not None and all(math.isfinite(value) for value in previous):
         pad = SPOT_LOOK_AROUND_PREVIOUS_PX
         u, v = int(round(previous[0])), int(round(previous[1]))
-        rows = slice(max(0, v - pad), min(height, v + pad + 1))
-        cols = slice(max(0, u - pad), min(width, u + pad + 1))
+        area = (max(0, v - pad), min(height, v + pad + 1), max(0, u - pad), min(width, u + pad + 1))
+        if area[0] < area[1] and area[2] < area[3]:
+            areas.append(area)
+    return areas
+
+
+def _spots(before: np.ndarray, areas, offset: tuple[int, int]) -> list[tuple[int, int]]:
+    """The brightest compact spots in the areas, in the crop's own pixels."""
+    tophat = ndimage.uniform_filter(before - ndimage.uniform_filter(before, 25), 5)
+    window = np.full(tophat.shape, -1e9, np.float32)
+    for r0, r1, c0, c1 in areas:
+        rows = slice(r0 - offset[0], r1 - offset[0])
+        cols = slice(c0 - offset[1], c1 - offset[1])
         window[rows, cols] = tophat[rows, cols]
     peaks = (window == ndimage.maximum_filter(window, 2 * SPOT_SPACING_PX + 1)) & (
         window > SPOT_MIN_TOPHAT
@@ -176,13 +196,22 @@ def spot_departure(  # pylint: disable=too-many-locals
     """The resting ball's spot that emptied as a struck ball's does, else None."""
     if not checkable(frames, trigger_index):
         return None
-    _, height, width = frames.shape
+    _, full_height, full_width = frames.shape
     t = trigger_index
-    f = frames.astype(np.float32)
+    areas = _areas(full_height, full_width, previous)
+    top = max(0, min(a[0] for a in areas) - CROP_MARGIN_PX)
+    left = max(0, min(a[2] for a in areas) - CROP_MARGIN_PX)
+    bottom = min(full_height, max(a[1] for a in areas) + CROP_MARGIN_PX)
+    right = min(full_width, max(a[3] for a in areas) + CROP_MARGIN_PX)
+    f = frames[:, top:bottom, left:right].astype(np.float32)
     before = np.median(f[:BEFORE_FRAMES], axis=0)
     ring = _ring()
-    for y, x in _spots(before, previous):
-        if not (RING_OUTER_PX <= y < height - RING_OUTER_PX and RING_OUTER_PX <= x < width - RING_OUTER_PX):
+    for y, x in _spots(before, areas, (top, left)):
+        fy, fx = y + top, x + left  # in the whole frame
+        if not (
+            RING_OUTER_PX <= fy < full_height - RING_OUTER_PX
+            and RING_OUTER_PX <= fx < full_width - RING_OUTER_PX
+        ):
             continue
         background = float(np.median(before[y - 12 : y + 13, x - 12 : x + 13]))
         series = f[:, y - 4 : y + 5, x - 4 : x + 5].mean(axis=(1, 2)) - background
@@ -217,7 +246,7 @@ def spot_departure(  # pylint: disable=too-many-locals
         if changed > RING_MAX_CHANGED:
             continue
         diameter = _diameter(before, x, y)
-        return SpotDeparture(x, y, level, gone_at, sharp, end_level, changed, diameter)
+        return SpotDeparture(fx, fy, level, gone_at, sharp, end_level, changed, diameter)
     return None
 
 
