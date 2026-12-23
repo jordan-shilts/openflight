@@ -4,6 +4,7 @@ import type { Shot } from '../../types/shot';
 import type { Landing } from './DispersionChart';
 import {
   historyValues,
+  isPlayersRow,
   isSameShot,
   MIN_USUAL_SHOTS,
   shotValues,
@@ -20,6 +21,11 @@ export interface PooledShot extends UsualValues {
   side: number | null;
   /** On screen now, rather than from an earlier session. */
   today: boolean;
+}
+
+export interface Player {
+  id: string;
+  name: string;
 }
 
 const RADIANS = Math.PI / 180;
@@ -45,12 +51,12 @@ function shownSide(shot: Shot, values: UsualValues): number | null {
  * once. Unsure, estimated, simulated and putted ones are left out, the same as
  * for the usual ranges.
  */
-export function shotPool(profileName: string, sessionShots: Shot[], history: HistoryRow[]): PooledShot[] {
-  if (!profileName) {
+export function shotPool(player: Player, sessionShots: Shot[], history: HistoryRow[]): PooledShot[] {
+  if (!player.name) {
     return [];
   }
   const stored = history.flatMap((row, index): PooledShot[] => {
-    if (row.profile_name !== profileName || !row.club || sessionShots.some((shot) => isSameShot(row, shot))) {
+    if (!isPlayersRow(row, player.id, player.name) || !row.club || sessionShots.some((shot) => isSameShot(row, shot))) {
       return [];
     }
     const values = historyValues(row);
@@ -112,7 +118,7 @@ export function partSwings(records: PracticeRecord[]) {
 
 /** The pool without wedge chart balls, and how many of them that left out. */
 export function fullSwingPool(
-  profileName: string,
+  player: Player,
   sessionShots: Shot[],
   history: HistoryRow[],
   records: PracticeRecord[]
@@ -121,11 +127,11 @@ export function fullSwingPool(
   const drillShots = new Set(sessionShots.filter(drill.hasShot).map((shot) => shot.timestamp));
   // Today's shots stay in for the matching, so a stored copy of a drill ball is not counted instead.
   const pool = shotPool(
-    profileName,
+    player,
     sessionShots,
     history.filter((row) => !drill.hasRow(row))
   ).filter((shot) => !drillShots.has(shot.key));
-  return { pool, partSwingCount: shotPool(profileName, sessionShots, history).length - pool.length };
+  return { pool, partSwingCount: shotPool(player, sessionShots, history).length - pool.length };
 }
 
 /** The shots a pattern can show: those with both a carry and a side. */

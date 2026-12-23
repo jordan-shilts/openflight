@@ -214,9 +214,12 @@ export function SessionPanel({
 
   // Numbered over the whole session, as on the Shots screen.
   const clubShots = today.map((shot, index) => ({ shot, number: index + 1 })).filter(({ shot }) => shot.club === club);
-  const spots = landings(shotPool(profileName, today, []).filter((shot) => shot.club === club));
+  const spots = landings(
+    shotPool({ id: profileId, name: profileName }, today, []).filter((shot) => shot.club === club)
+  );
   const open = today.findIndex((shot) => shot.timestamp === sheet);
-  const fullSwings = sheet === RECAP ? fullSwingPool(profileName, today, [], practiceRecords) : null;
+  const fullSwings =
+    sheet === RECAP ? fullSwingPool({ id: profileId, name: profileName }, today, [], practiceRecords) : null;
   const close = () => setSheet(null);
 
   return (

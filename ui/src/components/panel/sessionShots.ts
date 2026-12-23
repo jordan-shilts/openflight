@@ -1,5 +1,5 @@
 import type { Shot } from '../../types/shot';
-import { hasMeasuredStartLine, isPuttShot, isSwingSpeedShot } from '../../types/shot';
+import { hasMeasuredStartLine, isPuttShot, isSwingSpeedShot, startLineStatus } from '../../types/shot';
 import { t } from '../../i18n';
 import type { UnitSystem } from '../../utils/units';
 import { convertHeightFromFeet, getHeightUnit } from '../../utils/units';
@@ -43,7 +43,10 @@ export function finishText(shot: Shot, unitSystem: UnitSystem): string {
     return '';
   }
   const landing = shot.trajectory?.points.at(-1);
-  return landing && hasMeasuredStartLine(shot) ? sideText(landing[2], unitSystem) : t('shot.notRead');
+  if (landing && hasMeasuredStartLine(shot)) {
+    return sideText(landing[2], unitSystem);
+  }
+  return t(startLineStatus(shot) === 'notAimed' ? 'shot.notAimed' : 'shot.notRead');
 }
 
 const SWING_IDS: readonly string[] = ['swing_last', 'swing_implement'];
@@ -52,16 +55,10 @@ function statSource(stat: ShotStat, shot: Shot): string {
   if (stat.provenance) {
     return t(`shot.${stat.provenance}`);
   }
-  switch (stat.id) {
-    case 'spin_axis':
-      return t('shot.calculated');
-    case 'club_path':
-    case 'club_aoa':
-      // No remark means a sensor read it.
-      return stat.note ?? t('shot.measured');
-    default:
-      return isSwingSpeedShot(shot) ? '' : (stat.note ?? '');
+  if (stat.id === 'spin_axis') {
+    return t('shot.calculated');
   }
+  return isSwingSpeedShot(shot) ? '' : (stat.note ?? '');
 }
 
 function flightRows(shot: Shot, carrySource: string, unitSystem: UnitSystem): ShotDetailRow[] {

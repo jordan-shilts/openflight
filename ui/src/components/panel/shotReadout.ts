@@ -1,13 +1,19 @@
 import type { Shot } from '../../types/shot';
-import { getDisplayCarryYards, hasMeasuredStartLine, isPuttShot } from '../../types/shot';
+import { getDisplayCarryYards, isPuttShot, startLineStatus } from '../../types/shot';
 import { t } from '../../i18n';
 import type { UnitSystem } from '../../utils/units';
 import { formatDistance, formatRollDistance, getDistanceUnit, getRollDistanceUnit } from '../../utils/units';
+import { selectAttackAngle, selectClubPath } from './clubDelivery';
 import { buildLiveMetrics, NO_VALUE } from './liveMetrics';
-import type { UsualMetricId, UsualRanges } from './usualRange';
+import { isSimulatedShot, type UsualMetricId, type UsualRanges } from './usualRange';
 
 /** How far a number can be trusted. Null when the metric's own subtext says it better. */
-export type Provenance = 'measured' | 'calculated' | 'estimated' | 'unsure';
+export type Provenance = 'measured' | 'calculated' | 'estimated' | 'unsure' | 'notAimed' | 'simulated';
+
+/** Not measured closely enough to trust: hollow digits, and always named. */
+export function isLoose(provenance: Provenance | null): provenance is 'estimated' | 'unsure' | 'notAimed' {
+  return provenance === 'estimated' || provenance === 'unsure' || provenance === 'notAimed';
+}
 
 export interface ShotStat {
   id: string;
@@ -43,7 +49,12 @@ function carryProvenance(shot: Shot): Provenance {
   return shot.carry_spin_adjusted === null || shot.angle_source === 'estimated' ? 'estimated' : 'calculated';
 }
 
+const START_LINE_PROVENANCE = { measured: 'measured', notAimed: 'notAimed', notRead: 'estimated' } as const;
+
 function provenance(id: string, shot: Shot): Provenance | null {
+  if (isSimulatedShot(shot)) {
+    return 'simulated';
+  }
   switch (id) {
     case 'ball_speed':
       return speedProvenance(shot);
@@ -56,9 +67,13 @@ function provenance(id: string, shot: Shot): Provenance | null {
     case 'launch_v':
       return shot.angle_source === 'estimated' ? 'estimated' : 'measured';
     case 'launch_h':
-      return hasMeasuredStartLine(shot) ? 'measured' : 'estimated';
+      return START_LINE_PROVENANCE[startLineStatus(shot)];
     case 'spin':
       return shot.spin_source === 'measured' ? 'measured' : 'estimated';
+    case 'club_path':
+      return selectClubPath(shot).source === 'measured' ? 'measured' : 'estimated';
+    case 'club_aoa':
+      return selectAttackAngle(shot).source === 'measured' ? 'measured' : 'estimated';
     default:
       return null;
   }
@@ -141,8 +156,9 @@ export function sideText(yards: number, unitSystem: UnitSystem): string {
 }
 
 function directionSentence(shot: Shot, unitSystem: UnitSystem): string | null {
-  if (!hasMeasuredStartLine(shot)) {
-    return t('shot.directionNotRead');
+  const startLine = startLineStatus(shot);
+  if (startLine !== 'measured') {
+    return t(startLine === 'notAimed' ? 'shot.directionNotAimed' : 'shot.directionNotRead');
   }
   const landing = shot.trajectory?.points.at(-1);
   if (!landing) {

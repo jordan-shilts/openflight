@@ -4,6 +4,8 @@ import type { Shot } from '../../types/shot';
 import type { PracticeRecord } from '../../services/practiceRecords';
 import { fullSwingPool, landings, median, partSwings, shotPool, summarize } from './shotPool';
 
+const MORGAN = { id: 'morgan', name: 'Morgan' };
+
 const row = (overrides: Partial<HistoryRow> = {}): HistoryRow => ({
   shot_number: 1,
   club: '7-iron',
@@ -41,7 +43,7 @@ const shot = (overrides: Partial<Shot> = {}) =>
 
 describe('shot pool', () => {
   it('puts stored shots before today’s, each with where it finished', () => {
-    const pool = shotPool('Morgan', [shot()], [row()]);
+    const pool = shotPool(MORGAN, [shot()], [row()]);
 
     expect(pool.map((one) => [one.today, one.carry])).toEqual([
       [false, 140],
@@ -52,18 +54,18 @@ describe('shot pool', () => {
   });
 
   it('counts a shot that is stored and on screen once', () => {
-    expect(shotPool('Morgan', [shot()], [row({ shot_number: 9, ball_speed_mph: 110.02 })])).toHaveLength(1);
+    expect(shotPool(MORGAN, [shot()], [row({ shot_number: 9, ball_speed_mph: 110.02 })])).toHaveLength(1);
   });
 
   it('leaves out other players, unsure hits and unnamed players', () => {
-    expect(shotPool('Morgan', [], [row({ profile_name: 'Taylor' }), row({ ball_speed_source: 'unsure' })])).toEqual([]);
-    expect(shotPool('Morgan', [shot({ ball_speed_source: 'unsure' })], [])).toEqual([]);
-    expect(shotPool('', [shot()], [])).toEqual([]);
+    expect(shotPool(MORGAN, [], [row({ profile_name: 'Taylor' }), row({ ball_speed_source: 'unsure' })])).toEqual([]);
+    expect(shotPool(MORGAN, [shot({ ball_speed_source: 'unsure' })], [])).toEqual([]);
+    expect(shotPool({ id: '', name: '' }, [shot()], [])).toEqual([]);
   });
 
   it('has no side for a direction nobody read, or a curve nobody stored', () => {
     const pool = shotPool(
-      'Morgan',
+      MORGAN,
       [shot({ launch_angle_horizontal: null })],
       [row({ launch_h_deg: null }), row({ shot_number: 2, spin_axis_deg: 8 })]
     );
@@ -126,7 +128,7 @@ describe('wedge chart balls', () => {
       // The recorded speed can differ from the stored one; the shot on screen still ties them together.
       [[{ ...onScreen, ball_speed_mph: 60.16 }], [{ ...stored, ball_speed_mph: 60.19 }]],
     ] as [Shot[], HistoryRow[]][]) {
-      const { pool, partSwingCount } = fullSwingPool('Morgan', [...shots, shot()], [...rows, row()], [wedgeBall()]);
+      const { pool, partSwingCount } = fullSwingPool(MORGAN, [...shots, shot()], [...rows, row()], [wedgeBall()]);
       expect([pool.map((one) => one.carry), partSwingCount]).toEqual([[140, 150], 1]);
     }
   });
@@ -135,11 +137,11 @@ describe('wedge chart balls', () => {
 describe('summary', () => {
   it('needs five carries for a band and five directions for a middle', () => {
     const rows = Array.from({ length: 5 }, (_, index) => row({ shot_number: index, carry_yards: 140 + index }));
-    const pool = shotPool('Morgan', [], [...rows, row({ shot_number: 9, launch_source: 'estimated' })]);
+    const pool = shotPool(MORGAN, [], [...rows, row({ shot_number: 9, launch_source: 'estimated' })]);
     expect(summarize(pool)).toMatchObject({ count: 5, carry: { median: 142 } });
     expect(summarize(pool).side).toBeCloseTo(4.96, 2);
 
-    const oneUnread = shotPool('Morgan', [], [...rows.slice(1), row({ shot_number: 0, launch_h_deg: null })]);
+    const oneUnread = shotPool(MORGAN, [], [...rows.slice(1), row({ shot_number: 0, launch_h_deg: null })]);
     expect(landings(oneUnread)).toHaveLength(4);
     expect(summarize(oneUnread)).toMatchObject({ count: 5, side: null });
     expect(summarize([])).toEqual({ count: 0, carry: null, side: null });

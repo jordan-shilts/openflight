@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useState, type ReactNode } from 'react';
 import type { HistoryRow } from '../../services/shotHistory';
 import type { Shot } from '../../types/shot';
 import { isPuttShot } from '../../types/shot';
@@ -9,7 +9,7 @@ import type { UnitSystem } from '../../utils/units';
 import { formatDistance, formatSpeed } from '../../utils/units';
 import { DrillBanner } from './DrillBanner';
 import { RangeScene } from './RangeScene';
-import { heroStatId, SHOT_STAT_IDS, shotSentence, shotStats, usualValue, type ShotStat } from './shotReadout';
+import { heroStatId, isLoose, SHOT_STAT_IDS, shotSentence, shotStats, usualValue, type ShotStat } from './shotReadout';
 import { rangeBar, usualRanges, type UsualMetricId, type UsualRange } from './usualRange';
 import './ShotView.css';
 
@@ -28,6 +28,8 @@ interface ShotViewProps {
   onBigNumberChange?: (big: boolean) => void;
   /** Omit to read `useDrillStore`; pass it in tests, where SSR keeps the store's first state. */
   drill?: Drill | null;
+  /** Ready, measuring and warning lines, kept in view over the full screen number. */
+  statusBanner?: ReactNode;
 }
 
 function formatUsual(id: UsualMetricId, value: number, unitSystem: UnitSystem): string {
@@ -72,9 +74,12 @@ const LONG_NUMBER_CHARS = 5;
 
 /** Outlined digits mean the number was not measured closely enough to trust. */
 function digitsClass(stat: ShotStat): string {
-  const loose = stat.provenance === 'estimated' || stat.provenance === 'unsure';
   const long = (stat.value?.length ?? 0) >= LONG_NUMBER_CHARS;
-  return ['shot-view__digits', loose && 'shot-view__digits--outlined', long && 'shot-view__digits--long']
+  return [
+    'shot-view__digits',
+    isLoose(stat.provenance) && 'shot-view__digits--outlined',
+    long && 'shot-view__digits--long',
+  ]
     .filter(Boolean)
     .join(' ');
 }
@@ -91,6 +96,7 @@ export function ShotView({
   bigNumber,
   onBigNumberChange,
   drill: drillProp,
+  statusBanner,
 }: ShotViewProps) {
   const storeDrill = useDrillStore((state) => state.drill);
   const drill = drillProp !== undefined ? drillProp : storeDrill;
@@ -173,7 +179,8 @@ export function ShotView({
         {strip.map((stat) => {
           const id = stat.id as UsualMetricId;
           const range = ranges[id];
-          const value = range && !unsure && stat.value !== null ? usualValue(id, shot) : null;
+          const value =
+            range && !unsure && !isLoose(stat.provenance) && stat.value !== null ? usualValue(id, shot) : null;
           return (
             <button
               key={stat.id}
@@ -183,9 +190,7 @@ export function ShotView({
             >
               <span className="shot-view__label">
                 {stat.label}
-                {stat.value !== null && (stat.provenance === 'estimated' || stat.provenance === 'unsure') ? (
-                  <em>{t(`shot.${stat.provenance}`)}</em>
-                ) : null}
+                {stat.value !== null && isLoose(stat.provenance) ? <em>{t(`shot.${stat.provenance}`)}</em> : null}
               </span>
               {stat.value === null ? (
                 <span className="shot-view__missing">{t('shot.notRead')}</span>
@@ -204,15 +209,18 @@ export function ShotView({
       </div>
 
       {bigNumber ? (
-        <button
-          type="button"
-          className="shot-view__room"
-          onClick={() => onBigNumberChange?.(false)}
-          title={t('shot.closeBig')}
-        >
-          {heroNumber}
-          {caption}
-        </button>
+        <div className="shot-view__room">
+          {statusBanner}
+          <button
+            type="button"
+            className="shot-view__room-number"
+            onClick={() => onBigNumberChange?.(false)}
+            title={t('shot.closeBig')}
+          >
+            {heroNumber}
+            {caption}
+          </button>
+        </div>
       ) : null}
     </div>
   );

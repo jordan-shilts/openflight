@@ -2,6 +2,7 @@ import type { Shot, SpinQuality, SwingSpeedStats } from '../../types/shot';
 import {
   getDisplayCarryYards,
   getSwingSpeedMph,
+  startLineStatus,
   isPuttShot,
   isRadarOnlyShot,
   isSwingSpeedShot,
@@ -111,6 +112,7 @@ function buildBallStrikeMetrics(shot: Shot, unitSystem: UnitSystem): LiveMetric[
   const speedUnit = getSpeedUnit(unitSystem);
   const angleConfidence = launchAngleQuality(shot.launch_angle_confidence);
   const angleEstimated = shot.angle_source === 'estimated';
+  const startLine = startLineStatus(shot);
   const horizontalLaunchIsCameraAssisted = shot.launch_angle_horizontal_source === 'camera_assisted_experimental';
   const attack = selectAttackAngle(shot);
   const clubPath = selectClubPath(shot);
@@ -154,8 +156,10 @@ function buildBallStrikeMetrics(shot: Shot, unitSystem: UnitSystem): LiveMetric[
           ? t('metric.notMeasured')
           : horizontalLaunchIsCameraAssisted
             ? 'camera assisted'
-            : undefined,
-      estimated: markEstimated(shot.launch_angle_horizontal !== null && angleEstimated),
+            : startLine === 'notAimed'
+              ? t('shot.notAimed')
+              : undefined,
+      estimated: markEstimated(shot.launch_angle_horizontal !== null && startLine !== 'measured'),
       confidence: shot.launch_angle_horizontal === null ? null : angleConfidence,
       confidenceLabel: horizontalLaunchIsCameraAssisted ? 'experimental' : undefined,
     },

@@ -125,7 +125,13 @@ export function BagPanel({
   const dragScroll = useDragScroll(pageRef);
 
   const { pool, partSwingCount } = useMemo(
-    () => fullSwingPool(profileName, filterShotsByProfile(shots, profileId), history, practiceRecords),
+    () =>
+      fullSwingPool(
+        { id: profileId, name: profileName },
+        filterShotsByProfile(shots, profileId),
+        history,
+        practiceRecords
+      ),
     [shots, profileId, profileName, history, practiceRecords]
   );
   const rows = useMemo(() => bagRows(pool, lastOnly), [pool, lastOnly]);

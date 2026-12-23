@@ -94,7 +94,8 @@ describe('shot detail', () => {
     });
     expect(detail({ angle_source: 'estimated' })).toMatchObject({
       carry: ['145 yds', 'estimated'],
-      finish: [null, ''],
+      // The camera still read the direction; how far right rests on the carry.
+      finish: ['6 yds right', 'estimated'],
     });
   });
 

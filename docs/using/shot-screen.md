@@ -20,6 +20,7 @@ over the range the ball flew down.
 | Outlined digits | **Estimated**: no sensor read it, or carry rests on an estimated launch angle. |
 | **Not read** | The monitor has nothing to show, so it shows nothing. |
 | **Unsure read** | Something was hit, but its speed is not certain. It is saved and was not sent to the game. |
+| **Not aimed** on the start direction | The camera had no target line, so left or right is not known. It never joins your usual. |
 | A dotted flight line | Nobody read the direction, so the line goes straight ahead. |
 
 ## Your usual

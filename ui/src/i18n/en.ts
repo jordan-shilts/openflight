@@ -200,6 +200,8 @@ export const en = {
   'shot.calculated': 'calculated',
   'shot.estimated': 'estimated',
   'shot.unsure': 'unsure',
+  'shot.notAimed': 'not aimed',
+  'shot.simulated': 'simulated',
   'shot.notRead': 'Not read',
   'shot.unsureTitle': 'Unsure read',
   'shot.unsureDetail':
@@ -211,6 +213,7 @@ export const en = {
   'shot.finishedLeft': 'Finished {distance} {unit} left.',
   'shot.finishedOnLine': 'Finished on the target line.',
   'shot.directionNotRead': 'Direction was not read.',
+  'shot.directionNotAimed': 'The monitor was not aimed, so left or right is not known.',
   'shot.usualRange': 'Your usual: {low} to {high}',
   'shot.replayFlight': 'Replay flight',
   'shot.showBig': 'Show {metric} full screen',

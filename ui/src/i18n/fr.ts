@@ -204,6 +204,8 @@ export const fr: Messages = {
   'shot.calculated': 'calculé',
   'shot.estimated': 'estimé',
   'shot.unsure': 'incertain',
+  'shot.notAimed': 'non aligné',
+  'shot.simulated': 'simulé',
   'shot.notRead': 'Non lu',
   'shot.unsureTitle': 'Lecture incertaine',
   'shot.unsureDetail':
@@ -215,6 +217,7 @@ export const fr: Messages = {
   'shot.finishedLeft': 'Arrivée {distance} {unit} à gauche.',
   'shot.finishedOnLine': 'Arrivée sur la ligne de cible.',
   'shot.directionNotRead': 'La direction n’a pas été lue.',
+  'shot.directionNotAimed': 'Le moniteur n’était pas aligné, donc gauche ou droite reste inconnu.',
   'shot.usualRange': 'D’habitude : {low} à {high}',
   'shot.replayFlight': 'Revoir le vol',
   'shot.showBig': 'Afficher {metric} en plein écran',

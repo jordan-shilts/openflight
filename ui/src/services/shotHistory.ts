@@ -6,6 +6,7 @@ export interface HistoryRow {
   shot_at?: string | null;
   club: string | null;
   profile_name: string | null;
+  profile_id?: string | null;
   ball_speed_mph: number | null;
   club_speed_mph: number | null;
   launch_v_deg: number | null;
@@ -17,6 +18,7 @@ export interface HistoryRow {
   launch_source: string | null;
   ball_speed_source?: string | null;
   launch_angle_horizontal_source?: string | null;
+  camera_aim_status?: string | null;
 }
 
 /** Every stored shot, oldest first, or null when the server cannot say. Never throws. */
