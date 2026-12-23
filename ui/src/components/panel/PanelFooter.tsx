@@ -30,7 +30,15 @@ interface PanelFooterProps {
   powerStatus?: PowerStatus | null;
 }
 
-const VIEWS_WITH_UNITS: ReadonlySet<PanelView> = new Set(['live', 'club', 'stats', 'shots']);
+const VIEWS_WITH_UNITS: ReadonlySet<PanelView> = new Set([
+  'live',
+  'practice',
+  'club',
+  'stats',
+  'shots',
+  'bag',
+  'session',
+]);
 
 /**
  * Bottom bar: menu button, divider-separated panel tabs, and view meta on the

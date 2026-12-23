@@ -199,13 +199,28 @@ export function isPuttShot(shot: Shot): shot is Shot & { roll_distance_ft: numbe
   return shot.roll_distance_ft != null;
 }
 
+/** The camera had no target line to measure a direction against. */
+export function isUnaimed(aimStatus: string | null | undefined): boolean {
+  return aimStatus === 'unset' || aimStatus === 'moved';
+}
+
+/**
+ * How far the ball's start direction can be trusted. Its own source decides:
+ * `angle_source` speaks for the height, which can be estimated while the
+ * camera read the direction.
+ */
+export function startLineStatus(shot: Shot): 'measured' | 'notAimed' | 'notRead' {
+  const source = shot.launch_angle_horizontal_source ?? shot.angle_source;
+  // Without an angle the camera was the one asked, unless another sensor answered.
+  if (isUnaimed(shot.camera_launch?.aim_status) && (source === 'camera' || shot.launch_angle_horizontal === null)) {
+    return 'notAimed';
+  }
+  return shot.launch_angle_horizontal !== null && source !== 'estimated' ? 'measured' : 'notRead';
+}
+
 /** Whether the ball's start direction was read, rather than assumed dead straight. */
 export function hasMeasuredStartLine(shot: Shot): boolean {
-  return (
-    shot.launch_angle_horizontal !== null &&
-    shot.angle_source !== 'estimated' &&
-    shot.launch_angle_horizontal_source !== 'estimated'
-  );
+  return startLineStatus(shot) === 'measured';
 }
 
 /** Carries behind carry stats. A putt rolls, so its 0 carry is left out. */

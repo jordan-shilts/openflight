@@ -28,9 +28,12 @@ describe('App shell', () => {
     }
     expect(PANEL_VIEWS.map((view) => view.id)).toEqual([
       'live',
+      'practice',
       'club',
       'stats',
       'shots',
+      'bag',
+      'session',
       'camera',
       'setup',
       'profiles',

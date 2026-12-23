@@ -29,6 +29,7 @@ import {
   topViewPoints,
   type ChartFrame,
 } from './flightChart';
+import { sideText } from './shotReadout';
 
 interface FlightViewProps {
   shot: Shot;
@@ -210,17 +211,8 @@ function FlightChart({
   );
 }
 
-/** How far the flight lands from the target line, e.g. "12 yds right". */
-function offlineLabel(trajectory: ShotTrajectory, unitSystem: UnitSystem, t: ReturnType<typeof useI18n>['t']): string {
-  const lateralYd = trajectory.points[trajectory.points.length - 1][2];
-  const distance = formatDistance(Math.abs(lateralYd), unitSystem, 0);
-  if (Number(distance) === 0) {
-    return t('flight.onLine');
-  }
-  return t(lateralYd > 0 ? 'flight.offlineRight' : 'flight.offlineLeft', {
-    distance,
-    unit: getDistanceUnit(unitSystem),
-  });
+function offlineLabel(trajectory: ShotTrajectory, unitSystem: UnitSystem): string {
+  return sideText(trajectory.points[trajectory.points.length - 1][2], unitSystem);
 }
 
 /** Looking down on the flight: the target line along the middle, the ball curving off it. */
@@ -267,7 +259,7 @@ function FlightTopView({
   const fitsBelow = labelBelow <= frame.height - tickPx * 0.3;
   const fitsAbove = labelAbove - tickPx >= tickPx * 0.3;
   const labelY = ball.lateral >= 0 ? (fitsBelow ? labelBelow : labelAbove) : fitsAbove ? labelAbove : labelBelow;
-  const offline = offlineLabel(trajectory, unitSystem, t);
+  const offline = offlineLabel(trajectory, unitSystem);
   const extentLabel = `${formatTick(extent)} ${getDistanceUnit(unitSystem)}`;
 
   return (

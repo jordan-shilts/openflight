@@ -11,10 +11,12 @@ function render(records = [] as ReturnType<typeof recorder>['records'], override
       profileId="morgan"
       records={records}
       loaded
-      unsavedCount={0}
+      waiting={0}
+      loadFailed={false}
+      unitSystem="imperial"
+      blocked={null}
       list={LIST}
-      onBack={() => {}}
-      onHit={() => {}}
+      onShowShot={() => {}}
       {...overrides}
     />
   );
@@ -109,8 +111,14 @@ describe('ProvingRunPage', () => {
     expect(html).toContain('List v1');
   });
 
+  it('does not start over another drill', () => {
+    const html = render([], { blocked: 'Finish or stop the running drill first.' });
+    expect(html).toContain('Finish or stop the running drill first.');
+    expect(html).toMatch(/<button[^>]*disabled=""[^>]*>Start</);
+  });
+
   it('says when marks still wait to be saved', () => {
-    expect(render([], { unsavedCount: 2 })).toContain('Marks waiting to be saved: 2.');
+    expect(render([], { waiting: 2 })).toContain('2 results are waiting to be saved.');
   });
 
   it('speaks the chosen language, with English where the list has no other', () => {

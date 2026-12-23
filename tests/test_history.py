@@ -134,6 +134,39 @@ def test_a_direction_nobody_measured_is_marked(tmp_path):
     assert row["launch_angle_horizontal_source"] == "estimated"
 
 
+def test_a_direction_read_before_the_camera_was_aimed_is_marked(tmp_path):
+    log = tmp_path / "session_20261119_214400_range.jsonl"
+    entries = [
+        SESSION,
+        shot(1, profile_id="p1", camera_launch={"aim_status": "unset"}),
+        shot(2, camera_launch=None),
+    ]
+    log.write_text("".join(json.dumps(entry) + "\n" for entry in entries))
+
+    rows = history.load_history(tmp_path)["shots"]
+
+    assert [row["camera_aim_status"] for row in rows] == ["unset", None]
+    # The player's id, so a renamed player keeps their usual numbers.
+    assert [row["profile_id"] for row in rows] == ["p1", None]
+
+
+def test_the_cloud_is_asked_for_the_aim_inside_the_camera_reading():
+    seen = []
+    history.cloud_history(CONFIG, opener=cloud_opener([], [], seen))
+
+    assert "camera_aim_status:data-%3Ecamera_launch-%3E%3Eaim_status" in seen[0][0]
+
+
+def test_a_long_history_keeps_its_newest_shots_oldest_first():
+    seen = []
+    newest_first = [{"id": "c"}, {"id": "b"}, {"id": "a"}]
+
+    result = history.cloud_history(CONFIG, opener=cloud_opener(newest_first, [], seen))
+
+    assert "order=shot_at.desc" in seen[0][0]
+    assert [row["id"] for row in result["shots"]] == ["a", "b", "c"]
+
+
 def test_with_no_supabase_linked_the_device_logs_are_shown(logs):
     result = history.load_history(logs)
 
@@ -154,7 +187,7 @@ def test_the_cloud_copy_is_shown_when_it_answers(logs):
     assert result["source"] == "cloud"
     assert result["shots"] == cloud and result["sessions"] == [{"id": "s"}]
     url, headers = seen[0]
-    assert "order=shot_at.asc" in url and "select=id,session_id" in url
+    assert "select=id,session_id" in url
     assert headers["x-openflight-device-token"] == CONFIG.device_token
 
 

@@ -1,16 +1,13 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
-import type { PracticeRecord } from '../../services/practiceRecords';
+import { useEffect, useMemo, useState } from 'react';
 import { getClubName } from '../../data/clubs';
 import { getHtmlLang } from '../../i18n';
 import { useI18n } from '../../i18n/useI18n';
-import { useDragScroll } from '../../hooks/useDragScroll';
-import { useUnitPreference } from '../../state/useUnitPreference';
+import { useDrillStore } from '../../stores/useDrillStore';
 import { usePracticeStore } from '../../stores/usePracticeStore';
-import { useProfileStore } from '../../stores/useProfileStore';
 import { formatSpeed, getSpeedUnit } from '../../utils/units';
-import { PanelAction } from './PanelAction';
-import { PanelHeader } from './PanelHeader';
-import { markBall, saveProvingEvent, shotName, startProvingDrill } from './provingDrill';
+import { PracticeNotes } from './PracticeNotes';
+import type { PracticePageProps } from './practicePages';
+import { markBall, PROVING_DRILL, saveProvingEvent, shotName, startProvingDrill } from './provingDrill';
 import { localText, provingList, type ProvingList } from './provingList';
 import {
   ballInPlay,
@@ -37,17 +34,10 @@ import {
 } from './provingRun';
 import './ProvingRunPage.css';
 
-interface ProvingRunPageProps {
-  onBack: () => void;
-  /** Switches to Live on the Shot screen, where the run asks for each ball. */
-  onHit: () => void;
-}
-
 /** Loads this player's runs; everything shown comes from their saved records. */
-export function ProvingRunPage({ onBack, onHit }: ProvingRunPageProps) {
-  const profileId = useProfileStore((state) => state.activeProfileId);
-  const records = usePracticeStore((state) => state.records);
-  const unsaved = usePracticeStore((state) => state.unsaved);
+export function ProvingRunPage(props: PracticePageProps) {
+  const { profileId } = props;
+  const running = useDrillStore((state) => state.drill?.kind === PROVING_DRILL);
   const [loadedFor, setLoadedFor] = useState('');
 
   useEffect(() => {
@@ -61,22 +51,20 @@ export function ProvingRunPage({ onBack, onHit }: ProvingRunPageProps) {
 
   return (
     <ProvingRunView
-      profileId={profileId}
-      records={records}
+      {...props}
+      // Its own run on the Shot screen does not stand in its way.
+      blocked={running ? null : props.blocked}
       // Starting before the saved runs are known could leave one unfinished behind.
       loaded={profileId !== '' && loadedFor === profileId}
-      unsavedCount={unsaved.filter((record) => record.kind === 'proving_run').length}
-      onBack={onBack}
-      onHit={onHit}
     />
   );
 }
 
-interface ProvingRunViewProps extends ProvingRunPageProps {
-  profileId: string;
-  records: PracticeRecord[];
+interface ProvingRunViewProps extends Pick<
+  PracticePageProps,
+  'profileId' | 'records' | 'waiting' | 'loadFailed' | 'unitSystem' | 'blocked' | 'onShowShot'
+> {
   loaded: boolean;
-  unsavedCount: number;
   list?: ProvingList;
 }
 
@@ -100,16 +88,15 @@ export function ProvingRunView({
   profileId,
   records,
   loaded,
-  unsavedCount,
+  waiting,
+  loadFailed,
+  unitSystem,
+  blocked,
   list = provingList,
-  onBack,
-  onHit,
+  onShowShot,
 }: ProvingRunViewProps) {
   const { t, locale } = useI18n();
-  const { unitSystem } = useUnitPreference();
   const [confirmNew, setConfirmNew] = useState(false);
-  const scrollRef = useRef<HTMLDivElement>(null);
-  const dragScroll = useDragScroll(scrollRef);
   const runs = useMemo(() => readRuns(records), [records]);
   const run = currentRun(runs, list);
   const past = runs.filter((entry) => entry !== run).reverse();
@@ -120,7 +107,7 @@ export function ProvingRunView({
 
   const hit = () => {
     startProvingDrill(profileId);
-    onHit();
+    onShowShot();
   };
   const startNew = () => {
     saveProvingEvent(profileId, startEvent(list, newRunId(), new Date().toISOString()));
@@ -158,7 +145,12 @@ export function ProvingRunView({
           <strong>{t('proving.intro')}</strong>
           <p>{t('proving.introDetail')}</p>
           <div className="page__row">
-            <button type="button" className="page__button page__button--primary" onClick={startNew}>
+            <button
+              type="button"
+              className="page__button page__button--primary"
+              onClick={startNew}
+              disabled={blocked !== null}
+            >
               {t('proving.start')}
             </button>
           </div>
@@ -175,7 +167,12 @@ export function ProvingRunView({
             {t(problems.length > 0 ? 'proving.notPassed' : total.skipped > 0 ? 'proving.partly' : 'proving.passed')}
           </p>
           <div className="page__row">
-            <button type="button" className="page__button page__button--primary" onClick={startNew}>
+            <button
+              type="button"
+              className="page__button page__button--primary"
+              onClick={startNew}
+              disabled={blocked !== null}
+            >
               {t('proving.newRun')}
             </button>
             {undoButton}
@@ -199,7 +196,12 @@ export function ProvingRunView({
         <strong>{localText(step.do, locale)}</strong>
         <p>{t('proving.lookFor', { check: localText(step.check, locale) })}</p>
         <div className="page__row">
-          <button type="button" className="page__button page__button--primary" onClick={hit}>
+          <button
+            type="button"
+            className="page__button page__button--primary"
+            onClick={hit}
+            disabled={blocked !== null}
+          >
             {t('proving.continue')}
           </button>
           {undoButton}
@@ -269,112 +271,104 @@ export function ProvingRunView({
   );
 
   return (
-    <div className="panel">
-      <PanelHeader
-        title={t('proving.title')}
-        subtitle={list.version}
-        actions={
-          <PanelAction variant="secondary" onClick={onBack}>
-            {t('proving.back')}
-          </PanelAction>
-        }
-      />
-      <div className="panel__body page proving" ref={scrollRef} {...dragScroll} aria-busy={!loaded}>
-        {!loaded ? (
-          <p className="page__note">{t('proving.loading')}</p>
-        ) : (
-          <>
-            {unsavedCount > 0 ? <p className="page__note">{t('proving.unsaved', { count: unsavedCount })}</p> : null}
-            <div className="page__columns proving__top">
-              <section className="proving__card">{card()}</section>
-              <ol className="proving__steps">{steps.map(stepRow)}</ol>
-            </div>
+    <div className="proving" aria-busy={!loaded}>
+      {!loaded ? (
+        <p className="page__note">{t('proving.loading')}</p>
+      ) : (
+        <>
+          <PracticeNotes waiting={waiting} loadFailed={loadFailed} />
+          {blocked ? <p className="page__note">{blocked}</p> : null}
+          <div className="page__columns proving__top">
+            <section className="proving__card">{card()}</section>
+            <ol className="proving__steps">{steps.map(stepRow)}</ol>
+          </div>
 
-            {run && toMark.length > 0 ? (
-              <section className="proving__section">
-                <h3 className="page__title">{t('proving.toMark')}</h3>
-                {toMark.map((place) => (
+          {run && toMark.length > 0 ? (
+            <section className="proving__section">
+              <h3 className="page__title">{t('proving.toMark')}</h3>
+              {toMark.map((place) => (
+                <div key={place.number} className="proving__item">
+                  <div className="proving__item-text">
+                    <strong>{ballTitle(place)}</strong>
+                    <span>{place.ball.shot ? describeShot(place.ball.shot) : null}</span>
+                    <span className="page__note">{localText(place.runStep.step.check, locale)}</span>
+                  </div>
+                  <div className="page__row">
+                    {(['right', 'wrong'] as const).map((result) => (
+                      <button
+                        key={result}
+                        type="button"
+                        className="page__button proving__answer"
+                        onClick={() => markBall(profileId, run, place, result)}
+                      >
+                        {t(`proving.${result}`)}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              ))}
+            </section>
+          ) : null}
+
+          {run && problems.length > 0 ? (
+            <section className="proving__section">
+              <h3 className="page__title">{t('proving.wentWrong')}</h3>
+              {problems.map((place) => {
+                const { shot, result, reason } = place.ball;
+                return (
                   <div key={place.number} className="proving__item">
                     <div className="proving__item-text">
                       <strong>{ballTitle(place)}</strong>
-                      <span>{place.ball.shot ? describeShot(place.ball.shot) : null}</span>
-                      <span className="page__note">{localText(place.runStep.step.check, locale)}</span>
+                      <span>
+                        {result === 'wrong' ? null : `${t(`proving.state.${ballState(place.ball)}`)}. `}
+                        {shot ? describeShot(shot) : null}
+                      </span>
+                      {result === 'wrong' ? <span className="page__note">{t('proving.whatWasWrong')}</span> : null}
                     </div>
-                    <div className="page__row">
-                      {(['right', 'wrong'] as const).map((result) => (
-                        <button
-                          key={result}
-                          type="button"
-                          className="page__button proving__answer"
-                          onClick={() => markBall(profileId, run, place, result)}
-                        >
-                          {t(`proving.${result}`)}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                ))}
-              </section>
-            ) : null}
-
-            {run && problems.length > 0 ? (
-              <section className="proving__section">
-                <h3 className="page__title">{t('proving.wentWrong')}</h3>
-                {problems.map((place) => {
-                  const { shot, result, reason } = place.ball;
-                  return (
-                    <div key={place.number} className="proving__item">
-                      <div className="proving__item-text">
-                        <strong>{ballTitle(place)}</strong>
-                        <span>
-                          {result === 'wrong' ? null : `${t(`proving.state.${ballState(place.ball)}`)}. `}
-                          {shot ? describeShot(shot) : null}
-                        </span>
-                        {result === 'wrong' ? <span className="page__note">{t('proving.whatWasWrong')}</span> : null}
+                    {result === 'wrong' ? (
+                      <div className="page__row proving__reasons">
+                        {PROVING_REASONS.map((id) => (
+                          <button
+                            key={id}
+                            type="button"
+                            className="page__button"
+                            aria-pressed={reason === id}
+                            onClick={() => saveProvingEvent(profileId, reasonEvent(run, place, id))}
+                          >
+                            {t(`proving.reason.${id}`)}
+                          </button>
+                        ))}
                       </div>
-                      {result === 'wrong' ? (
-                        <div className="page__row proving__reasons">
-                          {PROVING_REASONS.map((id) => (
-                            <button
-                              key={id}
-                              type="button"
-                              className="page__button"
-                              aria-pressed={reason === id}
-                              onClick={() => saveProvingEvent(profileId, reasonEvent(run, place, id))}
-                            >
-                              {t(`proving.reason.${id}`)}
-                            </button>
-                          ))}
-                        </div>
-                      ) : null}
-                    </div>
-                  );
-                })}
-              </section>
-            ) : null}
+                    ) : null}
+                  </div>
+                );
+              })}
+            </section>
+          ) : null}
 
-            {past.length > 0 ? (
-              <section className="proving__section">
-                <h3 className="page__title">{t('proving.past')}</h3>
-                <ul className="proving__past">{past.map(pastRow)}</ul>
-              </section>
-            ) : null}
+          {past.length > 0 ? (
+            <section className="proving__section">
+              <h3 className="page__title">{t('proving.past')}</h3>
+              <ul className="proving__past">{past.map(pastRow)}</ul>
+            </section>
+          ) : null}
 
-            <div className="proving__foot">
-              <p className="page__note">{t('proving.rules')}</p>
-              {run && !finished ? (
-                <button
-                  type="button"
-                  className="page__button"
-                  onClick={() => (confirmNew ? startNew() : setConfirmNew(true))}
-                >
-                  {t(confirmNew ? 'proving.newRunConfirm' : 'proving.newRun')}
-                </button>
-              ) : null}
-            </div>
-          </>
-        )}
-      </div>
+          <div className="proving__foot">
+            <p className="page__note">
+              {t('proving.rules')} {t('proving.listVersion', { version: list.version })}
+            </p>
+            {run && !finished && blocked === null ? (
+              <button
+                type="button"
+                className="page__button"
+                onClick={() => (confirmNew ? startNew() : setConfirmNew(true))}
+              >
+                {t(confirmNew ? 'proving.newRunConfirm' : 'proving.newRun')}
+              </button>
+            ) : null}
+          </div>
+        </>
+      )}
     </div>
   );
 }

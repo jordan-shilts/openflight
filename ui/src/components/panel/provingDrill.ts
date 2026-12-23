@@ -10,6 +10,7 @@ import {
   ballInPlay,
   ballPlaces,
   currentRun,
+  isFinished,
   markEvent,
   provingShot,
   readRuns,
@@ -106,7 +107,8 @@ export function startProvingDrill(profileId: string): void {
 
   const show = () => {
     // A new object, so the Shot screen draws the next state.
-    setDrill({ ...drill });
+    const run = readRun();
+    setDrill({ ...drill, finished: run !== null && isFinished(run) });
   };
   const press = (act: (run: ProvingRun) => void) => {
     const run = readRun();
