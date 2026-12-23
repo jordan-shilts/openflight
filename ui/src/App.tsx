@@ -171,6 +171,9 @@ function AppContent() {
     });
   }, [loadShotHistory]);
 
+  // A deleted shot may already be among the stored ones; read them again so it stops counting.
+  useEffect(() => socketService.onShotDeleted(() => void loadShotHistory()), [loadShotHistory]);
+
   useEffect(() => {
     if (connected) {
       void loadShotHistory();

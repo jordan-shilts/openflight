@@ -51,6 +51,7 @@ from .clubs.physics import (
     get_club_simulation_profile,
 )
 from .d_plane import estimate_club_delivery
+from .deleted_shots import DeletedShots, deleted_shots_path
 from .launch_monitor import SPIN_CONFIDENCE_HIGH, SPIN_CONFIDENCE_RELIABLE, Shot, summarize_shots
 from .measured_shot import ClubDelivery, parse_measured_shot
 from .measuring_status import (
@@ -1888,6 +1889,7 @@ def shot_history_data():
     history = load_history(
         Path(log_dir), config=config, outbox=cloud_shots.Outbox() if config is not None else None
     )
+    history["shots"] = _deleted_shots().mark(history["shots"])
     return jsonify(history), 200, {"Cache-Control": "no-store"}
 
 
@@ -1920,6 +1922,10 @@ def add_practice_record(profile_id: str):
         logger.error("[PRACTICE] could not save a record: %s", error)
         return jsonify({"error": "The practice record could not be saved"}), 500
     return jsonify(record), 201
+
+
+def _deleted_shots() -> DeletedShots:
+    return DeletedShots(deleted_shots_path(get_profile_store().path))
 
 
 def _practice_records() -> PracticeRecords:
@@ -3025,7 +3031,11 @@ def handle_get_session():
 
 
 def apply_delete_shot(payload):
-    """Delete one recorded shot or swing-speed rep, keyed by its timestamp."""
+    """Delete one recorded shot or swing-speed rep, keyed by its timestamp.
+
+    Only the session forgets it. Stored copies stay as they are and the shot
+    history marks them ``deleted``.
+    """
     timestamp = payload.get("timestamp") if isinstance(payload, dict) else None
     deleted = _delete_session_row(timestamp)
 
@@ -3033,7 +3043,14 @@ def apply_delete_shot(payload):
         socketio.emit("delete_shot_error", {"error": "Shot not found"})
         return {"error": "Shot not found"}, 404
 
+    try:
+        _deleted_shots().add(timestamp)
+    except OSError as error:
+        logger.error("[HISTORY] could not remember a deleted shot: %s", error)
+
     socketio.emit("session_state", _session_state_payload())
+    # The stored shots now carry the mark, so a screen can read them again.
+    socketio.emit("shot_deleted", {"timestamp": timestamp})
     # Remembered so a phone that is away now hears of it when it reconnects.
     phone_shot_cache.remember_deletion(timestamp)
     _publish_phone_event(build_shot_deleted_event(timestamp))

@@ -361,7 +361,7 @@ export const pt: Messages = {
   'session.close': 'Fechar',
   'session.delete': 'Excluir',
   'session.deleteDetail':
-    'Isto tira a bola da lista de hoje para sempre. Uma cópia que já esteja no histórico continua lá.',
+    'Isto tira a bola da lista de hoje para sempre. O histórico guarda-a, marcada como apagada, e já não conta em Bolsa nem nos seus números habituais.',
   'session.deleteConfirm': 'Excluir esta bola',
   'session.keepShot': 'Manter',
   'session.steadiest': 'Taco mais regular',

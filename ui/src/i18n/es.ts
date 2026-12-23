@@ -362,7 +362,7 @@ export const es: Messages = {
   'session.close': 'Cerrar',
   'session.delete': 'Borrar',
   'session.deleteDetail':
-    'Esto quita la bola de la lista de hoy para siempre. Si ya hay una copia en tu historial, se queda allí.',
+    'Esto quita la bola de la lista de hoy para siempre. Tu historial la guarda marcada como borrada, y ya no cuenta en Bolsa ni en tus números habituales.',
   'session.deleteConfirm': 'Borrar esta bola',
   'session.keepShot': 'Conservarla',
   'session.steadiest': 'Palo más regular',

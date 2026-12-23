@@ -94,6 +94,13 @@ describe('what counts towards the usual numbers', () => {
     expect(shotValues(shot({ roll_distance_ft: 11 }))).toBeNull();
   });
 
+  it('leaves out a stored shot that was deleted on the monitor', () => {
+    expect(historyValues(row({ deleted: true }))).toBeNull();
+    expect(historyValues(row({ deleted: false }))).not.toBeNull();
+    const five = Array.from({ length: 5 }, (_, index) => row({ shot_number: index + 1, deleted: index === 4 }));
+    expect(usualRanges(shot(), [], five).carry).toBeUndefined();
+  });
+
   it('keeps the measured speed of a shot whose height was estimated, but not its height or carry', () => {
     const expected = { carry: null, launch_v: null };
     expect(historyValues(row({ launch_source: 'estimated' }))).toMatchObject({ ...expected, ball_speed: 104.02 });

@@ -8,8 +8,8 @@ interface ShotHistoryState {
   status: 'loading' | 'ready' | 'failed';
   /**
    * Read the stored shots. The server may go through every session log for it,
-   * so this runs when the app connects and after a session is cleared, not on each
-   * swing: today's shots are already in the shot store.
+   * so this runs when the app connects and after a session is cleared or a
+   * shot deleted, not on each swing: today's shots are already in the shot store.
    */
   load: (fetchRows?: () => Promise<HistoryRow[] | null>) => Promise<void>;
 }

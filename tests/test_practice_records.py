@@ -98,7 +98,7 @@ class TestApi:
         def broken(*_args):
             raise OSError("read-only file system")
 
-        monkeypatch.setattr(PracticeRecords, "_append", broken)
+        monkeypatch.setattr("openflight.practice_records.append_line", broken)
         reply = server_module.app.test_client().post(
             f"/api/practice/{player}", json={"kind": "wedge_ball", "data": BALL}
         )

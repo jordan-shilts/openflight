@@ -8,6 +8,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **A deleted shot stays out of the usual numbers.** Its stored copy is kept
+  unchanged and marked as deleted, where it used to count again after a reload.
 - **Five tabs instead of ten: Live, Practice, Bag, Session and More.** Shots,
   Stats, Club, Camera, Setup, Profiles, Debug and the menu are cards on More, so
   each is one tap further away and nothing was removed. The words are larger, and

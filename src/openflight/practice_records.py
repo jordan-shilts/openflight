@@ -11,13 +11,12 @@ from __future__ import annotations
 
 import json
 import logging
-import threading
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from .durable import sync_soon
+from .durable import FileFull, append_line, read_lines
 
 logger = logging.getLogger(__name__)
 
@@ -25,9 +24,6 @@ KINDS = ("wedge_ball", "wedge_reset", "target_game", "proving_run")
 MAX_ID_LENGTH = 64
 MAX_DATA_BYTES = 64 * 1024
 MAX_FILE_BYTES = 32 * 1024 * 1024
-
-# One kiosk process writes; requests come in on several threads.
-_write_lock = threading.Lock()
 
 
 class RecordRefused(ValueError):
@@ -44,7 +40,6 @@ class PracticeRecords:
 
     def __init__(self, path: Path):
         self._path = Path(path)
-        self._lock = _write_lock
 
     def add(self, profile_id: Any, kind: Any, data: Any, record_id: Any = None) -> dict:
         """Save one record and return it. Raises RecordRefused, or OSError when the disk fails.
@@ -75,33 +70,16 @@ class PracticeRecords:
             "kind": kind,
             "data": data,
         }
-        with self._lock:
-            self._append(json.dumps(record) + "\n")
+        try:
+            append_line(self._path, json.dumps(record), MAX_FILE_BYTES)
+        except FileFull as error:
+            raise RecordRefused("the practice file is full") from error
         return record
-
-    def _append(self, line: str) -> None:
-        self._path.parent.mkdir(parents=True, exist_ok=True)
-        with self._path.open("a+b") as handle:
-            size = handle.seek(0, 2)
-            if size + len(line) > MAX_FILE_BYTES:
-                raise RecordRefused("the practice file is full")
-            if size:
-                handle.seek(size - 1)
-                if handle.read(1) != b"\n":
-                    # A power cut left half a line; start a clean one after it.
-                    handle.write(b"\n")
-            handle.write(line.encode())
-        sync_soon(self._path)
 
     def list(self, profile_id: str) -> list[dict]:  # pylint: disable=redefined-builtin
         """This player's records, oldest first. A damaged line is skipped, not fatal."""
-        with self._lock:
-            try:
-                lines = self._path.read_text(encoding="utf-8", errors="replace").splitlines()
-            except FileNotFoundError:
-                return []
         records: dict[str, dict] = {}
-        for line in lines:
+        for line in read_lines(self._path):
             try:
                 record = json.loads(line)
             except json.JSONDecodeError:

@@ -19,6 +19,8 @@ export interface HistoryRow {
   ball_speed_source?: string | null;
   launch_angle_horizontal_source?: string | null;
   camera_aim_status?: string | null;
+  /** Deleted on the monitor. The stored copy stays, but no longer counts. */
+  deleted?: boolean;
 }
 
 /** Every stored shot, oldest first, or null when the server cannot say. Never throws. */

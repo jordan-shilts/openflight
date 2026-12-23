@@ -366,7 +366,7 @@ export const fr: Messages = {
   'session.close': 'Fermer',
   'session.delete': 'Supprimer',
   'session.deleteDetail':
-    'La balle disparaît de la liste du jour pour de bon. Une copie déjà dans votre historique y reste.',
+    'La balle disparaît de la liste du jour pour de bon. Votre historique la garde, marquée comme supprimée, et elle ne compte plus dans Sac ni dans vos chiffres habituels.',
   'session.deleteConfirm': 'Supprimer cette balle',
   'session.keepShot': 'La garder',
   'session.steadiest': 'Club le plus régulier',

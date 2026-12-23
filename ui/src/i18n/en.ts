@@ -361,7 +361,7 @@ export const en = {
   'session.close': 'Close',
   'session.delete': 'Delete',
   'session.deleteDetail':
-    'This takes the ball off today’s list for good. A copy already in your stored history stays there.',
+    'This takes the ball off today’s list for good. Your stored history keeps it, marked as deleted, and it no longer counts in Bag or your usual numbers.',
   'session.deleteConfirm': 'Delete this ball',
   'session.keepShot': 'Keep it',
   'session.steadiest': 'Steadiest club',
