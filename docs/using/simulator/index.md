@@ -112,6 +112,8 @@ never causes a repeat.
 | A newer shot was hit meanwhile, or 20 s passed | Never sends it | "GSPro didn't get this" |
 | It arrived, then the link closed or 10 s passed with no reply | Does not send it again | "GSPro didn't confirm this" |
 
+![Live naming a shot GSPro missed and one that is waiting](images/missed-shots.png)
+
 The lines name the shots, clear after a minute or on a tap, and stay away when no
 simulator has been connected since the kiosk started. Every shot is in the
 history either way. The session log has a `sim_problem` entry for each, and a
