@@ -1369,12 +1369,21 @@ class TestTheSwingsOwnClubAndPlayer:
         assert [s["club"] for s in kiosk.logged_shots()] == ["pw", "driver"]
 
     @pytest.mark.parametrize("age", [-1, 121, "7", True])
-    def test_a_senseless_age_is_refused(self, recorded, age):
-        response = post(camera_swing(swing_age_s=age))
+    def test_a_senseless_age_never_costs_the_shot(self, recorded, age):
+        assert post(camera_swing(swing_age_s=age)).status_code == 201
 
-        assert response.status_code == 400
-        assert "swing_age_s" in response.get_json()["error"]
-        assert recorded == []
+        assert [shot.club for shot in recorded] == [ClubType.IRON_7]
+
+    def test_a_swing_sent_across_a_restart_keeps_its_club(self, kiosk, store, monkeypatch):
+        """The recorder retries while the kiosk restarts: the swing is older than it."""
+        restarted = server_module.MockLaunchMonitor()
+        restarted.start(shot_callback=server_module.on_shot_detected)
+        monkeypatch.setattr(server_module, "monitor", restarted)
+        monkeypatch.setattr(server_module, "load_saved_club", lambda: ClubType.IRON_7)
+        server_module._restore_saved_club()
+
+        assert post(camera_swing(swing_age_s=20)).status_code == 201
+        assert [s["club"] for s in kiosk.logged_shots()] == ["7-iron"]
 
     def test_the_recorder_can_ask_for_the_club_at_its_swing(self, recorded):
         clock = {"t": 5000.0}
@@ -1410,14 +1419,16 @@ class TestSavedBeforeConfirmed:
             lambda _timeout: synced_with.append(len(kiosk.logged_shots())) or True,
         )
 
-        assert post(camera_swing()).status_code == 201
+        response = post(camera_swing())
+        assert response.status_code == 201 and response.get_json()["saved"] is True
         assert synced_with == [1]
 
     def test_a_card_that_hangs_does_not_lose_the_reply(self, kiosk, monkeypatch, caplog):
         monkeypatch.setattr(server_module, "wait_for_sync", lambda _timeout: False)
 
         with caplog.at_level("WARNING", logger="openflight.server"):
-            assert post(camera_swing()).status_code == 201
+            response = post(camera_swing())
+        assert response.status_code == 201 and response.get_json()["saved"] is False
         assert "not on the card" in caplog.text
 
     def test_a_failed_log_write_does_not_hold_the_reply(self, kiosk, monkeypatch):
@@ -1427,6 +1438,7 @@ class TestSavedBeforeConfirmed:
         monkeypatch.setattr(kiosk.session_log, "log_shot", broken)
         started = time.monotonic()
 
-        assert post(camera_swing()).status_code == 201
+        response = post(camera_swing())
+        assert response.status_code == 201 and response.get_json()["saved"] is False
         assert time.monotonic() - started < server_module.SHOT_SAVE_WAIT_S
         assert len(kiosk.sim_shots) == 1  # still played

@@ -40,10 +40,11 @@ export interface SimProblem {
   club: string;
   ball_speed_mph: number;
   /**
-   * `waiting` for a connection; `replaced` by a newer shot or `expired` before one
-   * came, so never played; `unconfirmed`: it arrived, but the game never said so.
+   * `waiting` for a connection; `replaced` by a newer shot, `expired` before one
+   * came, `stopped` with OpenFlight or `refused` by the game, so never played;
+   * `unconfirmed`: it was sent, but the game never said it got it.
    */
-  problem: 'waiting' | 'replaced' | 'expired' | 'unconfirmed';
+  problem: 'waiting' | 'replaced' | 'expired' | 'stopped' | 'refused' | 'unconfirmed';
 }
 
 export interface SwingSpeedEvent {

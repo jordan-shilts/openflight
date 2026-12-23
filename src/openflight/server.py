@@ -581,10 +581,12 @@ def _cleanup_hardware_for_shutdown() -> bool:
     if ble_publisher:
         _run_shutdown_step("BLE publisher stop", ble_publisher.stop)
 
-    _run_shutdown_step("launch monitor stop", stop_monitor)
-
+    # Before the monitor ends the session log: a shot still waiting for a
+    # simulator is noted there.
     for connector in sim_connectors:
         _run_shutdown_step(f"simulator connector stop ({connector.name})", connector.stop)
+
+    _run_shutdown_step("launch monitor stop", stop_monitor)
 
     return True
 
@@ -1299,9 +1301,12 @@ def _restore_saved_club() -> None:
     saved = load_saved_club()
     if saved is None or monitor is None:
         return
+    # Where the monitor keeps a history, the saved club also stands for the time
+    # before this start: a swing made just before a restart is posted after it.
+    restore = getattr(monitor, "restore_club", monitor.set_club)
     with club_selection_lock:
         try:
-            monitor.set_club(saved)
+            restore(saved)
         except Exception:  # pylint: disable=broad-exception-caught
             logger.exception("[SERVER] Could not restore the saved club %s", saved.value)
             return
@@ -2292,8 +2297,8 @@ def post_measured_shot():
     falls back to the usual estimates, or stays empty where nothing honest can
     stand in (club speed, club path).
 
-    The reply waits (briefly) until the shot is in the log on the card, so a
-    201 means the shot survives a power cut.
+    The reply waits (briefly) for the shot to be in the log on the card. Its
+    ``saved`` says whether it is, so whether it would survive a power cut now.
     """
     refused = _measured_source_error()
     if refused is not None:
@@ -2330,7 +2335,8 @@ def post_measured_shot():
         _apply_recorder_club_delivery(shot, swing.club_delivery)
     _log_measured_shot_sources(shot)
     monitor.record_measured_shot(shot)
-    if not _wait_until_saved(shot.shot_number, SHOT_SAVE_WAIT_S):
+    saved = _wait_until_saved(shot.shot_number, SHOT_SAVE_WAIT_S)
+    if not saved:
         logger.warning("[SERVER] Shot #%s was not on the card in time", shot.shot_number)
     rig_changed = False
     if swing.horizontal_phase_rad is not None:
@@ -2344,7 +2350,13 @@ def post_measured_shot():
         rig_changed |= get_rig_setup_store().observe_camera_aim(aim_status)
     if rig_changed:
         _publish_rig_setup()
-    return jsonify({"shot_number": shot.shot_number, "ball_speed_mph": shot.ball_speed_mph}), 201
+    return jsonify(
+        {
+            "shot_number": shot.shot_number,
+            "ball_speed_mph": shot.ball_speed_mph,
+            "saved": saved,
+        }
+    ), 201
 
 
 def _log_measured_shot_sources(shot: Shot) -> None:
@@ -2862,6 +2874,7 @@ def handle_connect():
     print("Client connected")
     sid = request.sid
     _emit_sim_snapshot(to=sid)
+    _send_recent_sim_problems(to=sid)
     _emit_profiles(to=sid)
     if power_monitor and power_monitor.status:
         socketio.emit("power_status", power_monitor.status.to_dict(), to=sid)
@@ -3296,6 +3309,7 @@ def _forward_shot_to_simulators(shot: Shot) -> None:
 
     def _delivered_to(connector) -> Callable[[], None]:
         def _on_delivered() -> None:
+            _recent_sim_problems.pop((connector.name, resolved.shot_number), None)
             sl = get_session_logger()
             if sl:
                 sl.log_sim_send(
@@ -3379,6 +3393,20 @@ def _forward_shot_to_simulators(shot: Shot) -> None:
             _emit_sim_problem(connector, resolved.shot_number, shot, SHOT_WAITING)
 
 
+# Problems still worth showing, for a screen that connects late or reloads:
+# (target, shot number) -> (when, payload).
+SIM_PROBLEM_SHOWN_S = 60.0
+_recent_sim_problems: dict[tuple[str, int], tuple[float, dict]] = {}
+
+
+def _send_recent_sim_problems(to: str) -> None:
+    """Give one newly connected screen the lines the others are showing."""
+    now = time.monotonic()
+    for at, payload in list(_recent_sim_problems.values()):
+        if now - at < SIM_PROBLEM_SHOWN_S:
+            socketio.emit("sim_problem", payload, to=to)
+
+
 def _emit_sim_problem(connector, sim_shot_number: int, shot: Shot, problem: str) -> None:
     """Tell the screen a shot is waiting for a simulator, or that it missed it.
 
@@ -3387,18 +3415,21 @@ def _emit_sim_problem(connector, sim_shot_number: int, shot: Shot, problem: str)
     """
     if not getattr(connector, "was_connected", True):
         return
-    socketio.emit(
-        "sim_problem",
-        {
-            "target": connector.name,
-            # The number the simulator knows it by, as in "sim_shot".
-            "shot_number": sim_shot_number,
-            # How the golfer knows it.
-            "club": shot.club.value,
-            "ball_speed_mph": shot.ball_speed_mph,
-            "problem": problem,
-        },
-    )
+    payload = {
+        "target": connector.name,
+        # The number the simulator knows it by, as in "sim_shot".
+        "shot_number": sim_shot_number,
+        # How the golfer knows it.
+        "club": shot.club.value,
+        "ball_speed_mph": shot.ball_speed_mph,
+        "problem": problem,
+    }
+    now = time.monotonic()
+    for key, (at, _payload) in list(_recent_sim_problems.items()):
+        if now - at >= SIM_PROBLEM_SHOWN_S:
+            _recent_sim_problems.pop(key, None)
+    _recent_sim_problems[(connector.name, sim_shot_number)] = (now, payload)
+    socketio.emit("sim_problem", payload)
 
 
 def _sim_on_status(target: str, event) -> None:
@@ -5812,6 +5843,11 @@ class MockLaunchMonitor:
         """Set the current club for future shots."""
         self._current_club = club
         self._club_history.record(club)
+
+    def restore_club(self, club: ClubType):
+        """Start on the club in use before a restart, for swings made then too."""
+        self._current_club = club
+        self._club_history = SelectionHistory(club)
 
     def club_at(self, age_s: float) -> ClubType:
         """The club that was selected ``age_s`` seconds ago."""

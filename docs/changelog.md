@@ -153,11 +153,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 - **A slow simulator no longer gets the same shot again.** A reply that took
   over 2 s made OpenFlight reconnect and resend, up to 4 times in 7.5 s. A shot is
-  now resent only when it never reached the simulator's computer.
+  now resent only when it never left the Pi or the other computer refused it.
 - **A shot keeps the club and player from the moment of the swing.** They were
   read when the result arrived, about 7 s later, so a club picked in between gave
   the wrong club, carry and spin. The recorder sends `swing_age_s`; **update its
-  own copy too**, or shots are filed under the current club as before.
+  own copy too** (all of `src/openflight/` first, then the script), or shots are
+  filed under the current club as before.
 - **A recorder's shot is on the card before the kiosk confirms it**, instead of a
   few milliseconds after.
 - A shot held at the instant a simulator connected no longer waits for the next

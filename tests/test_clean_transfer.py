@@ -441,6 +441,16 @@ def test_a_first_time_post_reads_as_before():
     assert status == "on screen as shot 3"
 
 
+def test_a_shot_that_is_not_on_the_card_yet_says_so():
+    status = recorder.post_shot(
+        "http://127.0.0.1:8080/x",
+        {},
+        opener=lambda request, timeout: Reply(b'{"shot_number": 3, "saved": false}'),
+    )
+
+    assert status == "on screen as shot 3 (not saved to the card yet)"
+
+
 # --- the monitor is master when a link starts ---------------------------------------
 
 GREETING = b'{"Code":201,"Message":"player","Simulator":"Open-Birdie","Player":{"Handed":"RH","Club":"DR","Name":"Taylor"}}'

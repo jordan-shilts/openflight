@@ -100,17 +100,18 @@ a model fallback.
 ### When a shot doesn't get through
 
 Each shot carries a number, but whether GSPro ignores a repeated one is not known,
-so a repeat could be played as a second stroke. A shot is therefore
-sent again only when the simulator's computer never received it, which the
-operating system knows (TCP's own receipt; read on Linux only). A slow reply
-never causes a repeat.
+so a repeat could be played as a second stroke. A shot is therefore sent again
+only when it can't have arrived: it never left the Pi, or the other computer
+refused it. A slow reply, or a link that goes quiet after the shot left, never
+causes a repeat. (The operating system knows which it was; read on Linux only.)
 
 | What happened | What OpenFlight does | On Live |
 |---|---|---|
 | No connection | Holds the newest shot for up to 20 s | "Waiting for GSPro" |
-| The link died before the shot arrived | Sends it again on the next connection, within the same 20 s | |
-| A newer shot was hit meanwhile, or 20 s passed | Never sends it | "GSPro didn't get this" |
-| It arrived, then the link closed or 10 s passed with no reply | Does not send it again | "GSPro didn't confirm this" |
+| The shot never left the Pi, or was refused by a closed connection | Sends it again on the next connection, within the same 20 s | |
+| A newer shot was hit meanwhile, 20 s passed, or OpenFlight stopped | Never sends it | "GSPro didn't get this" |
+| GSPro answered with an error | Does not send it again | "GSPro didn't get this" |
+| It left, then the link closed or 10 s passed with no reply | Does not send it again | "GSPro didn't confirm this" |
 
 ![Live naming a shot GSPro missed and one that is waiting](images/missed-shots.png)
 

@@ -3,6 +3,7 @@
 Exercises server._forward_shot_to_simulators and server._sim_on_inbound with
 fake connectors so no sockets or hardware are needed.
 """
+
 from datetime import datetime
 
 import pytest
@@ -60,8 +61,12 @@ class _FakeConnector:
 
 
 def _shot():
-    return Shot(ball_speed_mph=140.0, timestamp=datetime(2026, 6, 13, 12, 0, 0),
-                club=ClubType.DRIVER, launch_angle_vertical=12.0)
+    return Shot(
+        ball_speed_mph=140.0,
+        timestamp=datetime(2026, 6, 13, 12, 0, 0),
+        club=ClubType.DRIVER,
+        launch_angle_vertical=12.0,
+    )
 
 
 def test_forward_fans_out_to_connected_only(server):
@@ -124,8 +129,7 @@ def test_forward_holds_shot_while_disconnected(server):
 
 def test_forward_drops_shot_without_ball_speed(server):
     server.sim_connectors = [_FakeConnector("gspro")]
-    bad = Shot(ball_speed_mph=0.0, timestamp=datetime(2026, 6, 13, 12, 0, 0),
-               club=ClubType.DRIVER)
+    bad = Shot(ball_speed_mph=0.0, timestamp=datetime(2026, 6, 13, 12, 0, 0), club=ClubType.DRIVER)
     server._forward_shot_to_simulators(bad)
     dropped = [a_ for a_, k in server._emitted if a_[0] == "sim_shot_dropped"]
     assert len(dropped) == 1
@@ -152,7 +156,9 @@ def test_inbound_putter_from_the_green_switches_the_active_club(server, monkeypa
     fake_monitor = type("M", (), {"set_club": lambda self, c: set_clubs.append(c)})()
     monkeypatch.setattr(server, "monitor", fake_monitor)
     monkeypatch.setattr(server, "active_club", ClubType.DRIVER)
-    frame = b'{"Code":201,"Message":"GSPro Player Information","Player":{"Handed":"RH","Club":"PT"}}'
+    frame = (
+        b'{"Code":201,"Message":"GSPro Player Information","Player":{"Handed":"RH","Club":"PT"}}'
+    )
 
     for event in GSProCodec().parse_inbound(frame):
         server._sim_on_inbound("gspro", event)
@@ -175,7 +181,9 @@ def test_inbound_update_without_a_club_keeps_the_picked_club(server, monkeypatch
     set_clubs = []
     fake_monitor = type("M", (), {"set_club": lambda self, c: set_clubs.append(c)})()
     monkeypatch.setattr(server, "monitor", fake_monitor)
-    greeting = b'{"Code":201,"Message":"GSPro Player Information","Player":{"Handed":"RH","Club":"H3"}}'
+    greeting = (
+        b'{"Code":201,"Message":"GSPro Player Information","Player":{"Handed":"RH","Club":"H3"}}'
+    )
     for event in GSProCodec().parse_inbound(greeting):
         server._sim_on_inbound("gspro", event)
     assert server.active_club is ClubType.HYBRID_3
@@ -270,8 +278,9 @@ def test_club_from_a_simulator_is_shared_back_with_simulators(server, monkeypatc
 
 def test_inbound_error_emits_status(server):
     server._sim_on_inbound("opengolfsim", SimError(message="boom"))
-    errs = [a_ for a_, k in server._emitted
-            if a_[0] == "sim_status" and a_[1].get("state") == "error"]
+    errs = [
+        a_ for a_, k in server._emitted if a_[0] == "sim_status" and a_[1].get("state") == "error"
+    ]
     assert errs and errs[0][1]["message"] == "boom"
 
 
@@ -307,8 +316,9 @@ def test_status_connected_logged_always(server, caplog):
     with caplog.at_level("INFO", logger="openflight.server"):
         server._sim_on_status(
             "gspro",
-            StatusEvent(state=ConnectionState.CONNECTED, target="gspro",
-                        host="127.0.0.1", port=921),
+            StatusEvent(
+                state=ConnectionState.CONNECTED, target="gspro", host="127.0.0.1", port=921
+            ),
         )
     assert "gspro connected" in caplog.text
 
@@ -346,9 +356,7 @@ def test_emit_sim_snapshot_sends_status_for_every_connector(server):
 
     server._emit_sim_snapshot()
 
-    by_target = {
-        a_[1]["target"]: a_[1] for a_, _k in server._emitted if a_[0] == "sim_status"
-    }
+    by_target = {a_[1]["target"]: a_[1] for a_, _k in server._emitted if a_[0] == "sim_status"}
     assert set(by_target) == {"gspro", "opengolfsim"}
     assert by_target["gspro"]["state"] == "connected"
     assert by_target["opengolfsim"]["state"] == "reconnecting"
@@ -430,11 +438,30 @@ def test_sim_json_marks_a_stand_in(tmp_path):
     from openflight.sim.config import load_sim_config
 
     path = tmp_path / "sim.json"
-    path.write_text(json.dumps({"connectors": [
-        {"type": "gspro", "enabled": True, "host": "mac.local", "port": 921, "label": "Mac"},
-        {"type": "gspro", "enabled": True, "host": "127.0.0.1", "port": 9921, "label": "Pi", "fallback": True},
-        {"type": "gspro", "enabled": True, "host": "x", "port": 1, "fallback": "yes"},
-    ]}))
+    path.write_text(
+        json.dumps(
+            {
+                "connectors": [
+                    {
+                        "type": "gspro",
+                        "enabled": True,
+                        "host": "mac.local",
+                        "port": 921,
+                        "label": "Mac",
+                    },
+                    {
+                        "type": "gspro",
+                        "enabled": True,
+                        "host": "127.0.0.1",
+                        "port": 9921,
+                        "label": "Pi",
+                        "fallback": True,
+                    },
+                    {"type": "gspro", "enabled": True, "host": "x", "port": 1, "fallback": "yes"},
+                ]
+            }
+        )
+    )
 
     connectors = build_connectors(load_sim_config(path))
 
@@ -467,6 +494,28 @@ def test_a_shot_the_sim_misses_is_shown_and_logged(server, monkeypatch):
     assert logged == [
         {"target": "gspro", "shot_number": missed["shot_number"], "problem": "replaced"}
     ]
+
+
+def test_a_screen_that_connects_late_gets_the_lines_still_showing(server, monkeypatch):
+    away = _FakeConnector("gspro", connected=False)
+    clock = {"t": 1000.0}
+    monkeypatch.setattr(server, "sim_connectors", [away])
+    monkeypatch.setattr(server.time, "monotonic", lambda: clock["t"])
+    monkeypatch.setattr(server, "_recent_sim_problems", {})
+    for problem in ("expired", None):
+        server._forward_shot_to_simulators(_shot())
+        if problem:
+            away.on_problem(problem)
+    away.held[1][1]()  # the second one went out after all
+
+    server._emitted.clear()
+    server._send_recent_sim_problems(to="late")
+    assert [(a_[1]["problem"], k) for a_, k in server._emitted] == [("expired", {"to": "late"})]
+
+    server._emitted.clear()
+    clock["t"] += server.SIM_PROBLEM_SHOWN_S
+    server._send_recent_sim_problems(to="later")
+    assert server._emitted == []
 
 
 def test_with_no_game_all_session_nothing_is_said(server, monkeypatch):

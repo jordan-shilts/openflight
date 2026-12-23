@@ -16,7 +16,7 @@ describe('SimProblemBannerView', () => {
     expect(render([])).toBe('');
   });
 
-  it.each(['replaced', 'expired'] as const)('names the shot the game did not get (%s)', (kind) => {
+  it.each(['replaced', 'expired', 'stopped', 'refused'] as const)('names the shot the game did not get (%s)', (kind) => {
     const html = render([problem(1, kind)]);
     expect(html).toContain('role="alert"');
     expect(html).toContain('GSPro didn&#x27;t get this');

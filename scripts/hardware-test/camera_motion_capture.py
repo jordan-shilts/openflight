@@ -1457,7 +1457,8 @@ def post_shot(
         except ValueError as error:
             return f"kiosk reply unreadable ({error})"
         again = f" (kiosk was restarting: try {tries})" if tries > 1 else ""
-        return f"on screen as shot {body.get('shot_number')}{again}"
+        unsaved = " (not saved to the card yet)" if body.get("saved") is False else ""
+        return f"on screen as shot {body.get('shot_number')}{again}{unsaved}"
 
 
 UART_BAUD = 1_041_667
