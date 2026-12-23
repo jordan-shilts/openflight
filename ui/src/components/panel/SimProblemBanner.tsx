@@ -5,7 +5,6 @@ import { useUnitPreferenceStore } from '../../stores/useUnitPreferenceStore';
 import type { SimProblem } from '../../types/socket';
 import { simTargetLabel } from '../../utils/simTarget';
 import { formatSpeed, getSpeedUnit, type UnitSystem } from '../../utils/units';
-import './MeasuringBanner.css';
 import './SimProblemBanner.css';
 
 type Kind = 'missed' | 'unconfirmed' | 'waiting';
@@ -37,34 +36,36 @@ interface SimProblemBannerViewProps {
 
 /**
  * Says which shots the game did not get. They are all in the history here, but
- * from the mat a shot the game never played looks like one nobody saw.
+ * from the mat a shot the game never played looks like one nobody saw. One
+ * button with a line per kind, because a tap clears them all.
  */
 export function SimProblemBannerView({ problems, unitSystem = 'imperial', onDismiss }: SimProblemBannerViewProps) {
   const { t } = useI18n();
+  if (problems.length === 0) return null;
   const shotName = (problem: SimProblem) =>
     `${getClubName(problem.club)} ${formatSpeed(problem.ball_speed_mph, unitSystem, 0)} ${getSpeedUnit(unitSystem)}`;
-  return KINDS.map((kind) => {
-    const shots = problems.filter((problem) => kindOf(problem) === kind);
-    if (shots.length === 0) return null;
-    const game = [...new Set(shots.map((problem) => simTargetLabel(problem.target)))].join(' + ');
-    return (
-      <button
-        key={kind}
-        type="button"
-        className={`measuring-banner sim-problem sim-problem--${kind}`}
-        onClick={onDismiss}
-      >
-        <span className="measuring-banner__label" role={kind === 'waiting' ? 'status' : 'alert'}>
-          {t(TITLES[kind], { game })}
-        </span>
-        <span className="measuring-banner__detail">
-          {[...new Set(shots.map(shotName))].join(', ')}
-          {'. '}
-          {t(DETAILS[kind])}
-        </span>
-      </button>
-    );
-  });
+  return (
+    <button type="button" className="sim-problem" onClick={onDismiss}>
+      {KINDS.map((kind) => {
+        const shots = problems.filter((problem) => kindOf(problem) === kind);
+        if (shots.length === 0) return null;
+        const game = [...new Set(shots.map((problem) => simTargetLabel(problem.target)))].join(' + ');
+        return (
+          <span key={kind} className={`sim-problem__line sim-problem__line--${kind}`}>
+            <span className="sim-problem__dot" aria-hidden="true" />
+            <span className="sim-problem__label" role={kind === 'waiting' ? 'status' : 'alert'}>
+              {t(TITLES[kind], { game })}
+            </span>
+            <span className="sim-problem__detail">
+              {[...new Set(shots.map(shotName))].join(', ')}
+              {'. '}
+              {t(DETAILS[kind])}
+            </span>
+          </span>
+        );
+      })}
+    </button>
+  );
 }
 
 export function SimProblemBanner() {
