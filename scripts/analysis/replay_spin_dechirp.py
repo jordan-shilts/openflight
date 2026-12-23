@@ -54,17 +54,14 @@ from experiment_spin_windows import (  # noqa: E402
 )
 
 from openflight.rolling_buffer.processor import RollingBufferProcessor  # noqa: E402
+from openflight.rolling_buffer.spin_harmonics import (  # noqa: E402
+    centered_iq,
+    dechirp,
+    track_carrier,
+)
 from openflight.rolling_buffer.types import IQCapture  # noqa: E402
 
 SAMPLE_RATE = 30000
-WAVELENGTH_M = 0.01243
-MPS_TO_MPH = 2.23694
-
-# Carrier tracking
-STFT_WINDOW = 256  # ~8.5 ms — 117 Hz resolution, enough to track the carrier
-STFT_STEP = 64  # ~2.1 ms hop
-TRACK_TOLERANCE_HZ = 900  # search window around expected ball Doppler
-TRACK_MIN_SNR = 3.0  # STFT peak vs frame median to count as "carrier present"
 
 # Sideband search (after dechirp, carrier at 0 Hz)
 SIDEBAND_FFT_SIZE = 1 << 17  # zero-padded for fine comb sampling
@@ -76,74 +73,6 @@ COMB_HARMONIC_WEIGHTS = (1.0, 0.6, 0.35)
 ODD_HARMONIC_RATIO = 0.35  # support at 1.5x fundamental => spacing is really f/2
 MIN_USABLE_MS = 25.0
 SPIN_PLAUSIBLE_RPM = (1500.0, 13000.0)
-
-
-@dataclass
-class CarrierTrack:
-    """Quadratic fit of the ball Doppler carrier over its usable window."""
-
-    poly: np.ndarray  # np.polyfit coeffs of f_d(t) in Hz vs seconds
-    start_sample: int
-    end_sample: int
-
-    @property
-    def usable_ms(self) -> float:
-        return (self.end_sample - self.start_sample) / SAMPLE_RATE * 1000
-
-
-def track_carrier(
-    iq: np.ndarray,
-    ball_speed_mph: float,
-    onset_sample: int,
-) -> Optional[CarrierTrack]:
-    """Fit f_d(t) from STFT peaks near the expected ball Doppler.
-
-    Also determines the usable window: the contiguous run of STFT frames
-    (starting at ball onset) whose carrier peak stays above TRACK_MIN_SNR.
-    """
-    expected_hz = 2 * (ball_speed_mph / MPS_TO_MPH) / WAVELENGTH_M
-    window = np.hanning(STFT_WINDOW)
-    freqs = np.fft.fftfreq(STFT_WINDOW, d=1 / SAMPLE_RATE)
-    band = (np.abs(freqs - expected_hz) <= TRACK_TOLERANCE_HZ) & (freqs > 0)
-    if not band.any():
-        return None
-
-    times, peaks, mags = [], [], []
-    end_of_track = onset_sample
-    for start in range(onset_sample, len(iq) - STFT_WINDOW, STFT_STEP):
-        seg = iq[start : start + STFT_WINDOW] * window
-        spec = np.abs(np.fft.fft(seg))
-        floor = float(np.median(spec[spec > 0])) or 1.0
-        in_band = spec[band]
-        peak_idx = int(np.argmax(in_band))
-        snr = float(in_band[peak_idx]) / floor
-        if snr < TRACK_MIN_SNR:
-            # Carrier lost (net impact / out of range): stop at the first
-            # loss after we have accumulated some track.
-            if len(times) >= 5:
-                break
-            continue
-        times.append((start + STFT_WINDOW / 2) / SAMPLE_RATE)
-        peaks.append(float(freqs[band][peak_idx]))
-        mags.append(float(in_band[peak_idx]))
-        end_of_track = start + STFT_WINDOW
-
-    if len(times) < 5:
-        return None
-    t = np.array(times)
-    f = np.array(peaks)
-    w = np.sqrt(np.array(mags))
-    order = 2 if len(times) >= 8 else 1
-    poly = np.polyfit(t, f, order, w=w)
-    return CarrierTrack(poly=poly, start_sample=onset_sample, end_sample=end_of_track)
-
-
-def dechirp(iq: np.ndarray, track: CarrierTrack) -> np.ndarray:
-    """Mix the usable window by the conjugate carrier chirp (carrier -> 0 Hz)."""
-    segment = iq[track.start_sample : track.end_sample]
-    t = (track.start_sample + np.arange(len(segment))) / SAMPLE_RATE
-    phase = 2 * np.pi * np.polyval(np.polyint(track.poly), t)
-    return segment * np.exp(-1j * phase)
 
 
 @dataclass
@@ -252,9 +181,7 @@ def replay_shot(
     if not processed:
         return None, None, diag
 
-    i_data = np.array(capture.i_samples, dtype=np.float64)
-    q_data = np.array(capture.q_samples, dtype=np.float64)
-    iq = (i_data - i_data.mean()) + 1j * (q_data - q_data.mean())
+    iq = centered_iq(capture)
 
     onset = max(0, int(processed.ball_timestamp_ms * SAMPLE_RATE / 1000))
     track = track_carrier(iq, processed.ball_speed_mph, onset)

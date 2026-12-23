@@ -163,6 +163,46 @@ The two failure buckets are both visible in the per-shot CSV:
    and the comb picks noise. Needs a comb-score confidence gate before any
    value is reported.
 
+## Harmonic method (2026-12-23)
+
+`openflight/rolling_buffer/spin_harmonics.py` starts from the same dechirped
+echo, then divides out the remaining smooth phase and strength and scores each
+spin rate by its first four harmonics in both. It reports a spin only when the
+peak stands clear of every unrelated rate and both ends of the flight find it
+separately. The club's typical spin settles the factor of two and refuses
+values far from it; it never moves the number.
+
+```bash
+uv run --no-sync python scripts/analysis/replay_spin_harmonics.py \
+    session_logs/session_20260506_152406_range.jsonl \
+    --comparison session_logs/comparison_20260506.csv --flight-ft 8.5
+```
+
+It also reads the swing recorder's `ops243.jsonl`, taking each club from the
+`radar.jsonl` beside it.
+
+Results on the 22 TrackMan-paired shots of 2026-05-06, cutting each capture off
+at the distance shown:
+
+| Radar sees | Wedges measured | 7-irons measured | Drivers measured | Worst error |
+|---|---|---|---|---|
+| whole flight | 6 of 7 | 3 of 8 | 0 of 7 | 0.4% |
+| 8.5 ft | 6 of 7 | 4 of 8 | 0 of 7 | 0.6% |
+| 6.75 ft | 4 of 7 | 2 of 8 | 0 of 7 | 0.3% |
+
+What this does not show:
+
+- **It is not a held-out result.** The method was developed on these shots. The
+  acceptance threshold was set on echoes with no ball in them instead, where
+  about 3 in 100 still pass every check.
+- One player, one day, one rig, and balls whose markings are not recorded.
+- A ball that ripples only once a turn is refused below about 7,000 rpm on
+  made-up 60 ms echoes; one that ripples twice a turn reads down to 5,600.
+- Drivers turn too few times before the net, and spin under 2,500 rpm is not
+  searched.
+
+Nothing uses it on live shots. That needs truth-paired shots it has not seen.
+
 ## Next steps (in value order)
 
 1. Strengthen 1×/2× disambiguation (use odd-harmonic evidence more
