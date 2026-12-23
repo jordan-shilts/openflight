@@ -18,6 +18,10 @@ is not part of the production path.
 
     The dechirped-sideband spin estimator test bench.
 
+- :material-scale-balance: **[Compare with a commercial monitor](monitor-comparison.md)**
+
+    Pair a session with another launch monitor's export and score the errors.
+
 - :material-camera-outline: **[Camera & YOLO](camera-yolo.md)**
 
     Experimental vision work. Disabled in the production kiosk.
