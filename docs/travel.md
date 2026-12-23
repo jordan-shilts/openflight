@@ -17,14 +17,14 @@ the numbers.
 4. Open the game: `http://10.42.0.1:8222`
 5. Hit. Every shot goes to the game on the Pi, and from there to your browser.
 
-At home the same pages are at the Pi's home address, for example
-`http://10.0.0.195:8222`.
+At home the same pages are at the Pi's home address:
+`http://<pi-home-address>:8222`.
 
 | Page | Address (away / home) |
 | --- | --- |
-| Game | `http://10.42.0.1:8222` / `http://10.0.0.195:8222` |
-| Monitor screens | `http://10.42.0.1:8080` / `http://10.0.0.195:8080` |
-| Shot history | `http://10.42.0.1:8080/history` / `http://10.0.0.195:8080/history` |
+| Game | `http://10.42.0.1:8222` / `http://<pi-home-address>:8222` |
+| Monitor screens | `http://10.42.0.1:8080` / `http://<pi-home-address>:8080` |
+| Shot history | `http://10.42.0.1:8080/history` / `http://<pi-home-address>:8080/history` |
 
 ## What works without internet
 
