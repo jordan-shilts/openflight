@@ -127,9 +127,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **OPS243 shots are handed over sooner.** The sound trigger returns an accepted
   capture at once and runs the post-dump clock sync and re-arm on a helper thread,
   about 1.35 s of serial work that no longer delays the shot.
-- **The interactive setup can configure an OPS243 on the Pi GPIO UART.**
-  Pass `--ops-port /dev/ttyAMA0` to `scripts/setup/setup.sh`; the selected
-  device is used for both rolling-buffer setup and post-power-cycle verification.
+  The status light waits for that re-arm before showing ready, and a manual
+  radar reset is refused while it still runs.
 - **The OPS sound-trigger hardware test defaults to the Pi GPIO UART.**
   `scripts/hardware-test/test_sound_trigger.py` now uses `/dev/ttyAMA0`
   when `--port` is omitted. For USB, pass the device explicitly, for example
@@ -184,9 +183,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   is still running. On a fresh install the UI then got no simulator or battery
   status until the next update of each, and was not told that the server runs
   in mock or debug mode. The state is now addressed to the connecting client.
-- **GSPro no longer shows unmeasured club fields as zero.** Shots send club speed,
-  plus club path only when it was measured and attack angle, face and loft only
-  when they were resolved, instead of the full club schema with zero defaults.
+- **GSPro no longer shows unmeasured club fields as zero.** Shots send club speed
+  when it was measured, club path only when it was measured, and attack angle,
+  face and loft only when they were resolved, instead of the full club schema
+  with zero defaults. A shot with a path or attack angle but no club speed leaves
+  the speed out rather than sending 0 mph.
 - **Simulator output tags estimated launch angles as estimated.** When the
   server fills in a launch angle before the sim fan-out, the resolver tagged
   it, and the carry built on it, as measured. It now reads the angle's source,

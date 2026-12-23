@@ -36,6 +36,15 @@ from openflight.rolling_buffer import (
 # =============================================================================
 
 
+
+class NoPostShotHousekeeping:
+    """For trigger doubles: no post-capture radar work to wait for."""
+
+    @staticmethod
+    def finish_housekeeping(cancel_event=None, timeout_s=None):
+        del cancel_event, timeout_s
+        return True
+
 class TestGetOptimalSpinForBallSpeed:
     """Tests for the optimal spin rate calculation based on ball speed."""
 
@@ -1381,7 +1390,7 @@ class TestRollingBufferShotIdentity:
         def run_capture(impact_timestamp):
             processed = self._processed(impact_timestamp)
 
-            class OneCaptureTrigger:
+            class OneCaptureTrigger(NoPostShotHousekeeping):
                 calls = 0
 
                 def wait_for_trigger(self, **_kwargs):
@@ -3024,7 +3033,7 @@ class TestShutdownPreservesRollingBuffer:
         )
         states = []
 
-        class OneCaptureTrigger:
+        class OneCaptureTrigger(NoPostShotHousekeeping):
             calls = 0
 
             def wait_for_trigger(self, **kwargs):
@@ -3099,7 +3108,7 @@ class TestShutdownPreservesRollingBuffer:
             q_samples=[2048] * 16,
         )
 
-        class OneCaptureTrigger:
+        class OneCaptureTrigger(NoPostShotHousekeeping):
             calls = 0
 
             def wait_for_trigger(self, **_kwargs):
@@ -3145,7 +3154,7 @@ class TestShutdownPreservesRollingBuffer:
         monitor = RollingBufferMonitor(port=None, trigger_type="sound")
         states = []
 
-        class RejectedCaptureTrigger:
+        class RejectedCaptureTrigger(NoPostShotHousekeeping):
             calls = 0
 
             def wait_for_trigger(self, **kwargs):
@@ -3180,7 +3189,7 @@ class TestShutdownPreservesRollingBuffer:
         monitor = RollingBufferMonitor(port=None, trigger_type="sound")
         states = []
 
-        class IdleTrigger:
+        class IdleTrigger(NoPostShotHousekeeping):
             calls = 0
 
             def wait_for_trigger(self, **_kwargs):

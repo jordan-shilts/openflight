@@ -109,6 +109,7 @@ class GSProCodec:
         # measured one counts; without it a path-only shot's ClubData was dropped
         # by sims that honour ContainsClubData.
         has_path = resolved.provenance.get("club_path") == "measured"
+        has_club_data = has_club_speed or has_attack or has_face or has_loft or has_path
         payload = ShotPayload(
             DeviceID=self.device_id,
             Units=self.units,
@@ -124,10 +125,10 @@ class GSProCodec:
                 VLA=round(resolved.vla, 1),
                 CarryDistance=round(resolved.carry_yards, 1),
             ),
-            ClubData=self._measured_club_fields(resolved),
+            ClubData=self._measured_club_fields(resolved, has_club_data),
             ShotDataOptions=ShotDataOptions(
                 ContainsBallData=True,
-                ContainsClubData=has_club_speed or has_attack or has_face or has_loft or has_path,
+                ContainsClubData=has_club_data,
                 LaunchMonitorIsReady=True,
                 LaunchMonitorBallDetected=True,
                 IsHeartBeat=False,
@@ -138,17 +139,26 @@ class GSProCodec:
         return serialize_payload(payload)
 
     @staticmethod
-    def _measured_club_fields(resolved: ResolvedShot) -> dict[str, float]:
+    def _measured_club_fields(resolved: ResolvedShot, has_club_data: bool) -> dict[str, float]:
         """Only the club fields this shot actually has.
 
         The full ClubData schema defaults AngleOfAttack, FaceToTarget, Lie, Loft,
         Path, etc. to 0.0, and GSPro displays those zeros (and derives face-to-path
-        and similar from them) as if they were measured. Send club speed (0.0 with
-        ContainsClubData false when absent), path only when the resolver did not
-        have to fill it in, and attack angle, face and loft only when measured.
+        and similar from them) as if they were measured. Send club speed only when
+        measured, path only when the resolver did not have to fill it in, and
+        attack angle, face and loft only when measured.
+
+        A shot with no club data at all keeps the spec's ``Speed`` 0.0 placeholder
+        behind ``ContainsClubData`` false. A shot that has other club data but no
+        club speed leaves ``Speed`` out: with the flag true, 0.0 would be shown as
+        a 0 mph swing.
         """
+        club: dict[str, float] = {}
         speed = resolved.club_speed_mph
-        club = {"Speed": round(speed, 1) if speed is not None else 0.0}
+        if speed is not None:
+            club["Speed"] = round(speed, 1)
+        elif not has_club_data:
+            club["Speed"] = 0.0
         if resolved.provenance.get("club_path") != "estimated":
             club["Path"] = round(resolved.club_path_deg, 1)
         optional = (

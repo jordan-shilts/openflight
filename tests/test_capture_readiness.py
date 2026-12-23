@@ -31,9 +31,18 @@ _CAPTURE = IQCapture(
 class ScriptedTrigger:
     """Plays one scripted step per wait, then stops the capture loop."""
 
-    def __init__(self, monitor, steps):
+    def __init__(self, monitor, steps, housekeeping=None):
         self.monitor = monitor
         self.steps = list(steps)
+        self.housekeeping = housekeeping
+        self.housekeeping_calls = 0
+
+    def finish_housekeeping(self, cancel_event=None, timeout_s=None):
+        """The previous shot's re-arm, run on a helper thread by the sound trigger."""
+        self.housekeeping_calls += 1
+        if self.housekeeping is not None:
+            return self.housekeeping()
+        return True
 
     def wait_for_trigger(self, **kwargs):
         if not self.steps:
@@ -87,8 +96,8 @@ def _monitor(monkeypatch, *, trigger_type="sound", armed=True, processor=None):
     return monitor, events
 
 
-def _run(monitor, *steps):
-    monitor.trigger = ScriptedTrigger(monitor, steps)
+def _run(monitor, *steps, housekeeping=None):
+    monitor.trigger = ScriptedTrigger(monitor, steps, housekeeping)
     monitor._running = True
     monitor._capture_loop()
 
@@ -127,6 +136,37 @@ class TestRollingBufferReadiness:
         _run(monitor, dump(rearmed=False, radar=monitor.radar), timeout)
 
         assert _light(events) == [READY, MEASURING, MEASURING, OFFLINE, OFFLINE]
+
+    def test_the_light_waits_for_the_background_rearm_instead_of_going_dark(self, monkeypatch):
+        """The sound trigger hands the dump over and re-arms on a helper thread.
+
+        Judging readiness before that helper finished read the board as unarmed,
+        and the light stayed dark for the whole next 30 s wait.
+        """
+        monitor, events = _monitor(monkeypatch)
+
+        def rearm_in_background():
+            monitor.radar.rolling_buffer_armed = True
+            return True
+
+        _run(monitor, dump(rearmed=False, radar=monitor.radar), timeout, housekeeping=rearm_in_background)
+
+        assert _light(events) == [READY, MEASURING, MEASURING, READY, READY]
+
+    def test_a_failed_background_rearm_is_handled_like_a_radar_error(self, monkeypatch):
+        monitor, events = _monitor(monkeypatch)
+        calls = []
+
+        def fail_once():
+            calls.append(1)
+            if len(calls) == 2:
+                raise OSError("re-arm write timed out")
+            return True
+
+        _run(monitor, dump(rearmed=False, radar=monitor.radar), timeout, housekeeping=fail_once)
+
+        assert OFFLINE in _light(events)
+        assert _light(events)[:3] == [READY, MEASURING, MEASURING]
 
     def test_the_next_successful_rearm_relights_it(self, monkeypatch):
         """A busy radar's pending dump arrives, and its re-arm goes through."""

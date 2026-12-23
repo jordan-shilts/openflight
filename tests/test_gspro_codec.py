@@ -311,3 +311,26 @@ def test_build_shot_wire_holds_only_measured_club_fields_compactly():
     )
     assert b'"ClubData":{"Speed":0.0},' in wire
     assert b'"ContainsClubData":false' in wire
+
+
+def test_club_data_without_a_club_speed_leaves_the_speed_out():
+    """A path or attack angle read without a club speed must not tell GSPro the club
+    moved at 0 mph: ContainsClubData is true for that shot, so 0.0 would be shown."""
+    path_only = _build(
+        GSProCodec(), _resolved(club_speed_mph=None, provenance={"club_path": "measured"})
+    )
+    assert path_only["ShotDataOptions"]["ContainsClubData"] is True
+    assert path_only["ClubData"] == {"Path": 0.5}
+
+    attack_only = _build(
+        GSProCodec(),
+        _resolved(club_speed_mph=None, attack_angle_deg=-3.04, provenance={"club_path": "estimated"}),
+    )
+    assert attack_only["ShotDataOptions"]["ContainsClubData"] is True
+    assert attack_only["ClubData"] == {"AngleOfAttack": -3.0}
+
+
+def test_no_club_data_at_all_keeps_the_placeholder_speed_behind_a_false_flag():
+    p = _build(GSProCodec(), _resolved(club_speed_mph=None, provenance={"club_path": "estimated"}))
+    assert p["ShotDataOptions"]["ContainsClubData"] is False
+    assert p["ClubData"] == {"Speed": 0.0}
