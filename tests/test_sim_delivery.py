@@ -3,9 +3,11 @@
 When the Pi moves between home Wi-Fi and its own hotspot, or the sim's machine
 does, the TCP link to the sim dies, sometimes without a FIN. These tests run a
 small Open Connect sim on a real socket and check that a shot taken in that
-window still arrives once, and that a sim which never acks is left alone.
+window still arrives once, that a slow reply never sends it twice, and that a
+shot the sim did not get is reported.
 """
 
+# pylint: disable=protected-access
 import json
 import socket
 import threading
@@ -17,7 +19,7 @@ from openflight.clubs import ClubType
 from openflight.gspro.codec import GSProCodec
 from openflight.sim import transport as transport_mod
 from openflight.sim.transport import TcpSimClient
-from openflight.sim.types import ConnectionState, ResolvedShot
+from openflight.sim.types import ConnectionState, ResolvedShot, ShotAck
 
 
 def _resolved(n=7) -> ResolvedShot:
@@ -49,6 +51,7 @@ def _free_port() -> int:
 class ScriptedSim:
     """An Open Connect sim on a real socket.
 
+    ``reply_after_s``: how long a shot's reply takes.
     ``name``: sent in every reply's Simulator field (Open-Birdie does this).
     ``ack_on``: which connections (0-based) ack shots; a connection that
     doesn't ack stays silent but open, like a peer that left the network.
@@ -61,7 +64,9 @@ class ScriptedSim:
         ack_on=lambda conn_index: True,
         greet=True,
         ack_heartbeats=True,
+        reply_after_s=0.0,
     ):
+        self.reply_after_s = reply_after_s
         self.name = name
         self.ack_on = ack_on
         self.greet = greet
@@ -131,7 +136,11 @@ class ScriptedSim:
                     continue
                 self.shots.append((index, msg["ShotNumber"]))
                 if self.ack_on(index):
-                    self._reply(sock, {"Code": 200, "Message": "Shot received successfully"})
+                    reply = (sock, {"Code": 200, "Message": "Shot received successfully"})
+                    if self.reply_after_s:
+                        threading.Timer(self.reply_after_s, self._reply, reply).start()
+                    else:
+                        self._reply(*reply)
 
     def stop(self):
         self._stop.set()
@@ -146,8 +155,42 @@ class ScriptedSim:
 
 @pytest.fixture
 def fast_timeouts(monkeypatch):
-    monkeypatch.setattr(transport_mod, "SHOT_REPLY_TIMEOUT_S", 0.4)
+    monkeypatch.setattr(transport_mod, "SHOT_ARRIVAL_TIMEOUT_S", 0.4)
+    monkeypatch.setattr(transport_mod, "SHOT_REPLY_WAIT_S", 5.0)
     monkeypatch.setattr(transport_mod, "PENDING_SHOT_TTL_S", 5.0)
+
+
+class DeadLink:
+    """Makes the first connection a dead one from ``cut()`` on.
+
+    What is sent then never reaches the sim, and the OS says so, as when the
+    sim's computer has left the network. (Checked against real packet loss with
+    iptables when this was written; that needs root, so it is not a test.)
+    """
+
+    def __init__(self, client, monkeypatch):
+        self._client = client
+        self._cut_sock = None
+        self._cut_at = 0
+        real_send = client._send
+
+        def send(data, item=None):
+            if self._cut_sock is None or client._sock is not self._cut_sock:
+                real_send(data, item)
+                return
+            client._sent_bytes += len(data)
+            if item is not None:
+                item.end_offset = client._sent_bytes
+
+        def unconfirmed(sock):
+            return client._sent_bytes - self._cut_at if sock is self._cut_sock else 0
+
+        monkeypatch.setattr(client, "_send", send)
+        monkeypatch.setattr(transport_mod, "_unconfirmed_bytes", unconfirmed)
+
+    def cut(self):
+        self._cut_at = self._client._sent_bytes
+        self._cut_sock = self._client._sock
 
 
 def _client(port, **kw):
@@ -207,23 +250,185 @@ def test_shot_taken_while_sim_unreachable_arrives_when_it_comes_up(fast_timeouts
             sim.stop()
 
 
-def test_silent_dead_link_is_dropped_and_the_shot_resent(fast_timeouts):
-    # Connection 0 goes silent (peer left the network without closing);
-    # connection 1 is the sim seen again after the switch.
-    sim = ScriptedSim(ack_on=lambda i: i >= 1)
+def test_a_slow_reply_never_sends_the_shot_again(fast_timeouts):
+    """GSPro taking over 2 s to reply used to get the same shot 4 times in 7.5 s."""
+    sim = ScriptedSim(name="", greet=False)
     client = _client(sim.port)
+    problems = []
+    client.start()
+    try:
+        assert _until(client.is_connected)
+        client.deliver(_shot_bytes(client, 1))
+        assert _until(lambda: not client.has_pending_shot)  # it is known to reply now
+        sim.reply_after_s = 1.5
+        client.deliver(_shot_bytes(client, 2), on_problem=problems.append)
+        assert _until(lambda: not client.has_pending_shot)
+        assert sim.shots == [(0, 1), (0, 2)]
+        assert sim.connections == 1 and problems == []
+    finally:
+        client.stop()
+        sim.stop()
+
+
+def test_a_shot_that_never_arrived_is_sent_again_once(fast_timeouts, monkeypatch):
+    sim = ScriptedSim()
+    client = _client(sim.port)
+    link = DeadLink(client, monkeypatch)
     delivered = []
+    problems = []
     statuses = []
     client.on_status = statuses.append
     client.start()
     try:
         assert _until(lambda: client.peer == "Open-Birdie")
-        assert client.deliver(_shot_bytes(client), on_delivered=lambda: delivered.append(1))
-        assert _until(lambda: (1, 7) in sim.shots)
-        assert sim.shots == [(0, 7), (1, 7)]
-        assert delivered == [1]  # the UI hears about it once
-        assert any("no ack" in (s.message or "") for s in statuses)
+        link.cut()
+        assert client.deliver(
+            _shot_bytes(client),
+            on_delivered=lambda: delivered.append(1),
+            on_problem=problems.append,
+        )
+        assert _until(lambda: sim.shots == [(1, 7)])
         assert _until(lambda: not client.has_pending_shot)
+        time.sleep(0.6)
+        assert sim.shots == [(1, 7)]
+        assert delivered == [1] and problems == []  # the UI hears about it once
+        assert any("did not arrive" in (s.message or "") for s in statuses)
+    finally:
+        client.stop()
+        sim.stop()
+
+
+def test_a_heartbeat_lost_after_the_shot_does_not_send_the_shot_again(fast_timeouts, monkeypatch):
+    sim = ScriptedSim(ack_on=lambda i: i >= 1)  # got the shot, never answered it
+    client = _client(sim.port)
+    link = DeadLink(client, monkeypatch)
+    problems = []
+    client.start()
+    try:
+        assert _until(lambda: client.peer == "Open-Birdie")
+        client.deliver(_shot_bytes(client), on_problem=problems.append)
+        assert _until(lambda: sim.shots == [(0, 7)])
+        link.cut()
+        client.send_raw(b"{}")  # stuck behind it
+        client._close_socket()
+        assert _until(lambda: problems == [transport_mod.SHOT_UNCONFIRMED])
+        assert _until(lambda: sim.connections == 2)
+        time.sleep(0.3)
+        assert sim.shots == [(0, 7)]
+    finally:
+        client.stop()
+        sim.stop()
+
+
+def test_a_shot_the_sim_got_but_never_confirmed_is_reported_not_repeated(fast_timeouts):
+    """The sim stops just after taking the shot: it may or may not have played it."""
+    sim = ScriptedSim(ack_on=lambda i: i >= 1)
+    client = _client(sim.port)
+    problems = []
+    client.start()
+    try:
+        assert _until(lambda: client.peer == "Open-Birdie")
+        client.deliver(_shot_bytes(client), on_problem=problems.append)
+        assert _until(lambda: sim.shots == [(0, 7)])
+        sim._socks[0].shutdown(socket.SHUT_RDWR)
+        assert _until(lambda: sim.connections == 2)
+        assert _until(lambda: problems == [transport_mod.SHOT_UNCONFIRMED])
+        time.sleep(0.3)
+        assert sim.shots == [(0, 7)] and not client.has_pending_shot
+    finally:
+        client.stop()
+        sim.stop()
+
+
+def test_no_reply_for_long_is_reported_and_the_link_kept(fast_timeouts, monkeypatch):
+    monkeypatch.setattr(transport_mod, "SHOT_REPLY_WAIT_S", 0.5)
+    sim = ScriptedSim(ack_on=lambda i: False)
+    client = _client(sim.port)
+    problems = []
+    client.start()
+    try:
+        assert _until(lambda: client.peer == "Open-Birdie")
+        client.deliver(_shot_bytes(client), on_problem=problems.append)
+        assert _until(lambda: problems == [transport_mod.SHOT_UNCONFIRMED])
+        assert sim.shots == [(0, 7)] and sim.connections == 1
+    finally:
+        client.stop()
+        sim.stop()
+
+
+def test_a_refused_shot_is_answered_and_not_repeated(fast_timeouts):
+    sim = ScriptedSim(ack_on=lambda i: False)
+    client = _client(sim.port)
+    problems = []
+    events = []
+    client.on_inbound = events.append
+    client.start()
+    try:
+        assert _until(lambda: client.peer == "Open-Birdie")
+        client.deliver(_shot_bytes(client), on_problem=problems.append)
+        assert _until(lambda: sim.shots == [(0, 7)])
+        sim._reply(sim._socks[0], {"Code": 501, "Message": "Bad format"})
+        assert _until(lambda: not client.has_pending_shot)
+        assert problems == [] and events[-1].since_shot_s is not None
+    finally:
+        client.stop()
+        sim.stop()
+
+
+def test_the_os_knows_what_the_other_computer_has_not_received():
+    """The real check, on a real socket: a full receiver leaves bytes unconfirmed."""
+    listener = socket.socket()
+    listener.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 4096)
+    listener.bind(("127.0.0.1", 0))
+    listener.listen(1)
+    sender = socket.create_connection(listener.getsockname())
+    receiver, _ = listener.accept()
+    try:
+        if transport_mod._unconfirmed_bytes(sender) is None:
+            pytest.skip("this OS can't say")
+        sender.sendall(b"shot")
+        assert _until(lambda: transport_mod._unconfirmed_bytes(sender) == 0)
+        sender.setblocking(False)
+        with pytest.raises(BlockingIOError):
+            while True:
+                sender.send(b"x" * 65536)
+        assert transport_mod._unconfirmed_bytes(sender) > 0
+    finally:
+        for sock in (sender, receiver, listener):
+            sock.close()
+
+
+def test_replies_are_timed_whatever_they_say(fast_timeouts):
+    client = _client(1)
+    now = time.monotonic()
+    # Two shots out: the reply is to the first, not the one sent just now.
+    client._in_flight.append(transport_mod._Outgoing(b"{}", deadline=now + 5, sent_at=now - 1.5))
+
+    unknown = ShotAck(message="Something else")
+    client._last_shot_at = now
+    client._note_shot_reply(unknown)
+    assert client.has_pending_shot  # not taken for an answer, but timed for the log
+    assert unknown.since_shot_s == pytest.approx(1.5, abs=0.2)
+
+    client._note_shot_reply(ShotAck(message="Ball Data received"))
+    assert not client.has_pending_shot
+
+    idle = ShotAck(message="Heartbeat OK")
+    client._note_shot_reply(idle)
+    assert idle.since_shot_s is None
+
+
+def test_a_shot_held_just_as_the_link_comes_up_still_goes_out(fast_timeouts):
+    """It used to sit there until the next reconnect, or be given up unseen."""
+    sim = ScriptedSim()
+    client = _client(sim.port)
+    client.start()
+    try:
+        assert _until(lambda: client.peer == "Open-Birdie")
+        client._hold(
+            transport_mod._Outgoing(_shot_bytes(client), deadline=time.monotonic() + 5)
+        )
+        assert _until(lambda: sim.shots == [(0, 7)])
     finally:
         client.stop()
         sim.stop()
@@ -246,36 +451,14 @@ def test_sim_that_never_acks_is_not_resent_or_dropped(fast_timeouts):
         sim.stop()
 
 
-def test_ack_learned_from_an_unnamed_sim_protects_later_shots(fast_timeouts):
-    # A GSPro-style sim (no Simulator field) that acks its first shot, then goes silent.
-    sim = ScriptedSim(name="", greet=False, ack_on=lambda i: i != 0)
-    state = {"silent": False}
-    sim.ack_on = lambda i: not (i == 0 and state["silent"])
-    client = _client(sim.port)
-    client.start()
-    try:
-        assert _until(lambda: client.is_connected())
-        time.sleep(0.2)
-        assert client.deliver(_shot_bytes(client, 1))
-        assert _until(lambda: not client.has_pending_shot)
-        state["silent"] = True
-        assert client.deliver(_shot_bytes(client, 2))
-        assert _until(lambda: (1, 2) in sim.shots)
-        assert sim.shots == [(0, 1), (0, 2), (1, 2)]
-    finally:
-        client.stop()
-        sim.stop()
-
-
 def test_heartbeat_reply_is_not_mistaken_for_a_shot_ack(fast_timeouts):
     client = _client(1)
     with client._shot_lock:  # pylint: disable=protected-access
-        client._awaiting = transport_mod._Outgoing(b"{}", deadline=time.monotonic() + 5)  # pylint: disable=protected-access
-    from openflight.sim.types import ShotAck
+        client._in_flight.append(transport_mod._Outgoing(b"{}", deadline=time.monotonic() + 5))
 
-    client._note_shot_ack(ShotAck(ok=True, message="Heartbeat OK"))  # pylint: disable=protected-access
+    client._note_shot_reply(ShotAck(ok=True, message="Heartbeat OK"))  # pylint: disable=protected-access
     assert client.has_pending_shot
-    client._note_shot_ack(ShotAck(ok=True, message="Shot received successfully"))  # pylint: disable=protected-access
+    client._note_shot_reply(ShotAck(ok=True, message="Shot received successfully"))  # pylint: disable=protected-access
     assert not client.has_pending_shot
 
 
@@ -284,15 +467,21 @@ def test_held_shot_that_waits_too_long_is_dropped(monkeypatch):
     port = _free_port()
     client = _client(port)
     delivered = []
+    problems = []
     client.start()
     sim = None
     try:
-        assert not client.deliver(_shot_bytes(client), on_delivered=lambda: delivered.append(1))
+        assert not client.deliver(
+            _shot_bytes(client),
+            on_delivered=lambda: delivered.append(1),
+            on_problem=problems.append,
+        )
         time.sleep(0.4)
         sim = ScriptedSim(port=port)
         assert _until(lambda: client.is_connected())
         time.sleep(0.3)
         assert sim.shots == [] and delivered == []
+        assert problems == [transport_mod.SHOT_EXPIRED]
         assert not client.has_pending_shot
     finally:
         client.stop()
@@ -307,8 +496,12 @@ def test_newer_held_shot_replaces_an_older_one(fast_timeouts):
     sim = None
     try:
         time.sleep(0.1)
-        assert not client.deliver(_shot_bytes(client, 1))
-        assert not client.deliver(_shot_bytes(client, 2))
+        problems = []
+        for n in (1, 2):
+            assert not client.deliver(
+                _shot_bytes(client, n), on_problem=lambda why, n=n: problems.append((n, why))
+            )
+        assert problems == [(1, transport_mod.SHOT_REPLACED)]
         sim = ScriptedSim(port=port)
         assert _until(lambda: sim.shots == [(0, 2)], timeout=2.0)
         time.sleep(0.3)

@@ -97,6 +97,30 @@ renders identical badges for any simulator.
 A shot is **only dropped** when ball speed is missing — every other field has
 a model fallback.
 
+### When a shot doesn't get through
+
+Each shot carries a number, but whether GSPro ignores a repeated one is not known,
+so a repeat could be played as a second stroke. A shot is therefore
+sent again only when the simulator's computer never received it, which the
+operating system knows (TCP's own receipt; read on Linux only). A slow reply
+never causes a repeat.
+
+| What happened | What OpenFlight does | On Live |
+|---|---|---|
+| No connection | Holds the newest shot for up to 20 s | "Waiting for GSPro" |
+| The link died before the shot arrived | Sends it again on the next connection, within the same 20 s | |
+| A newer shot was hit meanwhile, or 20 s passed | Never sends it | "GSPro didn't get this" |
+| It arrived, then the link closed or 10 s passed with no reply | Does not send it again | "GSPro didn't confirm this" |
+
+The lines name the shots, clear after a minute or on a tap, and stay away when no
+simulator has been connected since the kiosk started. Every shot is in the
+history either way. The session log has a `sim_problem` entry for each, and a
+`sim_reply` entry with the simulator's exact words and `since_shot_s`, how long
+it took to answer.
+
+GSPro also ignores a shot that reaches it during a flyover, without telling the
+sender, so OpenFlight cannot show that one.
+
 ### The codec contract
 
 A codec is a small class implementing the `Codec` protocol

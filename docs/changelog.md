@@ -8,6 +8,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **Live says which shots the simulator didn't get**, and which it never
+  confirmed. The session log keeps the simulator's reply to each shot and how
+  long it took (`sim_reply`), and every shot that did not get through
+  (`sim_problem`). See docs/using/simulator/index.md.
 - **Every real hit is kept, and what was not measured is said so** (round of
   2026-12-19: 134 triggers, 41 shots posted, 12 real hits lost). A wider camera
   search runs when the standard one fails (60 deg either side, 15 ms before
@@ -147,6 +151,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   [Electron Kiosk Shell](electron-kiosk-shell.md#browser-local-state-breaking-on-first-electron-launch).
 
 ### Fixed
+- **A slow simulator no longer gets the same shot again.** A reply that took
+  over 2 s made OpenFlight reconnect and resend, up to 4 times in 7.5 s. A shot is
+  now resent only when it never reached the simulator's computer.
+- **A shot keeps the club and player from the moment of the swing.** They were
+  read when the result arrived, about 7 s later, so a club picked in between gave
+  the wrong club, carry and spin. The recorder sends `swing_age_s`; **update its
+  own copy too**, or shots are filed under the current club as before.
+- **A recorder's shot is on the card before the kiosk confirms it**, instead of a
+  few milliseconds after.
+- A shot held at the instant a simulator connected no longer waits for the next
+  reconnect.
 - **The camera recorder only sends a shot when the camera saw the ball leave.**
   The radar finds ball-like tracks in captures with no strike: on 2026-11-13 it
   read 90 mph while a new ball was raked into place and 104 mph while the

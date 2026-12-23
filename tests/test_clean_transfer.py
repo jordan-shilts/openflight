@@ -119,9 +119,12 @@ def test_a_held_shot_expires_and_the_fast_retries_stop(monkeypatch, caplog):
     monkeypatch.setattr(transport_mod, "PENDING_SHOT_TTL_S", 0.15)
     client = TcpSimClient("127.0.0.1", free_port(), GSProCodec(), backoff_seconds=(0.01, 5.0))
     delivered = []
+    problems = []
     client.start()
     try:
-        assert client.deliver(b"{}", on_delivered=lambda: delivered.append(1)) is False
+        assert not client.deliver(
+            b"{}", on_delivered=lambda: delivered.append(1), on_problem=problems.append
+        )
         assert client.has_pending_shot
         with caplog.at_level("WARNING", logger="openflight.sim.transport"):
             assert wait_for(lambda: not client.has_pending_shot, timeout=3.0)
@@ -129,7 +132,8 @@ def test_a_held_shot_expires_and_the_fast_retries_stop(monkeypatch, caplog):
         client.stop()
 
     assert delivered == []
-    assert "dropping a shot that waited" in caplog.text
+    assert problems == [transport_mod.SHOT_EXPIRED]
+    assert "expired" in caplog.text
 
 
 def test_a_sim_that_comes_back_is_reconnected_and_gets_the_next_shot():

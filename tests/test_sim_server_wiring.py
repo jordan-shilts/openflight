@@ -48,7 +48,8 @@ class _FakeConnector:
     def send_shot(self, resolved):
         self.sent.append(resolved)
 
-    def deliver_shot(self, resolved, on_delivered=None):
+    def deliver_shot(self, resolved, on_delivered=None, on_problem=None):
+        self.on_problem = on_problem
         if not self._connected:
             self.held.append((resolved, on_delivered))
             return False
@@ -74,7 +75,7 @@ def test_forward_fans_out_to_connected_only(server):
     assert len(b.sent) == 0
     # the disconnected one holds the shot for its reconnect
     assert len(b.held) == 1
-    waiting = [a_ for a_, k in server._emitted if a_[0] == "sim_shot_waiting"]
+    waiting = [a_ for a_, k in server._emitted if a_[0] == "sim_problem"]
     assert [w[1]["target"] for w in waiting] == ["opengolfsim"]
     # sim_shot emitted once for the connected connector
     shots = [a_ for a_, k in server._emitted if a_[0] == "sim_shot"]
@@ -438,3 +439,60 @@ def test_sim_json_marks_a_stand_in(tmp_path):
     connectors = build_connectors(load_sim_config(path))
 
     assert [c.fallback for c in connectors] == [False, True, False]  # only a real true counts
+
+
+def _problems(server):
+    return [a_[1] for a_, k in server._emitted if a_[0] == "sim_problem"]
+
+
+def test_a_shot_the_sim_misses_is_shown_and_logged(server, monkeypatch):
+    away = _FakeConnector("gspro", connected=False)
+    logged = []
+    fake_log = type("L", (), {"log_sim_problem": lambda self, **kw: logged.append(kw)})()
+    monkeypatch.setattr(server, "sim_connectors", [away])
+    monkeypatch.setattr(server, "get_session_logger", lambda: fake_log)
+
+    server._forward_shot_to_simulators(_shot())
+    away.on_problem("replaced")
+
+    waiting, missed = _problems(server)
+    assert waiting["problem"] == "waiting"
+    assert missed == {
+        "target": "gspro",
+        "shot_number": away.held[0][0].shot_number,
+        "club": "driver",
+        "ball_speed_mph": 140.0,
+        "problem": "replaced",
+    }
+    assert logged == [
+        {"target": "gspro", "shot_number": missed["shot_number"], "problem": "replaced"}
+    ]
+
+
+def test_with_no_game_all_session_nothing_is_said(server, monkeypatch):
+    never = _FakeConnector("gspro", connected=False)
+    never.was_connected = False
+    monkeypatch.setattr(server, "sim_connectors", [never])
+
+    server._forward_shot_to_simulators(_shot())
+    never.on_problem("expired")
+
+    assert _problems(server) == []
+
+
+@pytest.mark.parametrize(
+    ("event", "ok"),
+    [
+        (ShotAck(message="Ball Data received", since_shot_s=0.4), True),
+        (SimError(message="Bad format", since_shot_s=0.4), False),
+    ],
+)
+def test_the_sims_reply_and_its_time_are_logged(server, monkeypatch, event, ok):
+    logged = []
+    fake_log = type("L", (), {"log_sim_reply": lambda self, **kw: logged.append(kw)})()
+    monkeypatch.setattr(server, "get_session_logger", lambda: fake_log)
+
+    server._sim_on_inbound("gspro", event)
+    server._sim_on_inbound("gspro", ShotAck(message="Heartbeat OK"))
+
+    assert logged == [{"target": "gspro", "ok": ok, "message": event.message, "since_shot_s": 0.4}]

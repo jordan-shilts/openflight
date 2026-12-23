@@ -51,6 +51,7 @@ from .clubs.physics import (
     get_club_simulation_profile,
 )
 from .d_plane import estimate_club_delivery
+from .durable import wait_for_sync
 from .launch_monitor import SPIN_CONFIDENCE_HIGH, SPIN_CONFIDENCE_RELIABLE, Shot, summarize_shots
 from .measured_shot import ClubDelivery, parse_measured_shot
 from .measuring_status import (
@@ -79,6 +80,7 @@ from .power import SUPPORTED_BATTERY_PROVIDERS, PowerMonitor, PowerStatus
 from .profiles import ProfileStore
 from .rig_setup import CAMERA_AIMED_STATUSES, RigSetupError, RigSetupStore
 from .rolling_buffer.monitor import estimate_carry_with_spin, get_optimal_spin_for_ball_speed
+from .selection_history import MAX_SWING_AGE_S, SelectionHistory
 from .session_logger import get_session_logger, init_session_logger, log_session_error
 from .shot_stream import SSE_MIMETYPE, ShotStreamBroker, ShotStreamFull
 from .sim import (
@@ -92,6 +94,7 @@ from .sim import (
     load_sim_config,
     resolve_shot,
 )
+from .sim.transport import SHOT_WAITING
 from .speed_correction import correct_ball_speed
 from .spin_estimate import calculated_spin_rpm, club_anchored_spin_rpm
 from .startup_status import StartupStatusReporter, configured_startup_components
@@ -293,6 +296,11 @@ _shot_finalization_registered: dict[int, "_RegisteredShotFinalization"] = {}
 _shot_finalization_ready: dict[int, "_PendingShotFinalization"] = {}
 _shot_finalization_running = False
 _shot_finalization_worker: threading.Thread | None = None
+# The last shot written to the session log (shots are finalized in order).
+_shot_logged_number = 0
+# How long a recorder's post waits for its shot to be on the card. Under the
+# recorder's own 3 s timeout, so a slow card never reads as a missing kiosk.
+SHOT_SAVE_WAIT_S = 2.0
 
 
 @dataclass(frozen=True)
@@ -344,15 +352,45 @@ def _reset_shot_sequence() -> None:
     """Start shot identities at one for a newly started logging session."""
     global _shot_sequence_number  # pylint: disable=global-statement
     global _shot_finalization_running  # pylint: disable=global-statement
+    global _shot_logged_number  # pylint: disable=global-statement
 
     with _shot_sequence_lock:
         _shot_sequence_number = 0
     with _shot_finalization_condition:
+        _shot_logged_number = 0
         _shot_finalization_order.clear()
         _shot_finalization_registered.clear()
         _shot_finalization_ready.clear()
         _shot_finalization_running = False
         _shot_finalization_condition.notify_all()
+
+
+def _note_shot_logged(shot: Shot) -> None:
+    """Let a post waiting in ``_wait_until_saved`` go on."""
+    global _shot_logged_number  # pylint: disable=global-statement
+
+    if shot.shot_number is None:
+        return
+    with _shot_finalization_condition:
+        _shot_logged_number = max(_shot_logged_number, shot.shot_number)
+        _shot_finalization_condition.notify_all()
+
+
+def _wait_until_saved(shot_number: int | None, timeout_s: float) -> bool:
+    """Wait until a shot is in the session log and the log is on the card."""
+    if shot_number is None:  # nothing listens for shots, so nothing logs them
+        return True
+    give_up_at = time.monotonic() + timeout_s
+
+    def _done() -> bool:
+        return _shot_logged_number >= shot_number or not (
+            shot_number in _shot_finalization_registered or _shot_finalization_running
+        )
+
+    with _shot_finalization_condition:
+        _shot_finalization_condition.wait_for(_done, timeout=timeout_s)
+        logged = _shot_logged_number >= shot_number
+    return logged and wait_for_sync(max(0.0, give_up_at - time.monotonic()))
 
 
 def _register_shot_for_finalization(
@@ -1272,6 +1310,15 @@ def _restore_saved_club() -> None:
     logger.info("[SERVER] Restored the saved club: %s", saved.value)
 
 
+def _club_at_swing(age_s: float) -> ClubType:
+    """The club in play ``age_s`` seconds ago, when the ball was hit."""
+    club_at = getattr(monitor, "club_at", None)
+    if club_at is not None:
+        return club_at(age_s)
+    with club_selection_lock:
+        return active_club
+
+
 def current_club_selection(_payload=None):
     """Return the Pi-owned club without changing monitor state."""
     with club_selection_lock:
@@ -1387,7 +1434,13 @@ def _phone_state_events() -> list[dict]:
 def api_club_selection():
     """Read or set the active club over the network (HTTP)."""
     if request.method == "GET":
-        return current_club_selection()
+        if "swing_age_s" not in request.args:
+            return current_club_selection()
+        # The recorder asks for the club its swing was made with, seconds later.
+        age_s = request.args.get("swing_age_s", type=float)
+        if age_s is None or not 0 <= age_s <= MAX_SWING_AGE_S:
+            return {"error": f"swing_age_s must be between 0 and {MAX_SWING_AGE_S:g}"}, 400
+        return {"status": "at_swing", "club": _club_at_swing(age_s).value}, 200
     return apply_club_selection(request.get_json(silent=True))
 
 
@@ -2238,6 +2291,9 @@ def post_measured_shot():
     Anything the payload leaves out (launch angle, club data, spin, carry)
     falls back to the usual estimates, or stays empty where nothing honest can
     stand in (club speed, club path).
+
+    The reply waits (briefly) until the shot is in the log on the card, so a
+    201 means the shot survives a power cut.
     """
     refused = _measured_source_error()
     if refused is not None:
@@ -2247,10 +2303,14 @@ def post_measured_shot():
     except ValueError as error:
         return jsonify({"error": str(error)}), 400
 
+    # A club or player picked since the swing is for the next shot.
+    player = get_profile_store().active_at(swing.swing_age_s)
     shot = Shot(
         ball_speed_mph=swing.ball_speed_mph,
         timestamp=datetime.now(),
-        club=monitor.current_club,
+        club=_club_at_swing(swing.swing_age_s),
+        profile_id=player.id,
+        profile_name=player.name,
         mode=MEASURED_SHOT_MODE,
         club_speed_mph=swing.club_speed_mph,
         club_speed_source=swing.club_speed_source,
@@ -2270,6 +2330,8 @@ def post_measured_shot():
         _apply_recorder_club_delivery(shot, swing.club_delivery)
     _log_measured_shot_sources(shot)
     monitor.record_measured_shot(shot)
+    if not _wait_until_saved(shot.shot_number, SHOT_SAVE_WAIT_S):
+        logger.warning("[SERVER] Shot #%s was not on the card in time", shot.shot_number)
     rig_changed = False
     if swing.horizontal_phase_rad is not None:
         # The start line before any zero: what Setup's "Set straight" averages.
@@ -3272,6 +3334,17 @@ def _forward_shot_to_simulators(shot: Shot) -> None:
 
         return _on_delivered
 
+    def _problem_with(connector) -> Callable[[str], None]:
+        def _on_problem(problem: str) -> None:
+            sl = get_session_logger()
+            if sl:
+                sl.log_sim_problem(
+                    target=connector.name, shot_number=resolved.shot_number, problem=problem
+                )
+            _emit_sim_problem(connector, resolved.shot_number, shot, problem)
+
+        return _on_problem
+
     # A shot plays in one place: a stand-in sim (config/sim.json "fallback", the
     # launch monitor's own copy of the game) is fed only while no other is connected.
     main_sim_up = any(
@@ -3286,7 +3359,11 @@ def _forward_shot_to_simulators(shot: Shot) -> None:
         # ack in microseconds; a held shot goes out later on the connector's
         # own thread.
         try:
-            sent_now = connector.deliver_shot(resolved, on_delivered=_delivered_to(connector))
+            sent_now = connector.deliver_shot(
+                resolved,
+                on_delivered=_delivered_to(connector),
+                on_problem=_problem_with(connector),
+            )
         except Exception as e:  # pylint: disable=broad-except
             # deliver_shot never raises by contract; a broken connector still
             # must not take the shot pipeline or the other connectors down.
@@ -3299,10 +3376,29 @@ def _forward_shot_to_simulators(shot: Shot) -> None:
                 connector.name,
                 resolved.shot_number,
             )
-            socketio.emit(
-                "sim_shot_waiting",
-                {"target": connector.name, "shot_number": resolved.shot_number},
-            )
+            _emit_sim_problem(connector, resolved.shot_number, shot, SHOT_WAITING)
+
+
+def _emit_sim_problem(connector, sim_shot_number: int, shot: Shot, problem: str) -> None:
+    """Tell the screen a shot is waiting for a simulator, or that it missed it.
+
+    Said only of a sim that has been connected since the kiosk started: with no
+    game running at all there is nothing for a shot to miss.
+    """
+    if not getattr(connector, "was_connected", True):
+        return
+    socketio.emit(
+        "sim_problem",
+        {
+            "target": connector.name,
+            # The number the simulator knows it by, as in "sim_shot".
+            "shot_number": sim_shot_number,
+            # How the golfer knows it.
+            "club": shot.club.value,
+            "ball_speed_mph": shot.ball_speed_mph,
+            "problem": problem,
+        },
+    )
 
 
 def _sim_on_status(target: str, event) -> None:
@@ -3354,6 +3450,15 @@ def _sim_on_status(target: str, event) -> None:
 def _sim_on_inbound(target: str, event) -> None:
     """Apply an inbound simulator event (player/club update, error, ack)."""
     global active_club  # pylint: disable=global-statement
+    if isinstance(event, (ShotAck, SimError)) and event.since_shot_s is not None:
+        sl = get_session_logger()
+        if sl:
+            sl.log_sim_reply(
+                target=target,
+                ok=isinstance(event, ShotAck) and event.ok,
+                message=event.message,
+                since_shot_s=event.since_shot_s,
+            )
     if isinstance(event, PlayerUpdate):
         if event.name:
             _follow_sim_player(target, event.name)
@@ -4663,6 +4768,7 @@ def _finalize_shot_detected(
                     ),
                 },
             )
+        _note_shot_logged(shot)
     except Exception as e:
         logger.warning("[SERVER] Failed to log shot: %s", e, exc_info=True)
         log_session_error(
@@ -5046,9 +5152,10 @@ def on_shot_detected(shot: Shot) -> None:
 def _handle_shot_detected(shot: Shot) -> None:
     """Publish OPS metrics promptly, then enrich optional hardware data."""
     _assign_shot_number(shot)
-    active_profile = get_profile_store().get_active()
-    shot.profile_id = active_profile.id
-    shot.profile_name = active_profile.name
+    if not shot.profile_id:  # a recorder's swing already has its player at the swing
+        active_profile = get_profile_store().get_active()
+        shot.profile_id = active_profile.id
+        shot.profile_name = active_profile.name
     logger.info("[SERVER] Shot callback: %.1f mph", shot.ball_speed_mph)
 
     if not _has_slow_shot_enrichment(shot):
@@ -5507,6 +5614,7 @@ class MockLaunchMonitor:
         self._shot_callback = None
         self._processing_callback = None
         self._current_club = ClubType.DRIVER
+        self._club_history = SelectionHistory(self._current_club)
 
     def connect(self):
         """Connect to mock radar (no-op)."""
@@ -5703,6 +5811,11 @@ class MockLaunchMonitor:
     def set_club(self, club: ClubType):
         """Set the current club for future shots."""
         self._current_club = club
+        self._club_history.record(club)
+
+    def club_at(self, age_s: float) -> ClubType:
+        """The club that was selected ``age_s`` seconds ago."""
+        return self._club_history.at(age_s)
 
     @property
     def current_club(self) -> ClubType:

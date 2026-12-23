@@ -8,18 +8,28 @@ this module never imports a specific protocol.
 import logging
 import os
 import socket
+import struct
+import sys
 import threading
 import time
+from collections import deque
 from dataclasses import dataclass
-from typing import Callable, List, Optional, Protocol, Tuple
+from typing import Callable, Deque, List, Optional, Protocol, Tuple
 
 from openflight.sim.types import (
     ConnectionState,
     InboundEvent,
     PeerInfo,
     ShotAck,
+    SimError,
     StatusEvent,
 )
+
+try:
+    import fcntl
+    import termios
+except ImportError:  # Windows
+    fcntl = termios = None
 
 logger = logging.getLogger(__name__)
 
@@ -42,11 +52,23 @@ AWAY_RETRY_S = 10.0
 # on a different hole.
 PENDING_SHOT_TTL_S = 20.0
 
-# A sim that acknowledges shots (Open-Birdie names itself; GSPro-style sims
-# reply "Shot received successfully") is expected to do so within this time.
-# Silence means the link is dead even if TCP hasn't noticed: reconnect and send
-# the shot again. Local sims ack in milliseconds.
-SHOT_REPLY_TIMEOUT_S = 2.0
+# A shot's bytes reach the sim's computer in milliseconds. When that computer has
+# not confirmed them (TCP's own receipt, nothing to do with the sim's reply) for
+# this long, the link is dead: reconnect and send the shot again.
+SHOT_ARRIVAL_TIMEOUT_S = 2.0
+
+# Once its computer has the shot, it is never sent again, however long the sim
+# takes to reply: whether GSPro ignores a repeated ShotNumber is not known, so a
+# repeat could be played as a second stroke. After this long with no reply from
+# a sim that normally replies, the golfer is told it was not confirmed.
+SHOT_REPLY_WAIT_S = 10.0
+
+# How a shot stands when it did not simply go out. All but the first reach
+# deliver()'s ``on_problem``; deliver() returning False is the first.
+SHOT_WAITING = "waiting"  # not a failure yet: held for a connection
+SHOT_REPLACED = "replaced"  # a newer one was hit while it waited: never sent
+SHOT_EXPIRED = "expired"  # no connection within PENDING_SHOT_TTL_S: never sent
+SHOT_UNCONFIRMED = "unconfirmed"  # it arrived, but the sim never said so
 
 # Dead-link detection while idle (Linux): a peer that vanished without closing
 # (it left the network) is noticed in a few seconds instead of TCP's ~15 min.
@@ -58,14 +80,43 @@ _USER_TIMEOUT_MS = 4000
 
 @dataclass
 class _Outgoing:
-    """A shot on its way: the bytes, when to give up, and who to tell once it's out."""
+    """A shot on its way: the bytes, when to give up, and who to tell how it went."""
 
     data: bytes
     deadline: float
     on_delivered: Optional[Callable[[], None]] = None
+    on_problem: Optional[Callable[[str], None]] = None
     delivered: bool = False
     sent_at: float = 0.0
     attempts: int = 0
+    # Where its last byte sits in everything sent on this connection; None until
+    # it has been handed to the socket.
+    end_offset: Optional[int] = None
+
+
+def _unconfirmed_bytes(sock: socket.socket) -> Optional[int]:
+    """How much of what we sent the other computer has not confirmed receiving.
+
+    None where the OS can't say (only Linux, so the Pi, is asked).
+    """
+    if fcntl is None or not sys.platform.startswith("linux"):
+        return None
+    try:
+        # On a TCP socket this is SIOCOUTQ: unsent plus sent-but-unacknowledged.
+        answer = fcntl.ioctl(sock.fileno(), termios.TIOCOUTQ, b"\0" * 4)
+    except (OSError, ValueError):
+        return None
+    return struct.unpack("i", answer)[0]
+
+
+def _is_shot_reply(message: str) -> bool:
+    """Whether a 200 answers a shot rather than a heartbeat.
+
+    GSPro's documentation says "Shot received successfully"; its connector has
+    been seen to answer "Ball Data received".
+    """
+    message = message.lower()
+    return "shot" in message or "ball data" in message
 
 
 def _tune_socket(sock: socket.socket) -> None:
@@ -194,6 +245,7 @@ class TcpSimClient:
         self._peer = ""  # the sim's own name, once it has said (PeerInfo)
         self._place = ""  # where it runs, when it says
         self._away = False  # refused long enough to count as not running
+        self._was_connected = False  # at least once since it was created
         self._sock: Optional[socket.socket] = None
         self._sock_lock = threading.Lock()
         self._stop_event = threading.Event()
@@ -204,7 +256,12 @@ class TcpSimClient:
         # Shot delivery across drops and network switches.
         self._shot_lock = threading.Lock()
         self._pending: Optional[_Outgoing] = None  # waiting for a connection
-        self._awaiting: Optional[_Outgoing] = None  # sent, waiting for the sim's ack
+        self._in_flight: Deque[_Outgoing] = deque()  # sent, not yet answered
+        self._last_shot_at: Optional[float] = None  # to time the sim's replies
+        # Bytes sent on this connection, and how many the sim's computer has
+        # confirmed (both under _sock_lock).
+        self._sent_bytes = 0
+        self._arrived_bytes = 0
         self._peer_acks_shots = False  # learned: this sim replies to every shot
         self._wake = threading.Event()  # cuts a reconnect backoff short
 
@@ -229,6 +286,11 @@ class TcpSimClient:
     def away(self) -> bool:
         """True while the sim has refused long enough to count as not running."""
         return self._away and not self.is_connected()
+
+    @property
+    def was_connected(self) -> bool:
+        """True once the sim has been connected, even if it is gone now."""
+        return self._was_connected
 
     def is_connected(self) -> bool:
         return self.state == ConnectionState.CONNECTED
@@ -268,6 +330,9 @@ class TcpSimClient:
     # --- send -----------------------------------------------------------------
 
     def send_raw(self, data: bytes) -> None:
+        self._send(data)
+
+    def _send(self, data: bytes, item: Optional[_Outgoing] = None) -> None:
         with self._sock_lock:
             if self._sock is None:
                 # ConnectionError (an OSError subclass) rather than RuntimeError so
@@ -275,20 +340,37 @@ class TcpSimClient:
                 # races a disconnect, instead of it propagating into on_shot_detected.
                 raise ConnectionError("send_raw called while not connected")
             self._sock.sendall(data)
+            self._sent_bytes += len(data)
+            if item is not None:
+                item.end_offset = self._sent_bytes
         with self._send_time_lock:
             self._last_send_time = time.time()
 
-    def deliver(self, data: bytes, on_delivered: Optional[Callable[[], None]] = None) -> bool:
+    def deliver(
+        self,
+        data: bytes,
+        on_delivered: Optional[Callable[[], None]] = None,
+        on_problem: Optional[Callable[[str], None]] = None,
+    ) -> bool:
         """Send a shot now, or hold it until the connection is back. Never raises.
 
         Returns True when it went out on this call. Otherwise it waits up to
         PENDING_SHOT_TTL_S for a (re)connection, which is tried at once rather
-        than after the backoff. Only the newest held shot is kept. If the sim
-        acknowledges shots, one that gets no ack is sent again on a fresh
-        connection. ``on_delivered`` runs once, when the shot first goes out.
+        than after the backoff. Only the newest held shot is kept: older ones
+        are most likely swings the golfer already hit again.
+
+        A shot is sent again only when the sim's computer never received it (the
+        link died under it), never because the sim is slow to reply.
+
+        ``on_delivered`` runs once, when the shot first goes out. ``on_problem``
+        runs with SHOT_REPLACED, SHOT_EXPIRED or SHOT_UNCONFIRMED if the shot did
+        not get through, or can't be shown to have.
         """
         item = _Outgoing(
-            data=data, deadline=time.monotonic() + PENDING_SHOT_TTL_S, on_delivered=on_delivered
+            data=data,
+            deadline=time.monotonic() + PENDING_SHOT_TTL_S,
+            on_delivered=on_delivered,
+            on_problem=on_problem,
         )
         if self.is_connected():
             try:
@@ -303,7 +385,7 @@ class TcpSimClient:
     @property
     def has_pending_shot(self) -> bool:
         with self._shot_lock:
-            return self._pending is not None or self._awaiting is not None
+            return self._pending is not None or bool(self._in_flight)
 
     # --- internals ------------------------------------------------------------
 
@@ -312,34 +394,45 @@ class TcpSimClient:
         # acking a shot once.
         return self._peer_acks_shots or bool(self._peer)
 
+    def _call_back(self, callback: Optional[Callable], *args) -> None:
+        if callback is None:
+            return
+        try:
+            callback(*args)
+        except Exception:  # pylint: disable=broad-except
+            logger.exception("[%s] shot callback raised", self._name)
+
+    def _report_problem(self, item: _Outgoing, problem: str) -> None:
+        """Say in the log and to the caller that a shot did not (surely) get through."""
+        logger.warning("[%s] shot not played or not confirmed: %s", self._name, problem)
+        self._call_back(item.on_problem, problem)
+
     def _hold(self, item: _Outgoing) -> None:
         with self._shot_lock:
-            if self._pending is not None and self._pending is not item:
-                logger.warning("[%s] a newer shot replaces one still waiting to send", self._name)
-            self._pending = item
+            older, self._pending = self._pending, item
+        if older is not None:
+            self._report_problem(older, SHOT_REPLACED)
         self._wake.set()
 
     def _send_shot(self, item: _Outgoing) -> None:
         item.attempts += 1
-        # Wait for the ack before the bytes leave: a local sim can answer
-        # before send_raw even returns.
+        item.end_offset = None
+        # Listed before the bytes leave: a local sim can answer before the send
+        # even returns.
         item.sent_at = time.monotonic()
         with self._shot_lock:
-            self._awaiting = item
+            self._in_flight.append(item)
+            self._last_shot_at = item.sent_at
         try:
-            self.send_raw(item.data)
+            self._send(item.data, item)
         except OSError:
             with self._shot_lock:
-                if self._awaiting is item:
-                    self._awaiting = None
+                if item in self._in_flight:
+                    self._in_flight.remove(item)
             raise
         if not item.delivered:
             item.delivered = True
-            if item.on_delivered is not None:
-                try:
-                    item.on_delivered()
-                except Exception:  # pylint: disable=broad-except
-                    logger.exception("[%s] on_delivered raised", self._name)
+            self._call_back(item.on_delivered)
 
     def _flush_pending(self) -> None:
         with self._shot_lock:
@@ -347,22 +440,24 @@ class TcpSimClient:
         if item is None:
             return
         if time.monotonic() > item.deadline:
-            self._log_dropped()
+            self._report_problem(item, SHOT_EXPIRED)
             return
         try:
             self._send_shot(item)
             logger.info("[%s] sent a held shot (attempt %d)", self._name, item.attempts)
         except OSError as e:
             logger.info("[%s] held shot send failed: %s", self._name, e)
-            with self._shot_lock:
-                if self._pending is None:
-                    self._pending = item
+            self._put_back(item)
             self._close_socket()
 
-    def _log_dropped(self) -> None:
-        logger.warning(
-            "[%s] dropping a shot that waited %.0f s for the sim", self._name, PENDING_SHOT_TTL_S
-        )
+    def _put_back(self, item: _Outgoing) -> None:
+        """Hold a shot again, unless a newer one is already waiting."""
+        with self._shot_lock:
+            newer_waits = self._pending is not None
+            if not newer_waits:
+                self._pending = item
+        if newer_waits:
+            self._report_problem(item, SHOT_REPLACED)
 
     def _drop_expired_pending(self) -> None:
         """Give up a held shot whose time is up, so its fast retries stop too."""
@@ -371,41 +466,83 @@ class TcpSimClient:
             if item is None or time.monotonic() <= item.deadline:
                 return
             self._pending = None
-        self._log_dropped()
+        self._report_problem(item, SHOT_EXPIRED)
 
-    def _requeue_unacked(self) -> None:
-        """After a connection ends, put a shot the sim never acked back in line."""
+    def _settle_in_flight(self) -> None:
+        """After a connection ends: send again what never arrived, and only that."""
+        with self._sock_lock:
+            arrived = self._arrived_bytes
         with self._shot_lock:
-            item, self._awaiting = self._awaiting, None
-            if item is None or not self._expects_shot_ack():
-                return
-            if time.monotonic() > item.deadline:
-                return
-            if self._pending is None:
-                self._pending = item
-        logger.info("[%s] no ack for the last shot; it will be sent again", self._name)
+            # One with no offset yet is still in its sender's hands, which will hold it.
+            ended = [item for item in self._in_flight if item.end_offset is not None]
+            for item in ended:
+                self._in_flight.remove(item)
+        for item in reversed(ended):  # newest first: it is the one worth keeping
+            if item.end_offset <= arrived:
+                if self._expects_shot_ack():
+                    self._report_problem(item, SHOT_UNCONFIRMED)
+            elif time.monotonic() > item.deadline:
+                self._report_problem(item, SHOT_EXPIRED)
+            else:
+                logger.info("[%s] the last shot never arrived; sending it again", self._name)
+                self._put_back(item)
 
-    def _note_shot_ack(self, event) -> None:
-        if not isinstance(event, ShotAck):
+    def _note_shot_reply(self, event) -> None:
+        """The sim answered a shot (or refused one): nothing more to wait for.
+
+        Also times the answer. Any 200 that comes while a shot waits is timed,
+        whatever it says, so the log shows what a sim really replies.
+        """
+        if not isinstance(event, (ShotAck, SimError)):
             return
-        if "shot" not in (event.message or "").lower():
-            return  # e.g. "Heartbeat OK"
+        answers_shot = isinstance(event, SimError) or _is_shot_reply(event.message or "")
         with self._shot_lock:
-            if self._awaiting is not None:
-                self._awaiting = None
+            # The oldest unanswered shot's; a very late answer has only the last one.
+            asked_at = self._in_flight[0].sent_at if self._in_flight else self._last_shot_at
+            if asked_at is not None and (answers_shot or self._in_flight):
+                event.since_shot_s = round(time.monotonic() - asked_at, 3)
+            if answers_shot and self._in_flight:
+                self._in_flight.popleft()  # replies come in order, without a number
                 self._peer_acks_shots = True
 
-    def _ack_overdue(self) -> bool:
+    def _shot_never_arrived(self) -> bool:
+        """True when a sent shot is stuck, so the link is dead.
+
+        Shots that did arrive just wait for the sim's reply here, and are let go
+        after SHOT_REPLY_WAIT_S.
+        """
         with self._shot_lock:
-            item = self._awaiting
-            if item is None:
+            waiting = [item for item in self._in_flight if item.end_offset is not None]
+        if not waiting:
+            return False
+        with self._sock_lock:
+            if self._sock is None:
                 return False
-            if time.monotonic() - item.sent_at < SHOT_REPLY_TIMEOUT_S:
-                return False
-            if not self._expects_shot_ack():
-                self._awaiting = None  # a sim that never acks: nothing to wait for
-                return False
-            return True
+            self._note_arrived_locked()
+            arrived = self._arrived_bytes
+        now = time.monotonic()
+        for item in waiting:
+            if item.end_offset > arrived:
+                if now - item.sent_at >= SHOT_ARRIVAL_TIMEOUT_S:
+                    return True
+            elif now - item.sent_at >= SHOT_REPLY_WAIT_S:
+                with self._shot_lock:
+                    if item not in self._in_flight:
+                        continue  # answered just now
+                    self._in_flight.remove(item)
+                if self._expects_shot_ack():
+                    self._report_problem(item, SHOT_UNCONFIRMED)
+        return False
+
+    def _note_arrived_locked(self) -> int:
+        """Update how much the sim's computer has confirmed; returns what it hasn't.
+
+        Where the OS can't say, everything counts as arrived: a shot that may
+        have been played is not worth playing twice.
+        """
+        missing = _unconfirmed_bytes(self._sock) or 0
+        self._arrived_bytes = self._sent_bytes - missing
+        return missing
 
     def _send_heartbeat(self) -> None:
         # Separate path that does NOT update _last_send_time, otherwise
@@ -418,6 +555,7 @@ class TcpSimClient:
                 return
             try:
                 self._sock.sendall(beat)
+                self._sent_bytes += len(beat)
                 failed = None
             except OSError as e:
                 failed = e
@@ -463,6 +601,16 @@ class TcpSimClient:
         with self._sock_lock:
             if self._sock is None:
                 return
+            if self._note_arrived_locked() and not self._stop_event.is_set():
+                # Discard what never arrived instead of letting the OS go on
+                # retrying it after close: a stuck shot is sent again on the next
+                # connection, and must not turn up from this one as well.
+                try:
+                    self._sock.setsockopt(
+                        socket.SOL_SOCKET, socket.SO_LINGER, struct.pack("ii", 1, 0)
+                    )
+                except OSError:
+                    pass
             try:
                 self._sock.shutdown(socket.SHUT_RDWR)
             except OSError:
@@ -494,6 +642,7 @@ class TcpSimClient:
         self._last_connect_error = ""
         with self._sock_lock:
             self._sock = s
+            self._sent_bytes = self._arrived_bytes = 0
         # Some protocols (e.g. OpenGolfSim) want a hello/device-ready frame.
         hello = self._codec.on_connect_bytes()
         if hello is not None:
@@ -511,7 +660,6 @@ class TcpSimClient:
 
     def _connection_loop(self) -> None:
         attempt = 0
-        ever_connected = False
         last_report = None
         while not self._stop_event.is_set():
             reconnect_reason = ""
@@ -523,14 +671,14 @@ class TcpSimClient:
                 attempt = 0
                 last_report = None
                 self._away = False
-                ever_connected = True
+                self._was_connected = True
                 self._peer = ""  # whoever answers this connection names itself afresh
                 self._place = ""
                 self._set_state(ConnectionState.CONNECTED)
                 self._flush_pending()
                 reconnect_reason = self._recv_loop()
                 self._close_socket()
-                self._requeue_unacked()
+                self._settle_in_flight()
                 if self._stop_event.is_set():
                     break
                 # Connection dropped — fall through to reconnect
@@ -540,7 +688,9 @@ class TcpSimClient:
             # connection that was once established and then lost, so we never
             # imply a connection that never happened.
             backoff_state = (
-                ConnectionState.RECONNECT_BACKOFF if ever_connected else ConnectionState.CONNECTING
+                ConnectionState.RECONNECT_BACKOFF
+                if self._was_connected
+                else ConnectionState.CONNECTING
             )
             # Tell the screen and the log when something changed, not every try.
             away = attempt >= AWAY_AFTER_ATTEMPTS
@@ -580,12 +730,15 @@ class TcpSimClient:
                 sock = self._sock
             if sock is None:
                 return "local socket unavailable"
+            # A shot can be held just as the connection comes up, after the flush
+            # that follows connecting: don't leave it for the next reconnect.
+            self._flush_pending()
+            if self._shot_never_arrived():
+                return f"a shot did not arrive within {SHOT_ARRIVAL_TIMEOUT_S:g} s"
             sock.settimeout(0.2)
             try:
                 data = sock.recv(4096)
             except socket.timeout:
-                if self._ack_overdue():
-                    return f"no ack for a shot within {SHOT_REPLY_TIMEOUT_S:g} s"
                 continue
             except OSError as error:
                 return f"receive failed: {type(error).__name__}: {error}"
@@ -617,7 +770,7 @@ class TcpSimClient:
                             # (the heartbeat carries them), not at the next beat.
                             self._send_heartbeat()
                         continue
-                    self._note_shot_ack(event)
+                    self._note_shot_reply(event)
                     self._dispatch(event)
             # Drained all complete frames; if the incomplete remainder has grown
             # past the cap, the peer never closed a frame — drop it and resync.

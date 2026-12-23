@@ -8,6 +8,7 @@ angle, the OPS243's club speed, and both sensors' own readings for analysis.
 
 import json
 import math
+import time
 from datetime import datetime
 from types import SimpleNamespace
 
@@ -19,7 +20,9 @@ from openflight.clubs import ClubType
 from openflight.d_plane import SPIN_AXIS_MIN_HORIZONTAL_CONFIDENCE
 from openflight.launch_monitor import Shot
 from openflight.measured_shot import MeasuredLaunch, MeasuredSwing, parse_measured_shot
+from openflight.profiles import ProfileStore
 from openflight.rig_setup import RigSetupStore
+from openflight.selection_history import SelectionHistory
 from openflight.server import (
     ANGLE_CONFIDENCE_CEILING,
     ANGLE_CONFIDENCE_FLOOR,
@@ -175,7 +178,7 @@ def kiosk(monkeypatch, tmp_path, rig):
 
     published = _Kiosk(session_log)
 
-    def deliver_shot(resolved, on_delivered=None):  # pylint: disable=unused-argument
+    def deliver_shot(resolved, **_callbacks):
         published.sim_shots.append(resolved)
         return True
 
@@ -1301,3 +1304,103 @@ class TestRound20261219:
         server_module._forward_shot_to_simulators(shot)
 
         assert len(resolved) == sent
+
+
+# --- the club and player in play when the ball was hit --------------------------
+
+
+class TestTheSwingsOwnClubAndPlayer:
+    @pytest.fixture
+    def store(self, tmp_path, monkeypatch):
+        store = ProfileStore(tmp_path / "profiles.json")
+        monkeypatch.setattr(server_module, "profile_store", store)
+        return store
+
+    def test_changes_made_during_the_readout_are_for_the_next_shot(self, kiosk, store):
+        mock = server_module.monitor
+        clock = {"t": 5000.0}
+        mock._club_history = SelectionHistory(ClubType.IRON_7, clock=lambda: clock["t"])
+        first = store.get_active()
+        store._active_history = SelectionHistory(first.id, clock=lambda: clock["t"])
+        clock["t"] += 3  # three seconds into the readout
+        mock.set_club(ClubType.DRIVER)
+        second = store.add("Morgan")
+        clock["t"] += 4.5
+
+        assert post(camera_swing(swing_age_s=7.5)).status_code == 201
+        assert post(camera_swing(swing_age_s=1.0)).status_code == 201
+        assert post(camera_swing()).status_code == 201  # a recorder that doesn't say
+
+        logged = kiosk.logged_shots()
+        assert [s["club"] for s in logged] == ["7-iron", "driver", "driver"]
+        assert [s["profile_id"] for s in logged] == [first.id, second.id, second.id]
+        # Spin and carry follow the club, so they were wrong too.
+        assert kiosk.sim_shots[0].total_spin_rpm != kiosk.sim_shots[1].total_spin_rpm
+        assert [s.club for s in kiosk.sim_shots] == [
+            ClubType.IRON_7,
+            ClubType.DRIVER,
+            ClubType.DRIVER,
+        ]
+
+    @pytest.mark.parametrize("age", [-1, 121, "7", True])
+    def test_a_senseless_age_is_refused(self, recorded, age):
+        response = post(camera_swing(swing_age_s=age))
+
+        assert response.status_code == 400
+        assert "swing_age_s" in response.get_json()["error"]
+        assert recorded == []
+
+    def test_the_recorder_can_ask_for_the_club_at_its_swing(self, recorded):
+        clock = {"t": 5000.0}
+        mock = server_module.monitor
+        mock._club_history = SelectionHistory(ClubType.IRON_7, clock=lambda: clock["t"])
+        clock["t"] += 5
+        mock.set_club(ClubType.DRIVER)
+        client = server_module.app.test_client()
+
+        at_swing = client.get("/api/club?swing_age_s=3")
+        assert at_swing.get_json() == {"status": "at_swing", "club": "7-iron"}
+        assert client.get("/api/club?swing_age_s=0").get_json()["club"] == "driver"
+        for bad in ("-1", "x", "nan", "999"):
+            assert client.get(f"/api/club?swing_age_s={bad}").status_code == 400
+
+
+# --- a 201 means the shot is on the card ----------------------------------------
+
+
+class TestSavedBeforeConfirmed:
+    def test_the_shot_is_logged_and_synced_before_the_reply(self, kiosk, monkeypatch):
+        synced_with = []
+        log_shot = kiosk.session_log.log_shot
+
+        def slow_log(*args, **kwargs):
+            time.sleep(0.2)
+            log_shot(*args, **kwargs)
+
+        monkeypatch.setattr(kiosk.session_log, "log_shot", slow_log)
+        monkeypatch.setattr(
+            server_module,
+            "wait_for_sync",
+            lambda _timeout: synced_with.append(len(kiosk.logged_shots())) or True,
+        )
+
+        assert post(camera_swing()).status_code == 201
+        assert synced_with == [1]
+
+    def test_a_card_that_hangs_does_not_lose_the_reply(self, kiosk, monkeypatch, caplog):
+        monkeypatch.setattr(server_module, "wait_for_sync", lambda _timeout: False)
+
+        with caplog.at_level("WARNING", logger="openflight.server"):
+            assert post(camera_swing()).status_code == 201
+        assert "not on the card" in caplog.text
+
+    def test_a_failed_log_write_does_not_hold_the_reply(self, kiosk, monkeypatch):
+        def broken(*_args, **_kwargs):
+            raise OSError("card full")
+
+        monkeypatch.setattr(kiosk.session_log, "log_shot", broken)
+        started = time.monotonic()
+
+        assert post(camera_swing()).status_code == 201
+        assert time.monotonic() - started < server_module.SHOT_SAVE_WAIT_S
+        assert len(kiosk.sim_shots) == 1  # still played

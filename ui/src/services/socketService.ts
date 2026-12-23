@@ -1,4 +1,5 @@
 import { io, type Socket } from 'socket.io-client';
+import { useSimProblemStore } from '../stores/useSimProblemStore';
 import { useSystemStore } from '../stores/useSystemStore';
 import { useShotStore } from '../stores/useShotStore';
 import { useCameraStore, type CameraCaptureSettings } from '../stores/useCameraStore';
@@ -12,7 +13,7 @@ import {
   type TriggerDiagnosticUpdate,
   type TriggerStatus,
 } from '../types/shot';
-import type { DebugReading, RadarConfig, DebugShotLog, SimShotInfo, SimStatus } from '../types/socket';
+import type { DebugReading, RadarConfig, DebugShotLog, SimProblem, SimShotInfo, SimStatus } from '../types/socket';
 import type { PowerStatus } from '../types/power';
 import { getServerOrigin } from '../utils/serverOrigin';
 import { handleShotMessage, handleShotUpdate, type ShotMessage, type ShotUpdateMessage } from './handleShotMessage';
@@ -102,6 +103,11 @@ class SocketService {
 
     this.socket.on('sim_shot', (data: SimShotInfo) => {
       useSystemStore.getState().setLatestSimShot(data);
+      useSimProblemStore.getState().sent(data.target, data.shot_number);
+    });
+
+    this.socket.on('sim_problem', (data: SimProblem) => {
+      useSimProblemStore.getState().report(data);
     });
 
     this.socket.on('sim_send_failed', (data: { target: string; reason: string }) => {
