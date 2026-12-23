@@ -19,7 +19,6 @@ recorder's ``ops243.jsonl``. Nothing is sent anywhere and no log is changed.
 from __future__ import annotations
 
 import argparse
-import json
 import statistics
 import sys
 from dataclasses import dataclass
@@ -32,6 +31,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from experiment_spin_windows import (  # noqa: E402
     _club_enum,
+    _json_entries,
     _load_session_entries,
     _load_trackman_by_shot,
 )
@@ -66,15 +66,21 @@ def _recorder_clubs(log: Path) -> list[tuple[float, str]]:
     path = log.with_name("radar.jsonl")
     if not path.exists():
         return []
-    clubs = []
-    for line in path.read_text(encoding="utf-8").splitlines():
-        try:
-            entry = json.loads(line)
-        except ValueError:
-            continue  # a line cut short by a power loss
-        if entry.get("club") and entry.get("trigger_timestamp") is not None:
-            clubs.append((float(entry["trigger_timestamp"]), entry["club"]))
-    return clubs
+    return [
+        (float(entry["trigger_timestamp"]), entry["club"])
+        for entry in _json_entries(path)
+        if entry.get("club") and entry.get("trigger_timestamp") is not None
+    ]
+
+
+def _unusable(capture: dict) -> Optional[str]:
+    """Why a dump's samples cannot be measured, or None when they can."""
+    if capture.get("status") == "wrong_rate":
+        return "wrong_rate"  # the recorder saw it was not sampled at 30 ksps
+    i_samples, q_samples = capture.get("i_samples"), capture.get("q_samples")
+    if not i_samples or not q_samples or len(i_samples) != len(q_samples):
+        return "bad_dump"
+    return None
 
 
 def _club_for(
@@ -103,6 +109,10 @@ def replay(
     for entry in captures:
         number = entry.get("shot_number")
         club = _club_for(entry, by_shot, by_time, default_club)
+        problem = _unusable(entry)
+        if problem:
+            yield ReplayedShot(number, club, None, SpinReading(problem))
+            continue
         capture = IQCapture(
             sample_time=entry.get("sample_time", 0),
             trigger_time=entry.get("trigger_time", 0),

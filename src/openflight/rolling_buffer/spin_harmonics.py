@@ -12,9 +12,10 @@ and its phase together:
    its own neighbourhood, summed over strength and phase.
 4. Accept only a peak that stands clear of every unrelated rate and that the
    first 70% and the last 70% of the flight each find on their own.
-5. The rhythm fixes spin up to a factor of two. The club's typical spin picks
-   between half, one and two times. It never moves the measured value itself,
-   and a pick that is a close call or far from the club is refused.
+5. The rhythm is the spin, or twice it when the ball looks alike every half
+   turn. It is refused when both would suit the club. Otherwise the one that
+   suits is given only if the echo agrees: a line at the half rate for half,
+   none for the whole. The rhythm is never doubled.
 
 Offline for now: nothing here feeds a live shot or a simulator. See
 docs/development/spin-replay.md for the evidence and its limits.
@@ -22,9 +23,8 @@ docs/development/spin-replay.md for the evidence and its limits.
 
 from __future__ import annotations
 
-import math
 from dataclasses import dataclass
-from typing import Optional
+from typing import Iterator, Optional
 
 import numpy as np
 from scipy.ndimage import median_filter
@@ -60,16 +60,19 @@ FLOOR_WIDTH_HZ = 400.0
 REFINE_WITHIN = 0.04  # the log score finds the peak, plain power places it
 
 # Acceptance
-# Set on echoes with no ball in them, not on the TrackMan answers: at 1.25 about
-# 3 in 100 of those still pass every check (1.15 let 8 in 100 by).
+# Set on echoes with no ball in them, not on the TrackMan answers: at 1.25 at
+# most 2 in 100 of those still pass every check.
 MIN_PEAK_RATIO = 1.25
 MAX_SPLIT_DISAGREEMENT = 0.03
 SPLIT_FRACTION = 0.7
 RELATED_RATIOS = (0.5, 2.0 / 3.0, 1.0, 1.5, 2.0)
 RELATED_TOLERANCE = 0.10
-FACTORS = (0.5, 1.0, 2.0)
-MIN_FACTOR_MARGIN = 0.10  # |log| distance between the best and next factor
+SPLIT_FACTORS = (0.5, 1.0, 2.0)  # the two ends may lock to different harmonics
 PLAUSIBLE_RATIO = (0.55, 1.6)  # measured over the club's typical spin
+# The line at 1.5 times the rhythm, against the rhythm's strongest harmonic. On
+# the TrackMan shots it is above -11 dB when the rhythm is twice the spin and
+# below -18 dB when it is the spin.
+MIN_HALF_RATE_DB = -14.0
 
 
 @dataclass(frozen=True)
@@ -91,7 +94,7 @@ class SpinReading:
     """One shot's spin, or why there is none.
 
     ``rpm`` is set only when ``status`` is "measured". ``candidate_rpm`` is the
-    raw peak before the factor of two is settled, kept for study.
+    raw peak before it is halved or refused, kept for study.
     """
 
     status: str
@@ -169,6 +172,16 @@ def _ripple(baseband: np.ndarray) -> np.ndarray:
     return (smooth / strength)[::DECIMATION]
 
 
+def _spectra(ripple: np.ndarray) -> Iterator[tuple[np.ndarray, np.ndarray]]:
+    """(frequency, power) of the ripple in strength, then in phase."""
+    freqs = np.fft.rfftfreq(SPECTRUM_SIZE, DECIMATION / SAMPLE_RATE_HZ)
+    design = np.vander(np.linspace(-1.0, 1.0, len(ripple)), 5)
+    window = np.hanning(len(ripple))
+    for channel in (np.abs(ripple), np.angle(ripple)):
+        residual = channel - design @ np.linalg.lstsq(design, channel, rcond=None)[0]
+        yield freqs, np.abs(np.fft.rfft(residual * window, SPECTRUM_SIZE)) ** 2
+
+
 def _harmonic_scores(ripple: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
     """Log support and plain power for each rate in SPIN_GRID_RPM.
 
@@ -176,16 +189,10 @@ def _harmonic_scores(ripple: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
     peak. They also let a noisy weak harmonic drag it a few percent sideways, so
     plain power, which the strong harmonics rule, says where the peak is.
     """
-    rate_hz = SAMPLE_RATE_HZ / DECIMATION
-    freqs = np.fft.rfftfreq(SPECTRUM_SIZE, 1 / rate_hz)
-    floor_bins = int(FLOOR_WIDTH_HZ / (rate_hz / SPECTRUM_SIZE)) | 1
-    design = np.vander(np.linspace(-1.0, 1.0, len(ripple)), 5)
-    window = np.hanning(len(ripple))
+    floor_bins = int(FLOOR_WIDTH_HZ * SPECTRUM_SIZE * DECIMATION / SAMPLE_RATE_HZ) | 1
     scores = np.zeros(len(SPIN_GRID_RPM))
     powers = np.zeros(len(SPIN_GRID_RPM))
-    for channel in (np.abs(ripple), np.angle(ripple)):
-        residual = channel - design @ np.linalg.lstsq(design, channel, rcond=None)[0]
-        power = np.abs(np.fft.rfft(residual * window, SPECTRUM_SIZE)) ** 2
+    for freqs, power in _spectra(ripple):
         floor = median_filter(power, floor_bins, mode="reflect") + 1e-3 * power.max()
         support = np.log1p(np.divide(power, floor, out=np.zeros_like(power), where=floor > 0))
         for harmonic, weight in enumerate(HARMONIC_WEIGHTS, start=1):
@@ -201,17 +208,45 @@ def _place_peak(scores: np.ndarray, powers: np.ndarray) -> float:
     return float(SPIN_GRID_RPM[near][int(np.argmax(powers[near]))])
 
 
-def _pick_factor(candidate_rpm: float, expected_rpm: float) -> Optional[float]:
-    """Half, one or two times the candidate, whichever the club makes clear."""
-    ranked = sorted(
-        (abs(math.log(candidate_rpm * factor / expected_rpm)), candidate_rpm * factor)
-        for factor in FACTORS
-    )
-    if ranked[1][0] - ranked[0][0] < MIN_FACTOR_MARGIN:
-        return None
+def _on_edge(scores: np.ndarray, placed_rpm: float) -> bool:
+    """Whether the peak sits at an end of the search, so the true one may lie past it."""
+    ends = (SPIN_GRID_RPM[0], SPIN_GRID_RPM[-1])
+    return placed_rpm in ends or SPIN_GRID_RPM[int(np.argmax(scores))] in ends
+
+
+def _repeats_at_half_rate(ripple: np.ndarray, candidate_rpm: float) -> bool:
+    """Whether the echo has a line midway between the candidate's harmonics.
+
+    Only a ball turning at half the candidate puts one there. The line at 1.5
+    times is used, because leftover smooth motion crowds the one at 0.5.
+    """
+    rate_hz = candidate_rpm / 60.0
+    harmonics = rate_hz * np.arange(1, len(HARMONIC_WEIGHTS) + 1)
+    levels_db = []
+    for freqs, power in _spectra(ripple):
+        strongest = float(np.interp(harmonics, freqs, power).max())
+        between = float(np.interp(1.5 * rate_hz, freqs, power))
+        if strongest <= 0:
+            return False
+        levels_db.append(10 * np.log10(max(between / strongest, 1e-12)))
+    return float(np.mean(levels_db)) > MIN_HALF_RATE_DB
+
+
+def _settle_factor(
+    candidate_rpm: float, expected_rpm: float, half_rate_seen: bool
+) -> Optional[float]:
+    """The candidate, half of it, or None when the evidence cannot say which."""
     low, high = PLAUSIBLE_RATIO
-    rpm = ranked[0][1]
-    return rpm if low <= rpm / expected_rpm <= high else None
+    whole_suits = low <= candidate_rpm / expected_rpm <= high
+    half_suits = low <= candidate_rpm / 2 / expected_rpm <= high
+    if whole_suits == half_suits:
+        # Neither suits, or both do. The echo cannot choose between two: a ball
+        # that looks alike every half turn leaves no line at the half rate, and
+        # noise can put one there.
+        return None
+    if half_suits != half_rate_seen:
+        return None  # the club and the echo disagree
+    return candidate_rpm / 2 if half_suits else candidate_rpm
 
 
 def measure_spin(
@@ -225,8 +260,8 @@ def measure_spin(
     """Spin of one shot, or the reason it was not measured.
 
     ``iq`` is ``centered_iq(capture)`` and ``onset_sample`` where the ball
-    starts. ``expected_rpm`` is the club's typical spin, used only to settle
-    the factor of two. ``flight_m`` is ball to screen: past it the echo is the
+    starts. ``expected_rpm`` is the club's typical spin, which rules out
+    the rhythm or half of it, or refuses both. ``flight_m`` is ball to screen: past it the echo is the
     screen's, so it is not read.
     """
     if ball_speed_mph <= 0 or expected_rpm <= 0:
@@ -253,17 +288,19 @@ def measure_spin(
     count = len(ripple)
     parts = (ripple[: int(SPLIT_FRACTION * count)], ripple[int((1 - SPLIT_FRACTION) * count) :])
     disagreement = max(
-        min(abs(rate * factor / candidate - 1) for factor in FACTORS)
+        min(abs(rate * factor / candidate - 1) for factor in SPLIT_FACTORS)
         for rate in (_place_peak(*_harmonic_scores(part)) for part in parts)
     )
 
     status, rpm = "measured", None
     if peak_ratio < MIN_PEAK_RATIO:
         status = "weak_peak"
+    elif _on_edge(scores, candidate):
+        status = "edge_peak"
     elif disagreement > MAX_SPLIT_DISAGREEMENT:
         status = "unsteady"
     else:
-        rpm = _pick_factor(candidate, expected_rpm)
+        rpm = _settle_factor(candidate, expected_rpm, _repeats_at_half_rate(ripple, candidate))
         if rpm is None:
             status = "ambiguous_or_implausible"
     return SpinReading(
