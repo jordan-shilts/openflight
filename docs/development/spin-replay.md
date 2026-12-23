@@ -203,6 +203,30 @@ What this does not show:
 
 Nothing uses it on live shots. That needs truth-paired shots it has not seen.
 
+### The ball sets the read rate
+
+On a second rig (2026-12-23, plain balls, no reference monitor) it read 2 of 11
+full 52-degree shots. The radar was not the limit: the ball's echo was stronger
+than in the TrackMan session, with a similar floor. What was missing was
+the ripple. After the smooth motion is removed, the phase varied by 0.06 rad
+(median) against 0.43 rad for the TrackMan session's wedges.
+
+Putting the TrackMan wedges' ripple onto those plain-ball echoes gives an idea
+of what a marked ball would do (84 combinations, whole flight):
+
+| Ripple strength | Read within 3% | Wrong |
+|---|---|---|
+| as in the TrackMan session | 58 | 0 |
+| half | 48 | 0 |
+| a quarter | 28 | 0 |
+| an eighth (about what the plain balls gave) | 7 | 3 |
+
+That is a simulation, and it assumes a marked ball ripples like the balls in
+that session, whose markings are not recorded. Moving the start of the window
+past the impact and repairing clipped samples were also tried: neither gained
+more than one 52-degree shot, nor helped consistently on the TrackMan shots, so
+the method is unchanged.
+
 ## Next steps (in value order)
 
 1. Strengthen 1×/2× disambiguation (use odd-harmonic evidence more
