@@ -361,6 +361,13 @@ class RollingBufferMonitor:
                 logger.warning("[MONITOR] Capture thread still active during shutdown")
             else:
                 self._capture_thread = None
+        # A post-shot clock sync + re-arm may still be talking to the radar;
+        # let it finish before the caller closes the serial port.
+        try:
+            if not self.trigger.finish_housekeeping(timeout_s=5.0):
+                logger.warning("[MONITOR] Post-shot radar re-arm still running at shutdown")
+        except Exception:  # pylint: disable=broad-exception-caught
+            logger.warning("[MONITOR] Post-shot radar re-arm failed at shutdown", exc_info=True)
         logger.info("[MONITOR] Rolling buffer monitor stopped")
 
     def reinitialize_radar(self) -> None:
@@ -384,6 +391,16 @@ class RollingBufferMonitor:
         self.stop()
         if self._capture_thread is not None and self._capture_thread.is_alive():
             raise RuntimeError("Capture thread did not stop; radar was not reconfigured")
+        # stop() waits up to 5 s for the last shot's clock sync and re-arm; if
+        # that helper still runs it owns the serial port, so write nothing.
+        try:
+            rearm_done = self.trigger.finish_housekeeping(timeout_s=0.0)
+        except Exception:  # pylint: disable=broad-exception-caught
+            # It failed and has finished with the port: recovery is the remedy.
+            logger.warning("[MONITOR] Post-shot re-arm had failed before reinitialisation")
+            rearm_done = True
+        if not rearm_done:
+            raise RuntimeError("Post-shot radar re-arm still running; radar was not reconfigured")
 
         # The firmware's HOST_INT mode can break if switched via GS/GC.
         # Use only the same volatile preparation that sound-mode startup uses.
@@ -548,6 +565,12 @@ class RollingBufferMonitor:
                 if self.trigger_type == "sound":
                     trigger_kwargs["cancel_event"] = self._stop_event
                     trigger_kwargs["capture_started_callback"] = on_capture_started
+                # The sound trigger re-arms after a dump on a helper thread;
+                # judge readiness once that re-arm is done, or an unarmed board
+                # would hold the light dark for the whole wait below. A failed
+                # re-arm raises here and is handled like any radar error.
+                if not self.trigger.finish_housekeeping(cancel_event=self._stop_event):
+                    break
                 # The light is solid only while this wait can catch a swing.
                 self._report_readiness(self._listening_state())
                 waiting_on_radar = True

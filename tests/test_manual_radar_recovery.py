@@ -88,3 +88,26 @@ def test_manual_recovery_refuses_live_capture_thread():
     monitor.stop.assert_called_once()
     monitor.radar.prepare_persisted_rolling_buffer.assert_not_called()
     monitor.start.assert_not_called()
+
+
+def test_manual_recovery_refuses_while_the_post_shot_rearm_still_runs():
+    """The last shot's clock sync and re-arm may still own the serial port."""
+    monitor = make_monitor()
+    monitor.trigger.finish_housekeeping.return_value = False
+
+    with pytest.raises(RuntimeError, match="re-arm"):
+        monitor.reinitialize_radar()
+
+    monitor.radar.prepare_persisted_rolling_buffer.assert_not_called()
+    monitor.start.assert_not_called()
+
+
+def test_manual_recovery_goes_ahead_after_a_failed_post_shot_rearm():
+    """A re-arm that failed has finished with the port; recovery is the fix for it."""
+    monitor = make_monitor()
+    monitor.trigger.finish_housekeeping.side_effect = OSError("write timeout")
+
+    monitor.reinitialize_radar()
+
+    monitor.radar.prepare_persisted_rolling_buffer.assert_called_once()
+    monitor.start.assert_called_once()
