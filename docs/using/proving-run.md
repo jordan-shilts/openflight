@@ -3,6 +3,8 @@
 A proving run is a short, fixed list of real balls. You hit them outdoors after
 a software change and say, ball by ball, whether the monitor got it right.
 
+![A proving run asking if the shot was right](images/proving-run.png)
+
 1. Press **Start**. The Shot screen opens with a row that says what to hit.
 2. Hit the ball. The row then says what to check. Press **Right** or **Wrong**.
 3. If nothing shows, press **It showed nothing**. That is saved as a missed
