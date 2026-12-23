@@ -121,6 +121,37 @@ REST_HINT_RADIUS_PX = 20
 REST_PATCH_HALF_PX = 15
 REST_DISC_RADIUS_PX = 11
 REST_MIN_CONTRAST = 3.0
+# Choosing the resting ball among the bright spots (``choose_resting_ball``).
+# Round 2026-12-23: unhinted, the brightest spot was the lit end of the lamp
+# stand's leg right of the mat (34 of 78 clips); the recorder's departure hint
+# (``ball_size``) put 16 clips on the ball's reflection in the floor below it,
+# on a clubhead in the quiet frames or on the screen. The struck ball is the
+# bright still spot that is gone after impact; of those the brightest (a
+# reflection is a fraction of the ball's contrast).
+REST_CANDIDATES = 8
+# A resting ball stands well above the picture's noise and texture: real balls
+# read 136-230 counts (Dec 11-23), the spots a hint 30-90 px off landed on
+# 20-60, plain noise 13-19. Below this a spot is not taken for the ball, and
+# a hint whose spot is this weak gives way to the whole search.
+REST_MIN_BALL_CONTRAST = 25.0
+REST_PEAK_SPACING_PX = 8
+REST_DIAMETER_RANGE_PX = (6.0, 30.0)
+# The spot's frame-to-frame spread over the quiet frames, as a share of its
+# contrast: a resting ball sits still, a club or a leg passing does not.
+REST_MAX_QUIET_SPREAD = 0.35
+# Frames after the trigger from which a struck ball's spot is read as gone
+# (2026-12-23: every struck ball's spot went dark at trigger +0..+1).
+# ``gone_before`` (the spot a few frames before the trigger) is kept for
+# diagnosis only: a chip's clubhead covers the ball before impact (2026-12-19).
+REST_GONE_AFTER_FRAMES = 4
+REST_THERE_UNTIL_FRAMES = 3
+# A shadow or a body darkens the spot's surroundings with it; a struck ball
+# uncovers the mat only under itself. The ring (BALL_SPOT_RADIUS_PX * 2..4)
+# may darken at most this share of the spot's darkening.
+REST_MAX_RING_SHARE = 0.5
+# With no spot gone (the ball stayed, or no ball), the brightest spot this
+# close to the previous swing's ball wins; else the hint's, else the brightest.
+REST_PREVIOUS_RADIUS_PX = 25.0
 
 GRAVITY_MPS2 = 9.81
 MPH = 0.44704  # m/s per mph
@@ -368,7 +399,8 @@ def find_resting_ball(
     """The brightest small spot where a resting ball can be, or None.
 
     ``hint`` (x, y) narrows the search to near a ball found another way (the
-    recorder's departure detector).
+    recorder's departure detector). On a whole clip ``choose_resting_ball``
+    is the better pick: the brightest spot need not be the ball.
     """
     height, width = quiet_mean.shape
     r0, r1 = int(REST_SEARCH[0] * height), int(REST_SEARCH[1] * height)
@@ -388,8 +420,14 @@ def find_resting_ball(
     if window.size == 0:
         return None
     y, x = np.unravel_index(int(np.argmax(window)), window.shape)
-    y, x = int(y) + r0, int(x) + c0
+    return _ball_at(image, int(y) + r0, int(x) + c0)
+
+
+def _ball_at(image: np.ndarray, y: int, x: int) -> RestingBall | None:
+    """The resting ball around the bright pixel (x, y): centroid, size, contrast."""
     half = REST_PATCH_HALF_PX
+    if y - half < 0 or x - half < 0:
+        return None
     patch = image[y - half : y + half + 1, x - half : x + half + 1]
     if patch.shape != (2 * half + 1, 2 * half + 1):
         return None
@@ -413,6 +451,152 @@ def find_resting_ball(
         diameter_px=2 * math.sqrt(float(lit.sum()) / math.pi),
         contrast=peak,
     )
+
+
+def _spot_means(frames: np.ndarray, ball: RestingBall) -> tuple[np.ndarray, np.ndarray] | None:
+    """Each frame's mean over the ball's spot (BALL_SPOT_RADIUS_PX) and over a
+    ring around it (2..4 times that), or None near the frame's edge."""
+    u, v = int(round(ball.u)), int(round(ball.v))
+    radius = BALL_SPOT_RADIUS_PX
+    outer = 4 * radius
+    if not (outer <= v < frames.shape[1] - outer and outer <= u < frames.shape[2] - outer):
+        return None
+    yy, xx = np.mgrid[-outer : outer + 1, -outer : outer + 1]
+    dist2 = yy**2 + xx**2
+    disc = dist2 <= radius**2
+    ring = (dist2 >= (2 * radius) ** 2) & (dist2 <= outer**2)
+    patch = frames[:, v - outer : v + outer + 1, u - outer : u + outer + 1].astype(np.float32)
+    return patch[:, disc].mean(axis=1), patch[:, ring].mean(axis=1)
+
+
+@dataclass(frozen=True)
+class RestCandidate:
+    """One bright spot considered for the resting ball, and how it behaved."""
+
+    ball: RestingBall
+    gone: float  # how far the spot darkened after impact, in ball contrasts
+    quiet_spread: float  # its spread over the quiet frames, in ball contrasts
+    source: str  # "peak" or "hint"
+    gone_before: float = 0.0  # how far it had darkened just before the trigger
+    ring_gone: float = 0.0  # how far its surroundings darkened after impact
+
+    @property
+    def departed(self) -> bool:
+        """Still before the swing, gone after it, and alone: a struck ball."""
+        return (
+            self.ball.contrast >= REST_MIN_BALL_CONTRAST
+            and self.gone >= BALL_GONE_FRACTION
+            and self.quiet_spread <= REST_MAX_QUIET_SPREAD
+            and self.ring_gone <= REST_MAX_RING_SHARE * self.gone
+        )
+
+    @property
+    def darkening(self) -> float:
+        """How much darker the spot went, in counts: what a struck ball uncovers.
+        A reflection or a shadowed lamp leg darkens less than the ball itself."""
+        return self.gone * self.ball.contrast
+
+
+def rest_candidates(
+    frames: np.ndarray,
+    quiet_mean: np.ndarray,
+    trigger_index: int,
+    hint: tuple[float, float] | None = None,
+) -> list[RestCandidate]:
+    """The brightest ball-sized spots where a resting ball can be (and the
+    hint's), each with how it behaved through the clip."""
+    image = quiet_mean.astype(np.float32)
+    height, width = image.shape
+    r0, r1 = int(REST_SEARCH[0] * height), int(REST_SEARCH[1] * height)
+    c0, c1 = int(REST_SEARCH[2] * width), int(REST_SEARCH[3] * width)
+    dog = _box_mean(image, 2) - _box_mean(image, 7)
+    window = dog[r0:r1, c0:c1]
+    peaks = (window == ndimage.maximum_filter(window, size=2 * REST_PEAK_SPACING_PX + 1)) & (
+        window > REST_MIN_CONTRAST / 2
+    )
+    ys, xs = np.nonzero(peaks)
+    order = np.argsort(window[ys, xs])[::-1][:REST_CANDIDATES]
+    found: list[tuple[RestingBall, str]] = []
+    for k in order:
+        ball = _ball_at(image, int(ys[k]) + r0, int(xs[k]) + c0)
+        if ball is not None:
+            found.append((ball, "peak"))
+    if hint is not None:
+        hinted = find_resting_ball(quiet_mean, hint=hint)
+        if hinted is not None:
+            found.append((hinted, "hint"))
+    after = min(trigger_index + REST_GONE_AFTER_FRAMES, len(frames) - 1)
+    before_hi = trigger_index - REST_THERE_UNTIL_FRAMES + 1
+    before_lo = before_hi - 3
+    margin = REST_HINT_RADIUS_PX  # a hint may sit just outside the search, no further
+    out = []
+    for ball, source in found:
+        lo, hi = REST_DIAMETER_RANGE_PX
+        if not lo <= ball.diameter_px <= hi:
+            continue
+        if not (r0 - margin <= ball.v < r1 + margin and c0 - margin <= ball.u < c1 + margin):
+            continue  # on the screen, a club in the air, the frame's corner
+        means = _spot_means(frames, ball)
+        if means is None:
+            continue
+        spot, ring = means
+        base = float(np.median(spot[:QUIET_FRAMES]))
+        before = spot[max(QUIET_FRAMES, before_lo) : max(QUIET_FRAMES + 1, before_hi)]
+        ring_base = float(np.median(ring[:QUIET_FRAMES]))
+        out.append(
+            RestCandidate(
+                ball=ball,
+                gone=(base - float(np.median(spot[after:]))) / ball.contrast,
+                quiet_spread=float(np.std(spot[:QUIET_FRAMES])) / ball.contrast,
+                source=source,
+                gone_before=(base - float(np.median(before))) / ball.contrast,
+                ring_gone=(ring_base - float(np.median(ring[after:]))) / ball.contrast,
+            )
+        )
+    return out
+
+
+def choose_resting_ball(
+    frames: np.ndarray,
+    quiet_mean: np.ndarray,
+    trigger_index: int,
+    *,
+    hint: tuple[float, float] | None = None,
+    previous: tuple[float, float] | None = None,
+) -> RestingBall | None:
+    """The resting ball of a clip: of the spots that sat still in the quiet
+    frames and were gone after impact on their own (see REST_CANDIDATES), the
+    one that darkened most. A spot that stays (a lamp stand, an empty tee, the
+    mat's edge) loses to it however bright; a teed ball leaves its tee behind
+    but its own spot goes dark.
+
+    With no spot gone (a waggle, a missed strike, no ball), the brightest spot
+    within REST_PREVIOUS_RADIUS_PX of ``previous`` (the last accepted swing's
+    ball), else the hint's, else the brightest, as ``find_resting_ball`` would;
+    a spot under REST_MIN_BALL_CONTRAST is passed over (a hint off the ball
+    finds only noise within REST_HINT_RADIUS_PX).
+    """
+    if hint is not None and not (math.isfinite(hint[0]) and math.isfinite(hint[1])):
+        hint = None
+    candidates = rest_candidates(frames, quiet_mean, trigger_index, hint)
+    departed = [c for c in candidates if c.departed]
+    if departed:
+        return max(departed, key=lambda c: c.darkening).ball
+    if previous is not None:
+        near = [
+            c
+            for c in candidates
+            if math.hypot(c.ball.u - previous[0], c.ball.v - previous[1]) <= REST_PREVIOUS_RADIUS_PX
+        ]
+        if near:  # the ball moves a little between swings: the brightest spot there
+            best = max(near, key=lambda c: c.ball.contrast)
+            if best.ball.contrast >= REST_MIN_BALL_CONTRAST:
+                return best.ball
+    if hint is not None:
+        hinted = find_resting_ball(quiet_mean, hint=hint)
+        if hinted is not None and hinted.contrast >= REST_MIN_BALL_CONTRAST:
+            return hinted
+    return find_resting_ball(quiet_mean)
 
 
 def _sample(maps: np.ndarray, frame_idx: np.ndarray, u: np.ndarray, v: np.ndarray) -> np.ndarray:
@@ -711,10 +895,14 @@ def prepare_launch(
     *,
     focal_px: float,
     ball_hint: tuple[float, float] | None = None,
+    previous_ball: tuple[float, float] | None = None,
 ) -> PreparedClip:
     """Everything of the fit that needs no ball speed: the background, the
     resting ball, the blob maps and the checks that don't depend on the
-    flight. Never raises on bad clips: the reason is in ``status``."""
+    flight. Never raises on bad clips: the reason is in ``status``.
+
+    ``ball_hint`` (the recorder's departure detector) and ``previous_ball``
+    (the last swing's resting ball) help ``choose_resting_ball``."""
     clip = {
         "frames": frames,
         "timestamps_ns": timestamps_ns,
@@ -730,7 +918,9 @@ def prepare_launch(
     if first < QUIET_FRAMES or last - first < MIN_MOVING_FRAMES:
         return PreparedClip(**clip, status="clip_too_short", quiet_mean=quiet_mean)
     background = np.median(quiet, axis=0)
-    ball = find_resting_ball(quiet_mean, hint=ball_hint)
+    ball = choose_resting_ball(
+        frames, quiet_mean, trigger_index, hint=ball_hint, previous=previous_ball
+    )
     if ball is None:
         return PreparedClip(**clip, status="no_resting_ball", quiet_mean=quiet_mean)
     _count, height, width = frames.shape

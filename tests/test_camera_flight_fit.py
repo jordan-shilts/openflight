@@ -366,15 +366,83 @@ def test_a_lit_stick_beside_the_ball_is_not_taken_for_it():
     for frame in lit:
         _disc(frame, 450.0, 230.0, 7.0, 90.0)
     frames = np.clip(lit, 0, 255).astype(np.uint8)
+    # the brightest spot alone is the stick ...
+    quiet = frames[: ff.QUIET_FRAMES].astype(np.float32).mean(axis=0)
+    assert ff.find_resting_ball(quiet).u == pytest.approx(450.0, abs=2.0)
+    # ... but the clip's resting ball is the spot that left
     prepared = ff.prepare_launch(frames, stamps, trig, focal_px=CameraGeometry().focal_px)
-    assert prepared.ball.u == pytest.approx(450.0, abs=2.0)
-    assert not prepared.ball_left
+    assert prepared.ball.u == pytest.approx(BALL_UV[0], abs=2.0)
+    assert prepared.ball_left
 
     result = ff.measure_launch(frames, stamps, trig, SPEED_MPS, CameraGeometry())
 
     assert result.accepted, result.status
     assert result.ball_u == pytest.approx(BALL_UV[0], abs=2.0)
     assert result.hla_axis_deg == pytest.approx(4.0, abs=0.7)
+
+
+def _add(frames, u, v, radius, level, *, until=None):
+    """A bright disc in every frame (or up to ``until``)."""
+    lit = frames.astype(np.float32)
+    for k, frame in enumerate(lit):
+        if until is None or k < until:
+            _disc(frame, u, v, radius, level)
+    return np.clip(lit, 0, 255).astype(np.uint8)
+
+
+def test_the_balls_reflection_below_it_is_not_taken_for_it():
+    """2026-12-23: the recorder's hint sat on the ball's reflection in the floor,
+    30 px below it, a fainter spot that also goes at impact."""
+    frames, stamps, trig = make_clip(4.0, 14.0)
+    frames = _add(frames, BALL_UV[0], BALL_UV[1] + 30, 5.0, 15.0, until=trig + 1)
+    hint = (BALL_UV[0], BALL_UV[1] + 30)
+    prepared = ff.prepare_launch(frames, stamps, trig, focal_px=535.0, ball_hint=hint)
+    assert prepared.ball.u == pytest.approx(BALL_UV[0], abs=1.0)
+    assert prepared.ball.v == pytest.approx(BALL_UV[1], abs=1.0)
+    assert prepared.ball_left
+
+
+def test_a_hint_far_off_the_ball_does_not_hold_the_search_there():
+    """A hint 45 px off (nothing but noise near it) still finds the ball."""
+    frames, stamps, trig = make_clip(4.0, 14.0)
+    prepared = ff.prepare_launch(
+        frames, stamps, trig, focal_px=535.0, ball_hint=(BALL_UV[0] - 45, BALL_UV[1] + 10)
+    )
+    assert prepared.ball.u == pytest.approx(BALL_UV[0], abs=1.0)
+    assert prepared.ball_left
+
+
+def test_a_bright_still_spot_loses_to_the_struck_ball():
+    """2026-12-23: the lit end of a lamp stand's leg (small, brighter than the
+    ball, never moves) was the brightest spot in 34 of 78 clips."""
+    frames, stamps, trig = make_clip(-3.0, 12.0)
+    frames = _add(frames, 500.0, 218.0, 4.0, 120.0)
+    prepared = ff.prepare_launch(frames, stamps, trig, focal_px=535.0)
+    assert prepared.ball.u == pytest.approx(BALL_UV[0], abs=1.0)
+
+
+def test_a_teed_ball_leaves_its_tee_behind():
+    """The empty tee stays under a teed ball's spot; the ball's own spot goes."""
+    frames, stamps, trig = make_clip(2.0, 12.0)
+    lit = frames.astype(np.float32)
+    for frame in lit:  # a thin peg from under the ball down to the mat
+        frame[int(BALL_UV[1]) + 8 : int(BALL_UV[1]) + 20, int(BALL_UV[0]) - 1 : int(BALL_UV[0]) + 2] += 40
+    frames = np.clip(lit, 0, 255).astype(np.uint8)
+    prepared = ff.prepare_launch(frames, stamps, trig, focal_px=535.0)
+    assert prepared.ball.u == pytest.approx(BALL_UV[0], abs=1.0)
+    assert prepared.ball.v == pytest.approx(BALL_UV[1], abs=1.5)
+    assert prepared.ball_left
+
+
+def test_with_no_ball_gone_the_previous_balls_spot_wins():
+    """A waggle (the ball stays): not the brightest spot, the one where the
+    last swing's ball rested."""
+    frames, stamps, trig = make_clip(ball=True, flies=False)
+    frames = _add(frames, 500.0, 218.0, 4.0, 120.0)
+    quiet = frames[: ff.QUIET_FRAMES].astype(np.float32).mean(axis=0)
+    assert ff.choose_resting_ball(frames, quiet, trig).u == pytest.approx(500.0, abs=1.5)
+    near = ff.choose_resting_ball(frames, quiet, trig, previous=(BALL_UV[0] + 12, BALL_UV[1]))
+    assert near.u == pytest.approx(BALL_UV[0], abs=1.0)
 
 
 def _with_a_glint_on_a_downward_path(frames, stamps, trig):
