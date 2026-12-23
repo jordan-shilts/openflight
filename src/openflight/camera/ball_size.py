@@ -110,6 +110,17 @@ def _left_suddenly(frames: np.ndarray, box: tuple[slice, slice], after_start: in
     return len(gone) > 0 and int(gone[0]) <= MAX_DEPARTURE_FRAMES
 
 
+# A teed ball's departure blob runs into its tee and shadow below: 18x26 px on
+# the driver strikes of 2026-12-23 (seq 21, 22), which the 1.25 limit refused.
+# Only tried when nothing passes the strict shape (``measure_ball_before_impact``).
+TALL_ASPECT_STRICT = 1.25
+TALL_ASPECT_LOOSE = 1.6
+# ...and then only down at the mat: a loose shape high in the frame is an arm or a
+# shaft (2026-12-19 seq 7 and 85, 2026-12-23 seq 10), never the resting ball.
+LOOSE_MIN_ROW_FRACTION = 0.55
+_tall_aspect = TALL_ASPECT_STRICT
+
+
 def _ball_like(region: np.ndarray, box: tuple[slice, slice]) -> bool:
     """Size and shape tests for one blob; ``region`` marks its pixels inside ``box``."""
     rows, columns = box
@@ -121,7 +132,7 @@ def _ball_like(region: np.ndarray, box: tuple[slice, slice]) -> bool:
     if not (MIN_SIDE_PX <= width <= MAX_SIDE_PX and MIN_SIDE_PX <= height <= MAX_SIDE_PX):
         return False
     # A ball half hidden in grass is wider than tall, never the reverse.
-    if width / height > MAX_ASPECT or height / width > 1.25:
+    if width / height > MAX_ASPECT or height / width > _tall_aspect:
         return False
     return area / (width * height) >= MIN_FILL
 
@@ -206,14 +217,26 @@ def measure_ball_before_impact(
     after = np.median(frames[after_start : after_start + AFTER_FRAMES], axis=0).astype(np.float32)
     signal = ndimage.gaussian_filter(before - after, sigma=0.6)
 
+    global _tall_aspect  # pylint: disable=global-statement
     best = None
-    for finder in (_candidates, _split_candidates):  # split blobs only when nothing else left
-        departures = sorted(finder(signal), key=lambda item: item[0], reverse=True)
-        best = next(
-            (item for item in departures if _left_suddenly(frames, item[1], after_start)), None
-        )
-        if best is not None:
-            break
+    try:
+        for aspect in (TALL_ASPECT_STRICT, TALL_ASPECT_LOOSE):
+            _tall_aspect = aspect
+            for finder in (_candidates, _split_candidates):  # split blobs only when nothing else left
+                departures = sorted(finder(signal), key=lambda item: item[0], reverse=True)
+                if aspect != TALL_ASPECT_STRICT:
+                    floor_row = LOOSE_MIN_ROW_FRACTION * signal.shape[0]
+                    departures = [item for item in departures if item[1][0].start >= floor_row]
+                best = next(
+                    (item for item in departures if _left_suddenly(frames, item[1], after_start)),
+                    None,
+                )
+                if best is not None:
+                    break
+            if best is not None:
+                break
+    finally:
+        _tall_aspect = TALL_ASPECT_STRICT
     if best is None:
         return None
     contrast, (rows, columns) = best
