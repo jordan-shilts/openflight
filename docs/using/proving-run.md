@@ -10,7 +10,8 @@ a software change and say, ball by ball, whether the monitor got it right.
 3. If nothing shows, press **It showed nothing**. That is saved as a missed
    strike, which is just as useful as a wrong number.
 4. For a practice swing nothing may show. Press **Nothing showed**. A shot that
-   does show is saved as a false hit; **Undo** takes that back.
+   does show is saved as a false hit, also when it shows up to ten seconds after
+   you pressed; **Undo** takes that back.
 
 You can stop at any time and press **Continue** later. Every mark is saved as you
 make it, so a reload or a restart loses nothing. The page has **Undo last mark**

@@ -37,6 +37,8 @@ interface BallEvent extends RunEvent {
   step_id: string;
   /** Position in its step when it was saved. An undo can move a late shot to an earlier ball. */
   ball_index: number;
+  /** The shot came after this ball was marked as showing nothing, and belongs to it. */
+  late?: true;
 }
 
 /** The `data` of one saved record. A run is nothing but these, in order. */
@@ -44,7 +46,7 @@ export type ProvingEvent =
   // The steps are copied in, so an old run still reads right after the list changes.
   | (RunEvent & { event: 'start'; started_at: string; title: LocalText; steps: ProvingStep[] })
   | (BallEvent & { event: 'shot'; shot: ProvingShot })
-  | (BallEvent & { event: 'mark'; result: Exclude<BallResult, 'skipped'>; shot?: ProvingShot })
+  | (BallEvent & { event: 'mark'; result: Exclude<BallResult, 'skipped'>; shot?: ProvingShot; at?: string })
   | (BallEvent & { event: 'reason'; reason: ProvingReason | null; shot: ProvingShot })
   | (RunEvent & { event: 'skip'; step_id: string })
   | (RunEvent & { event: 'undo'; undoes: string });
@@ -53,6 +55,8 @@ export interface Ball {
   shot: ProvingShot | null;
   result: BallResult | null;
   reason: ProvingReason | null;
+  /** When it was marked as showing nothing, in ms. */
+  blankAt: number | null;
 }
 
 export interface RunStep {
@@ -75,7 +79,7 @@ export interface ProvingRun {
   seen: Set<string>;
 }
 
-const emptyBall = (): Ball => ({ shot: null, result: null, reason: null });
+export const emptyBall = (): Ball => ({ shot: null, result: null, reason: null, blankAt: null });
 
 /** Not hit yet. */
 export const isOpen = (ball: Ball) => ball.shot === null && ball.result === null;
@@ -119,7 +123,8 @@ function apply(run: ProvingRun, event: ProvingEvent, recordId: string, undone: b
   if (undone) {
     return;
   }
-  let ball = known ?? open;
+  const named = event.late ? step.balls.at(event.ball_index) : undefined;
+  let ball = known ?? (named?.shot === null ? named : open);
   if (!ball) {
     if (!shot) {
       return;
@@ -131,6 +136,9 @@ function apply(run: ProvingRun, event: ProvingEvent, recordId: string, undone: b
   if (event.event === 'shot') {
     if (!known) {
       ball.shot = shot ?? null;
+      // A late one had been marked as not shown.
+      ball.result = null;
+      ball.blankAt = null;
       run.asking = ball;
     }
     return;
@@ -138,6 +146,7 @@ function apply(run: ProvingRun, event: ProvingEvent, recordId: string, undone: b
   ball.shot = shot ?? null;
   ball.result = event.result;
   ball.reason = null;
+  ball.blankAt = event.at ? Date.parse(event.at) : null;
   run.lastMark = { recordId, ball };
   if (run.asking === ball) {
     run.asking = null;
@@ -266,14 +275,49 @@ const ballEvent = (run: ProvingRun, place: BallPlace): BallEvent => ({
   ball_index: place.index,
 });
 
+/** A shot reaches the screen some seconds after the swing, so it can come after "Nothing showed" was pressed. */
+export const LATE_MS = 10_000;
+/** A screen that was asleep hears of a shot later still, but nobody waits longer than this to press. */
+const PRESSED_WITHIN_MS = 120_000;
+
+/**
+ * The ball already marked as showing nothing that this shot belongs to, if any.
+ * Either the monitor had the shot before the press, and this screen heard of it
+ * late, or the press was a practice swing's and came moments before the shot. A
+ * real ball gets no such margin: by then the next one may have been hit.
+ */
+function blankPlace(run: ProvingRun, shot: ProvingShot, now: number): BallPlace | null {
+  const shownAt = Date.parse(shot.timestamp);
+  const blanks = ballPlaces(run).filter(({ ball }) => ball.shot === null && ball.blankAt !== null);
+  const after = blanks.filter(({ ball }) => {
+    const wait = ball.blankAt! - shownAt;
+    return wait >= 0 && wait <= PRESSED_WITHIN_MS;
+  });
+  if (after.length > 0) {
+    return after.reduce((first, place) => (place.ball.blankAt! < first.ball.blankAt! ? place : first));
+  }
+  const last = blanks.find(({ ball }) => ball === run.lastMark?.ball);
+  return last?.runStep.step.expect === 'nothing' && now - last.ball.blankAt! <= LATE_MS ? last : null;
+}
+
 /**
  * What a new shot means for the run; null when it was already counted or no
  * ball is left. While a shot waits for its mark the next one belongs to the
  * same step: nobody has been asked for the next step yet.
  */
-export function shotEvent(run: ProvingRun, shot: ProvingShot): ProvingEvent | null {
+export function shotEvent(run: ProvingRun, shot: ProvingShot, now: number = Date.now()): ProvingEvent | null {
+  if (run.seen.has(shot.timestamp)) {
+    return null;
+  }
+  const blank = blankPlace(run, shot, now);
+  if (blank) {
+    const event = { ...ballEvent(run, blank), late: true as const, shot };
+    return blank.runStep.step.expect === 'nothing'
+      ? { ...event, event: 'mark', result: 'false_hit' }
+      : { ...event, event: 'shot' };
+  }
   const place = ballInPlay(run);
-  if (!place || run.seen.has(shot.timestamp)) {
+  if (!place) {
     return null;
   }
   const { balls, step } = place.runStep;
@@ -289,7 +333,7 @@ export function markEvent(
   result: Exclude<BallResult, 'skipped'>,
   shot: ProvingShot | null = place.ball.shot
 ): ProvingEvent {
-  return { ...ballEvent(run, place), event: 'mark', result, ...(shot ? { shot } : {}) };
+  return { ...ballEvent(run, place), event: 'mark', result, ...(shot ? { shot } : { at: new Date().toISOString() }) };
 }
 
 export function reasonEvent(run: ProvingRun, place: BallPlace, reason: ProvingReason): ProvingEvent | null {
