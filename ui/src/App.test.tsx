@@ -1,7 +1,7 @@
 import { renderToString } from 'react-dom/server';
 import { beforeEach, describe, expect, it } from 'vitest';
 import App from './App';
-import { PANEL_VIEWS } from './components/panel';
+import { MAIN_VIEWS, MORE_VIEWS } from './components/panel';
 import { useSystemStore } from './stores/useSystemStore';
 
 describe('App shell', () => {
@@ -20,24 +20,27 @@ describe('App shell', () => {
     expect(html).not.toContain('unit-toggle');
   });
 
-  it('renders every panel tab, with Profiles as a first-class view', () => {
+  it('has five tabs, with the other screens behind More', () => {
     const html = renderToString(<App />);
 
-    for (const view of PANEL_VIEWS) {
-      expect(html).toContain(`<span>${view.label}</span>`);
+    for (const label of ['Live', 'Practice', 'Bag', 'Session', 'More']) {
+      expect(html).toContain(`<span>${label}</span>`);
     }
-    expect(PANEL_VIEWS.map((view) => view.id)).toEqual([
-      'live',
-      'practice',
-      'club',
-      'stats',
-      'shots',
+    expect(html.match(/class="nav__button[ "]/g)).toHaveLength(5);
+    // Nothing the tab row used to hold is lost.
+    expect([...MAIN_VIEWS, ...MORE_VIEWS].sort()).toEqual([
       'bag',
-      'session',
       'camera',
-      'setup',
-      'profiles',
+      'club',
       'debug',
+      'live',
+      'more',
+      'practice',
+      'profiles',
+      'session',
+      'setup',
+      'shots',
+      'stats',
     ]);
   });
 
@@ -54,7 +57,7 @@ describe('App shell', () => {
     const html = renderToString(<App />);
 
     expect(html).toMatch(/panel-header__actions">[^]*?aria-label="Data"[^]*?Change club/);
-    expect(html.match(/class="nav__button[ "]/g)).toHaveLength(PANEL_VIEWS.length);
+    expect(html.match(/class="nav__button[ "]/g)).toHaveLength(MAIN_VIEWS.length);
   });
 
   it('opens on the club picker so the club is confirmed before the first shot', () => {

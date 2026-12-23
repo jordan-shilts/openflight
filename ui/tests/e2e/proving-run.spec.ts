@@ -1,5 +1,5 @@
 import { test, type Page } from '@playwright/test';
-import { expect, gotoApp, KIOSK_VIEWPORTS, resetSession, setClub, withControlSocket } from './helpers';
+import { expect, gotoApp, KIOSK_VIEWPORTS, resetSession, setClub, withControlSocket, openView } from './helpers';
 
 /** A drive the camera and radar both read; simulated shots do not count here. */
 async function hitBall(page: Page, ballSpeed = 140) {
@@ -19,19 +19,19 @@ async function hitBall(page: Page, ballSpeed = 140) {
 async function openRun(page: Page) {
   await gotoApp(page);
   await page.getByRole('button', { name: 'Close Select club' }).click();
-  await page.locator('.panel-footer').getByRole('button', { name: 'Practice' }).click();
+  await openView(page, 'Practice');
   await page.locator('.practice__card', { hasText: 'Proving run' }).click();
 }
 
 /** The run is kept on the server, so an earlier test's unfinished one is replaced. */
 async function startRun(page: Page) {
   await expect(page.locator('.proving[aria-busy="false"]')).toBeVisible();
-  const again = page.getByRole('button', { name: 'Start a new run' });
-  if ((await again.count()) > 0) {
-    await again.click();
-    await page.locator('.proving__foot button').click();
+  const unfinished = page.locator('.proving__foot button');
+  if ((await unfinished.count()) > 0) {
+    await unfinished.click();
+    await unfinished.click();
   } else {
-    await page.getByRole('button', { name: 'Start', exact: true }).click();
+    await page.locator('.proving__card .page__button--primary').click();
   }
   await expect(page.locator('.drill-banner')).toContainText('Ball 1 of');
 }
@@ -91,7 +91,7 @@ test('keeps a shot that came before the last one was marked', async ({ page }) =
   await hitBall(page, 143);
   await expect(page.locator('.drill-banner')).toContainText('Ball 2 of');
 
-  await page.locator('.panel-footer').getByRole('button', { name: 'Practice' }).click();
+  await openView(page, 'Practice');
   await expect(page.locator('.proving__item').first()).toContainText('140 mph');
   await page.locator('.proving__item').first().getByRole('button', { name: 'Right' }).click();
   await expect(page.locator('.proving__item').first()).toContainText('143 mph');

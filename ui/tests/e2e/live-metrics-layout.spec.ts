@@ -136,6 +136,6 @@ test.describe('live metrics on a phone held upright (390×844)', () => {
 
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
     await expect(page.getByRole('button', { name: 'Change club' })).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Stats', exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'More', exact: true })).toBeVisible();
   });
 });

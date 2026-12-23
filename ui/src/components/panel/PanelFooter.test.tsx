@@ -113,13 +113,17 @@ describe('PanelFooter', () => {
     expect(liveButton).toContain('aria-pressed="true"');
   });
 
+  it('marks More while one of its screens is open', () => {
+    expect(render('stats')).toMatch(/nav__button--active"[^>]*aria-pressed="true"[^>]*><span>More</);
+  });
+
   it('separates tabs with the same hairline divider as the header', () => {
     const html = render('live');
 
     expect(html).toContain('panel-footer__nav');
     expect(html).toContain('panel-footer__tabs');
     expect(html).toContain('aria-label="Panels"');
-    expect(html.match(/panel-header__divider/g)).toHaveLength(10);
+    expect(html.match(/panel-header__divider/g)).toHaveLength(4);
   });
 });
 

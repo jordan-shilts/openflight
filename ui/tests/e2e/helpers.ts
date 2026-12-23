@@ -108,6 +108,21 @@ export async function gotoApp(page: Page, path = '/') {
   await page.goto(`${UI_URL}${path}`);
 }
 
+/** Opens a screen by name: a footer tab, or a card on the More page. */
+export async function openView(page: Page, name: string) {
+  const tabs = page.locator('.panel-footer__tabs');
+  const tab = tabs.getByRole('button', { name: new RegExp(`^${name}`) });
+  if ((await tab.count()) > 0) {
+    await tab.click();
+    return;
+  }
+  await tabs.getByRole('button', { name: 'More' }).click();
+  await page
+    .locator('.more__card')
+    .filter({ has: page.locator('.page__title', { hasText: new RegExp(`^${name}`) }) })
+    .click();
+}
+
 /** Live opens on the Shot screen; the ten-tile table is one tap away. */
 export async function openDataView(page: Page) {
   await page.locator('.panel-header').getByRole('button', { name: 'Data', exact: true }).click();

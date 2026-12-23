@@ -1,5 +1,14 @@
 import { test, type Page } from '@playwright/test';
-import { expect, gotoApp, KIOSK_VIEWPORTS, resetSession, setClub, simulateShot, withControlSocket } from './helpers';
+import {
+  expect,
+  gotoApp,
+  KIOSK_VIEWPORTS,
+  resetSession,
+  setClub,
+  simulateShot,
+  withControlSocket,
+  openView,
+} from './helpers';
 
 const PHONE_PORTRAIT = { width: 390, height: 844 };
 
@@ -31,7 +40,7 @@ async function open(page: Page, tab: string) {
   );
   await gotoApp(page);
   await page.getByRole('button', { name: 'Close Select club' }).click();
-  await page.locator('.panel-footer__tabs').getByRole('button', { name: tab, exact: true }).click();
+  await openView(page, tab);
 }
 
 const fitsSideways = (page: Page) =>

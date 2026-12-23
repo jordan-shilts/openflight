@@ -359,7 +359,7 @@
   min-height: 44px;
   gap: 0.6vw;
   font-weight: 600;
-  font-size: 0.75rem;
+  font-size: 0.875rem;
   letter-spacing: 0.08em;
   color: var(--color-text);
 }
@@ -368,6 +368,12 @@
   background: transparent;
   color: var(--color-accent);
   font-weight: 700;
+}
+
+/* Yellow words are hard to read on the light theme, so a yellow bar marks it. */
+[data-theme='light'] .panel-footer__tabs .nav__button--active {
+  color: var(--color-text);
+  box-shadow: inset 0 -3px 0 var(--color-accent);
 }
 
 .panel-footer__meta {
@@ -2110,9 +2116,27 @@
     gap: 10px;
   }
 
+  /* Five tabs across the room there is; longer words scroll. */
   .panel-footer__tabs {
+    flex: 1 1 auto;
     max-width: 100%;
-    mask-image: linear-gradient(to right, black calc(100% - 1.5rem), transparent);
+    justify-content: space-between;
+    gap: 2px;
+  }
+
+  .panel-footer__tabs .panel-header__divider {
+    display: none;
+  }
+
+  .panel-footer__tabs .nav__button {
+    padding-inline: 1px;
+    font-size: 0.8125rem;
+    letter-spacing: 0.02em;
+  }
+
+  /* Session shows its own count; here it would push More off the edge. */
+  .panel-footer__tabs .nav__badge {
+    display: none;
   }
 
   /* The tabs need the room; Live tiles carry their own units. */
