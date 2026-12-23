@@ -118,6 +118,11 @@ describe('ShotView', () => {
     expect(stat(html, 'Carry')).toContain('145');
   });
 
+  it('puts carry where the pinned number was, and moves no other', () => {
+    const labels = [...render(makeShot(), { pinned: 'launch_v' }).matchAll(/shot-view__label">([^<]+)/g)];
+    expect(labels.map(([, label]) => label)).toEqual(['Ball speed', 'Club speed', 'Carry', 'Start direction', 'Spin']);
+  });
+
   it('compares with the player’s usual and says where it finished', () => {
     expect(sentence(render(makeShot()))).toBe('7 yds longer than your usual. Finished 7 yds right.');
     expect(sentence(render(makeShot({ carry_spin_adjusted: 130 })))).toMatch(/^8 yds shorter than your usual\./);

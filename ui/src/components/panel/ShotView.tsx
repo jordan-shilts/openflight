@@ -1,4 +1,4 @@
-import { useMemo, useState, type ReactNode } from 'react';
+import { useMemo, useRef, useState, type ReactNode } from 'react';
 import type { HistoryRow } from '../../services/shotHistory';
 import type { Shot } from '../../types/shot';
 import { isPuttShot } from '../../types/shot';
@@ -10,8 +10,9 @@ import type { UnitSystem } from '../../utils/units';
 import { formatDistance, formatSpeed } from '../../utils/units';
 import { DrillBanner } from './DrillBanner';
 import { RangeScene } from './RangeScene';
-import { heroStatId, isLoose, SHOT_STAT_IDS, shotSentence, shotStats, usualValue, type ShotStat } from './shotReadout';
+import { heroStatId, isLoose, shotSentence, shotStats, usualValue, type ShotStat } from './shotReadout';
 import { partSwings } from './shotPool';
+import { SWAP_PAUSE_MS, useStatOrder, withHero } from './statOrder';
 import { rangeBar, usualRanges, type UsualMetricId, type UsualRange } from './usualRange';
 import './ShotView.css';
 
@@ -126,7 +127,17 @@ export function ShotView({
 
   const unsure = shot.ball_speed_source === 'unsure';
   const hero = stats.get(heroStatId(stats, selectedMetricId));
-  const strip = SHOT_STAT_IDS.flatMap((id) => {
+  const savedOrder = useStatOrder((state) => state.order);
+  const order = hero ? withHero(savedOrder, hero.id) : savedOrder;
+  const swappedAt = useRef(-Infinity);
+  const swapIn = (id: string, now: number) => {
+    if (onSelectMetric && now - swappedAt.current >= SWAP_PAUSE_MS) {
+      swappedAt.current = now;
+      useStatOrder.setState({ order: withHero(order, id) });
+      onSelectMetric(id);
+    }
+  };
+  const strip = order.flatMap((id) => {
     const stat = stats.get(id);
     return stat && id !== hero?.id ? [stat] : [];
   });
@@ -200,7 +211,7 @@ export function ShotView({
               key={stat.id}
               type="button"
               className="shot-view__stat"
-              onClick={onSelectMetric ? () => onSelectMetric(stat.id) : undefined}
+              onClick={(event) => swapIn(stat.id, event.timeStamp)}
             >
               <span className="shot-view__label">
                 {stat.label}
