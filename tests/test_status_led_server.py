@@ -7,6 +7,7 @@ import shutil
 import subprocess
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -309,9 +310,11 @@ def test_a_recorder_that_goes_quiet_turns_the_light_off(recorder_kiosk):
     assert fitted.state == OFFLINE
 
 
-def test_a_reconnecting_screen_does_not_touch_the_light(recorder_kiosk):
+def test_a_reconnecting_screen_does_not_touch_the_light(recorder_kiosk, monkeypatch):
     """A new client gets the recorder's snapshot (offline here); the light must not."""
     fitted, _led = recorder_kiosk
+    # handle_connect addresses its snapshot to the connecting client's session id
+    monkeypatch.setattr(server_module, "request", SimpleNamespace(sid="screen-1"))
 
     server_module.handle_connect()
 
