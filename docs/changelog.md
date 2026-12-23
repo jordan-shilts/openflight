@@ -8,6 +8,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **Easier to use with a glove and from the mat.** Larger buttons and tabs that
+  touch each other; stopping a game, deleting a ball and starting a new run
+  ignore a double tap; the target distance and the miss are large numbers, with
+  the last shot dimmed; and a ball that does not count says to hit it again.
 - **A deleted shot stays out of the usual numbers.** Its stored copy is kept
   unchanged and marked as deleted, where it used to count again after a reload.
 - **Five tabs instead of ten: Live, Practice, Bag, Session and More.** Shots,

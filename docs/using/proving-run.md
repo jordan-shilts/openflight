@@ -12,6 +12,9 @@ a software change and say, ball by ball, whether the monitor got it right.
 4. For a practice swing nothing may show. Press **Nothing showed**. A shot that
    does show is saved as a false hit; **Undo** takes that back.
 
+The buttons turn faint for a moment after each ball and ignore presses, so a
+double tap cannot mark the next one.
+
 You can stop at any time and press **Continue** later. Every mark is saved as you
 make it, so a reload or a restart loses nothing. The page has **Undo last mark**
 and **Skip this step**, and a reason to pick for each wrong ball if you want to.
