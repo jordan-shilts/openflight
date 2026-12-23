@@ -487,6 +487,8 @@ export const fr: Messages = {
   'clearSession.confirm': 'Effacer la session de {name} ?',
   'clearSession.detail': 'Cela supprime les coups de {name}. Les autres profils sont conservés.',
   'clearSession.close': 'Fermer l’effacement de session',
+  'app.deletionNotSaved': 'Retirée de la liste, mais non enregistré',
+  'app.deletionNotSavedDetail': 'Cette balle peut encore compter dans Sac et dans vos chiffres habituels.',
   'app.stopRecording': 'Arrêter l’enregistrement',
   'app.record': 'Enregistrer',
   'app.debugRecording': 'Enregistrement',

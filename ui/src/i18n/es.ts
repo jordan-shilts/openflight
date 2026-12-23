@@ -482,6 +482,8 @@ export const es: Messages = {
   'clearSession.confirm': '¿Borrar la sesión de {name}?',
   'clearSession.detail': 'Esto elimina los golpes de {name}. Los demás perfiles se conservan.',
   'clearSession.close': 'Cerrar borrar sesión',
+  'app.deletionNotSaved': 'Fuera de la lista, pero sin guardar',
+  'app.deletionNotSavedDetail': 'Esta bola puede seguir contando en Bolsa y en tus números habituales.',
   'app.stopRecording': 'Parar grabación',
   'app.record': 'Grabar',
   'app.debugRecording': 'Grabando',

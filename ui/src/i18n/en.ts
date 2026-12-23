@@ -479,6 +479,8 @@ export const en = {
   'clearSession.confirm': "Clear {name}'s session?",
   'clearSession.detail': "This removes {name}'s shots. Other profiles are kept.",
   'clearSession.close': 'Close clear session',
+  'app.deletionNotSaved': 'Off the list, but not saved',
+  'app.deletionNotSavedDetail': 'This ball may still count in Bag and your usual numbers.',
   'app.stopRecording': 'Stop recording',
   'app.record': 'Record',
   'app.debugRecording': 'Recording',

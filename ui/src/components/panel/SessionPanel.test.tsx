@@ -177,6 +177,7 @@ describe('SessionPanel', () => {
       stored({ shot_at: null }),
       stored({ profile_id: 'taylor', profile_name: 'Taylor' }),
       stored({ source: 'simulated' }),
+      stored({ deleted: true }),
       stored({ shot_number: 1, ball_speed_mph: 104.02 }),
     ];
     const html = render([shot('a')], null, [], history);

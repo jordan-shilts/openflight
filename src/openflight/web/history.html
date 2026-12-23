@@ -276,7 +276,7 @@ h3 { font-size: 15px; font-weight: 600; }
     <label class="sel"><select id="f-club" aria-label="Club"></select></label>
     <label class="sel"><select id="f-when" aria-label="Day or session"></select></label>
     <div class="misreads">
-      <label class="check"><input type="checkbox" id="f-misreads" aria-describedby="misread-count" checked><span>Hide likely misreads</span></label>
+      <label class="check"><input type="checkbox" id="f-misreads" aria-describedby="misread-count" checked><span>Hide likely misreads and deleted shots</span></label>
       <span class="count" id="misread-count"></span>
     </div>
   </div>
@@ -647,7 +647,7 @@ h3 { font-size: 15px; font-weight: 600; }
       t = 'No shots yet';
       m = live.ok ? 'This page checks for new shots every 15 seconds.' : 'This saved copy has no shots in it.';
     } else if (!state.view.length && state.misreads) {
-      t = 'Only likely misreads here'; m = 'Every shot that matches these filters is hidden as a likely misread.'; a = 'Show them';
+      t = 'Only hidden shots here'; m = 'Every shot that matches these filters is a likely misread or was deleted on the monitor.'; a = 'Show them';
       fn = function () { state.hideMisreads = false; $('f-misreads').checked = false; render(); };
     } else if (!state.view.length) {
       t = 'No shots match these filters'; m = 'Try a different player, club or time.'; a = 'Clear filters'; fn = clearFilters;

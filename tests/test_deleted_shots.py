@@ -1,6 +1,7 @@
 """A shot deleted on the monitor stays stored, and stays out of the numbers."""
 
 import json
+import time
 from datetime import datetime, timezone
 from types import SimpleNamespace
 
@@ -45,6 +46,25 @@ def test_survives_a_restart_and_half_a_line(tmp_path):
 
     rows = [{"shot_at": f"2026-12-20T{hour}:00:00"} for hour in (10, 11, 12)]
     assert [row["deleted"] for row in DeletedShots(path).mark(rows)] == [True, True, False]
+
+
+def test_a_new_time_zone_keeps_the_marks(deleted, monkeypatch):
+    def move_to(zone):
+        monkeypatch.setenv("TZ", zone)
+        time.tzset()
+
+    logged = "2026-12-20T10:00:00.120000"  # the session log's own form, without a zone
+    try:
+        move_to("America/Chicago")
+        deleted.add(logged)
+        uploaded = datetime.fromisoformat(logged).astimezone(timezone.utc).isoformat()
+        move_to("America/Denver")
+        read_again = datetime.fromisoformat(logged).astimezone().isoformat()
+        rows = [{"shot_at": uploaded}, {"shot_at": read_again}, {"shot_at": "2026-12-20T10:00:01"}]
+        assert [row["deleted"] for row in deleted.mark(rows)] == [True, True, False]
+    finally:
+        monkeypatch.undo()
+        time.tzset()
 
 
 def test_nothing_deleted_marks_nothing(deleted):
@@ -113,10 +133,19 @@ class TestDeletingOnTheMonitor:
         def full(*_args, **_kwargs):
             raise OSError("no space")
 
+        told = []
         monkeypatch.setattr(deleted_shots_module, "append_line", full)
+        monkeypatch.setattr(
+            server_module.socketio, "emit", lambda event, *args, **_: told.append((event, *args))
+        )
         assert server_module.apply_delete_shot({"timestamp": self.WHEN.isoformat()})[1] == 200
         assert "could not remember" in caplog.text
         assert self.stored(rig)[0]["deleted"] is False
+        # The screen has to say so, or the shot would quietly go on counting.
+        assert told[-1] == (
+            "shot_deleted",
+            {"timestamp": self.WHEN.isoformat(), "remembered": False},
+        )
 
     def test_an_unreadable_file_does_not_hide_the_history(self, rig, monkeypatch):
         path = deleted_shots_path(server_module.get_profile_store().path)

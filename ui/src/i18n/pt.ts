@@ -479,6 +479,8 @@ export const pt: Messages = {
   'clearSession.confirm': 'Limpar a sessão de {name}?',
   'clearSession.detail': 'Isto remove as tacadas de {name}. Os outros perfis são mantidos.',
   'clearSession.close': 'Fechar limpar sessão',
+  'app.deletionNotSaved': 'Fora da lista, mas não foi salvo',
+  'app.deletionNotSavedDetail': 'Esta bola ainda pode contar em Bolsa e nos seus números habituais.',
   'app.stopRecording': 'Parar gravação',
   'app.record': 'Gravar',
   'app.debugRecording': 'Gravando',
