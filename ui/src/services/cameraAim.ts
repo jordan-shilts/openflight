@@ -6,16 +6,7 @@ import { getServerOrigin } from '../utils/serverOrigin';
  * monitor stands, read live by the swing recorder (`GET /api/camera-aim`).
  */
 export type AimVerdict =
-  | 'square'
-  | 'turned'
-  | 'off'
-  | 'moved'
-  | 'unset'
-  | 'hidden'
-  | 'unknown'
-  | 'no_camera'
-  | 'behind_ball'
-  | 'slide';
+  'square' | 'turned' | 'off' | 'moved' | 'unset' | 'hidden' | 'unknown' | 'no_camera' | 'behind_ball' | 'slide';
 
 /**
  * The ball line: with the monitor directly behind the ball, the line from the
@@ -43,6 +34,18 @@ export interface CameraAimLevel {
   calibrated: boolean;
 }
 
+/** What to draw over the live picture, in that picture's pixels. */
+export interface CameraAimView {
+  width: number;
+  height: number;
+  /** Where the line belongs, top to bottom. */
+  guide: [number, number][] | null;
+  /** Where it is now; lined up when it lies on the guide. */
+  line: [number, number][] | null;
+  /** The spot taken for the ball (ball line only). */
+  ball: { x: number; y: number; diameter: number } | null;
+}
+
 export interface CameraAimReport {
   status: string | null;
   verdict: AimVerdict;
@@ -56,6 +59,8 @@ export interface CameraAimReport {
   ball_line?: CameraAimBallLine | null;
   swings: { count: number; needed: number; median_hla_axis_deg: number | null; kept: number };
   level: CameraAimLevel | null;
+  /** Absent from a recorder older than the live picture. */
+  view?: CameraAimView | null;
   stale?: boolean;
 }
 

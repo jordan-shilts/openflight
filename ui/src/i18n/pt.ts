@@ -86,6 +86,12 @@ export const pt: Messages = {
   'square.notBehind': 'Não está atrás da bola: deslize o monitor {inches} in para a {direction}',
   'square.ballLineOn': 'Mira: linha pela bola (ligada)',
   'square.ballLineOff': 'Usar a linha pela bola',
+  'square.picture': 'Imagem da câmera ao vivo',
+  'square.lineUpBall':
+    'Deslize o monitor até a bola ficar sobre a linha tracejada. O círculo não está na sua bola? Siga a bola',
+  'square.findBall': 'A bola deve ficar sobre a linha tracejada',
+  'square.noBall': 'Bola não encontrada',
+  'square.lineUpTurn': 'Gire o monitor até a linha contínua ficar sobre a tracejada',
   'square.setFailed': 'Linha da câmera não definida. Tente de novo',
   'aim.movedTitle': 'Lateral não medida',
   'aim.movedDetail': 'Monitor girado. Ajustes → Definir linha reta',
