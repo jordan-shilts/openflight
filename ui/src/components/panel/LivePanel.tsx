@@ -1,4 +1,5 @@
 import { useMemo, type ReactNode } from 'react';
+import type { HistoryRow } from '../../services/shotHistory';
 import type { Shot } from '../../types/shot';
 import { computeSwingSpeedStats, filterShotsByProfile, isRadarOnlyShot, isSwingSpeedShot } from '../../types/shot';
 import { useUnitPreference } from '../../state/useUnitPreference';
@@ -7,6 +8,7 @@ import { useSharedFitFontSize } from '../../hooks/useFitFontSize';
 import { MetricCard } from '../ui/MetricCard';
 import { FlightView } from './FlightView';
 import { PanelHeader } from './PanelHeader';
+import { ShotView } from './ShotView';
 import { buildLiveMetrics, leadMetricIds, pinSelectedMetric } from './liveMetrics';
 import type { LiveView } from './liveView';
 
@@ -31,7 +33,13 @@ interface LivePanelProps {
   /** True while that recorder is reporting; the banner then speaks for readiness. */
   recorderLive?: boolean;
   view?: LiveView;
+  /** Stored shots from earlier sessions, for the Shot screen's usual ranges. */
+  history?: HistoryRow[];
+  bigNumber?: boolean;
+  onBigNumberChange?: (big: boolean) => void;
 }
+
+const NO_HISTORY: HistoryRow[] = [];
 
 /**
  * Ten-metric table. Tapping a tile selects it: the title turns accent yellow
@@ -52,6 +60,9 @@ export function LivePanel({
   statusBanner,
   recorderLive = false,
   view = 'metrics',
+  history = NO_HISTORY,
+  bigNumber = false,
+  onBigNumberChange,
 }: LivePanelProps) {
   const { locale, t } = useI18n();
   const { unitSystem } = useUnitPreference();
@@ -114,6 +125,30 @@ export function LivePanel({
               <span className="panel__empty-detail live-panel__empty-detail">{t('live.readyDetail')}</span>
             </>
           )}
+        </div>
+      </div>
+    );
+  }
+
+  if (view === 'shot' && displayedShot && !isSwingSpeedShot(displayedShot)) {
+    return (
+      <div className="panel">
+        {header}
+        {bigNumber ? null : statusBanner}
+        <div className="panel__body live-panel__body live-panel__body--shot">
+          <ShotView
+            key={displayedShot.timestamp}
+            shot={displayedShot}
+            earlierShots={earlierShots}
+            history={history}
+            animate={isProfileNewShot}
+            unitSystem={unitSystem}
+            selectedMetricId={selectedMetricId}
+            onSelectMetric={onSelectMetric}
+            bigNumber={bigNumber}
+            onBigNumberChange={onBigNumberChange}
+            statusBanner={statusBanner}
+          />
         </div>
       </div>
     );

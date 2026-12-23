@@ -2,6 +2,7 @@ import { test } from '@playwright/test';
 import {
   expect,
   gotoApp,
+  openDataView,
   KIOSK_VIEWPORTS,
   resetSession,
   setClub,
@@ -79,6 +80,7 @@ test('supports club selection choose and dismiss flows against mock backend', as
 test('renders live shot data and mock-mode simulate flow', async ({ page }) => {
   await gotoApp(page);
   await dismissPicker(page);
+  await openDataView(page);
 
   await expect(page.getByRole('button', { name: 'Simulate shot' })).toBeVisible();
   await expect(page.getByText('Ready', { exact: true })).toBeVisible();
@@ -108,6 +110,7 @@ test('does not keep the previous metric title yellow after selecting a new hero'
 
   await gotoApp(page);
   await dismissPicker(page);
+  await openDataView(page);
 
   await page.locator('.metric-card--interactive').filter({ hasText: 'Club speed' }).click();
 
@@ -125,6 +128,7 @@ test('pins a tapped metric top-left and remembers it', async ({ page }) => {
 
   await gotoApp(page);
   await dismissPicker(page);
+  await openDataView(page);
 
   await expect(page.locator('.metric-card--selected')).toContainText('Ball speed');
   await expect(page.locator('.live-panel__spotlight')).toHaveCount(0);
@@ -138,6 +142,7 @@ test('pins a tapped metric top-left and remembers it', async ({ page }) => {
 
   await page.reload();
   await dismissPicker(page);
+  await openDataView(page);
   await expect(page.locator('.metric-card--selected')).toContainText('Club speed');
   await expect(page.locator('.live-panel__grid .metric-card').first()).toContainText('Club speed');
 });
@@ -646,6 +651,7 @@ test('unit toggle in the menu sheet updates displayed units', async ({ page }) =
 
   await gotoApp(page);
   await dismissPicker(page);
+  await openDataView(page);
 
   await expect(page.locator('.metric-card--selected .metric-card__unit')).toHaveText('mph');
   await expect(page.locator('.metric-card').filter({ hasText: 'Carry' }).locator('.metric-card__unit')).toHaveText(

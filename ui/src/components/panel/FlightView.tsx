@@ -1,6 +1,7 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import type { Shot, ShotTrajectory } from '../../types/shot';
-import { getDisplayCarryYards, isPuttShot } from '../../types/shot';
+import { getDisplayCarryYards, hasMeasuredStartLine, isPuttShot } from '../../types/shot';
+import { useChartSize, useFlightTime, type ChartSize } from '../../hooks/useFlightPlayback';
 import { useI18n } from '../../i18n/useI18n';
 import type { UnitSystem } from '../../utils/units';
 import {
@@ -17,7 +18,6 @@ import {
   areaPoints,
   axisTicks,
   flightAxes,
-  flightTimeAt,
   flownBy,
   formatTick,
   lateralExtent,
@@ -36,12 +36,6 @@ interface FlightViewProps {
   /** Play the flight once on mount; otherwise draw it landed. */
   animate: boolean;
   unitSystem: UnitSystem;
-}
-
-interface ChartSize {
-  width: number;
-  height: number;
-  rem: number;
 }
 
 /** Used until the first measurement, and for server rendering in tests. */
@@ -70,61 +64,6 @@ function topViewFrame(size: ChartSize): ChartFrame {
 /** Used until the first measurement, and for server rendering in tests. */
 const DEFAULT_TOP_SIZE: ChartSize = { width: 800, height: 72, rem: 16 };
 
-function prefersReducedMotion(): boolean {
-  return typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches === true;
-}
-
-function useChartSize(ref: RefObject<HTMLDivElement | null>, initial: ChartSize = DEFAULT_SIZE): ChartSize {
-  const [size, setSize] = useState(initial);
-
-  useLayoutEffect(() => {
-    const element = ref.current;
-    if (!element) {
-      return undefined;
-    }
-    // ResizeObserver also reports the initial size right after observe().
-    const observer = new ResizeObserver(() => {
-      if (element.clientWidth === 0 || element.clientHeight === 0) {
-        return;
-      }
-      setSize({
-        width: element.clientWidth,
-        height: element.clientHeight,
-        rem: parseFloat(getComputedStyle(document.documentElement).fontSize) || initial.rem,
-      });
-    });
-    observer.observe(element);
-    return () => observer.disconnect();
-  }, [ref, initial.rem]);
-
-  return size;
-}
-
-function useFlightTime(flightTimeS: number, animate: boolean): number {
-  const [playing] = useState(() => animate && !prefersReducedMotion());
-  const [time, setTime] = useState(0);
-
-  useEffect(() => {
-    if (!playing) {
-      return undefined;
-    }
-    let frame = 0;
-    let start: number | null = null;
-    const step = (now: number) => {
-      start ??= now;
-      const shown = flightTimeAt(now - start, flightTimeS);
-      setTime(shown);
-      if (shown < flightTimeS) {
-        frame = requestAnimationFrame(step);
-      }
-    };
-    frame = requestAnimationFrame(step);
-    return () => cancelAnimationFrame(frame);
-  }, [playing, flightTimeS]);
-
-  return playing ? time : flightTimeS;
-}
-
 function FlightChart({
   trajectory,
   ghosts,
@@ -143,7 +82,7 @@ function FlightChart({
 }) {
   const { t } = useI18n();
   const chartRef = useRef<HTMLDivElement>(null);
-  const size = useChartSize(chartRef);
+  const size = useChartSize(chartRef, DEFAULT_SIZE);
 
   const points = useMemo(() => toFlightPoints(trajectory, unitSystem), [trajectory, unitSystem]);
   const ghostPoints = useMemo(() => ghosts.map((ghost) => toFlightPoints(ghost, unitSystem)), [ghosts, unitSystem]);
@@ -435,11 +374,7 @@ function FlightCharts({
  * an estimated start line and no spin axis every shot would be drawn dead straight.
  */
 function hasMeasuredDirection(shot: Shot): boolean {
-  const startMeasured =
-    shot.launch_angle_horizontal !== null &&
-    shot.angle_source !== 'estimated' &&
-    shot.launch_angle_horizontal_source !== 'estimated';
-  return startMeasured || shot.spin_axis_deg !== null;
+  return hasMeasuredStartLine(shot) || shot.spin_axis_deg !== null;
 }
 
 /**

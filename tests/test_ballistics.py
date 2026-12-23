@@ -310,6 +310,22 @@ class TestDisplayTrajectory:
         assert len(points) == len(traj.points)
         assert points[-1][0] == pytest.approx(traj.carry_yards, abs=0.05)
 
+    def test_a_chip_leaves_in_a_smooth_line(self):
+        """Tenths of a yard drew a chip's start line as a visible staircase."""
+        chip = LaunchConditions(
+            ball_speed_mph=24.0,
+            launch_angle_v=38.0,
+            launch_angle_h=-3.0,
+            spin_rpm=3000,
+            spin_axis_deg=0.0,
+            spin_source="measured",
+        )
+
+        points = display_trajectory(simulate(chip))["points"]
+
+        slopes = [y / x for x, _, y, _ in points if x > 1.0]
+        assert max(slopes) - min(slopes) < 0.015
+
     def test_lateral_offset_follows_the_curve(self):
         traj = simulate(_driver(axis=10.0))
 

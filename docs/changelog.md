@@ -8,6 +8,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **Live opens on a Shot screen.** One big number (carry until another is
+  tapped) over a drawn driving range with the flight, a plain line about the
+  shot, and a band under each number showing the player's usual with that club.
+  Tap the big number to fill the screen. Estimated numbers are outlined and
+  carry says "calculated". The Data and Flight views are one and two taps away.
+  `/api/history` now says where each ball speed and direction came from, so
+  unsure and unmeasured ones stay out of the usual ranges.
 - **Setup's "Square & level" shows the live camera picture**, with a dashed line
   where the ball (or the set straight line) belongs, a solid line where it is now,
   and a ring on the spot taken for the ball. The picture refreshes about three

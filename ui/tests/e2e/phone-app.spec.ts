@@ -59,7 +59,7 @@ function overlap(a: { x: number; y: number; width: number; height: number } | nu
 /** What each tab used to get wrong on a phone, checked on top of the shared rules. */
 const TAB_CHECKS: Record<string, (page: Page) => Promise<void>> = {
   Live: async (page) => {
-    await expect(page.locator('.live-panel__grid .metric-card')).toHaveCount(10);
+    await expect(page.locator('.shot-view__stat')).toHaveCount(5);
   },
   Club: async (page) => {
     const cards = page.locator('.club-panel__card');
@@ -242,7 +242,7 @@ for (const viewport of KIOSK_VIEWPORTS) {
 
       await screen.getByRole('button', { name: 'Close Open on your phone' }).tap();
       await expect(screen).toBeHidden();
-      await expect(page.locator('.live-panel__grid, .live-panel__empty').first()).toBeVisible();
+      await expect(page.locator('.shot-view, .live-panel__empty').first()).toBeVisible();
     });
   });
 }
