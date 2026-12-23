@@ -41,6 +41,22 @@ describe('DispersionChart', () => {
     expect(render(three.slice(1))).not.toContain('dispersion__pattern');
   });
 
+  it('keeps the whole pattern inside the picture when most shots crowd one end', () => {
+    const low = Array.from({ length: 8 }, (_, i) => at(`s${i}`, 90 + i, 3));
+    for (const group of [
+      [...low, at('far', 196, 8)],
+      [...low, at('wide', 92, -70)],
+    ]) {
+      const [, cx, cy, rx, ry] = render(group)
+        .match(/<ellipse[^>]*cx="([^"]*)" cy="([^"]*)" rx="([^"]*)" ry="([^"]*)"/)!
+        .map(Number);
+      expect(cy - ry).toBeGreaterThan(0);
+      expect(cy + ry).toBeLessThan(230);
+      expect(cx - rx).toBeGreaterThan(0);
+      expect(cx + rx).toBeLessThan(330);
+    }
+  });
+
   it('survives a single shot and labels its lines in the chosen unit', () => {
     expect(render([at('a', 140, 0)])).not.toContain('NaN');
     expect(render([at('a', 140, 0)])).toMatch(/\d+ yds</);
