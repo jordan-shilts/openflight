@@ -1,0 +1,47 @@
+#!/bin/sh
+# /usr/local/sbin/openflight-set-clock EPOCH_SECONDS[.FRACTION]   (root:root, mode 0755)
+#
+# The only thing the kiosk may do as root for the clock (sudoers: 010-openflight-clock):
+# set the time to one epoch, when NTP has not synced this boot, and never to before
+# the clock systemd-timesyncd saved (a moment this Pi has already lived through).
+# The kiosk's own checks (openflight.clock_sync.decide_client_time) come first; these are the floor.
+set -eu
+PATH=/usr/sbin:/usr/bin:/sbin:/bin
+epoch=${1:-}
+case "$epoch" in
+  ''|*[!0-9.]*|*.*.*|.*) echo "usage: openflight-set-clock EPOCH_SECONDS" >&2; exit 2 ;;
+esac
+[ $# -eq 1 ] || { echo "usage: openflight-set-clock EPOCH_SECONDS" >&2; exit 2; }
+if [ "$(timedatectl show -p NTPSynchronized --value 2>/dev/null)" = yes ]; then
+  echo "NTP has synced this boot; not changing the clock" >&2; exit 3
+fi
+# No step while a swing is being measured, or within 15 s of one: its radar,
+# camera and club stamps would straddle the jump. The kiosk keeps
+# ~/.local/state/openflight/clock-busy ("BOOT_ID UPTIME_S") for its user; a
+# file from another boot, or further ahead than a swing can be, is ignored.
+# Exit 75 (EX_TEMPFAIL): try again once idle.
+busy_file=
+if [ -n "${SUDO_USER:-}" ]; then
+  home=$(getent passwd "$SUDO_USER" | cut -d: -f6)
+  [ -n "$home" ] && busy_file="$home/.local/state/openflight/clock-busy"
+fi
+if [ -n "$busy_file" ] && [ -f "$busy_file" ]; then
+  read -r busy_boot busy_until < "$busy_file" || true
+  boot=$(cat /proc/sys/kernel/random/boot_id 2>/dev/null || echo none)
+  up=$(cut -d' ' -f1 /proc/uptime)
+  case "${busy_until:-}" in ''|*[!0-9.]*) busy_until= ;; esac
+  if [ "${busy_boot:-}" = "$boot" ] && [ -n "$busy_until" ] &&
+     awk -v up="$up" -v until="$busy_until" 'BEGIN { exit !(up < until && until - up <= 120) }'; then
+    echo "a swing is being measured; not changing the clock now" >&2; exit 75
+  fi
+fi
+whole=${epoch%.*}
+saved=$(stat -c %Y /var/lib/systemd/timesync/clock 2>/dev/null || echo 0)
+if [ "$whole" -lt "$saved" ]; then
+  echo "refusing $whole: before the saved clock ($saved)" >&2; exit 4
+fi
+date -s "@$epoch" >/dev/null
+# The saved clock is not touched here: it is the floor this wrapper and the
+# kiosk check against, and a client's time (which may be wrong, or hostile)
+# must not raise it. timesyncd saves it again at a clean shutdown.
+logger -t openflight-set-clock "clock set to @$epoch by ${SUDO_USER:-?}"

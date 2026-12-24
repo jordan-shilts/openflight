@@ -94,7 +94,8 @@ def test_device_history_reads_measured_shots_from_the_logs(logs):
 
     assert [s["shot_number"] for s in result["shots"]] == [1, 3]
     assert [s["profile_name"] for s in result["shots"]] == ["Morgan", "Taylor"]
-    assert set(result["shots"][0]) == set(history.SHOT_COLUMNS)  # no heavy data
+    # no heavy data: the columns, and the reasons kept in the row's data
+    assert set(result["shots"][0]) == set(history.SHOT_COLUMNS)
     assert [s["id"] for s in result["sessions"]] == [
         SESSION["session_uuid"]
     ]  # empty sessions left out
@@ -340,3 +341,94 @@ def test_the_kiosk_serves_moved_shots_under_their_new_player(logs, monkeypatch, 
     assert players()[0] == [("Morgan", None, False), ("Morgan", "p1", False)]
     corrections.undo_player(shots[1]["id"])
     assert players()[0][1] == ("Taylor", None, False)
+
+
+# --- why a shot is unsure and what it left out (``measure_reasons``) ---------
+
+UNSURE = {
+    "ball_speed_source": "unsure",
+    "status_reason_code": "unsure_low_rate",
+    "status_reason": "Speed unsure: the speed radar read this swing at a low rate",
+    "missing": [
+        {"field": "ball_speed", "code": "unsure_low_rate", "text": "Speed radar folded"},
+        {"field": "club_speed", "code": "club_speed_low_rate", "text": "Speed radar folded"},
+    ],
+    "doubtful": [{"field": "direction", "code": "aim_held", "text": "Aim line carried over"}],
+}
+
+
+def test_the_cloud_copy_keeps_the_reasons_as_lists(logs, copy, monkeypatch):
+    seen = []
+    row = uploaded(shot(2, **UNSURE), id="lost")
+
+    copy.refresh(CONFIG, opener=cloud_opener([row], [], seen))
+
+    # the text with ->>, the lists as JSON with ->
+    select = parse_qs(urlsplit(seen[0][0]).query)["select"][0].split(",")
+    assert "status_reason:data->>status_reason" in select
+    assert "missing:data->missing" in select
+    assert "doubtful:data->doubtful" in select
+    assert "camera_aim_status:data->camera_launch->>aim_status" in select
+    restored = [s for s in load(logs, copy, monkeypatch)["shots"] if s["id"] == "lost"][0]
+    assert restored["status_reason"] == UNSURE["status_reason"]
+    assert restored["missing"] == UNSURE["missing"]
+    assert restored["doubtful"] == UNSURE["doubtful"]
+
+
+def test_a_copy_saved_before_the_reasons_still_loads(logs, copy, monkeypatch):
+    old = uploaded(shot(2), id="lost")
+    for key in ("status_reason", "missing", "doubtful"):
+        del old[key]
+    copy.path.parent.mkdir()
+    copy.path.write_text(
+        json.dumps({"device_id": CONFIG.device_id, "shots": [old], "sessions": []})
+    )
+
+    result = load(logs, copy, monkeypatch)
+
+    assert result["restored"] == 1
+    assert all(set(s) == set(history.SHOT_COLUMNS) for s in result["shots"])
+    assert [s["missing"] for s in result["shots"]] == [None, None, None]
+
+
+def test_the_device_logs_give_the_same_reasons(tmp_path):
+    log = tmp_path / "session_20261119_214400_range.jsonl"
+    entries = [SESSION, shot(1, **UNSURE), shot(2)]
+    log.write_text("".join(json.dumps(entry) + "\n" for entry in entries))
+
+    result = history.load_history(tmp_path)
+
+    first, second = result["shots"]
+    assert first["status_reason"] == UNSURE["status_reason"]
+    assert first["missing"] == UNSURE["missing"]
+    assert isinstance(first["missing"], list)
+    assert second["status_reason"] is None and second["missing"] is None
+
+
+def test_a_waiting_shot_shows_its_reasons_too(logs, copy, monkeypatch, tmp_path):
+    outbox = Outbox(tmp_path / "outbox.jsonl")
+    uploader = CloudShots(CONFIG, outbox, post=lambda *a, **k: None)
+    uploader.observe(SESSION)
+    uploader.observe(shot(9, **UNSURE))
+
+    result = load(logs, copy, monkeypatch, outbox)
+
+    waiting = [s for s in result["shots"] if s.get("shot_number") == 9][0]
+    assert waiting["missing"] == UNSURE["missing"]
+    assert waiting["status_reason"] == UNSURE["status_reason"]
+
+
+def test_the_kiosk_feed_has_the_reasons(monkeypatch, tmp_path):
+    from types import SimpleNamespace
+
+    log = tmp_path / "session_20261119_214400_range.jsonl"
+    log.write_text(json.dumps(SESSION) + "\n" + json.dumps(shot(1, **UNSURE)) + "\n")
+    monkeypatch.setattr(
+        server_module, "get_session_logger", lambda: SimpleNamespace(log_dir=tmp_path)
+    )
+    monkeypatch.setattr("openflight.cloud_shots.CONFIG_PATH", tmp_path / "no-supabase.json")
+
+    feed = server_module.app.test_client().get("/api/history").get_json()
+
+    assert feed["shots"][0]["status_reason"] == UNSURE["status_reason"]
+    assert feed["shots"][0]["missing"] == UNSURE["missing"]

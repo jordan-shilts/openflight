@@ -88,12 +88,14 @@ test('renders live shot data and mock-mode simulate flow', async ({ page }) => {
 test('shuts down from any main screen, after asking', async ({ page }) => {
   let asked = 0;
   await page.route('**/api/shutdown', (route) => {
+    // The dialog first reads which kind of shutdown there is; only a POST shuts down.
+    if (route.request().method() !== 'POST') return route.fallback();
     asked += 1;
     return route.fulfill({ status: 200, json: { status: 'ok' } });
   });
   await gotoApp(page);
   const power = page.locator('.panel-footer').getByRole('button', { name: 'Shut down' });
-  const dialog = page.getByRole('dialog', { name: 'Shut down OpenFlight?' });
+  const dialog = page.getByRole('dialog', { name: 'Close OpenFlight?' });
 
   for (const view of ['Live', 'Practice', 'Bag', 'Session', 'More', 'Settings']) {
     await openView(page, view);
@@ -110,7 +112,7 @@ test('shuts down from any main screen, after asking', async ({ page }) => {
 
   // Settings keeps its own button.
   await page.locator('.panel').getByRole('button', { name: 'Shut down' }).click();
-  await dialog.getByRole('button', { name: 'Shut down', exact: true }).click();
+  await dialog.getByRole('button', { name: 'Close app', exact: true }).click();
   await expect.poll(() => asked).toBe(1);
 });
 

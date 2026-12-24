@@ -92,6 +92,9 @@ the ball:
 | Red, **Speed radar not ready** | The speed radar has not re-armed after the last swing: a swing now gets no club speed. Wait a moment for Ready |
 | Green, **Ready** and **Hit measured, but it did not reach the screen** | The recorder measured a hit, but no shot arrived here |
 | Red, **Radar not answering** | Press RESET on the red radar board |
+| Red, **TI radar restarting** | The monitor is bringing the red radar board up by itself. Swings still record with the camera and the speed radar |
+| Red, **Press RESET on the TI radar** | It could not start the board. Press its RESET and keep the case still. Swings still record meanwhile |
+| Red, **Radar starting** | The board answered and is being set up. Don't press RESET again |
 | Red, **Speed radar not answering** | Hits may be missed. Unplug the monitor for 10 seconds. A miss is still named here |
 | Red, **Not measuring** | The recorder stopped, or the screen lost the monitor |
 

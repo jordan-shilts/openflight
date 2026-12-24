@@ -51,18 +51,27 @@ SHOT_COLUMNS = (
     "camera_aim_status",
     "profile_id",
     "roll_distance_ft",
+    "status_reason",
+    "missing",
+    "doubtful",
 )
 # Kept inside the stored entry rather than in columns of their own. The kiosk
 # needs them: an "unsure" speed, a direction nobody measured (stored as 0.0
 # until 2026-12-19) and one read before the camera was aimed must not count
-# towards a player's usual numbers, and a renamed player keeps theirs.
+# towards a player's usual numbers, and a renamed player keeps theirs. The last
+# three say why the shot is unsure and what it left out (``measure_reasons``).
 DATA_COLUMNS = {
     "ball_speed_source": ("ball_speed_source",),
     "launch_angle_horizontal_source": ("launch_angle_horizontal_source",),
     "camera_aim_status": ("camera_launch", "aim_status"),
     "profile_id": ("profile_id",),
     "roll_distance_ft": ("roll_distance_ft",),
+    "status_reason": ("status_reason",),
+    "missing": ("missing",),
+    "doubtful": ("doubtful",),
 }
+# The ones that are lists: Supabase must send them as JSON, not as text.
+JSON_COLUMNS = ("missing", "doubtful")
 SESSION_COLUMNS = ("id", "started_at", "info")
 CLOUD_TIMEOUT_S = 10.0
 CLOUD_PAGE = 1000  # Supabase's own default limit; a larger request is cut to it silently
@@ -89,14 +98,16 @@ def _get(config: CloudConfig, path: str, opener: Callable) -> list:
 
 
 def _cloud_select() -> str:
-    """The select list, reading DATA_COLUMNS out of the ``data`` JSON (``->>``, escaped)."""
+    """The select list, reading DATA_COLUMNS out of the ``data`` JSON (escaped:
+    ``->>`` for text, ``->`` for JSON_COLUMNS)."""
 
     def selected(column: str) -> str:
         path = DATA_COLUMNS.get(column)
         if path is None:
             return column
         *parents, key = path
-        return f"{column}:data" + "".join(f"-%3E{parent}" for parent in parents) + f"-%3E%3E{key}"
+        last = "-%3E" if column in JSON_COLUMNS else "-%3E%3E"
+        return f"{column}:data" + "".join(f"-%3E{parent}" for parent in parents) + f"{last}{key}"
 
     return ",".join(selected(column) for column in SHOT_COLUMNS)
 
@@ -197,10 +208,12 @@ class CloudCopy:
         try:
             saved = json.loads(self.path.read_text(encoding="utf-8"))
             if saved["device_id"] == device_id:
-                return {"shots": list(saved["shots"]), "sessions": list(saved["sessions"])}
+                # A copy saved by an older version lacks the columns added since.
+                shots = [_columns(shot, SHOT_COLUMNS) for shot in saved["shots"]]
+                return {"shots": shots, "sessions": list(saved["sessions"])}
         except FileNotFoundError:
             pass
-        except (OSError, ValueError, KeyError, TypeError) as error:
+        except (OSError, ValueError, KeyError, TypeError, AttributeError) as error:
             logger.warning("[HISTORY] could not read the copy of Supabase: %s", error)
         return {"shots": [], "sessions": []}
 

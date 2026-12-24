@@ -651,7 +651,7 @@ def test_the_camera_is_armed_again_only_after_its_cooldown():
     worker.motion_triggers = True
     worker.on_trigger = None
     worker.triggers = 0
-    worker.runtime = SimpleNamespace(notify_trigger=lambda: True)
+    worker.runtime = SimpleNamespace(notify_trigger=lambda _stamp: True)
     worker.trigger = SimpleNamespace(settings=SimpleNamespace(cooldown_s=2.0), last_reason="")
     now = [100.0]
     worker._clock = lambda: now[0]  # pylint: disable=protected-access

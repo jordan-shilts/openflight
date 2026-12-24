@@ -20,8 +20,6 @@ export interface ShotTrajectory {
   flight_time_s: number;
 }
 
-export type MissingField = 'ball_speed' | 'club_speed' | 'launch' | 'direction' | 'carry';
-
 export interface Shot {
   /** `radar-only`: measured by the camera-triggered TI radar, before the OPS243 is fitted. */
   mode?: 'rolling-buffer' | 'mock' | 'swing-speed' | 'radar-only';
@@ -97,16 +95,42 @@ export interface Shot {
   training_implement?: string;
   training_implement_label?: string;
   camera_replay?: CameraReplay | null;
-  /** The recorder's camera reading of this swing; `aim_status` "moved"/"unset": sideways not aimed. */
-  camera_launch?: { aim_status?: string | null } | null;
+  /**
+   * The recorder's camera reading of this swing; `aim_status` "moved"/"unset": sideways not aimed.
+   * `aim_confidence` "held": the sideways was measured against a line carried on (scene hidden,
+   * a ball line taken again blind, a chip's own ball): show it as doubtful. `aim_source` says
+   * what measured the line, `method` which search found the ball (e.g. "recovery_faded").
+   */
+  camera_launch?: {
+    aim_status?: string | null;
+    aim_confidence?: 'high' | 'held' | 'none' | null;
+    aim_source?: string | null;
+    method?: string | null;
+  } | null;
   /** From an earlier session, or before a restart; it kept fewer details than a shot on screen. */
   stored?: boolean;
   /** Where a stored shot finished, right of the target line; its flight was not kept. */
   finish_side_yards?: number | null;
-  /** One plain sentence on why this shot is unsure, from the recorder. */
+  /** Why the shot is unsure or its ball speed estimated, in a sentence; null when measured. */
   status_reason?: string | null;
-  /** Why each left-out number is missing, from the recorder; older shots have none. */
-  missing?: Array<{ field: MissingField; code: string; text: string }> | null;
+  /** Its code (`reasonDetail.<code>` translates the sentence). */
+  status_reason_code?: string | null;
+  /** Each value left out or estimated: `launch` covers both angles when both are out,
+   * `direction` the sideways alone. */
+  missing?: ShotReason[] | null;
+  /** Each value shown that should be read with care. */
+  doubtful?: ShotReason[] | null;
+}
+
+/** What a reason can name (openflight.measure_reasons.FIELDS). */
+export type ReasonField = 'ball_speed' | 'club_speed' | 'launch' | 'direction' | 'carry';
+
+/** A value and why: `text` is a few words for under the number (`reason.<code>` translates
+ * it). */
+export interface ShotReason {
+  field: ReasonField;
+  code: string;
+  text: string;
 }
 
 export interface SessionStats {

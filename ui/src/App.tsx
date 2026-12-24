@@ -1,6 +1,6 @@
 import { useState, useEffect, useMemo } from 'react';
 import { useShallow } from 'zustand/react/shallow';
-import { useSocket } from './hooks/useSocket';
+import { useSocket, ShutdownRequestError, type ShutdownMode } from './hooks/useSocket';
 import { useSystemStore } from './stores/useSystemStore';
 import { useShotStore } from './stores/useShotStore';
 import { useShotHistoryStore } from './stores/useShotHistoryStore';
@@ -23,6 +23,7 @@ import { AppAlert } from './components/panel/AppAlert';
 import { LostMonitorAlert } from './components/panel/LostMonitorAlert';
 import { ShutdownDialog, type ShutdownState } from './components/ShutdownDialog';
 import { CameraReplayDialog } from './components/CameraReplayDialog';
+import { ClockNotice } from './components/ClockNotice';
 import {
   BagPanel,
   CameraPanel,
@@ -72,12 +73,13 @@ import './components/panel/picture.css';
 
 function AppContent() {
   const { t } = useI18n();
-  const { shutdown, sleepScreen } = useSocket();
+  const { shutdown, getShutdownInfo, sleepScreen } = useSocket();
   const recorderSeen = useMeasuringStore((state) => state.recorderSeen);
   const recorderState = useMeasuringStore((state) => state.state);
   const shotIsOld = useMeasuringStore((state) => state.shotIsOld);
   const speedRadarArming = useMeasuringStore((state) => state.speedRadarArming);
   const recorder = recorderStatus(recorderState, recorderSeen, speedRadarArming);
+  const resultPending = useMeasuringStore((state) => state.resultPending);
   const { connected, mockMode, debugMode, latestSimShots, serverClub } = useSystemStore(
     useShallow((state) => ({
       connected: state.connected,
@@ -141,6 +143,10 @@ function AppContent() {
   const [showShutdown, setShowShutdown] = useState(false);
   const [sleepFailed, setSleepFailed] = useState(false);
   const [shutdownState, setShutdownState] = useState<ShutdownState>('confirm');
+  const [shutdownMode, setShutdownMode] = useState<ShutdownMode>('app');
+  const [shutdownErrorCode, setShutdownErrorCode] = useState<string | undefined>();
+  const [serverSwingInProgress, setServerSwingInProgress] = useState(false);
+  // Never opens by itself: the kiosk keeps the last club and follows the simulator's.
   const [pickerOpen, setPickerOpen] = useState(false);
   const [playerPickerOpen, setPlayerPickerOpen] = useState(false);
   const [profileDialog, setProfileDialog] = useState<{ mode: 'add' | 'rename'; target: Profile | null } | null>(null);
@@ -297,23 +303,39 @@ function AppContent() {
     }
   };
 
-  const handleShutdown = async () => {
+  // Learn early what Shut down does here, so the dialog opens with the right words.
+  useEffect(() => {
+    void getShutdownInfo().then((info) => setShutdownMode(info.mode));
+  }, [getShutdownInfo]);
+
+  const openShutdown = () => {
+    setShutdownState('confirm');
+    setShutdownErrorCode(undefined);
+    setShowShutdown(true);
+    // What the button does on this machine: power the Pi off, or close the app.
+    void getShutdownInfo().then((info) => {
+      setShutdownMode(info.mode);
+      setServerSwingInProgress(info.swing_in_progress);
+    });
+  };
+
+  const runShutdown = async (target: ShutdownMode) => {
+    if (target === 'app') setShutdownMode('app');
     setShutdownState('pending');
     try {
-      await shutdown();
-    } catch {
+      await shutdown(target);
+    } catch (error) {
+      setShutdownErrorCode(error instanceof ShutdownRequestError ? error.code : undefined);
       setShutdownState('error');
     }
   };
 
-  const askShutdown = () => {
-    setShutdownState('confirm');
-    setShowShutdown(true);
-  };
+  const handleShutdown = () => runShutdown(shutdownMode);
 
   const closeShutdown = () => {
     setShowShutdown(false);
     setShutdownState('confirm');
+    setShutdownErrorCode(undefined);
   };
 
   const profileShots = filterShotsByProfile(shots, activeProfileId);
@@ -378,13 +400,22 @@ function AppContent() {
   return (
     <div className={`panel-app ${isLaunchDaddyMode ? 'app--launch-daddy' : ''} ${isExploding ? 'app--exploding' : ''}`}>
       <LaunchDaddyOverlay />
+      <ClockNotice />
 
       {showShutdown ? (
         <ShutdownDialog
           state={shutdownState}
+          mode={shutdownMode}
+          // The live state takes over once the socket reports it: a swing is
+          // over when its result is in, which can be after the next Ready.
+          swingInProgress={
+            recorderState === 'measuring' || (serverSwingInProgress && (recorderState === 'offline' || resultPending))
+          }
+          errorCode={shutdownErrorCode}
           onConfirm={handleShutdown}
           onCancel={closeShutdown}
           onSleep={handleSleepScreen}
+          onCloseApp={() => void runShutdown('app')}
         />
       ) : null}
 
@@ -561,7 +592,7 @@ function AppContent() {
         {currentView === 'settings' && (
           <SettingsPanel
             shotCount={everyShot.length}
-            onShutdown={askShutdown}
+            onShutdown={openShutdown}
             onOpenPhoneLink={() => setPhoneLinkOpen(true)}
           />
         )}
@@ -651,7 +682,7 @@ function AppContent() {
       <PanelFooter
         currentView={currentView}
         onChangeView={setCurrentView}
-        onShutdown={askShutdown}
+        onShutdown={openShutdown}
         shotCount={filterShotsByProfile(everyShot, activeProfileId).length}
         debugRecording={debugMode}
         brand={isLaunchDaddyMode ? <LaunchDaddyBrand /> : undefined}

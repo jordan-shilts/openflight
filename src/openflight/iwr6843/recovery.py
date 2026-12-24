@@ -15,6 +15,7 @@ import numpy as np
 from openflight.iwr6843 import tracking
 from openflight.iwr6843.calibration import Calibration
 from openflight.iwr6843.dump import is_range_snapshot, parse_dump, project_tx_pair
+from openflight.iwr6843.net_limit import search_limit
 from openflight.iwr6843.shot import TX2_LOOP_PERIOD_S, PreparedShotDump, geometry_from_header
 from openflight.iwr6843.tracking import BallTrack, Geometry
 
@@ -235,7 +236,9 @@ def find_recovery_candidates(
         geometry = prepared.geometry
     if not is_range_snapshot(vertical_meta):
         raise ValueError("recovery currently requires a range-snapshot dump")
-    max_range_m = net_range_m - 0.25 if net_range_m is not None else None
+    # the same guard as the main search: a Net too short to be radar-to-screen
+    # never hides the ball (net_limit.search_limit)
+    max_range_m, _status = search_limit(net_range_m, calibration.tee_range_m)
     candidates: list[RecoveryCandidate] = []
     for scope in ("burst", "window"):
         if prepared is None:
