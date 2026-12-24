@@ -1829,6 +1829,7 @@ class TestConnectSnapshot:
 
     @staticmethod
     def _serve(monkeypatch, *, connectors=(), power=None):
+        monkeypatch.setattr(server_module, "active_club_from_sim", False)
         monkeypatch.setattr(server_module, "monitor", MockLaunchMonitor())
         monkeypatch.setattr(server_module, "mock_mode", True)
         monkeypatch.setattr(server_module, "debug_mode", False)
