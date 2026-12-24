@@ -992,3 +992,40 @@ def test_a_dump_at_the_wrong_sampling_rate_is_not_read_and_the_ops_is_set_up_aga
     assert worker.verdict_for(later, 121.0, club="9-iron").club_speed_mph == pytest.approx(
         85.0, abs=0.2
     )
+
+
+def test_the_rearm_after_each_dump_is_timed_and_saved(stop_workers, tmp_path):
+    """The wait before Ready rests on the OPS243's re-arm: measured on the Pi, not guessed."""
+    radar = FakeRadar([synthetic_dump(85.0, 120.0)])
+    worker, _logs = started(radar, save_path=tmp_path / "ops243.jsonl")
+    stop_workers(worker)
+    swing = time.time()
+
+    assert worker.trigger(swing) is True
+    assert worker.verdict_for(swing, 121.0, club="7-iron").club_speed_mph is not None
+    assert wait_until(lambda: len(worker.rearm_times) == 1)
+
+    assert 0.0 <= worker.rearm_times[0] < 5.0
+    [line] = (tmp_path / "ops243_rearm.jsonl").read_text().splitlines()
+    entry = json.loads(line)
+    assert entry["trigger_timestamp"] == swing
+    assert entry["status"] == "ok"
+    assert entry["armed_after_s"] == pytest.approx(worker.rearm_times[0], abs=0.001)
+    assert "re-armed 1 time(s)" in worker.rearm_summary()
+
+
+def test_a_failed_rearm_is_not_timed(stop_workers, tmp_path):
+    radar = FakeRadar([synthetic_dump(85.0, 120.0)])
+    radar.rearm_results = [False, False]
+    worker, _logs = started(radar, save_path=tmp_path / "ops243.jsonl")
+    stop_workers(worker)
+    swing = time.time()
+
+    worker.trigger(swing)
+    worker.verdict_for(swing, 121.0, club="7-iron")
+    assert wait_until(
+        lambda: ("rearm", 16) in radar.calls and radar.calls.count(("rearm", 16)) >= 2
+    )
+
+    assert list(worker.rearm_times) == []
+    assert not (tmp_path / "ops243_rearm.jsonl").exists()

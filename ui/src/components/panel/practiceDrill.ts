@@ -10,6 +10,7 @@ import type { BallProblem } from './practiceShot';
 const NOTICE_TEXT = {
   no_ball: 'practice.noBall',
   failed: 'practice.readFailed',
+  missed: 'practice.missed',
   not_shown: 'practice.notShown',
 } as const;
 

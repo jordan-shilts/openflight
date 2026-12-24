@@ -75,7 +75,8 @@ function AppContent() {
   const recorderSeen = useMeasuringStore((state) => state.recorderSeen);
   const recorderState = useMeasuringStore((state) => state.state);
   const shotIsOld = useMeasuringStore((state) => state.shotIsOld);
-  const recorder = recorderStatus(recorderState, recorderSeen);
+  const speedRadarArming = useMeasuringStore((state) => state.speedRadarArming);
+  const recorder = recorderStatus(recorderState, recorderSeen, speedRadarArming);
   const { connected, mockMode, debugMode, latestSimShots, serverClub } = useSystemStore(
     useShallow((state) => ({
       connected: state.connected,

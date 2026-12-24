@@ -15,7 +15,15 @@ const STATUS: Record<MeasuringState, RecorderStatus> = {
   offline: { word: 'measuring.notMeasuring', fault: true },
 };
 
+/** Ready, but the speed radar has not re-armed: a swing now gets no club speed. */
+const SPEED_RADAR_ARMING: RecorderStatus = { word: 'measuring.speedRadarNotReady', fault: false };
+
 /** Null when no recorder reported since the page loaded: then the screen speaks for itself. */
-export function recorderStatus(state: MeasuringState, recorderSeen: boolean): RecorderStatus | null {
-  return recorderSeen ? STATUS[state] : null;
+export function recorderStatus(
+  state: MeasuringState,
+  recorderSeen: boolean,
+  speedRadarArming = false
+): RecorderStatus | null {
+  if (!recorderSeen) return null;
+  return state === 'ready' && speedRadarArming ? SPEED_RADAR_ARMING : STATUS[state];
 }

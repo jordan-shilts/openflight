@@ -124,6 +124,21 @@ describe('MeasuringBannerView', () => {
     expect(html).toContain(copy);
   });
 
+  it('says a swing in the readout was missed', () => {
+    const html = render({ notice: 'missed' });
+
+    expect(html).toContain('Ready');
+    expect(html).toContain('Swing missed');
+  });
+
+  it('is not a plain Ready while the speed radar re-arms', () => {
+    const html = render({ speedRadarArming: true });
+
+    expect(html).toContain('Speed radar not ready');
+    expect(html).toContain('A swing now gets no club speed');
+    expect(html).not.toContain('measuring-banner--ready');
+  });
+
   it('announces changes to assistive tech', () => {
     expect(render()).toContain('role="status"');
     expect(render({ state: 'measuring' })).toContain('aria-live="polite"');
