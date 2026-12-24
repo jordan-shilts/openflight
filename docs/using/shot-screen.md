@@ -11,8 +11,9 @@ over the range the ball flew down.
   The full screen number also names the shot ("Shot 24") and says which side it
   finished.
 - **Replay flight** plays the ball flight again.
-- The button at the top steps through **Data** (every number at once),
-  **Flight** (the side and top views) and back to **Shot**.
+- The switch at the top shows which view you are on: **Picture** (this one),
+  **Data** (every number at once) or **Flight** (the side and top views). Tap
+  another to go straight to it. An upright phone has one button, which opens the next.
 
 ## The last shot
 

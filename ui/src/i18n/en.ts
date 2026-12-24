@@ -237,7 +237,8 @@ export const en = {
   'simPlayer.unknown': '{game} player {sim} is not a player here. Shots are saved as {name}.',
   'simPlayer.add': 'Add {sim}',
   'simPlayer.noName': 'no player name',
-  'live.showShot': 'Shot',
+  'live.view': 'View',
+  'live.showShot': 'Picture',
   'live.showFlight': 'Flight',
   'live.showData': 'Data',
 

@@ -239,7 +239,8 @@ export const es: Messages = {
   'simPlayer.unknown': '{sim}, de {game}, no es un jugador aquí. Los golpes se guardan como {name}.',
   'simPlayer.add': 'Añadir a {sim}',
   'simPlayer.noName': 'sin nombre de jugador',
-  'live.showShot': 'Golpe',
+  'live.view': 'Vista',
+  'live.showShot': 'Imagen',
   'live.showFlight': 'Vuelo',
   'live.showData': 'Datos',
 
