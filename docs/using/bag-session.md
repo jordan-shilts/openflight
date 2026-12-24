@@ -73,7 +73,8 @@ how many there are, but they can no longer be opened.
   [shots website](shots-website.md), whichever day it was hit. The stored
   [shot history](cloud-sync.md) keeps it, marked as deleted, and it no longer
   counts in Bag or the usual ranges. Balls deleted before this was added were
-  not remembered and still count.
+  not remembered and still count. Without a second tap within 6 seconds nothing
+  is deleted, and it says so.
 - **Finish session** sums up the day from full swings only. A ball slower than
   two thirds of an amateur's average with that club is a chip or a pitch and is
   left out. The **steadiest club** has the tightest carries for its distance, as

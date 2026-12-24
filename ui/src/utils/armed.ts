@@ -37,6 +37,8 @@ export function createSettle(onChange: () => void): Settle {
 
 export interface Armed {
   isArmed: () => boolean;
+  /** The question ran out unanswered, and was not asked again since. */
+  ranOut: () => boolean;
   /** Just armed: the second press does not count yet. */
   isSettling: () => boolean;
   /** The first press asks, the second one acts. */
@@ -51,6 +53,7 @@ export interface Armed {
 export function createArmed(onChange: () => void): Armed {
   const settle = createSettle(onChange);
   let askTimer: ReturnType<typeof setTimeout> | null = null;
+  let unanswered = false;
   const cancel = () => {
     settle.cancel();
     if (askTimer !== null) clearTimeout(askTimer);
@@ -62,10 +65,15 @@ export function createArmed(onChange: () => void): Armed {
   };
   return {
     isArmed: () => askTimer !== null,
+    ranOut: () => unanswered,
     isSettling: settle.isSettling,
     press: (act) => {
       if (askTimer === null) {
-        askTimer = setTimeout(disarm, ASK_MS);
+        unanswered = false;
+        askTimer = setTimeout(() => {
+          unanswered = true;
+          disarm();
+        }, ASK_MS);
         settle.start();
         onChange();
       } else if (!settle.isSettling()) {
