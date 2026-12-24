@@ -351,9 +351,8 @@
 
 .shutdown-dialog {
   min-width: 280px;
-  padding: 2rem;
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius);
+  padding: calc(var(--gap) * 1.5);
+  border-radius: var(--tile-radius);
   background: var(--color-surface);
   text-align: center;
 }
@@ -383,25 +382,25 @@
 
 .shutdown-dialog__confirm,
 .shutdown-dialog__cancel {
-  min-height: 2.75rem;
-  padding: 0.625rem 1.5rem;
-  border-radius: var(--radius);
+  height: var(--tile);
+  padding: 0 1.25rem;
+  border: 0;
+  border-radius: var(--tile-radius);
+  background: var(--color-nav);
+  color: var(--color-text);
   font: inherit;
-  font-size: 0.9375rem;
+  font-weight: 600;
+  font-size: 0.875rem;
   cursor: pointer;
 }
 
 .shutdown-dialog__confirm {
-  border: 1px solid var(--color-danger);
-  background: var(--color-danger);
-  color: var(--color-accent-fg);
-  font-weight: 600;
+  background: #8c2a24;
+  color: #ffffff;
 }
 
-.shutdown-dialog__cancel {
-  border: 1px solid var(--color-border);
-  background: transparent;
-  color: var(--color-text-muted);
+.shutdown-dialog__cancel:disabled {
+  opacity: 0.4;
 }
 
 .panel-action {
@@ -532,15 +531,15 @@
   color: var(--color-text-muted);
 }
 
-/* Hairline grid: gaps show the container through as 1px rules. */
+/* Even tiles, ten numbers at once. */
 .live-panel__grid {
   display: grid;
   grid-template-columns: repeat(5, 1fr);
   grid-template-rows: 1fr 1fr;
-  background: var(--color-border);
-  gap: 1px;
+  gap: var(--gap-in);
   min-height: 0;
   min-width: 0;
+  padding: var(--gap-in) var(--gap) var(--gap);
 }
 
 /* Swing-speed sessions produce five tiles, not ten. */
@@ -554,7 +553,8 @@
   padding: 0.4rem 0.5rem;
   justify-content: stretch;
   gap: 0.5rem;
-  border-radius: 0;
+  border-radius: var(--tile-radius);
+  background: var(--color-surface);
 }
 
 .live-panel__grid .metric-card--label-above {
@@ -1262,8 +1262,8 @@
 
 /* The debug panel brings its own layout; the shell only gives it a scroll box. */
 .panel-app__debug {
-  overflow: auto;
-  padding: var(--space-sm) 26px var(--space-sm);
+  overflow: hidden;
+  padding: 0 var(--gap) var(--gap);
 }
 
 /* ---------------------------------------------------------- camera panel -- */
@@ -1962,7 +1962,7 @@
   }
 
   .panel-app__debug {
-    padding-inline: 16px;
+    overflow-y: auto;
   }
 }
 
@@ -1971,8 +1971,8 @@
 .club-panel__body {
   display: flex;
   flex-direction: column;
-  gap: var(--space-sm);
-  padding: var(--space-md) var(--space-lg) var(--space-sm);
+  gap: var(--gap-in);
+  padding: 0 var(--gap) var(--gap-in);
   overflow: hidden;
 }
 
@@ -1981,17 +1981,16 @@
   min-height: 0;
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: var(--space-md);
+  gap: var(--gap);
 }
 
 .club-panel__card {
   min-height: 0;
   display: flex;
   flex-direction: column;
-  gap: var(--space-xs);
-  padding: var(--space-sm) var(--space-md);
-  border: 1px solid var(--color-border-soft);
-  border-radius: var(--radius);
+  gap: 0.3rem;
+  padding: var(--gap-in) var(--gap);
+  border-radius: var(--tile-radius);
   background: var(--color-surface);
 }
 
@@ -2012,39 +2011,38 @@
 
 .club-panel__card-title {
   margin: 0;
-  font-size: 0.72rem;
+  font-size: 0.875rem;
   font-weight: 700;
-  letter-spacing: 0.18em;
-  text-transform: uppercase;
   color: var(--color-text);
 }
 
 .club-panel__readings {
   display: flex;
   flex-direction: column;
-  gap: 0.35rem;
 }
 
 .club-panel__reading {
   min-width: 0;
+  min-height: 1.75rem;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto 3.1rem;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-content: center;
   align-items: center;
-  column-gap: var(--space-sm);
-  padding-top: 0.35rem;
+  column-gap: 0.4rem;
   border-top: 1px solid var(--color-border-soft);
 }
 
 .club-panel__reading-label {
-  font-size: 0.66rem;
-  letter-spacing: 0.04em;
+  font-size: 0.6667rem;
+  line-height: 1.15;
   color: var(--color-text-muted);
 }
 
 .club-panel__reading-value {
   justify-self: end;
   white-space: nowrap;
-  font-size: 1.05rem;
+  font-family: var(--font-number);
+  font-size: 1.25rem;
   font-weight: 700;
   font-variant-numeric: tabular-nums;
   line-height: 1.1;
@@ -2067,13 +2065,11 @@
 
 .club-panel__badge {
   justify-self: end;
-  padding: 0.05rem 0.35rem;
-  border: 1px solid currentColor;
-  border-radius: 999px;
+  min-width: 2rem;
   font-size: 0.5rem;
   font-weight: 700;
-  letter-spacing: 0.12em;
   line-height: 1.4;
+  text-align: right;
 }
 
 .club-panel__badge--measured {
@@ -2166,31 +2162,22 @@
 }
 
 @media (max-height: 440px) {
-  .club-panel__body {
-    padding-top: var(--space-sm);
-  }
-
   .club-panel__svg {
     max-height: 5.5rem;
   }
 
-  .club-panel__reading-value {
-    font-size: 0.9rem;
-  }
-
-  .club-panel__readings {
-    gap: 0.2rem;
-  }
-
   .club-panel__reading {
-    padding-top: 0.2rem;
+    min-height: 1.5rem;
+  }
+
+  .club-panel__reading-value {
+    font-size: 1rem;
   }
 }
 
 @media (max-width: 640px) and (orientation: portrait) {
   .club-panel__body {
     overflow-y: auto;
-    touch-action: none;
   }
 
   /* Each card keeps its full height and the body scrolls, instead of squeezing three into the screen. */

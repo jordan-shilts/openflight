@@ -1,5 +1,4 @@
-import { useMemo, useRef, type ReactNode } from 'react';
-import { useDragScroll } from '../../hooks/useDragScroll';
+import { useMemo, type ReactNode } from 'react';
 import type { Shot } from '../../types/shot';
 import { filterShotsByProfile } from '../../types/shot';
 import { getClubName } from '../../data/clubs';
@@ -250,9 +249,6 @@ export function ClubPanel({ shots, profileId, profileName, clubLabel, headerActi
   const profileShots = useMemo(() => filterShotsByProfile(shots, profileId), [shots, profileId]);
   const shot = profileShots[profileShots.length - 1] ?? null;
   const delivery = useMemo(() => (shot ? buildClubDelivery(shot) : null), [shot]);
-  // Cards stack and scroll on a portrait phone; the kiosk fits them in one row.
-  const bodyRef = useRef<HTMLDivElement>(null);
-  const dragScroll = useDragScroll(bodyRef);
   const header = <PanelHeader title={t('nav.club')} subtitle={profileName} club={clubLabel} actions={headerAction} />;
 
   if (!shot || !delivery) {
@@ -280,15 +276,7 @@ export function ClubPanel({ shots, profileId, profileName, clubLabel, headerActi
   return (
     <div className="panel club-panel">
       {header}
-      <div
-        ref={bodyRef}
-        className="panel__body club-panel__body"
-        onPointerDown={dragScroll.onPointerDown}
-        onPointerMove={dragScroll.onPointerMove}
-        onPointerUp={dragScroll.onPointerUp}
-        onPointerCancel={dragScroll.onPointerCancel}
-        onClickCapture={dragScroll.onClickCapture}
-      >
+      <div className="panel__body club-panel__body">
         <div className="club-panel__cards">
           <ClubCard
             id="top"

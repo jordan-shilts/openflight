@@ -1,5 +1,4 @@
 import { useEffect, useState, type CSSProperties } from 'react';
-import { useCameraPointerDragScroll } from '../hooks/useCameraPointerDragScroll';
 import type { CameraAutoExposureStatus, CameraCaptureSettings } from '../stores/useCameraStore';
 import { verticalViewTargets } from '../utils/cameraView';
 import { previewFailureMessage, previewSource, previewUrl } from '../utils/cameraPreview';
@@ -43,7 +42,17 @@ const AUTO_EXPOSURE_LABELS: Record<CameraAutoExposureStatus['status'], string> =
   unavailable: 'Waiting',
 };
 
+const SETTING_SECTIONS = [
+  { id: 'view', label: 'View' },
+  { id: 'exposure', label: 'Light' },
+  { id: 'ball', label: 'Ball' },
+  { id: 'capture', label: 'Capture' },
+] as const;
+
+type SettingSection = (typeof SETTING_SECTIONS)[number]['id'];
+
 function CaptureSettingsPanel({ settings, exposureQuality, error, onUpdate }: CaptureSettingsPanelProps) {
+  const [section, setSection] = useState<SettingSection>('view');
   const verticalOffset = settings.vertical_offset_px ?? 0;
   const verticalMin = settings.vertical_offset_min_px ?? verticalOffset;
   const verticalMax = settings.vertical_offset_max_px ?? verticalOffset;
@@ -60,17 +69,28 @@ function CaptureSettingsPanel({ settings, exposureQuality, error, onUpdate }: Ca
   return (
     <aside className="camera-settings">
       <div className="camera-settings__heading">
-        <div>
-          <span className="camera-settings__eyebrow">Capture controls</span>
-          <h3>Camera setup</h3>
-        </div>
+        <h3>Camera setup</h3>
         <span className={`camera-settings__armed ${settings.armed ? 'camera-settings__armed--ready' : ''}`}>
           {settings.armed ? 'Armed' : settings.running ? 'Filling' : 'Offline'}
         </span>
       </div>
 
+      <div className="switch-row" role="group" aria-label="Camera setup">
+        {SETTING_SECTIONS.map(({ id, label }) => (
+          <button
+            key={id}
+            type="button"
+            className="page__button"
+            aria-pressed={id === section}
+            onClick={() => setSection(id)}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+
       <div className="camera-settings__controls">
-        <section className="camera-settings__section">
+        <section className="camera-settings__section" hidden={section !== 'view'}>
           <div className="camera-settings__section-title">
             <span>Sensor view</span>
             <small>real 320 × 200 crop</small>
@@ -78,6 +98,7 @@ function CaptureSettingsPanel({ settings, exposureQuality, error, onUpdate }: Ca
           <div className="camera-settings__view-controls">
             <button
               type="button"
+              className="page__button"
               disabled={!settings.raw_crop_adjustable || viewUpOffset < verticalMin || viewUpOffset > verticalMax}
               onClick={() => onUpdate({ vertical_offset_px: viewUpOffset })}
             >
@@ -86,6 +107,7 @@ function CaptureSettingsPanel({ settings, exposureQuality, error, onUpdate }: Ca
             <output>{`${verticalOffset > 0 ? '+' : ''}${verticalOffset} px`}</output>
             <button
               type="button"
+              className="page__button"
               disabled={!settings.raw_crop_adjustable || viewDownOffset < verticalMin || viewDownOffset > verticalMax}
               onClick={() => onUpdate({ vertical_offset_px: viewDownOffset })}
             >
@@ -97,7 +119,7 @@ function CaptureSettingsPanel({ settings, exposureQuality, error, onUpdate }: Ca
           </p>
         </section>
 
-        <section className="camera-settings__section">
+        <section className="camera-settings__section" hidden={section !== 'exposure'}>
           <div className="camera-settings__section-title">
             <span>Automatic exposure</span>
             <small>calibrates once at startup</small>
@@ -145,7 +167,7 @@ function CaptureSettingsPanel({ settings, exposureQuality, error, onUpdate }: Ca
           </p>
         </section>
 
-        <section className="camera-settings__section">
+        <section className="camera-settings__section" hidden={section !== 'ball'}>
           <div className="camera-settings__section-title">
             <span>Ball placement guide</span>
             <small>fixed recommendation</small>
@@ -157,7 +179,7 @@ function CaptureSettingsPanel({ settings, exposureQuality, error, onUpdate }: Ca
           </p>
         </section>
 
-        <section className="camera-settings__section camera-settings__section--summary">
+        <section className="camera-settings__section" hidden={section !== 'capture'}>
           <div className="camera-settings__section-title">
             <span>Capture</span>
             <small>restart required to change</small>
@@ -206,7 +228,6 @@ function CaptureSettingsPanel({ settings, exposureQuality, error, onUpdate }: Ca
  * owns the camera; when it cannot send one, the server's reason is shown.
  */
 export function CameraFeed({ captureSettings, captureSettingsError, onUpdateCaptureSettings }: CameraFeedProps) {
-  useCameraPointerDragScroll();
   const [previewState, setPreviewState] = useState<PreviewState>('checking');
   const [previewSrc, setPreviewSrc] = useState<string | null>(null);
   const [lastUpdated, setLastUpdated] = useState<Date | null>(null);
@@ -276,23 +297,7 @@ export function CameraFeed({ captureSettings, captureSettingsError, onUpdateCapt
 
   if (previewState === 'available' || previewState === 'checking') {
     return (
-      <div className="camera-feed camera-feed--capture">
-        <div className="camera-feed__header">
-          <div>
-            <span className="camera-feed__eyebrow">High-speed capture</span>
-            <h2 className="camera-feed__title">Camera alignment</h2>
-          </div>
-          <div className="camera-feed__header-status">
-            <span
-              className={`camera-feed__exposure-quality camera-feed__exposure-quality--${exposureQuality?.status ?? 'checking'}`}
-              title={exposureQuality?.message ?? 'Analyzing the impact area'}
-            >
-              Auto exposure:{' '}
-              {exposureQuality?.auto_exposure ? AUTO_EXPOSURE_LABELS[exposureQuality.auto_exposure.status] : 'checking'}
-            </span>
-            {lastUpdated && <span className="camera-feed__timestamp">preview {lastUpdated.toLocaleTimeString()}</span>}
-          </div>
-        </div>
+      <div className={`camera-feed camera-feed--${source}`}>
         <div className="camera-feed__workspace">
           <div className="camera-feed__preview-column">
             {previewSrc && !waitingMessage ? (
@@ -326,6 +331,20 @@ export function CameraFeed({ captureSettings, captureSettingsError, onUpdateCapt
                   <div className="camera-feed__status">
                     {source === 'recorder' ? 'Live from the swing recorder' : 'Rolling buffer remains armed'}
                   </div>
+                  <div
+                    className={`camera-feed__status camera-feed__exposure-quality--${exposureQuality?.status ?? 'checking'}`}
+                    title={exposureQuality?.message ?? 'Analyzing the impact area'}
+                  >
+                    Auto exposure:{' '}
+                    {exposureQuality?.auto_exposure
+                      ? AUTO_EXPOSURE_LABELS[exposureQuality.auto_exposure.status]
+                      : 'checking'}
+                  </div>
+                  {lastUpdated && (
+                    <div className="camera-feed__status camera-feed__timestamp">
+                      preview {lastUpdated.toLocaleTimeString()}
+                    </div>
+                  )}
                 </div>
               </div>
             ) : (

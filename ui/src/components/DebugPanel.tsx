@@ -2,6 +2,7 @@ import { memo, useState } from 'react';
 import type { DebugReading, RadarConfig, DebugShotLog } from '../types/socket';
 import type { TriggerDiagnostic, TriggerStatus } from '../types/shot';
 import './DebugPanel.css';
+import { PagedList } from './panel/PagedList';
 
 interface DebugPanelProps {
   enabled: boolean;
@@ -125,7 +126,7 @@ interface TriggerRowProps {
 
 const TriggerRow = memo(function TriggerRow({ diag }: TriggerRowProps) {
   return (
-    <div className={`trigger-row ${diag.accepted ? 'trigger-row--accepted' : 'trigger-row--rejected'}`}>
+    <li className={`trigger-row ${diag.accepted ? 'trigger-row--accepted' : 'trigger-row--rejected'}`}>
       <div className="trigger-row__header">
         <span className="trigger-row__time">{formatTime(diag.timestamp)}</span>
         <span
@@ -151,7 +152,7 @@ const TriggerRow = memo(function TriggerRow({ diag }: TriggerRowProps) {
           </span>
         )}
       </div>
-    </div>
+    </li>
   );
 });
 
@@ -334,27 +335,29 @@ export function DebugPanel({
 
   return (
     <div className="debug-panel">
-      <div className="debug-panel__header">
-        <h3>Diagnostics</h3>
-      </div>
-
-      <div className="debug-tabs">
+      <div className="switch-row" role="group" aria-label="Diagnostics">
         <button
-          className={`debug-tabs__tab ${activeTab === 'status' ? 'debug-tabs__tab--active' : ''}`}
+          type="button"
+          className="page__button"
+          aria-pressed={activeTab === 'status'}
           onClick={() => setActiveTab('status')}
         >
           Status
         </button>
         {isRollingBuffer && (
           <button
-            className={`debug-tabs__tab ${activeTab === 'history' ? 'debug-tabs__tab--active' : ''}`}
+            type="button"
+            className="page__button"
+            aria-pressed={activeTab === 'history'}
             onClick={() => setActiveTab('history')}
           >
             History
           </button>
         )}
         <button
-          className={`debug-tabs__tab ${activeTab === 'tuning' ? 'debug-tabs__tab--active' : ''}`}
+          type="button"
+          className="page__button"
+          aria-pressed={activeTab === 'tuning'}
           onClick={() => setActiveTab('tuning')}
         >
           Tuning
@@ -372,7 +375,7 @@ export function DebugPanel({
                   If sound triggering stops responding, reapply the OPS rolling-buffer settings without restarting
                   OpenFlight. Do not use during a shot.
                 </p>
-                <button type="button" disabled={recoveryBusy} onClick={requestRecovery}>
+                <button type="button" className="page__button" disabled={recoveryBusy} onClick={requestRecovery}>
                   {recoveryBusy ? 'Reinitialising radar…' : 'Reinitialise Radar'}
                 </button>
                 {recoveryResult && (
@@ -397,13 +400,13 @@ export function DebugPanel({
         {activeTab === 'history' && isRollingBuffer && (
           <div className="debug-panel__section debug-panel__section--history">
             <h4>Trigger History</h4>
-            <div className="trigger-history">
-              {recentTriggers.length === 0 ? (
-                <p className="debug-panel__empty">No triggers yet...</p>
-              ) : (
-                recentTriggers.map((diag, index) => <TriggerRow key={`${diag.timestamp}-${index}`} diag={diag} />)
-              )}
-            </div>
+            {recentTriggers.length === 0 ? (
+              <p className="debug-panel__empty">No triggers yet...</p>
+            ) : (
+              <PagedList items={recentTriggers} rowRem={3.4} rows={20} ariaLabel="Trigger History">
+                {(diag) => <TriggerRow key={diag.timestamp} diag={diag} />}
+              </PagedList>
+            )}
           </div>
         )}
 

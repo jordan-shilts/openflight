@@ -7,6 +7,7 @@ import { useDrillStore } from '../../stores/useDrillStore';
 import { usePracticeStore } from '../../stores/usePracticeStore';
 import { formatSpeed, getSpeedUnit } from '../../utils/units';
 import { AnswerSign } from './AnswerSign';
+import { PagedList } from './PagedList';
 import { PracticeNotes } from './PracticeNotes';
 import type { PracticePageProps } from './practicePages';
 import { markBall, PROVING_DRILL, saveProvingEvent, shotName, startProvingDrill } from './provingDrill';
@@ -71,6 +72,9 @@ interface ProvingRunViewProps extends Pick<
   list?: ProvingList;
 }
 
+/** What the right half shows. */
+type ProvingView = 'steps' | 'toMark' | 'wentWrong' | 'past';
+
 const newRunId = () => `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
 
 function ballState(ball: Ball) {
@@ -106,6 +110,7 @@ export function ProvingRunView({
   const settling = rows.isSettling();
   const runs = useMemo(() => readRuns(records), [records]);
   const run = currentRun(runs, list);
+  const [picked, setPicked] = useState<ProvingView | null>(null);
   const past = runs.filter((entry) => entry !== run).reverse();
   const finished = run !== null && isFinished(run);
   const inPlay = run && ballInPlay(run);
@@ -280,7 +285,7 @@ export function ProvingRunView({
     }));
 
   const pastRow = (entry: ProvingRun) => (
-    <li key={entry.id}>
+    <li key={entry.id} className="proving__past">
       <strong>
         {new Intl.DateTimeFormat(getHtmlLang(locale), { dateStyle: 'medium', timeStyle: 'short' }).format(
           new Date(entry.startedAt)
@@ -292,6 +297,82 @@ export function ProvingRunView({
     </li>
   );
 
+  const markRow = (place: BallPlace) => (
+    <li key={place.number} className="proving__item">
+      <div className="proving__item-text">
+        <strong>{ballTitle(place)}</strong>
+        <span>{place.ball.shot ? describeShot(place.ball.shot) : null}</span>
+        <span className="page__note">{localText(place.runStep.step.check, locale)}</span>
+      </div>
+      <div className="page__row">
+        {(['right', 'wrong'] as const).map((result) => (
+          <button
+            key={result}
+            type="button"
+            className="page__button proving__answer"
+            aria-disabled={settling || undefined}
+            onClick={() => answer(place, result)}
+          >
+            <AnswerSign sign={result === 'right' ? 'check' : 'cross'} />
+            {t(`proving.${result}`)}
+          </button>
+        ))}
+      </div>
+    </li>
+  );
+
+  const problemRow = (place: BallPlace) => {
+    const { shot, result, reason } = place.ball;
+    const askReason = result === 'wrong' && shot !== null;
+    return (
+      <li key={place.number} className="proving__item">
+        <div className="proving__item-text">
+          <strong>{ballTitle(place)}</strong>
+          <span>
+            {result === 'wrong' ? null : `${t(`proving.state.${ballState(place.ball)}`)}. `}
+            {shot ? describeShot(shot) : null}
+            {result === 'wrong' && !shot ? localText(place.runStep.step.check, locale) : null}
+          </span>
+          {askReason ? <span className="page__note">{t('proving.whatWasWrong')}</span> : null}
+        </div>
+        {askReason ? (
+          <div className="page__row proving__reasons">
+            {PROVING_REASONS.map((id) => (
+              <button
+                key={id}
+                type="button"
+                className="page__button"
+                aria-pressed={reason === id}
+                aria-disabled={settling || undefined}
+                onClick={() => giveReason(place, id)}
+              >
+                {t(`proving.reason.${id}`)}
+              </button>
+            ))}
+          </div>
+        ) : null}
+      </li>
+    );
+  };
+
+  const views = (
+    [
+      { id: 'steps', count: steps.length },
+      { id: 'toMark', count: toMark.length },
+      { id: 'wentWrong', count: problems.length },
+      { id: 'past', count: past.length },
+    ] satisfies { id: ProvingView; count: number }[]
+  ).filter(({ count }) => count > 0);
+  // What there is to do now, until something else is picked.
+  let view: ProvingView = 'steps';
+  if (picked !== null && views.some(({ id }) => id === picked)) view = picked;
+  else if (run && !finished && !inPlay && toMark.length > 0) view = 'toMark';
+  else if (finished && problems.length > 0) view = 'wentWrong';
+  const currentStep = Math.max(
+    0,
+    steps.findIndex(({ step }) => step.id === inPlay?.runStep.step.id)
+  );
+
   return (
     <div className="proving" aria-busy={!loaded}>
       {!loaded ? (
@@ -300,100 +381,69 @@ export function ProvingRunView({
         <>
           <PracticeNotes waiting={waiting} refused={refused} loadFailed={loadFailed} />
           {blocked ? <p className="page__note">{blocked}</p> : null}
-          <div className="page__columns proving__top">
-            <section className="proving__card">{card()}</section>
-            <ol className="proving__steps">{steps.map(stepRow)}</ol>
-          </div>
-
-          {run && toMark.length > 0 ? (
-            <section className="proving__section">
-              <h3 className="page__title">{t('proving.toMark')}</h3>
-              {toMark.map((place) => (
-                <div key={place.number} className="proving__item">
-                  <div className="proving__item-text">
-                    <strong>{ballTitle(place)}</strong>
-                    <span>{place.ball.shot ? describeShot(place.ball.shot) : null}</span>
-                    <span className="page__note">{localText(place.runStep.step.check, locale)}</span>
-                  </div>
-                  <div className="page__row">
-                    {(['right', 'wrong'] as const).map((result) => (
-                      <button
-                        key={result}
-                        type="button"
-                        className="page__button proving__answer"
-                        aria-disabled={settling || undefined}
-                        onClick={() => answer(place, result)}
-                      >
-                        <AnswerSign sign={result === 'right' ? 'check' : 'cross'} />
-                        {t(`proving.${result}`)}
-                      </button>
-                    ))}
-                  </div>
+          <div className="proving__columns">
+            <div className="proving__left">
+              <section className="proving__card">{card()}</section>
+              <div className="proving__foot">
+                <p className="page__note">
+                  {t('proving.rules')} {t('proving.listVersion', { version: list.version })}
+                </p>
+                {run && !finished && blocked === null ? (
+                  <button
+                    type="button"
+                    className="page__button"
+                    aria-disabled={newRun.isSettling() || undefined}
+                    onClick={() => newRun.press(startNew)}
+                  >
+                    {t(newRun.isArmed() ? 'proving.newRunConfirm' : 'proving.newRun')}
+                  </button>
+                ) : null}
+              </div>
+            </div>
+            <section className="proving__right">
+              {views.length > 1 ? (
+                <div className="switch-row" role="group" aria-label={t('proving.title')}>
+                  {views.map(({ id, count }) => (
+                    <button
+                      key={id}
+                      type="button"
+                      className="page__button"
+                      aria-pressed={id === view}
+                      onClick={() => setPicked(id)}
+                    >
+                      {t(`proving.${id}`)} {id === 'steps' ? null : <small>{count}</small>}
+                    </button>
+                  ))}
                 </div>
-              ))}
+              ) : null}
+              {view === 'steps' ? (
+                <PagedList
+                  key={`steps-${currentStep}`}
+                  items={steps}
+                  rowRem={2.2}
+                  rows={steps.length}
+                  startAt={currentStep}
+                  ariaLabel={t('proving.steps')}
+                >
+                  {stepRow}
+                </PagedList>
+              ) : null}
+              {view === 'toMark' ? (
+                <PagedList key="toMark" items={toMark} rowRem={5} rows={10} ariaLabel={t('proving.toMark')}>
+                  {markRow}
+                </PagedList>
+              ) : null}
+              {view === 'wentWrong' ? (
+                <PagedList key="wentWrong" items={problems} rowRem={8.5} rows={10} ariaLabel={t('proving.wentWrong')}>
+                  {problemRow}
+                </PagedList>
+              ) : null}
+              {view === 'past' ? (
+                <PagedList key="past" items={past} rowRem={3} rows={10} ariaLabel={t('proving.past')}>
+                  {pastRow}
+                </PagedList>
+              ) : null}
             </section>
-          ) : null}
-
-          {run && problems.length > 0 ? (
-            <section className="proving__section">
-              <h3 className="page__title">{t('proving.wentWrong')}</h3>
-              {problems.map((place) => {
-                const { shot, result, reason } = place.ball;
-                const askReason = result === 'wrong' && shot !== null;
-                return (
-                  <div key={place.number} className="proving__item">
-                    <div className="proving__item-text">
-                      <strong>{ballTitle(place)}</strong>
-                      <span>
-                        {result === 'wrong' ? null : `${t(`proving.state.${ballState(place.ball)}`)}. `}
-                        {shot ? describeShot(shot) : null}
-                        {result === 'wrong' && !shot ? localText(place.runStep.step.check, locale) : null}
-                      </span>
-                      {askReason ? <span className="page__note">{t('proving.whatWasWrong')}</span> : null}
-                    </div>
-                    {askReason ? (
-                      <div className="page__row proving__reasons">
-                        {PROVING_REASONS.map((id) => (
-                          <button
-                            key={id}
-                            type="button"
-                            className="page__button"
-                            aria-pressed={reason === id}
-                            aria-disabled={settling || undefined}
-                            onClick={() => giveReason(place, id)}
-                          >
-                            {t(`proving.reason.${id}`)}
-                          </button>
-                        ))}
-                      </div>
-                    ) : null}
-                  </div>
-                );
-              })}
-            </section>
-          ) : null}
-
-          {past.length > 0 ? (
-            <section className="proving__section">
-              <h3 className="page__title">{t('proving.past')}</h3>
-              <ul className="proving__past">{past.map(pastRow)}</ul>
-            </section>
-          ) : null}
-
-          <div className="proving__foot">
-            <p className="page__note">
-              {t('proving.rules')} {t('proving.listVersion', { version: list.version })}
-            </p>
-            {run && !finished && blocked === null ? (
-              <button
-                type="button"
-                className="page__button"
-                aria-disabled={newRun.isSettling() || undefined}
-                onClick={() => newRun.press(startNew)}
-              >
-                {t(newRun.isArmed() ? 'proving.newRunConfirm' : 'proving.newRun')}
-              </button>
-            ) : null}
           </div>
         </>
       )}

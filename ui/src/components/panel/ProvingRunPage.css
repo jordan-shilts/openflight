@@ -1,16 +1,58 @@
 /* The proving run page. Shared pieces are in pages.css. */
 
-.proving .proving__top {
-  margin-top: 0;
+.proving {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: var(--gap-in);
+  min-height: 0;
+}
+
+.proving__columns {
+  flex: 1;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--gap);
+  min-height: 0;
+}
+
+.proving__left,
+.proving__right {
+  display: flex;
+  flex-direction: column;
+  gap: var(--gap-in);
+  min-width: 0;
+  min-height: 0;
+}
+
+.paged-list {
+  flex: 1;
+  display: grid;
+  grid-template-rows: repeat(var(--rows), minmax(0, 1fr));
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.paged-list > li {
+  min-height: 0;
+  border-bottom: 1px solid var(--color-border-soft);
+}
+
+.paged-list > li:last-child {
+  border-bottom: 0;
 }
 
 /* The one thing to read from the mat, so it is the biggest on the page. */
 .proving__card {
   display: flex;
   flex-direction: column;
-  gap: 0.5rem;
-  padding: 0.9rem 1rem 1rem;
-  border-radius: 0.6rem;
+  flex: 1;
+  gap: 0.4rem;
+  min-height: 0;
+  padding: var(--gap);
+  border-radius: var(--tile-radius);
   background: var(--page-turf);
   color: var(--page-ball);
 }
@@ -33,42 +75,28 @@
 }
 
 .proving__card .page__row {
-  margin-top: 0.4rem;
+  margin-top: auto;
+  gap: var(--gap-in);
 }
 
-.proving__card .page__button {
+.panel-app .proving__card .page__button:not(.page__button--primary) {
   flex: 1 1 auto;
-  border-color: rgba(255, 253, 244, 0.45);
+  background: rgba(8, 26, 32, 0.45);
   color: inherit;
 }
 
-.proving__card .page__button--primary {
-  flex-basis: 100%;
-  min-height: 3rem;
-  padding: 0 1.4rem;
-  border-color: transparent;
-  color: var(--color-accent-fg);
+.panel-app .proving__card .page__button--primary {
+  flex: 1 1 100%;
   font-size: 1.125rem;
-}
-
-.proving__steps,
-.proving__past {
-  margin: 0;
-  padding: 0;
-  list-style: none;
 }
 
 .proving__step {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   gap: 0.3rem 0.75rem;
+  align-content: center;
   align-items: baseline;
-  padding: 0.45rem 0.6rem 0.5rem;
-  border-bottom: 1px solid var(--color-border-soft);
-}
-
-.proving__step:last-child {
-  border-bottom: 0;
+  padding: 0 0.6rem;
 }
 
 .proving__step[aria-current] {
@@ -134,22 +162,13 @@
   color: #14140f;
 }
 
-.proving__section {
-  margin-top: 1.1rem;
-}
-
-.proving__section .page__title {
-  font-size: 1rem;
-}
-
 .proving__item {
   display: flex;
   flex-wrap: wrap;
+  align-content: center;
   align-items: center;
   justify-content: space-between;
-  gap: 0.4rem 1rem;
-  padding: 0.6rem 0;
-  border-bottom: 1px solid var(--color-border-soft);
+  gap: 0.4rem var(--gap);
 }
 
 .proving__item-text {
@@ -162,33 +181,53 @@
 
 .page .proving__answer {
   min-width: 6.5rem;
-  min-height: 3rem;
-  font-size: 0.9375rem;
+  font-size: 0.875rem;
 }
 
 .proving__reasons {
   gap: 0.4rem;
 }
 
-.proving__past li {
+.panel-app .proving__reasons .page__button {
+  padding: 0 0.6rem;
+}
+
+.proving__past {
   display: flex;
   flex-wrap: wrap;
+  align-content: center;
   align-items: baseline;
   gap: 0.1rem 0.9rem;
-  padding: 0.5rem 0;
-  border-bottom: 1px solid var(--color-border-soft);
   font-size: 0.8125rem;
 }
 
 .proving__foot {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 0.6rem 1rem;
-  margin-top: 1.1rem;
+  gap: var(--gap);
 }
 
-.proving__foot .page__note {
-  flex: 1 1 18rem;
+.proving__foot .page__button {
+  flex: none;
+  max-width: 50%;
+}
+
+@media (max-width: 640px) and (orientation: portrait) {
+  .proving__columns {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .paged-list {
+    grid-template-rows: none;
+  }
+
+  .paged-list > li {
+    min-height: 44px;
+    padding-block: 0.4rem;
+  }
+
+  .proving__foot {
+    flex-wrap: wrap;
+  }
 }

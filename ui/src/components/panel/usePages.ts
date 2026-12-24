@@ -8,9 +8,13 @@ export interface Pages<T> {
   go: (page: number) => void;
 }
 
-/** One page of a list that would otherwise scroll. A list that got shorter keeps to its last page. */
-export function usePages<T>(items: T[], perPage: number): Pages<T> {
-  const [wanted, go] = useState(0);
+/**
+ * One page of a list that would otherwise scroll. A list that got shorter keeps to its last page.
+ * It opens on the page that holds item `startAt`.
+ */
+export function usePages<T>(items: T[], perPage: number, startAt = 0): Pages<T> {
+  const [asked, go] = useState<number | null>(null);
+  const wanted = asked ?? Math.floor(startAt / perPage);
   const count = Math.max(1, Math.ceil(items.length / perPage));
   const page = Math.min(wanted, count - 1);
   return { shown: items.slice(page * perPage, (page + 1) * perPage), page, count, go };

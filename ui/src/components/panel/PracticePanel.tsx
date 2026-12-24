@@ -1,8 +1,7 @@
-import { useEffect, useMemo, useRef } from 'react';
+import { useEffect, useMemo } from 'react';
 import type { HistoryRow } from '../../services/shotHistory';
 import type { Shot } from '../../types/shot';
 import { filterShotsByProfile } from '../../types/shot';
-import { useDragScroll } from '../../hooks/useDragScroll';
 import { useI18n } from '../../i18n/useI18n';
 import { useUnitPreference } from '../../state/useUnitPreference';
 import { useDrillStore, type Drill } from '../../stores/useDrillStore';
@@ -57,8 +56,6 @@ export function PracticePanel({
   const drill = drillProp !== undefined ? drillProp : storeDrill;
   const page = pageProp !== undefined ? pageProp : storePage;
   const card = PRACTICE_CARDS.find((entry) => entry.id === page);
-  const bodyRef = useRef<HTMLDivElement>(null);
-  const dragScroll = useDragScroll(bodyRef);
 
   useEffect(() => {
     if (connected && profileId) void load(profileId);
@@ -93,15 +90,7 @@ export function PracticePanel({
           ) : undefined
         }
       />
-      <div
-        ref={bodyRef}
-        className="panel__body page practice"
-        onPointerDown={dragScroll.onPointerDown}
-        onPointerMove={dragScroll.onPointerMove}
-        onPointerUp={dragScroll.onPointerUp}
-        onPointerCancel={dragScroll.onPointerCancel}
-        onClickCapture={dragScroll.onClickCapture}
-      >
+      <div className="panel__body page practice">
         {drill && !drill.finished && !shownOnPage ? (
           <div className="practice__running">
             <DrillBanner drill={drill} />

@@ -17,6 +17,7 @@ import { DebugPanel } from './components/DebugPanel';
 import { DisplayMode } from './components/DisplayMode';
 import { SimShotBadges } from './components/SimShotBadges';
 import { ShotProcessingArea } from './components/ShotProcessingArea';
+import { AppAlert } from './components/panel/AppAlert';
 import { ShutdownDialog, type ShutdownState } from './components/ShutdownDialog';
 import { CameraReplayDialog } from './components/CameraReplayDialog';
 import {
@@ -357,30 +358,6 @@ function AppContent() {
     <div className={`panel-app ${isLaunchDaddyMode ? 'app--launch-daddy' : ''} ${isExploding ? 'app--exploding' : ''}`}>
       <LaunchDaddyOverlay />
 
-      {iwr6843Alert && (
-        <div className="iwr-alert" role="alert">
-          <div>
-            <strong>{t('live.tiRadarFailed')}</strong>
-            <span>{t('live.tiRadarDetail', { reason: iwr6843Alert.reason })}</span>
-          </div>
-          <button type="button" onClick={dismissIWR6843Alert} aria-label={t('live.dismissAlert')}>
-            {t('live.dismiss')}
-          </button>
-        </div>
-      )}
-
-      {deletionNotSaved && (
-        <div className="iwr-alert" role="alert">
-          <div>
-            <strong>{t('app.deletionNotSaved')}</strong>
-            <span>{t('app.deletionNotSavedDetail')}</span>
-          </div>
-          <button type="button" onClick={() => useSystemStore.getState().setDeletionNotSaved(false)}>
-            {t('live.dismiss')}
-          </button>
-        </div>
-      )}
-
       {showShutdown ? (
         <ShutdownDialog
           state={shutdownState}
@@ -401,6 +378,25 @@ function AppContent() {
       ) : null}
 
       <main className="panel-app__main">
+        {iwr6843Alert || deletionNotSaved ? (
+          <div className="app-alerts">
+            {iwr6843Alert ? (
+              <AppAlert
+                title={t('live.tiRadarFailed')}
+                detail={t('live.tiRadarDetail', { reason: iwr6843Alert.reason })}
+                dismissLabel={t('live.dismissAlert')}
+                onDismiss={dismissIWR6843Alert}
+              />
+            ) : null}
+            {deletionNotSaved ? (
+              <AppAlert
+                title={t('app.deletionNotSaved')}
+                detail={t('app.deletionNotSavedDetail')}
+                onDismiss={() => useSystemStore.getState().setDeletionNotSaved(false)}
+              />
+            ) : null}
+          </div>
+        ) : null}
         {currentView === 'live' && (
           <>
             <ShotProcessingArea phase={shotProcessingPhase}>
