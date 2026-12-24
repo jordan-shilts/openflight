@@ -243,8 +243,11 @@ class SessionLogger:
 
     def end_session(self):
         """End the current logging session and write summary."""
-        if not self.enabled or not self._session_file:
+        if not self.enabled:
             return
+        with self._write_lock:  # restamp() closes the file for a moment; that is not an end
+            if not self._session_file:
+                return
 
         # Calculate session duration
         end_time = datetime.now()
@@ -280,30 +283,28 @@ class SessionLogger:
 
         Serialized with ``_write_lock`` so concurrent log_* calls from
         different threads cannot interleave a partial line into the JSONL
-        stream or write to a file that end_session() is closing. The entry
-        is serialized outside the lock to keep the critical section to the
-        write+flush.
+        stream or write to a file that end_session() is closing. Whether a
+        session is open is decided only under the lock: restamp() holds it
+        while the file is closed and rewritten, and a shot logged meanwhile
+        must wait, not vanish. Listeners are told after the lock is released,
+        so one that logs itself cannot deadlock.
         """
-        if not self._session_file:
-            return
-
-        # ``mono`` (this boot's monotonic clock) tells, after the wall clock
-        # jumps, which entries were stamped with the old time (see restamp).
-        entry = {
-            "ts": datetime.now().isoformat(),
-            "type": entry_type,
-            **data,
-            "mono": round(time.monotonic(), 3),
-        }
-        line = json.dumps(entry) + "\n"
-
         with self._write_lock:
             if not self._session_file:
                 return
-            self._session_file.write(line)
+            # ``mono`` (this boot's monotonic clock) tells, after the wall clock
+            # jumps, which entries were stamped with the old time (see restamp).
+            entry = {
+                "ts": datetime.now().isoformat(),
+                "type": entry_type,
+                **data,
+                "mono": round(time.monotonic(), 3),
+            }
+            self._session_file.write(json.dumps(entry) + "\n")
             self._session_file.flush()
-        if self._session_path is not None:
-            sync_soon(self._session_path)
+            path = self._session_path
+        if path is not None:
+            sync_soon(path)
         if notify:
             self._tell_listeners(entry)
 
@@ -325,10 +326,10 @@ class SessionLogger:
         ``clock_jump`` entry with the corrected entries under ``corrected``
         (not written), so cloud rows can follow. Returns that entry, or None.
         """
-        if not self.enabled or not self._session_file or self._session_path is None:
+        if not self.enabled:
             return None
         with self._write_lock:
-            if not self._session_file:
+            if not self._session_file or self._session_path is None:
                 return None
             self._session_file.close()
             self._session_file = None
