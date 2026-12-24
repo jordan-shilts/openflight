@@ -8,8 +8,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Changed
-- **The camera reads the ball's flight in under half the time, with the same
-  answers.** The search now rules out most of the grid with a rough float32 pass
+- **The camera reads the ball's flight faster, with the same answers.** On the
+  monitor a usual shot gains a few hundredths of a second and the slowest about
+  half a second. The search now rules out most of the grid with a rough float32 pass
   and scores exactly only the cells that could still win (`camera/flight_search.py`);
   each blob map is made once per clip, most of them while the radar is still
   sending. On 27 recorded swings every fit is identical to the last bit.
