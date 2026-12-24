@@ -10,6 +10,7 @@ import math
 import os
 import queue
 import random
+import signal
 import statistics
 import sys
 import threading
@@ -600,6 +601,16 @@ def _shutdown_process_after_delay(delay_s: float = 0.5) -> None:
         return
     logger.info("[SERVER] Goodbye")
     os._exit(0)
+
+
+def _shut_down_on_sigterm(_signum, _frame) -> None:
+    """Clean up when told to end, as systemd does by signalling every process.
+
+    Python's default is to end on the spot: no session end in the log, and no
+    line for a shot still waiting for a simulator. The work runs in a thread
+    because the interrupted code may hold a lock that the cleanup needs.
+    """
+    threading.Thread(target=_shutdown_process_after_delay, args=(0,), daemon=True).start()
 
 
 # Max smash factor adjustment in degrees (clamped to prevent floor-dependence)
@@ -7106,6 +7117,7 @@ def main():
     print()
     startup_status.start("server", "Starting OpenFlight server")
 
+    previous_sigterm = signal.signal(signal.SIGTERM, _shut_down_on_sigterm)
     try:
         # Note: Flask debug mode (reloader) is disabled to prevent duplicate processes
         # fighting over the serial port. OpenFlight --debug enables verbose logging only.
@@ -7114,6 +7126,7 @@ def main():
         )
     finally:
         _cleanup_hardware_for_shutdown()
+        signal.signal(signal.SIGTERM, previous_sigterm)
 
 
 if __name__ == "__main__":
