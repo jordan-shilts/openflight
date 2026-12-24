@@ -60,6 +60,9 @@ class CameraCaptureSettings:
     fps: float = 300.0
     pre_ms: float = 150.0
     post_ms: float = 50.0
+    # How much later than the swing a trigger may arrive and still get a clip split
+    # at the swing, with its full pre_ms (``notify_trigger``'s ``age_s``).
+    history_ms: float = 0.0
     exposure_us: int = 1000
     gain: float = 4.0
     stream: CameraCaptureStream = "raw"
@@ -76,6 +79,11 @@ class CameraCaptureSettings:
     def pre_frames(self) -> int:
         """Frames retained before the sound trigger."""
         return math.ceil(self.pre_ms * self.fps / 1000.0)
+
+    @property
+    def history_frames(self) -> int:
+        """Frames kept from before those, for a trigger that arrives late."""
+        return math.ceil(self.history_ms * self.fps / 1000.0)
 
     @property
     def post_frames(self) -> int:
@@ -166,7 +174,7 @@ class CameraCaptureRuntime:
         self._restore_auto_exposure_controls()
         self._camera = None
         self._button = None
-        self._ring = TriggeredFrameBuffer(self.settings.pre_frames, self.settings.post_frames)
+        self._ring = self._new_ring()
         self._running = False
         self._sequence = 0
         self._worker: threading.Thread | None = None
@@ -196,6 +204,11 @@ class CameraCaptureRuntime:
         self._auto_exposure_last_check_epoch: float | None = None
         self._auto_exposure_last_adjustment_epoch: float | None = None
         self._auto_exposure_capture_deferred = False
+
+    def _new_ring(self) -> TriggeredFrameBuffer:
+        return TriggeredFrameBuffer(
+            self.settings.pre_frames, self.settings.post_frames, self.settings.history_frames
+        )
 
     def start(self) -> None:
         """Start the camera and, optionally, the GPIO edge listener."""
@@ -461,7 +474,7 @@ class CameraCaptureRuntime:
 
     def _reset_capture_state(self) -> None:
         """Prepare one runtime instance to start again after a controlled stop."""
-        self._ring = TriggeredFrameBuffer(self.settings.pre_frames, self.settings.post_frames)
+        self._ring = self._new_ring()
         self._ready = queue.Queue()
         self._trigger_epochs = queue.Queue()
         self._trigger_auto_exposure = queue.Queue()
@@ -478,13 +491,20 @@ class CameraCaptureRuntime:
             "auto_exposure": self.auto_exposure_status(),
         }
 
-    def notify_trigger(self, timestamp: float | None = None) -> bool:
-        """Freeze the camera ring on a sound-trigger edge."""
+    def notify_trigger(self, timestamp: float | None = None, *, age_s: float = 0.0) -> bool:
+        """Freeze the camera ring on a sound-trigger edge.
+
+        ``age_s`` is how long ago the swing was, for a trigger that arrives late
+        (the speed radar starting a recording itself): the clip is split there.
+        ``timestamp`` is the swing's own wall time either way.
+        """
         if not self._running:
             return False
         trigger_epoch = time.time() if timestamp is None else float(timestamp)
         with self._trigger_exposure_lock:
-            accepted = self._ring.trigger(time.monotonic_ns())
+            now_ns = time.monotonic_ns()
+            at_ns = now_ns - round(age_s * 1e9) if age_s > 0 else None
+            accepted = self._ring.trigger(now_ns, at_ns=at_ns)
             if not accepted:
                 logger.debug("[CAMERA] Ignoring trigger edge while capture is busy")
                 return False
@@ -553,10 +573,7 @@ class CameraCaptureRuntime:
 
     def _refill_locked_exposure_prebuffer(self) -> None:
         """Discard calibration frames and refill the ring at locked controls."""
-        self._ring = TriggeredFrameBuffer(
-            self.settings.pre_frames,
-            self.settings.post_frames,
-        )
+        self._ring = self._new_ring()
         self._wait_for_prebuffer()
 
     def _start_auto_exposure(self) -> None:

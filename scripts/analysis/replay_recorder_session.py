@@ -274,6 +274,7 @@ def main(argv=None) -> int:
     ops = MergedOps(ops_stores) if any(store is not None for store in ops_stores) else None
 
     from openflight.iwr6843.readout_queue import (  # pylint: disable=import-outside-toplevel
+        RADAR_START_ERROR,
         TI_BUSY_ERROR,
     )
 
@@ -316,7 +317,13 @@ def main(argv=None) -> int:
             valid=raw is not None,
             dump_duration_s=record.get("dump_s") or 0.0 if raw is not None else 0.0,
             path=dump,
-            error=None if raw is not None else TI_BUSY_ERROR,
+            error=(
+                None
+                if raw is not None
+                else RADAR_START_ERROR
+                if record.get("started_by") == "speed_radar"
+                else TI_BUSY_ERROR
+            ),
         )
         clock = datetime.fromtimestamp(when).strftime("%H:%M:%S.%f")[:-3]
         print(f"--- {clock}{'' if raw is not None else ' (during the TI readout)'}", flush=True)

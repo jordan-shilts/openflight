@@ -1864,6 +1864,7 @@ class OPS243Radar:
         pre_trigger_segments: int = 6,
         trigger_magnitude: int = 25,
         sample_rate_ksps: int = 30,
+        transmit_power: int = 0,
     ):
         """Configure the OPS243's internal speed-triggered rolling buffer.
 
@@ -1886,6 +1887,8 @@ class OPS243Radar:
             raise ValueError("Trigger magnitude must be between 1 and 2000")
         if sample_rate_ksps != 30:
             raise ValueError("Internal speed trigger requires a 30 ksps sample rate")
+        if not 0 <= transmit_power <= 7:
+            raise ValueError("Transmit power must be 0 (max) to 7 (min)")
 
         self.validate_internal_trigger_firmware()
 
@@ -1910,6 +1913,7 @@ class OPS243Radar:
             pre_trigger_segments,
             trigger_magnitude,
             sample_rate_ksps,
+            transmit_power,
         )
         # No reset_input_buffer from here on: the restore ends by writing the
         # live threshold, and a dump can start immediately. Command replies
@@ -1933,7 +1937,7 @@ class OPS243Radar:
         if self._internal_speed_trigger_config is None:
             raise RuntimeError("Internal speed trigger has not been configured")
 
-        threshold, pre_trigger_segments, trigger_magnitude, sample_rate_ksps = (
+        threshold, pre_trigger_segments, trigger_magnitude, sample_rate_ksps, transmit_power = (
             self._internal_speed_trigger_config
         )
         threshold_text = f"{threshold:g}"
@@ -1944,7 +1948,7 @@ class OPS243Radar:
         # The first guard is valid in either unit system. Once MPH is explicit,
         # raise it near the 30 ksps ceiling while the remaining writes run.
         self._send_internal_trigger_threshold(self.INTERNAL_TRIGGER_MPH_GUARD_THRESHOLD)
-        self.set_transmit_power(0)
+        self.set_transmit_power(transmit_power)
         self.set_buffer_size(128)
         self.set_fft_size(2)
         self._send_command("R-")

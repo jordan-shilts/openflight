@@ -39,15 +39,20 @@ class TriggeredCapture:
 class TriggeredFrameBuffer:
     """Continuously retain pre-trigger frames and freeze a post-trigger tail."""
 
-    def __init__(self, pre_trigger_frames: int, post_trigger_frames: int):
+    def __init__(self, pre_trigger_frames: int, post_trigger_frames: int, history_frames: int = 0):
+        """``history_frames`` more are kept from before the pre-trigger ring, for a
+        trigger that arrives late (``trigger``'s ``at_ns``)."""
         if pre_trigger_frames < 1:
             raise ValueError("pre_trigger_frames must be at least 1")
         if post_trigger_frames < 1:
             raise ValueError("post_trigger_frames must be at least 1")
 
+        if history_frames < 0:
+            raise ValueError("history_frames must not be negative")
+
         self.pre_trigger_frames = pre_trigger_frames
         self.post_trigger_frames = post_trigger_frames
-        self._pre: Deque[CameraFrame] = deque(maxlen=pre_trigger_frames)
+        self._pre: Deque[CameraFrame] = deque(maxlen=pre_trigger_frames + history_frames)
         self._post: list[CameraFrame] = []
         self._frozen_pre: tuple[CameraFrame, ...] = ()
         self._trigger_ns = 0
@@ -89,23 +94,32 @@ class TriggeredFrameBuffer:
                 return
 
             self._post.append(frame)
-            if len(self._post) < self.post_trigger_frames:
-                return
+            self._finish_if_full()
 
-            frames = self._frozen_pre + tuple(self._post)
-            self._ready = TriggeredCapture(
-                frames=frames,
-                pre_trigger_count=len(self._frozen_pre),
-                trigger_host_timestamp_ns=self._trigger_ns,
-            )
-            self._capturing = False
-            self._pre.clear()
-            self._post = []
-            self._frozen_pre = ()
-            self._condition.notify_all()
+    def _finish_if_full(self) -> None:
+        """Hand the capture over once its tail is complete (caller holds the lock)."""
+        if len(self._post) < self.post_trigger_frames:
+            return
+        self._ready = TriggeredCapture(
+            frames=self._frozen_pre + tuple(self._post),
+            pre_trigger_count=len(self._frozen_pre),
+            trigger_host_timestamp_ns=self._trigger_ns,
+        )
+        self._capturing = False
+        self._pre.clear()
+        self._post = []
+        self._frozen_pre = ()
+        self._condition.notify_all()
 
-    def trigger(self, host_timestamp_ns: Optional[int] = None) -> bool:
-        """Freeze the current pre-trigger ring and begin collecting the tail."""
+    def trigger(
+        self, host_timestamp_ns: Optional[int] = None, *, at_ns: Optional[int] = None
+    ) -> bool:
+        """Freeze the pre-trigger ring and begin collecting the tail.
+
+        ``at_ns`` (host monotonic) is when the swing happened, for a trigger that
+        only arrives later: the clip is then split where it would have been had
+        the trigger come in time, the frames since then counted in its tail.
+        """
         with self._condition:
             if (
                 self._capturing
@@ -113,11 +127,17 @@ class TriggeredFrameBuffer:
                 or len(self._pre) < self.pre_trigger_frames
             ):
                 return False
-            self._frozen_pre = tuple(self._pre)
+            frames = list(self._pre)
+            split = len(frames)
+            if at_ns is not None:
+                while split > 1 and frames[split - 1].host_timestamp_ns > at_ns:
+                    split -= 1
+            self._frozen_pre = tuple(frames[max(0, split - self.pre_trigger_frames) : split])
             self._pre.clear()
-            self._post = []
-            self._trigger_ns = host_timestamp_ns or time.monotonic_ns()
+            self._post = frames[split : split + self.post_trigger_frames]
+            self._trigger_ns = at_ns or host_timestamp_ns or time.monotonic_ns()
             self._capturing = True
+            self._finish_if_full()
             return True
 
     def wait_for_capture(self, timeout_s: Optional[float] = None) -> Optional[TriggeredCapture]:

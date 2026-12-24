@@ -8,6 +8,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Fixed
+- **Clean hits no longer go missing because the picture is grainy.** The camera starts
+  a recording only when the hitting area was still just before. On 2026-12-24 the
+  picture's own grain came to 0.12-0.24% of that area, and 0.24% was the limit, so some
+  clean hits started nothing and left no trace. The limit now follows the grain. A hit
+  5 seconds or more after the last ball starts a recording too (it was 10).
+- **A shot counts only when the camera and a radar both saw it.** Seen by one alone it
+  is shown as unsure and not sent to a simulator. Of 192 checked real strikes one
+  changes: a soft chip that only the camera had seen.
 - **A shot no longer goes missing when the club moves the mat.** On a round of
   2026-12-24 an iron dug in under the soft mat on 6 of 50 strikes. The clip check took
   the lifted mat for a foot over the ball: three shots were hidden and three shown as
@@ -87,6 +95,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   sending. On 27 recorded swings every fit is identical to the last bit.
 
 ### Added
+- **The speed radar can start a recording too** (`--ops243-self-trigger`, off until
+  its bench test passes, firmware 1.3.2 or later): a second way in for swings the camera
+  misses. A practice swing starts one as well, and shows nothing: the camera must see
+  the ball go. See `docs/camera-launch.md`.
+- **What the camera nearly recorded is logged.** `near_misses.jsonl` in the session
+  folder has the time, size and reason of every movement held back, with a small
+  picture, and the picture's grain once a minute.
 - **Each player has their own bag of clubs.** Tap **Edit** on the Bag page to
   choose them. The Bag shows those clubs, hit or not, and the club picker offers
   only them, plus the club in play. When the bag's only fairway wood is not a

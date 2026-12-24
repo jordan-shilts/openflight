@@ -10,6 +10,7 @@ monotonic age, so it lands at the strike on the kiosk's clock as it now reads.
 """
 
 import importlib.util
+import threading
 import time
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -103,6 +104,8 @@ def test_a_camera_trigger_hands_one_stamp_to_the_radar_and_the_clip():
         runtime=SimpleNamespace(notify_trigger=lambda stamp=None: seen.setdefault("clip", stamp)),
         trigger=SimpleNamespace(last_reason=""),
         triggers=0,
+        _start_lock=threading.Lock(),
+        _last_start=None,
     )
     recorder.TriggerWorker.handle_sample(worker, SimpleNamespace(triggered=True, fraction=0.2))
     assert seen["clip"] is not None and seen["clip"] == seen["radar"]
