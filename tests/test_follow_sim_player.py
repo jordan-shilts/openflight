@@ -6,6 +6,7 @@ A simulator now only picks an existing profile; it never adds one.
 """
 
 import json
+import threading
 
 import pytest
 
@@ -18,7 +19,9 @@ def gspro_201(name=None, *, with_name=True, club="I7"):
     player = {"Handed": "RH", "Club": club}
     if with_name:
         player["Name"] = name
-    return json.dumps({"Code": 201, "Message": "GSPro Player Information", "Player": player}).encode()
+    return json.dumps(
+        {"Code": 201, "Message": "GSPro Player Information", "Player": player}
+    ).encode()
 
 
 def player_update(codec, frame):
@@ -55,8 +58,21 @@ def last_hint(emitted):
 
 @pytest.mark.parametrize(
     "name",
-    ["Practice", "practice", "Guest", "Guest 2", "Player", "Player 1", "player1", "Player #3",
-     "Golfer", "Driving Range", "", "   ", None],
+    [
+        "Practice",
+        "practice",
+        "Guest",
+        "Guest 2",
+        "Player",
+        "Player 1",
+        "player1",
+        "Player #3",
+        "Golfer",
+        "Driving Range",
+        "",
+        "   ",
+        None,
+    ],
 )
 def test_placeholder_names_look_like_stand_ins(name):
     assert looks_like_stand_in(name)
@@ -79,7 +95,10 @@ def test_the_range_keeps_the_last_real_player_and_adds_no_profile(kiosk):
     assert store.active_at(0).name == "Morgan"  # the next shot is saved as Morgan
     assert [p.name for p in store.list()] == ["Morgan"]
     assert last_hint(emitted) == {
-        "target": "gspro", "name": "Practice", "followed": False, "reason": "stand_in"
+        "target": "gspro",
+        "name": "Practice",
+        "followed": False,
+        "reason": "stand_in",
     }
 
 
@@ -162,7 +181,12 @@ def test_a_name_nobody_has_adds_no_profile_and_says_so(kiosk):
 
     assert store.get_active().name == "Morgan"
     assert [p.name for p in store.list()] == ["Morgan"]
-    assert last_hint(emitted) == {"target": "gspro", "name": "Riley", "followed": False, "reason": "unknown"}
+    assert last_hint(emitted) == {
+        "target": "gspro",
+        "name": "Riley",
+        "followed": False,
+        "reason": "unknown",
+    }
 
 
 # --- a round -------------------------------------------------------------------------
@@ -233,6 +257,24 @@ def test_adding_the_games_player_on_the_screen_follows_it(kiosk):
 
     srv.handle_add_profile({"name": "Riley"})
 
+    assert store.get_active().name == "Riley"
+    assert last_hint(emitted) is None
+
+
+def test_a_second_tap_on_add_makes_no_namesake(kiosk):
+    srv, store, emitted = kiosk
+    from_gspro(srv, gspro_201("Riley"))
+
+    # The kiosk handles each tap in its own thread.
+    taps = [
+        threading.Thread(target=srv.handle_add_profile, args=({"name": "Riley"},)) for _ in range(4)
+    ]
+    for tap in taps:
+        tap.start()
+    for tap in taps:
+        tap.join()
+
+    assert [p.name for p in store.list()].count("Riley") == 1
     assert store.get_active().name == "Riley"
     assert last_hint(emitted) is None
 

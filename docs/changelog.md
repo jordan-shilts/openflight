@@ -17,6 +17,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   shots stored only there are added, and none is counted twice.
 - **A shot saved under the wrong player or club can be corrected** without
   changing its stored copy or anything measured (`shot_corrections.py`).
+- **Shots go to GSPro's real player.** A stand-in name such as "Practice" or
+  "Guest", or a name nobody here has, keeps the last real player, and a
+  simulator never adds a profile. Live says who shots are saved as, and offers
+  to add a real player it does not know.
 - **A swing made while the radar reads out the last one is measured, or named.** The camera and the speed radar measure it; when nothing can, the row says "Swing missed" and the session log keeps why. Ready now comes as soon as the camera, the TI radar and the speed radar can all take a swing (about 2.7 s after a hit, down from 4.3 s typical and up to 7.8 s), with "Speed radar not ready" when the speed radar is late. The speed radar's re-arm time is logged in `ops243_rearm.jsonl`.
 - **Hear the result.** Turn on "Speak shots here" under More, on the phone, the
   Mac or any screen with a voice, and it says each shot ("152, 4 left"), why a
@@ -26,8 +30,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   a count of what waits behind it; numbers that were not read share one small
   box, so the others are larger; More starts with Setup and Profiles, and keeps
   Camera and Debug under Troubleshooting.
-- **A warning before the card fills.** With under 20 GB free, the screen says
-  about how many more swings fit.
+- **A warning before the card fills.** With under 20 GB free, a line on Live says
+  about how many more swings fit. "Dismiss" hides it until half of that space is
+  gone; it goes away by itself when space is freed.
 - **A missed swing no longer passes for the last number.** While a swing is measured, and after one that gave no shot, the shown shot is dimmed and marked "Last shot"; the state row is large and colored, keeps the result until the next swing, and says when the recorder stopped. Data and Flight now outline estimated and unsure numbers like the Shot screen.
 - **Easier to use with a glove and from the mat.** Larger buttons and tabs that
   touch each other; stopping a game, deleting a ball and starting a new run
@@ -203,6 +208,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   [Electron Kiosk Shell](electron-kiosk-shell.md#browser-local-state-breaking-on-first-electron-launch).
 
 ### Fixed
+- **The session recap no longer gives advice from chips.** It uses full swings
+  only, calls a club steady or worth work only when it stands out, and otherwise
+  says so.
 - **Stopping the kiosk with systemd ends the session log properly.** It used to
   end on the spot, with no line for a shot still waiting for the simulator.
 - **A slow simulator no longer gets the same shot again.** A reply that took

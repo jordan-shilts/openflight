@@ -82,7 +82,7 @@ from .phone_orientation import (
 )
 from .power import SUPPORTED_BATTERY_PROVIDERS, PowerMonitor, PowerStatus
 from .practice_records import PracticeRecords, RecordRefused, practice_path
-from .profiles import ORIGIN_MONITOR, ProfileStore, looks_like_stand_in
+from .profiles import ORIGIN_MONITOR, ProfileStore, clean_profile_name, looks_like_stand_in
 from .rig_setup import CAMERA_AIMED_STATUSES, RigSetupError, RigSetupStore
 from .rolling_buffer.monitor import estimate_carry_with_spin, get_optimal_spin_for_ball_speed
 from .selection_history import MAX_SWING_AGE_S, SelectionHistory
@@ -1369,6 +1369,8 @@ def _share_player_with_sims() -> None:
 # (Practice, Guest, an empty name) or "unknown" (no profile has that name).
 # None until a simulator names someone. Kept for this run only.
 last_sim_player: Optional[dict] = None
+# Socket events run side by side, so a double tap must not add a player twice.
+_add_profile_lock = threading.Lock()
 
 
 def _sim_player_hint() -> Optional[dict]:
@@ -3078,11 +3080,26 @@ def handle_set_active_profile(data=None):
 def handle_add_profile(data=None):
     """Add a profile and make it active."""
     global last_sim_player  # pylint: disable=global-statement
-    added = get_profile_store().add(_payload_dict(data).get("name"), origin=ORIGIN_MONITOR)
-    hint = _sim_player_hint()
-    if added is not None and hint and hint["name"].casefold() == added.name.casefold():
-        # The game's player was just added from the screen: it is followed now.
-        last_sim_player = {**hint, "name": added.name, "followed": True, "reason": None}
+    store = get_profile_store()
+    name = _payload_dict(data).get("name")
+    with _add_profile_lock:
+        asked = clean_profile_name(name).casefold()
+        from_sim = clean_profile_name(last_sim_player["name"]) if last_sim_player else ""
+        is_sims = bool(asked) and asked == from_sim.casefold()
+        # A second tap on "Add Riley" picks that player instead of making a namesake.
+        match = store.sim_player_match(name) if is_sims else None
+        if match is not None:
+            store.set_active(match.id)
+        else:
+            match = store.add(name, origin=ORIGIN_MONITOR)
+        if is_sims and match is not None:
+            # The game's player is on the roster and active: it is followed now.
+            last_sim_player = {
+                **last_sim_player,
+                "name": match.name,
+                "followed": True,
+                "reason": None,
+            }
     _emit_profiles()
 
 
@@ -7138,7 +7155,8 @@ def main():
         print(f"Battery monitoring: ENABLED ({battery_provider})")
         startup_status.ready("battery", "Power monitor ready")
 
-    start_storage_watch(Path.home())
+    if not args.no_logging:  # with nothing recorded, the card does not fill
+        start_storage_watch(Path.home())
 
     global air_meter  # pylint: disable=global-statement
     if not args.no_air_meter and sys.platform.startswith("linux"):

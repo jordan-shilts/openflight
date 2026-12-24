@@ -1,4 +1,5 @@
 import { useI18n } from '../../i18n/useI18n';
+import { isAimFault, useAimStatus } from './useAimStatus';
 import './AimBanner.css';
 
 const BANNERS = {
@@ -13,7 +14,7 @@ const BANNERS = {
  */
 export function AimBannerView({ status }: { status: string | null }) {
   const { t } = useI18n();
-  if (status !== 'moved' && status !== 'unset') return null;
+  if (!isAimFault(status)) return null;
   const banner = BANNERS[status];
   return (
     <div className="aim-banner" role="alert">
@@ -22,4 +23,8 @@ export function AimBannerView({ status }: { status: string | null }) {
       <span className="aim-banner__detail">{t(banner.detail)}</span>
     </div>
   );
+}
+
+export function AimBanner() {
+  return <AimBannerView status={useAimStatus()} />;
 }

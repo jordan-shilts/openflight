@@ -73,6 +73,8 @@ export const useMeasuringStore = create<MeasuringStoreState>((set, get) => {
   let shotBeforeWait: string | null = null;
   // The recorder went away in the middle of a wait: it may come back without that swing.
   let waitCutOff = false;
+  // Ready came before the last swing's result, which is still to come.
+  let resultDue = false;
 
   const clearGraceTimer = () => {
     if (graceTimer) clearTimeout(graceTimer);
@@ -88,8 +90,9 @@ export const useMeasuringStore = create<MeasuringStoreState>((set, get) => {
 
   const endWait = (result: 'shot' | MeasuringMiss) => {
     if (result === 'missed') {
-      // Another swing, made during this one's readout: told even with this one's shot on screen.
-      set({ notice: 'missed' });
+      // Another swing, made during a readout: told even with this wait's shot on screen.
+      // With no shot from this wait, the one on screen is from before the missed swing.
+      set(shotThisWait ? { notice: 'missed' } : { shotIsOld: true, notice: 'missed' });
     } else if (shotThisWait) {
       // The shot is on screen: whatever failed after it is not the golfer's news.
       shotThisWait = false;
@@ -118,8 +121,9 @@ export const useMeasuringStore = create<MeasuringStoreState>((set, get) => {
     ingest: (message) => {
       const previous = get().state;
       if (message.state === 'offline') {
+        const cutOff = previous === 'measuring' || resultDue;
         get().goOffline();
-        waitCutOff = previous === 'measuring';
+        waitCutOff = cutOff;
         return;
       }
       set({
@@ -132,6 +136,7 @@ export const useMeasuringStore = create<MeasuringStoreState>((set, get) => {
         // The server repeats the current state to every screen whenever one
         // connects: a second Measuring in a row is the same wait.
         waitCutOff = false;
+        resultDue = false;
         if (previous !== 'measuring') startWait(previous);
         set((current) => ({
           state: 'measuring',
@@ -152,6 +157,7 @@ export const useMeasuringStore = create<MeasuringStoreState>((set, get) => {
         endWait('failed');
       }
       waitCutOff = false;
+      resultDue = message.pending === true;
     },
     shotArrived: () => {
       clearGraceTimer();
@@ -166,6 +172,7 @@ export const useMeasuringStore = create<MeasuringStoreState>((set, get) => {
     goOffline: () => {
       clearGraceTimer();
       waitCutOff = false;
+      resultDue = false;
       set({
         state: 'offline',
         expectedS: null,

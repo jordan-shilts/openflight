@@ -37,9 +37,13 @@ how many there are, but they can no longer be opened.
   [shot history](cloud-sync.md) keeps it, marked as deleted, and it no longer
   counts in Bag or the usual ranges. Balls deleted before this was added were
   not remembered and still count.
-- **Finish session** sums up the day. The **steadiest club** has the tightest
-  carries for its distance. **Work on next** is the club whose middle shot
-  finishes farthest off line for its distance. It clears nothing.
+- **Finish session** sums up the day from full swings only. A ball slower than
+  two thirds of an amateur's average with that club is a chip or a pitch and is
+  left out. The **steadiest club** has the tightest carries for its distance, as
+  long as 8 of 10 fall within 15% of it. **Work on next** is the club whose
+  middle shot finishes farthest off line for its distance, by at least 3 yards
+  and about 2 degrees. When no club stands out, or too few balls count, it says
+  so. It clears nothing.
 
 ![The recap after pressing Finish session](images/session-recap.png)
 

@@ -7,9 +7,9 @@ const state = vi.hoisted(() => ({
   problems: [] as object[],
   state: 'ready',
   recorderSeen: true,
-  snapshot: { camera_aim: 'moved' } as object | null,
-  latestShot: null,
-  simPlayerHint: null as object | null,
+  aim: 'unset' as string | null,
+  storageStatus: null as object | null,
+  storageDismissedAtGb: null as number | null,
 }));
 vi.mock('../../stores/useSimProblemStore', () => ({
   useSimProblemStore: (pick: (store: typeof state) => unknown) => pick(state),
@@ -17,26 +17,25 @@ vi.mock('../../stores/useSimProblemStore', () => ({
 vi.mock('../../stores/useMeasuringStore', () => ({
   useMeasuringStore: (pick: (store: typeof state) => unknown) => pick(state),
 }));
-vi.mock('../../stores/useProfileStore', () => ({
-  useProfileStore: (pick: (store: typeof state) => unknown) => pick(state),
+vi.mock('../../stores/useSystemStore', () => ({
+  useSystemStore: (pick: (store: typeof state) => unknown) => pick(state),
 }));
-vi.mock('../../stores/useRigSetupStore', () => ({
-  useRigSetupStore: (pick: (store: typeof state) => unknown) => pick(state),
+vi.mock('./AimBanner', () => ({ AimBanner: () => createElement('i', null, 'aim') }));
+vi.mock('./useAimStatus', async (original) => ({
+  ...(await original<typeof import('./useAimStatus')>()),
+  useAimStatus: () => state.aim,
 }));
-vi.mock('../../stores/useShotStore', () => ({
-  useShotStore: (pick: (store: typeof state) => unknown) => pick(state),
-}));
-vi.mock('./AimBanner', () => ({ AimBannerView: () => createElement('i', null, 'aim') }));
 vi.mock('./SimPlayerBanner', () => ({
-  SimPlayerBanner: () => (state.simPlayerHint ? createElement('i', null, 'player') : null),
+  SimPlayerBanner: ({ profileName }: { profileName: string }) => createElement('i', null, `player ${profileName}`),
 }));
 vi.mock('./SimProblemBanner', () => ({ SimProblemBanner: () => createElement('i', null, 'game') }));
+vi.mock('./StorageAlert', () => ({ StorageAlert: () => createElement('i', null, 'storage') }));
 
 import { LiveAlert } from './LiveAlert';
 
 const shown = (changes: Partial<typeof state> = {}) => {
   Object.assign(state, changes);
-  return renderToString(<LiveAlert profileName="Morgan" onAddProfile={() => {}} />).replace(/<[^>]+>/g, '');
+  return renderToString(<LiveAlert profileName="Morgan" onAddPlayer={() => {}} />).replace(/<[^>]+>/g, '');
 };
 
 describe('LiveAlert', () => {
@@ -45,8 +44,9 @@ describe('LiveAlert', () => {
       problems: [],
       state: 'ready',
       recorderSeen: true,
-      snapshot: { camera_aim: 'moved' },
-      simPlayerHint: null,
+      aim: 'unset',
+      storageStatus: null,
+      storageDismissedAtGb: null,
     })
   );
 
@@ -60,16 +60,31 @@ describe('LiveAlert', () => {
     expect(shown({ problems: [{}], state: 'no_radar' })).toBe('game');
   });
 
+  it('says whose shots they are only when nothing else needs the line', () => {
+    expect(shown({ aim: null })).toBe('player Morgan');
+    expect(shown({ aim: 'level' })).toBe('player Morgan');
+    expect(shown({ problems: [{}] })).toBe('game');
+    expect(shown({ problems: [], state: 'no_radar' })).toBe('');
+  });
+
   it('leaves the aim out while the monitor cannot measure', () => {
     expect(shown({ state: 'no_radar' })).toBe('');
     expect(shown({ state: 'offline' })).toBe('');
   });
 
-  it('names a player without a profile before the aim, and a stand-in name after it', () => {
-    expect(shown({ simPlayerHint: { target: 'gspro', name: 'Taylor', reason: 'unknown' } })).toBe('player');
-    expect(shown({ simPlayerHint: { target: 'gspro', name: 'Morgan', reason: 'unknown' } })).toBe('aim');
-    const standIn = { target: 'gspro', name: 'Practice', reason: 'stand_in' };
-    expect(shown({ simPlayerHint: standIn })).toBe('aim');
-    expect(shown({ simPlayerHint: standIn, snapshot: null })).toBe('player');
+  it('warns of a filling card after the aim but before the player', () => {
+    const storageStatus = { low: true, free_gb: 18, swings_left: 1104 };
+    expect(shown({ storageStatus })).toBe('aim');
+    expect(shown({ aim: 'level' })).toBe('storage');
+    expect(shown({ problems: [{}] })).toBe('game');
+    expect(shown({ problems: [], state: 'no_radar' })).toBe('');
+  });
+
+  it('gives the line back to the player once the card warning is dismissed or over', () => {
+    const storageStatus = { low: true, free_gb: 18, swings_left: 1104 };
+    expect(shown({ aim: null, storageStatus, storageDismissedAtGb: 18 })).toBe('player Morgan');
+    expect(shown({ storageStatus: { ...storageStatus, low: false }, storageDismissedAtGb: null })).toBe(
+      'player Morgan'
+    );
   });
 });

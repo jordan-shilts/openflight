@@ -11,14 +11,16 @@ from typing import Callable
 logger = logging.getLogger(__name__)
 
 LOW_FREE_BYTES = 20_000_000_000
+# Low space ends only above this, so a reading near the limit does not come and go.
+ENOUGH_FREE_BYTES = 22_000_000_000
 SWING_BYTES = 16_300_000
 CHECK_INTERVAL_S = 300.0
 
 
-def storage_status(free_bytes: int) -> dict:
+def storage_status(free_bytes: int, was_low: bool = False) -> dict:
     """What the screen needs: whether space is low, and what is left."""
     return {
-        "low": free_bytes < LOW_FREE_BYTES,
+        "low": free_bytes < (ENOUGH_FREE_BYTES if was_low else LOW_FREE_BYTES),
         "free_gb": round(free_bytes / 1e9, 1),
         "swings_left": free_bytes // SWING_BYTES,
     }
@@ -43,21 +45,26 @@ class StorageWatch:
 
     def check_once(self) -> None:
         """Publish low space, its changes, and its end; plenty of space stays quiet."""
+        previous = self.status
+        was_low = bool(previous and previous["low"])
         try:
-            status = storage_status(self._free_bytes(self.path))
+            status = storage_status(self._free_bytes(self.path), was_low)
         except OSError as error:
             logger.warning("[STORAGE] Could not read free space: %s", error)
             return
-        previous, self.status = self.status, status
-        if status == previous or not (status["low"] or (previous and previous["low"])):
+        self.status = status
+        if status == previous or not (status["low"] or was_low):
             return
-        if status["low"] and not (previous and previous["low"]):
+        if status["low"] and not was_low:
             logger.warning("[STORAGE] Only %s GB free for recordings", status["free_gb"])
         self.on_status(status)
 
     def _run(self) -> None:
         while not self._stop_event.is_set():
-            self.check_once()
+            try:
+                self.check_once()
+            except Exception:  # pylint: disable=broad-exception-caught
+                logger.exception("[STORAGE] Check failed; trying again later")
             self._stop_event.wait(CHECK_INTERVAL_S)
 
     def start(self) -> None:

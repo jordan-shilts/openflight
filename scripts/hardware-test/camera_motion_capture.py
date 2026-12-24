@@ -1559,9 +1559,7 @@ class KioskStatus(threading.Thread):
         self.heartbeat_s = heartbeat_s
         self.opener = opener
         self.clock = clock
-        self.expected_s = (
-            self.DEFAULT_EXPECTED_S if dump_s is None else dump_s + AFTER_READOUT_S
-        )
+        self.expected_s = self.DEFAULT_EXPECTED_S if dump_s is None else dump_s + AFTER_READOUT_S
         self.stop_event = threading.Event()
         # Whether the OPS243 answers (``OPS243ClubSpeed.enabled``), asked on every
         # report; None on a rig without one.
@@ -1618,17 +1616,24 @@ class KioskStatus(threading.Thread):
 
         ``completed_timestamp`` (the end of the readout) times the re-arm for
         the next countdown, and marks the Ready as ``pending``: the swing's
-        result is still coming. None when the TI armed at start."""
+        result is still coming. Without it nothing is timed or pending."""
         report = {"state": "ready", "result": None, "_completed": completed_timestamp}
         if completed_timestamp is not None:
             report["pending"] = True
         self._reports.put(report)
 
     def _merge_held(self, report: dict) -> dict:
-        """``report`` with the held result, keeping the one that matters more (caller locks)."""
+        """``report`` with the held result, keeping the one that matters more (caller locks).
+
+        ``_shot_first`` marks a miss that came after a held shot: the shot is
+        told first, or the screen takes the miss for that shot's own and drops it."""
         held, self._held = self._held, None
         if held is None:
             return report
+        if report.get("result") != "shot" and (
+            held.get("result") == "shot" or held.get("_shot_first")
+        ):
+            report = {**report, "_shot_first": True}
         if RESULT_RANK.get(held.get("result"), 0) > RESULT_RANK.get(report.get("result"), 0):
             return {**report, "result": held["result"], "reason": held.get("reason")}
         return report
@@ -1686,8 +1691,7 @@ class KioskStatus(threading.Thread):
         ops_deadline = time.monotonic() + REARM_WAIT_S
         moot = False
         while not (
-            self._camera_ready()
-            and (self._speed_radar_ready() or time.monotonic() >= ops_deadline)
+            self._camera_ready() and (self._speed_radar_ready() or time.monotonic() >= ops_deadline)
         ):
             if not self._reports.empty() or self.stop_event.wait(0.02):
                 moot = True
@@ -1737,6 +1741,8 @@ class KioskStatus(threading.Thread):
                 if report is None:
                     continue
             self._state = report["state"]
+            if report.get("_shot_first"):
+                self.post({"state": "ready", "result": "shot"})
             self.post(report)
             last_post = time.monotonic()
 
@@ -2655,7 +2661,10 @@ class RadarWorker(threading.Thread):
 
 def rearm_notice(kiosk_status: KioskStatus) -> Callable[[str], None]:
     """The TI monitor's status callback: its readout is over, so Ready can show
-    (``KioskStatus.rearmed``) while the analysis goes on."""
+    (``KioskStatus.rearmed``) while the analysis goes on.
+
+    Arming at start is not told: the camera is not running yet, and ``main``
+    says Ready once it is."""
     from openflight.measuring_status import (  # pylint: disable=import-outside-toplevel
         MEASURING,
         READY,
@@ -2664,9 +2673,8 @@ def rearm_notice(kiosk_status: KioskStatus) -> Callable[[str], None]:
     last = {"state": None}
 
     def on_status(state: str) -> None:
-        if state == READY:
-            # Only the end of a readout times the re-arm; arming at start does not.
-            kiosk_status.rearmed(time.time() if last["state"] == MEASURING else None)
+        if state == READY and last["state"] == MEASURING:
+            kiosk_status.rearmed(time.time())
         last["state"] = state
 
     return on_status

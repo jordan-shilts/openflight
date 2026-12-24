@@ -1,5 +1,14 @@
 import { test, type APIRequestContext } from '@playwright/test';
-import { expect, gotoApp, KIOSK_VIEWPORTS, resetSession, setClub, simulateShot, withControlSocket } from './helpers';
+import {
+  expect,
+  gotoApp,
+  KIOSK_VIEWPORTS,
+  openView,
+  resetSession,
+  setClub,
+  simulateShot,
+  withControlSocket,
+} from './helpers';
 
 /** What the recorder tells the monitor. */
 async function recorderSays(request: APIRequestContext, state: string) {
@@ -70,6 +79,47 @@ for (const viewport of [...KIOSK_VIEWPORTS, { width: 390, height: 844 }]) {
       await expect(page.locator('.sim-problem')).toContainText('Waiting for GSPro');
       await page.locator('.sim-problem').tap();
       await expect(page.locator('.sim-problem')).toHaveCount(0);
+    });
+
+    test('leave the shot whole with a filling card, and keep a dismissal across tabs', async ({ page }) => {
+      await withControlSocket(async (socket) => {
+        await resetSession(socket);
+        await setClub(socket, 'driver');
+        await simulateShot(socket);
+      });
+      await gotoApp(page);
+      await page.getByRole('button', { name: 'Close Select club' }).click();
+      const line = page.locator('.storage-alert');
+      // Whatever room the machine running this has, nothing shows by itself.
+      await expect(line).toHaveCount(0);
+      await page.evaluate(async (path) => {
+        const { useSystemStore } = await import(/* @vite-ignore */ path);
+        useSystemStore.getState().setStorageStatus({ low: true, free_gb: 18, swings_left: 1104 });
+      }, '/src/stores/useSystemStore.ts');
+      await expect(line).toContainText('Room for about 1104 swings');
+
+      const layout = await page.evaluate(() => {
+        const text = document.querySelector('.storage-alert .sim-player__text')!;
+        const scene = document.querySelector('.shot-view__scene')!.getBoundingClientRect();
+        const big = document.querySelector('.shot-view__big')!.getBoundingClientRect();
+        const root = document.documentElement;
+        return {
+          lines: Math.round(text.getBoundingClientRect().height / parseFloat(getComputedStyle(text).lineHeight)),
+          bigWhole: big.top >= scene.top - 1 && big.bottom <= scene.bottom + 1 && big.right <= scene.right + 1,
+          scrolls: root.scrollWidth > root.clientWidth || root.scrollHeight > root.clientHeight,
+        };
+      });
+      expect(layout.lines).toBeLessThanOrEqual(viewport.width < 640 ? 2 : 1);
+      expect(layout.bigWhole).toBe(true);
+      expect(layout.scrolls).toBe(false);
+
+      await line.getByRole('button', { name: 'Dismiss' }).tap();
+      await expect(line).toHaveCount(0);
+      await openView(page, 'Session');
+      await expect(page.locator('.shot-view__scene')).toHaveCount(0);
+      await openView(page, 'Live');
+      await expect(page.locator('.shot-view__scene')).toBeVisible();
+      await expect(line).toHaveCount(0);
     });
   });
 }

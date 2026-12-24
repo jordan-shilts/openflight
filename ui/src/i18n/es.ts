@@ -455,11 +455,14 @@ export const es: Messages = {
   'session.keepShot': 'Conservarla',
   'session.steadiest': 'Palo más regular',
   'session.steadiestDetail': '8 de 10 carries caen en un margen de {distance} {unit}.',
-  'session.steadiestNone': 'Faltan bolas para saberlo. Pega {needed} seguras con cada uno de dos palos.',
+  'session.steadiestNone': 'Faltan bolas para saberlo. Pega {needed} completas y seguras con cada uno de dos palos.',
+  'session.steadiestLoose': 'Ningún palo fue regular todavía. Los carries varían mucho con todos.',
   'session.workOn': 'Para trabajar',
   'session.workOnDetail': 'Su golpe medio terminó {side}.',
-  'session.workOnStraight': 'Nada destaca. Los golpes medios terminaron en la línea del objetivo.',
+  'session.workOnStraight':
+    'Ningún palo falla hacia un lado. Los golpes medios terminaron cerca de la línea del objetivo.',
   'session.workOnNone': 'Faltan direcciones leídas para saberlo. Hacen falta {needed} con un palo.',
+  'session.shortSwings': 'Chips y pitches que no cuentan: {count}.',
   'session.recapRules': 'Solo con los golpes completos y seguros de hoy.',
   'session.keepHitting': 'Seguir pegando',
   'session.nothingCleared': 'No se borró nada. Tus bolas siguen en la lista.',
@@ -597,9 +600,7 @@ export const es: Messages = {
   'shutdown.sleep': 'Apagar pantalla',
   'shutdown.cancel': 'Cancelar',
 
-  'storage.low': 'Queda poco espacio para grabaciones',
-  'storage.lowDetail':
-    'Caben unos {swings} golpes más. Enciende el ordenador que recoge las grabaciones o mueve algunas.',
+  'storage.low': 'Caben unos {swings} golpes. Enciende el ordenador que recoge las grabaciones.',
   'power.pluggedIn': 'Enchufado',
   'power.onBattery': 'Con batería',
   'power.label': '{source}, {percent} de batería',

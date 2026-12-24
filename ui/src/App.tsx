@@ -20,7 +20,6 @@ import { ShotProcessingArea } from './components/ShotProcessingArea';
 import { ADD_PLAYER, playerSections } from './components/panel/playerSections';
 import { AppAlert } from './components/panel/AppAlert';
 import { ShutdownDialog, type ShutdownState } from './components/ShutdownDialog';
-import { StorageAlert } from './components/StorageAlert';
 import { CameraReplayDialog } from './components/CameraReplayDialog';
 import {
   BagPanel,
@@ -153,7 +152,6 @@ function AppContent() {
   const shotHistory = useShotHistoryStore((state) => state.rows);
   const loadShotHistory = useShotHistoryStore((state) => state.load);
   const deletionNotSaved = useSystemStore((state) => state.deletionNotSaved);
-  const storageStatus = useSystemStore((state) => state.storageStatus);
   const shotHistoryStatus = useShotHistoryStore((state) => state.status);
   const practiceRecords = usePracticeStore((state) => state.records);
   const loadPracticeRecords = usePracticeStore((state) => state.load);
@@ -403,7 +401,6 @@ function AppContent() {
               onDismiss={() => useSystemStore.getState().setDeletionNotSaved(false)}
             />
           ) : null}
-          <StorageAlert status={storageStatus} />
         </div>
         {currentView === 'live' && (
           <>
@@ -424,7 +421,7 @@ function AppContent() {
                   <>
                     <LiveAlert
                       profileName={activeProfileName}
-                      onAddProfile={(name) => socketService.addProfile(name)}
+                      onAddPlayer={(name) => socketService.addProfile(name)}
                     />
                     <MeasuringBanner />
                   </>

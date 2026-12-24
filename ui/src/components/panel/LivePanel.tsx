@@ -109,7 +109,15 @@ export function LivePanel({
   const header = (
     <PanelHeader
       title={t('nav.live')}
-      subtitle={profileName ? t('live.savingAs', { name: profileName }) : undefined}
+      subtitle={
+        profileName ? (
+          <>
+            {/* The name comes last in every language, so a phone can drop the words and keep it. */}
+            <span className="live-panel__saving">{t('live.savingAs', { name: '' })}</span>
+            {profileName}
+          </>
+        ) : undefined
+      }
       club={clubLabel}
       actions={headerAction}
     />

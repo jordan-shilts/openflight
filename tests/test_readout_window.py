@@ -141,6 +141,63 @@ def test_swings_come_out_in_the_order_they_were_hit():
     assert [c.valid for c in taken] == [True, False, True]
 
 
+def test_a_swing_just_as_the_dump_ends_goes_to_the_ti():
+    """Refused as busy, and the dump is over before the queue asks why."""
+    ti, clock = FakeTi(), FakeClock()
+    readout, _lines = queue_for(ti, clock)
+    readout.notify_trigger(1000.0)
+    take = ti.notify_trigger
+
+    def ends_meanwhile(edge):
+        taken = take(edge)
+        if not taken:
+            ti.finish()
+        return taken
+
+    ti.notify_trigger = ends_meanwhile
+    assert readout.notify_trigger(1002.41)
+    ti.finish()
+
+    out = [readout.capture_for_shot(None, timeout_s=0) for _ in range(3)]
+    assert [c and c.trigger_timestamp for c in out] == [1000.0, 1002.41, None]
+    assert readout.busy_swings == 0
+
+
+def test_an_echo_of_a_swing_in_the_readout_is_not_a_second_swing():
+    """The TI goes idle between the swing it refused and that swing's echo."""
+    ti, clock = FakeTi(), FakeClock()
+    readout, _lines = queue_for(ti, clock)
+    readout.notify_trigger(1000.0)
+    assert readout.notify_trigger(1002.38)
+    ti.finish()
+
+    assert not readout.notify_trigger(1002.43)
+    assert ti.edges == [1000.0]
+
+
+def test_a_dump_that_fails_at_once_does_not_hold_later_swings_back():
+    ti, clock = FakeTi(), FakeClock()
+    readout, _lines = queue_for(ti, clock)
+    take = ti.notify_trigger
+    out = []
+
+    def fails_at_once(edge):
+        taken = take(edge)
+        ti.finish(raw=None)
+        out.append(readout.capture_for_shot(None, timeout_s=0))
+        return taken
+
+    ti.notify_trigger = fails_at_once
+    readout.notify_trigger(1000.0)
+    ti.notify_trigger = take
+    ti.busy = True
+    readout.notify_trigger(1002.1)
+    clock.now += 2.1 + readout.hold_s
+
+    out.append(readout.capture_for_shot(None, timeout_s=0))
+    assert [c and c.trigger_timestamp for c in out] == [1000.0, 1002.1]
+
+
 def test_a_stand_in_waits_for_the_older_ti_dump_still_being_read():
     ti, clock = FakeTi(), FakeClock()
     readout, _lines = queue_for(ti, clock)
@@ -626,6 +683,26 @@ def test_a_held_miss_outranks_the_next_swings_shot():
     assert sent[0]["result"] == "missed" and sent[0]["reason"] == "why"
 
 
+@pytest.mark.parametrize("miss", ["failed", "no_ball", "missed"])
+def test_a_miss_after_a_held_shot_comes_after_that_shots_result(miss):
+    """The held shot reached the screen during this wait: alone, the miss would
+    be taken for that shot's own and dropped."""
+    sent = []
+    reporter = reporter_with(sent)
+    reading_out = [True]
+    reporter.radar_busy = lambda: reading_out[0]
+    reporter.ready("shot")
+    reporter.start()
+    time.sleep(0.05)
+    reading_out[0] = False
+    reporter.ready(miss)
+
+    wait_for(sent, 2)
+    stop(reporter)
+
+    assert [item["result"] for item in sent] == ["shot", miss]
+
+
 def test_a_ready_a_new_swing_overtakes_is_dropped():
     sent = []
     reporter = reporter_with(sent)
@@ -656,14 +733,15 @@ def test_the_monitor_status_callback_starts_the_ready():
     status = SimpleNamespace(rearmed=lambda completed: calls.append(completed))
     on_status = recorder.rearm_notice(status)
 
-    on_status("ready")  # armed at start: nothing to time
+    on_status("ready")  # armed at start: the camera is not running yet, main says Ready
+    assert calls == []
     on_status("measuring")
     on_status("offline")
     on_status("measuring")
     on_status("ready")  # a readout is over
 
-    assert len(calls) == 2 and calls[0] is None
-    assert abs(calls[1] - time.time()) < 5.0
+    assert len(calls) == 1
+    assert abs(calls[0] - time.time()) < 5.0
 
 
 # -- the kiosk side -------------------------------------------------------------

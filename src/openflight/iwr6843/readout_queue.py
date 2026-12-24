@@ -108,15 +108,17 @@ class ReadoutQueue:
         ``stop``.
         """
         edge = self._wall_clock() if timestamp is None else float(timestamp)
-        if self._monitor.notify_trigger(edge):
-            with self._lock:
-                self._ti_edges.append(edge)
-                self._last_edge = edge
+        with self._lock:
+            if self._stopped or 0.0 <= edge - self._last_edge < self._debounce_s:
+                return False
+        if self._ti_takes(edge):
             return True
         if not self.capture_busy:
-            return False
+            # Refused, yet idle: the dump ended in between, so the TI takes it
+            # now. A TI that is not armed refuses again.
+            return self._ti_takes(edge)
         with self._lock:
-            if self._stopped or edge - self._last_edge < self._debounce_s:
+            if self._stopped:
                 return False
             self._last_edge = edge
             capture = IWR6843Capture(
@@ -135,6 +137,21 @@ class ReadoutQueue:
             " so the camera (and the speed radar, if it is ready) measure this one"
         )
         return True
+
+    def _ti_takes(self, edge: float) -> bool:
+        """Offer an edge to the TI; True when it reads the swing out."""
+        # Noted first: a dump that fails at once must find its edge here, or
+        # the edge would hold later swings back until MAX_PENDING_S.
+        with self._lock:
+            self._ti_edges.append(edge)
+        if self._monitor.notify_trigger(edge):
+            with self._lock:
+                self._last_edge = edge
+            return True
+        with self._lock:
+            if edge in self._ti_edges:
+                self._ti_edges.remove(edge)
+        return False
 
     # -- the radar worker's side ---------------------------------------------
 

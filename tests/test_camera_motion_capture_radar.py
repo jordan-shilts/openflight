@@ -941,7 +941,9 @@ def test_a_failed_dump_still_frees_the_screen(tmp_path, monkeypatch):
 def test_a_crash_while_measuring_still_frees_the_screen(tmp_path, monkeypatch):
     worker, _used = worker_for_handle(tmp_path, None, monkeypatch)
     worker.kiosk_status = FakeStatus()
-    monkeypatch.setattr(worker, "club_for", lambda _capture: (_ for _ in ()).throw(RuntimeError("x")))
+    monkeypatch.setattr(
+        worker, "club_for", lambda _capture: (_ for _ in ()).throw(RuntimeError("x"))
+    )
 
     with pytest.raises(RuntimeError):
         worker.handle(capture_for_handle())
