@@ -20,7 +20,6 @@ async function hitBall(page: Page) {
 
 async function openCard(page: Page, title: string) {
   await gotoApp(page);
-  await page.getByRole('button', { name: 'Close Select club' }).click();
   await openView(page, 'Practice');
   await page.locator('.practice__card', { hasText: title }).click();
 }

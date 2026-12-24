@@ -65,7 +65,15 @@ const five = (club: string, overrides: Partial<Shot> = {}) =>
   Array.from({ length: 5 }, (_, index) => shot(`${club}-${index}`, { club, ...overrides }));
 
 describe('SessionPanel', () => {
-  it('lists only this player’s balls, newest first, and pictures the most hit club', () => {
+  it('takes the middle carry from full swings, and none from chips alone', () => {
+    const chip = { ball_speed_mph: 40, carry_spin_adjusted: 30 };
+    const chips = five('gw', chip).map((ball) => ({ ...ball, timestamp: `chip-${ball.timestamp}` }));
+    const full = five('gw', { ball_speed_mph: 84, carry_spin_adjusted: 100 });
+    expect(render([...full, ...chips])).toMatch(/middle carry<\/span>.*?>100</);
+    expect(render(chips)).not.toContain('middle carry');
+  });
+
+  it('lists only this player’s balls, newest first, and pictures the same balls', () => {
     const html = render([
       shot('a'),
       shot('b', { club: 'pw' }),
@@ -75,8 +83,12 @@ describe('SessionPanel', () => {
     expect(html).toContain('Today <small>3</small>');
     const numbers = [...html.matchAll(/aria-label="Ball (\d+), /g)].map((match) => match[1]);
     expect(numbers).toEqual(['3', '2', '1']);
-    expect(html).toContain('<h2 class="page__title">7 Iron</h2>');
-    expect(html).toMatch(/7 Iron<\/h2><strong class="page__number">2</);
+    expect(html).toContain('<h2 class="page__title">All clubs</h2>');
+    expect(html).toMatch(/All clubs<\/h2><strong class="page__number">3</);
+    expect(html.match(/class="dispersion__shot/g)).toHaveLength(3);
+    // Several clubs have no pattern and no middle carry between them.
+    expect(html).not.toContain('dispersion__pattern');
+    expect(html).not.toContain('middle carry');
   });
 
   it('keeps an unsure ball in the list, labelled, without a carry or a place in the pattern', () => {
@@ -187,7 +199,7 @@ describe('SessionPanel', () => {
     const html = render([shot('a')], null, [], history);
     expect(html).toContain('Today <small>3</small>');
     expect(html.match(/class="session__shot"/g)).toHaveLength(3);
-    expect(html.match(/class="dispersion__shot/g)).toHaveLength(2);
+    expect(html.match(/class="dispersion__shot/g)).toHaveLength(3);
     // Everything saved is one tap away, those of other days included.
     expect(html).toContain('All shots <small>5</small>');
     // Right after the restart nothing is on screen yet.

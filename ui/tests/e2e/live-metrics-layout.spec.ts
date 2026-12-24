@@ -12,11 +12,6 @@ import {
   withControlSocket,
 } from './helpers';
 
-/** Dismiss the club picker that opens on every load, keeping the default club. */
-async function dismissPicker(page: import('@playwright/test').Page) {
-  await page.getByRole('button', { name: 'Close Select club' }).click();
-}
-
 for (const viewport of KIOSK_VIEWPORTS) {
   test.describe(`live metrics at ${viewport.width}×${viewport.height}`, () => {
     test.use({ hasTouch: true, viewport });
@@ -27,7 +22,6 @@ for (const viewport of KIOSK_VIEWPORTS) {
       });
 
       await gotoApp(page);
-      await dismissPicker(page);
       await openDataView(page);
 
       await expect(page.locator('.live-panel__grid .metric-card')).toHaveCount(10);
@@ -52,7 +46,6 @@ for (const viewport of KIOSK_VIEWPORTS) {
       });
 
       await gotoApp(page);
-      await dismissPicker(page);
       await openDataView(page);
 
       const subtitles = [
@@ -101,7 +94,6 @@ test.describe('live metrics on a phone held upright (390×844)', () => {
     });
 
     await gotoApp(page);
-    await dismissPicker(page);
     await openDataView(page);
 
     const grid = page.locator('.live-panel__grid');

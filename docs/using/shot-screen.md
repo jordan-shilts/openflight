@@ -3,7 +3,7 @@
 **Live** opens on the Shot screen: one number big enough to read from the ball,
 over the range the ball flew down.
 
-![The Shot screen after a 7 iron: 145 yards of carry over a driving range, with the other numbers beneath](images/shot-screen.png)
+![The Shot screen after a 7 iron: 148 yards of carry over a driving range, with the other numbers beneath](images/shot-screen.png)
 
 - **Tap a small number** to make it the big one. The two change places. The monitor remembers it.
 - **Tap the big number** to fill the whole screen with it. It stays that way
@@ -24,11 +24,11 @@ too; that is why the number stays instead of being cleared. A new shot comes up
 at full strength, even when it reads the same as the one before. Data and
 Flight do the same, and name the shot above the numbers.
 
-![After a swing with no ball seen: the row says Ready and No ball seen, and the dimmed 146 is marked Last shot](images/shot-screen-last.png)
+![After a swing with no ball seen: the row says Ready and No ball seen, and the dimmed 148 is marked Last shot](images/shot-screen-last.png)
 
 ## Hear the result
 
-Open **More**, then **Units and language**, and turn on **Speak shots here**.
+Open **More**, then **Settings**, and turn on **Speak shots**.
 That screen then says:
 
 - the shot, in as few words as will do: "152, 4 left". An estimate is "about
@@ -37,9 +37,7 @@ That screen then says:
 
 A short tone means the next shot can go.
 
-![The menu with Speak shots here, Test sound and the note under it](images/speak-shots.png)
-
-The switch is for that screen only and starts off. **Test sound** plays the tone,
+The switch is for that screen only and starts off. **Test** plays the tone,
 which tells you whether the screen has a speaker. A screen without a voice says
 so and has no switch; use a phone or a computer there. Keep a phone awake and its
 volume up, because a locked phone stops talking.
@@ -47,7 +45,8 @@ volume up, because a locked phone stops talking.
 ## One alert at a time
 
 Above the state row there is never more than one line: a shot the game missed
-comes first, then the aim. When more waits behind it, the line says how many.
+comes first, then the aim, then a card that is filling, then a player the game
+named who is not here.
 
 ## How far to trust a number
 
@@ -57,7 +56,7 @@ The Shot, Data and Flight views follow the same rules.
 | --- | --- |
 | Solid digits | A sensor read it, or it was worked out from numbers sensors read. Carry says **calculated**, never measured. |
 | Outlined digits | **Estimated**: no sensor read it, or carry rests on an estimated launch angle. |
-| **Not read** | The monitor has nothing to show, so it shows nothing. On the Shot screen these share one small box at the end, which leaves the measured numbers more room. |
+| A few words in place of a number, such as **Club not seen** | Nothing measured it, and that is why. |
 | **Unsure read** | Something was hit, but its speed is not certain. It is saved and was not sent to the game. Flight draws no line for it. |
 | **Not aimed** on the start direction | The camera had no target line, so left or right is not known. It never joins your usual. |
 | A dotted flight line | Nobody read the direction, so the line goes straight ahead. |

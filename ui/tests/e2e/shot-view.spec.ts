@@ -27,7 +27,6 @@ async function openLive(page: import('@playwright/test').Page) {
     })
   );
   await gotoApp(page);
-  await page.getByRole('button', { name: 'Close Select club' }).click();
 }
 
 for (const viewport of [...KIOSK_VIEWPORTS, PHONE_PORTRAIT]) {
@@ -136,7 +135,6 @@ test.describe('shot screen', () => {
     await tiles.nth(2).click();
 
     await page.reload();
-    await page.getByRole('button', { name: 'Close Select club' }).click();
     await expect(page.locator('.shot-view__big')).toContainText('mph club speed');
   });
 
@@ -147,7 +145,6 @@ test.describe('shot screen', () => {
     });
     await page.route('**/api/history', (route) => route.fulfill({ status: 500, body: 'no' }));
     await gotoApp(page);
-    await page.getByRole('button', { name: 'Close Select club' }).click();
 
     await expect(page.locator('.shot-view__stat')).toHaveCount(5);
     await expect(page.locator('.shot-view__usual')).toHaveCount(0);

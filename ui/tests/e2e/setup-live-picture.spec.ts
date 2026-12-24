@@ -21,7 +21,6 @@ for (const viewport of [...KIOSK_VIEWPORTS, PHONE_PORTRAIT]) {
         return route.fulfill({ contentType: 'image/svg+xml', body: aimPicture(ballX) });
       });
       await gotoApp(page);
-      await page.getByRole('button', { name: 'Close Select club' }).click();
       expect(pictures).toBe(0);
       await openView(page, 'Setup');
 
@@ -70,7 +69,6 @@ for (const viewport of [...KIOSK_VIEWPORTS, PHONE_PORTRAIT]) {
         route.fulfill({ contentType: 'image/svg+xml', body: aimPicture(320) })
       );
       await gotoApp(page);
-      await page.getByRole('button', { name: 'Close Select club' }).click();
       await openView(page, 'Setup');
 
       const tiles = page.locator('.step-tile');
