@@ -421,9 +421,13 @@ def _watch_spot(  # pylint: disable=too-many-arguments,too-many-return-statement
     background = float(np.median(before[y - 12 : y + 13, x - 12 : x + 13]))
     series = f[:, y - 4 : y + 5, x - 4 : x + 5].mean(axis=(1, 2)) - background
     level = float(np.median(series[:BEFORE_FRAMES]))
-    floor, share = (WIDE_MIN_LEVEL, WIDE_MIN_HEADROOM_SHARE) if wide else (
-        REST_MIN_LEVEL,
-        REST_MIN_HEADROOM_SHARE,
+    floor, share = (
+        (WIDE_MIN_LEVEL, WIDE_MIN_HEADROOM_SHARE)
+        if wide
+        else (
+            REST_MIN_LEVEL,
+            REST_MIN_HEADROOM_SHARE,
+        )
     )
     if level < max(floor, share * (SENSOR_WHITE - background)):
         return None

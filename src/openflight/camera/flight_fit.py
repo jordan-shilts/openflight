@@ -1313,9 +1313,7 @@ def _hit_mask(prepared: PreparedClip, flight: FlightFrames, track) -> np.ndarray
     return seen & fresh & (travel > MIN_TRAVEL_M)
 
 
-def _spot_centre(
-    image: np.ndarray, u: float, v: float, radius: int
-) -> tuple[float, float] | None:
+def _spot_centre(image: np.ndarray, u: float, v: float, radius: int) -> tuple[float, float] | None:
     """The centre of the bright spot at (u, v): its half-peak region,
     weighted, within ``radius``; None where there is none or it runs past
     ``radius`` (part of something bigger than a ball)."""
@@ -1393,9 +1391,7 @@ def _faded_ball(  # pylint: disable=too-many-arguments
     current = np.asarray(params, dtype=float)
     fit = ks = None
     for offset in FADE_SEARCH_OFFSETS_PX:
-        ks, centres = _spot_centres(
-            prepared, flight, camera, current, speed_mps, offset, first
-        )
+        ks, centres = _spot_centres(prepared, flight, camera, current, speed_mps, offset, first)
         ks, centres = _leading_run(ks, centres, in_view)
         if len(ks) < FADE_MIN_CENTRES:
             return None

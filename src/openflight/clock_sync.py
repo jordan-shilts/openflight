@@ -795,7 +795,9 @@ class RecorderClockNotes:
                 handle.write(json.dumps(note) + "\n")
         except OSError:
             logger.warning("[CLOCK] Could not note the clock jump in %s", self.session_dir)
-        print(f"[CLOCK] The clock moved {jump.offset_s:+.0f} s; {self.session_dir.name} is re-dated at exit")
+        print(
+            f"[CLOCK] The clock moved {jump.offset_s:+.0f} s; {self.session_dir.name} is re-dated at exit"
+        )
         if self.on_jump is not None:
             try:
                 self.on_jump(jump)

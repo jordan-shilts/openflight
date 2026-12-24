@@ -564,7 +564,9 @@ class CameraAim:  # pylint: disable=too-many-instance-attributes
                     source.replace(source.with_name(f"{source.name}.damaged-{stamp}"))
             except OSError:
                 pass
-        print(f"AIM: {self.path} was damaged; kept as {self.path.name}.damaged-{stamp}, starting fresh")
+        print(
+            f"AIM: {self.path} was damaged; kept as {self.path.name}.damaged-{stamp}, starting fresh"
+        )
         return type(self)(path=self.path, focal_px=self.focal_px)
 
     def _restore(self, data: dict) -> None:

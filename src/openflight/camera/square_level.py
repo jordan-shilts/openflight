@@ -147,9 +147,7 @@ def aim_report(  # pylint: disable=too-many-arguments
     if ball_line is not None and ball_line["ball_seen"]:
         said = "behind_ball" if ball_line["slide_in"] < SLIDE_IN else "slide"
     refused, why = setup_check if setup_check is not None else (None, None)
-    if refused is not None and (
-        said in GATED_VERDICTS or (aim.ball_line and said != "no_camera")
-    ):
+    if refused is not None and (said in GATED_VERDICTS or (aim.ball_line and said != "no_camera")):
         said = refused
     return {
         "status": None if reading is None else reading.status,

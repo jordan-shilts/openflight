@@ -66,8 +66,6 @@ CAMERA_AIM_CONFIDENCES = ("high", "held", "none")
 CAMERA_WORD_MAX_CHARS = 24
 
 
-
-
 def _number(
     payload: dict,
     key: str,
