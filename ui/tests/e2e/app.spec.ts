@@ -96,8 +96,10 @@ test('keeps shutdown visible and asks for confirmation', async ({ page }) => {
 
   await page.getByRole('button', { name: 'Shut down' }).click();
 
-  await expect(page.getByRole('dialog', { name: 'Turn off the monitor?' })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Turn Off', exact: true })).toBeVisible();
+  // The e2e backend is `openflight-server --mock` started by hand (no systemd),
+  // so Shut down closes the app only.
+  await expect(page.getByRole('dialog', { name: 'Close OpenFlight?' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Close App', exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Cancel' })).toBeVisible();
 });
 
