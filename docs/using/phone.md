@@ -39,7 +39,7 @@ IP address because a `.local` name does not resolve on every network; the
     2. Tap the **⋮** menu, then **Add to Home screen**.
 
 Every screen fits a phone held upright. **More** holds Setup, Settings, Players,
-Shots, Stats and Club, with Camera and Debug under **Troubleshooting**. **Shut down** is in **Settings**.
+Shots, Stats and Club, with Camera and Debug under **Troubleshooting**. The power button at the bottom right shuts OpenFlight down after asking, as does **Shut down** in **Settings**.
 
 ![Live's Shot screen on a phone held upright](images/shot-screen-phone.png){ width="320" }
 ![Live's Flight view on a phone held upright](images/phone-flight-view.png){ width="320" }

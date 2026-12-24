@@ -13,6 +13,7 @@ function render(
     <PanelFooter
       currentView={currentView}
       onChangeView={() => {}}
+      onShutdown={() => {}}
       shotCount={shotCount}
       debugRecording={false}
       powerStatus={powerStatus}
@@ -33,13 +34,20 @@ const batteryStatus = (overrides: Partial<PowerStatus> = {}): PowerStatus => ({
 });
 
 describe('PanelFooter', () => {
-  it('leaves units, the menu and shutting down to Settings', () => {
+  it('leaves units and the menu to Settings', () => {
     const html = render('live', 55);
 
     expect(html).not.toContain('mph / yds');
-    expect(html).not.toContain('Shut down');
-    expect(html.match(/<button/g)).toHaveLength(5);
+    expect(html.match(/<button/g)).toHaveLength(6);
     expect(html).toContain('nav__badge">55<');
+  });
+
+  it('ends with the power button on every screen', () => {
+    for (const view of ['live', 'practice', 'bag', 'session', 'more', 'settings', 'camera'] as const) {
+      expect(render(view, 0, batteryStatus())).toMatch(
+        /<button[^>]*class="panel-footer__power"[^>]*aria-label="Shut down"[^>]*>(?:(?!<button).)*<\/button><\/div>$/
+      );
+    }
   });
 
   it('shows the battery on every screen, once there is one', () => {

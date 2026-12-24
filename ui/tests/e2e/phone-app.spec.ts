@@ -129,7 +129,10 @@ const TAB_CHECKS: Record<string, (page: Page) => Promise<void>> = {
       expect(box!.height).toBeGreaterThanOrEqual(54);
       end = box!.x + box!.width;
     }
-    expect(Math.abs(end - PHONE.width)).toBeLessThanOrEqual(1);
+    // The power button closes the row.
+    const power = await page.locator('.panel-footer__power').boundingBox();
+    expect(Math.abs(end - power!.x)).toBeLessThanOrEqual(1);
+    expect(Math.abs(power!.x + power!.width - PHONE.width)).toBeLessThanOrEqual(1);
   },
   Camera: async (page) => {
     // It is drawn anew when the camera's answer comes in.
@@ -202,7 +205,7 @@ test.describe('phone held upright (390×844)', () => {
 
     await openTab(page, 'Settings');
     expect(await sidewaysOverflow(page)).toEqual([]);
-    await page.getByRole('button', { name: 'Shut down' }).tap();
+    await page.locator('.panel').getByRole('button', { name: 'Shut down' }).tap();
 
     await expect(page.getByRole('dialog', { name: 'Shut down OpenFlight?' })).toBeVisible();
     expect(await sidewaysOverflow(page)).toEqual([]);
@@ -226,7 +229,7 @@ test.describe('phone held upright (390×844)', () => {
     await expect(page.locator('.more__card', { hasText: 'Troubleshooting' })).toBeVisible();
     await expect(page.locator('.more__card', { hasText: 'Phone' })).toBeHidden();
     await openTab(page, 'Settings');
-    await expect(page.getByRole('button', { name: 'Shut down' })).toBeVisible();
+    await expect(page.locator('.panel').getByRole('button', { name: 'Shut down' })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Open on your phone' })).toBeHidden();
   });
 
@@ -275,7 +278,7 @@ for (const viewport of KIOSK_VIEWPORTS) {
       await gotoApp(page);
 
       await openView(page, 'Settings');
-      await expect(page.getByRole('button', { name: 'Shut down' })).toBeInViewport({ ratio: 1 });
+      await expect(page.locator('.panel').getByRole('button', { name: 'Shut down' })).toBeInViewport({ ratio: 1 });
       await expect(page.getByLabel('Language')).toBeInViewport({ ratio: 1 });
       await expect(page.getByRole('button', { name: 'Open on your phone' })).toBeInViewport({ ratio: 1 });
       await openView(page, 'Phone');

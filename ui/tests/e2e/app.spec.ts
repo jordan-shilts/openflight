@@ -85,17 +85,33 @@ test('renders live shot data and mock-mode simulate flow', async ({ page }) => {
   await expect(page.locator('.live-panel__spotlight')).toHaveCount(0);
 });
 
-test('keeps shutdown on the Settings page and asks for confirmation', async ({ page }) => {
+test('shuts down from any main screen, after asking', async ({ page }) => {
+  let asked = 0;
+  await page.route('**/api/shutdown', (route) => {
+    asked += 1;
+    return route.fulfill({ status: 200, json: { status: 'ok' } });
+  });
   await gotoApp(page);
+  const power = page.locator('.panel-footer').getByRole('button', { name: 'Shut down' });
+  const dialog = page.getByRole('dialog', { name: 'Shut down OpenFlight?' });
 
-  await openView(page, 'Settings');
-  const shutDown = page.getByRole('button', { name: 'Shut down' });
-  await expect(shutDown).toBeInViewport({ ratio: 1 });
-  await shutDown.click();
+  for (const view of ['Live', 'Practice', 'Bag', 'Session', 'More', 'Settings']) {
+    await openView(page, view);
+    await expect(power).toBeInViewport({ ratio: 1 });
+    const button = (await power.boundingBox())!;
+    await power.click();
+    await expect(dialog).toBeVisible();
+    // A second tap on the same spot must not confirm.
+    await page.mouse.click(button.x + button.width / 2, button.y + button.height / 2);
+    await dialog.getByRole('button', { name: 'Cancel' }).click();
+    await expect(dialog).toBeHidden();
+  }
+  expect(asked).toBe(0);
 
-  await expect(page.getByRole('dialog', { name: 'Shut down OpenFlight?' })).toBeVisible();
-  await expect(page.getByRole('dialog').getByRole('button', { name: 'Shut down', exact: true })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Cancel' })).toBeVisible();
+  // Settings keeps its own button.
+  await page.locator('.panel').getByRole('button', { name: 'Shut down' }).click();
+  await dialog.getByRole('button', { name: 'Shut down', exact: true }).click();
+  await expect.poll(() => asked).toBe(1);
 });
 
 test('does not keep the previous metric title yellow after selecting a new hero', async ({ page }) => {
