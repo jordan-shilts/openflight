@@ -182,6 +182,18 @@ SPEED_MIN_POINTS = 8
 # (a ball lifted by hand, a glint) misses by pixels.
 SPEED_MAX_RMS_PX = 0.6
 SPEED_MAX_RELATIVE_SIGMA = 0.15
+# Checking a radar's speed (``camera_speed_check``) rather than posting the
+# camera's own: the track fit over speeds up to 70 m/s, from more seeds, and
+# with one centre fewer. On the 9 saved sessions (369 clips) this times 34 balls
+# against 27, all real strikes, none of them a non-strike: the 7 more are
+# 2026-12-23 #41 (36.7 vs the OPS's 36.4) and #85 (32.7; OPS 33.2 at 10 ksps),
+# Dec 11 15:47 #4, #5, #13 (79.8, 65.2, 92.3 vs 79.9, 59.7, 89.0) and Dec 19
+# 16:54 #71, #74 (61.8, 71.1, no radar). It never read a slow speed off a fast
+# ball: none of 2026-12-23's 53 strikes at 75 mph or more is timed.
+CHECK_SPEED_SEED_MPH = (10.0, 20.0, 35.0, 60.0, 100.0)
+CHECK_SPEED_RANGE_MPS = (1.0, 70.0)
+CHECK_SPEED_START_MPS = (4.0, 8.0, 13.0, 25.0, 45.0)
+CHECK_SPEED_MIN_POINTS = 7
 
 
 # The recovery search, for a clip the standard one could not read (garage round
@@ -1371,6 +1383,27 @@ def _slow_launch(prepared: PreparedClip, camera: CameraModel, speed_mps: float) 
     )
 
 
+@dataclass(frozen=True)
+class SpeedTiming:
+    """How the camera times a ball: seed speeds for the blob search, and the
+    track fit's speed bounds, starting speeds and fewest centres."""
+
+    seeds_mph: tuple[float, ...]
+    range_mps: tuple[float, float]
+    starts_mps: tuple[float, ...]
+    min_points: int
+
+
+def _timing() -> SpeedTiming:
+    return SpeedTiming(SPEED_SEED_MPH, SPEED_RANGE_MPS, SPEED_START_MPS, SPEED_MIN_POINTS)
+
+
+def _check_timing() -> SpeedTiming:
+    return SpeedTiming(
+        CHECK_SPEED_SEED_MPH, CHECK_SPEED_RANGE_MPS, CHECK_SPEED_START_MPS, CHECK_SPEED_MIN_POINTS
+    )
+
+
 def finish_launch_without_speed(prepared: PreparedClip, geometry: CameraGeometry) -> CameraLaunch:
     """The ball's speed and launch from the clip alone, for a strike neither
     radar read; accepted only for a slow ball whose track times it well.
@@ -1382,6 +1415,20 @@ def finish_launch_without_speed(prepared: PreparedClip, geometry: CameraGeometry
     that track are fitted with speed free (``_fit_track``), which must be
     tight. Its ``hits`` are the seed search's. Raises ValueError when the
     clip was prepared for another focal length."""
+    return _launch_without_speed(prepared, geometry, _timing())
+
+
+def camera_speed_check(prepared: PreparedClip, geometry: CameraGeometry) -> CameraLaunch:
+    """``finish_launch_without_speed`` for checking a radar's speed, not for
+    posting one: up to 70 m/s, from more seeds, one centre fewer (CHECK_*).
+    A speed the radar may have read wrong (the OPS243 at 10 ksps, where every
+    ball over ~70 mph folds to a slower one) stands only when this agrees."""
+    return _launch_without_speed(prepared, geometry, _check_timing())
+
+
+def _launch_without_speed(
+    prepared: PreparedClip, geometry: CameraGeometry, timing: SpeedTiming
+) -> CameraLaunch:
     problem = _check_prepared(prepared, geometry)
     if problem is not None:
         return CameraLaunch(accepted=False, status=problem, method="camera_speed")
@@ -1393,12 +1440,14 @@ def finish_launch_without_speed(prepared: PreparedClip, geometry: CameraGeometry
     flight = _flight_frames(prepared, SLOW_FLIGHT_WINDOW_S)
     seeds = [
         (*_search_launch(prepared, camera, flight, mph * MPH, SLOW_SEARCH), mph * MPH)
-        for mph in SPEED_SEED_MPH
+        for mph in timing.seeds_mph
     ]
     seed, params, seed_speed = max(seeds, key=lambda item: item[0].score)
     if not seed.accepted:
         return replace(seed, method="camera_speed")
-    speed = _fit_track(prepared, camera, flight, _seed(seed_speed, params), free_speed=True)
+    speed = _fit_track(
+        prepared, camera, flight, _seed(seed_speed, params), free_speed=True, timing=timing
+    )
     if speed is None:
         return replace(seed, accepted=False, status="speed_not_read", method="camera_speed")
     return replace(
@@ -1490,6 +1539,7 @@ def _fit_track(
     seed,
     *,
     free_speed: bool,
+    timing: SpeedTiming | None = None,
 ) -> TrackFit | None:
     """A ballistic flight fitted to the ball's centres; None unless it fits well.
 
@@ -1501,11 +1551,12 @@ def _fit_track(
     within SPEED_MAX_RMS_PX, no parameter on its bound, and a free speed known
     to SPEED_MAX_RELATIVE_SIGMA.
     """
+    timing = _timing() if timing is None else timing
     low_impact, high_impact = SLOW_SEARCH.impact_range_s
     vla_low, vla_high = (math.radians(a) for a in SLOW_SEARCH.vla_range_deg)
     hla_low, hla_high = (math.radians(a) for a in SLOW_SEARCH.hla_range_deg)
-    lower = np.array([SPEED_RANGE_MPS[0], vla_low, hla_low, low_impact])
-    upper = np.array([SPEED_RANGE_MPS[1], vla_high, hla_high, high_impact])
+    lower = np.array([timing.range_mps[0], vla_low, hla_low, low_impact])
+    upper = np.array([timing.range_mps[1], vla_high, hla_high, high_impact])
     params = np.asarray(seed, dtype=float)
     if free_speed:
         params = np.clip(params, lower, upper)
@@ -1513,11 +1564,11 @@ def _fit_track(
         lower[0] = upper[0] = params[0]
         params[1:] = np.clip(params[1:], lower[1:], upper[1:])
     first = 0 if free_speed else 1
-    starts = SPEED_START_MPS if free_speed else (params[0],)
+    starts = timing.starts_mps if free_speed else (params[0],)
     fit = None
     for _pass in range(2):
         times, centres = _ball_centres(prepared, camera, flight, params)
-        if len(times) < SPEED_MIN_POINTS:
+        if len(times) < timing.min_points:
             return None
 
         def residuals(free, times=times, centres=centres, fixed=params[:first]):

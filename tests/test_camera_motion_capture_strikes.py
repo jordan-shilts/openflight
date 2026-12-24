@@ -666,17 +666,65 @@ FOLDED_CHIP = SwingEvidence(
 )
 
 
-def test_a_chip_read_at_10_ksps_is_posted_when_the_ti_saw_nothing_fast(tmp_path, monkeypatch):
+class TimingCamera(FollowingCamera):
+    """A camera that followed the ball at any speed and timed it itself at ``mph``
+    (``camera_speed_check``); None: it timed nothing."""
+
+    def __init__(self, mph, **kwargs):
+        super().__init__(**kwargs)
+        self.mph = mph
+
+    def time_ball(self, capture, record, **_rig):
+        if self.mph is None:
+            return SimpleNamespace(accepted=False, camera_speed_mph=None)
+        return SimpleNamespace(accepted=True, camera_speed_mph=self.mph)
+
+
+class FoldedOps(FakeSwingOps):
+    """The OPS's 10 ksps read of the swing, as ``near`` gives it too."""
+
+    def near(self, timestamp):
+        return SimpleNamespace(ball_speed_mph=33.2, folds_above_mph=69.5)
+
+
+def test_a_chip_read_at_10_ksps_is_posted_when_the_camera_timed_it(tmp_path, monkeypatch):
     """2026-12-23 seq 85, a gap wedge chip: the OPS sampled at 10 ksps (205 ms
-    split) and read 33.2 mph off a 23.7 mph club; the TI read no ball. Under
-    ~70 mph nothing folds."""
+    split) and read 33.2 mph off a 23.7 mph club; the TI read no ball; the
+    camera's own timing of the ball was 32.7 mph."""
     worker, posted = worker_for(
-        tmp_path, monkeypatch, FakeSwingOps(FOLDED_CHIP), shot=measurement(found=False)
+        tmp_path,
+        monkeypatch,
+        FoldedOps(FOLDED_CHIP),
+        shot=measurement(found=False),
+        camera=TimingCamera(32.7),
     )
 
     assert measure(worker, monkeypatch) == "shot"
     assert posted[0]["ball_speed_mph"] == 33.2
-    assert logged(tmp_path)["ops243_folded"]["camera_followed"] is False
+    assert posted[0]["ball_speed_source"] == "ops243"
+    folded = logged(tmp_path)["ops243_folded"]
+    assert folded["camera_agrees"] is True and folded["camera_mph"] == 32.7
+
+
+@pytest.mark.parametrize("timed", [None, 111.0, 26.0])
+def test_a_10_ksps_read_the_camera_did_not_time_is_only_unsure(tmp_path, monkeypatch, timed):
+    """A 111 mph shot, thinned to 10 ksps with no TI ball, went up as 36.1 mph:
+    nothing but the camera's own speed tells a chip from a folded full swing (the
+    camera follows a ball at a wrong slow speed in 29 of 53 fast clips). Untimed,
+    or timed at another speed (26 is 22 % off 33.2), it is kept only as unsure."""
+    worker, posted = worker_for(
+        tmp_path,
+        monkeypatch,
+        FoldedOps(FOLDED_CHIP),
+        shot=measurement(found=False),
+        camera=TimingCamera(timed),
+    )
+
+    measure(worker, monkeypatch)
+
+    assert all(p.get("ball_speed_source") != "ops243" for p in posted)
+    assert posted and posted[0]["ball_speed_source"] == "unsure"
+    assert logged(tmp_path)["ops243_folded"]["camera_agrees"] is False
 
 
 def fast_ti_reject():
@@ -688,29 +736,42 @@ def fast_ti_reject():
 def test_a_10_ksps_read_under_a_fast_ti_ball_is_not_the_balls_speed(tmp_path, monkeypatch):
     """2026-12-12 14:11 seq 10, a 9-iron: the 10 ksps dump read 21.8 mph off a
     folded swing while the TI timed 92.9 mph (at low quality); 21.8 mph was
-    posted as the 9-iron's ball."""
-    shot = fast_ti_reject()
-    worker, posted = worker_for(tmp_path, monkeypatch, FakeSwingOps(FOLDED_CHIP), shot=shot)
-
-    measure(worker, monkeypatch, shot=shot)
-
-    assert all(p.get("ball_speed_mph") != 33.2 for p in posted)
-    assert logged(tmp_path)["ops243_folded"]["ti_mph"] == 92.9
-
-
-def test_a_10_ksps_read_the_camera_followed_stands_under_a_fast_ti_ball(tmp_path, monkeypatch):
+    posted as the 9-iron's ball. The camera followed a ball at the folded speed
+    too; that is no proof."""
     shot = fast_ti_reject()
     worker, posted = worker_for(
         tmp_path,
         monkeypatch,
-        FakeSwingOps(FOLDED_CHIP),
+        FoldedOps(FOLDED_CHIP),
         shot=shot,
-        camera=FollowingCamera(method="slow"),
+        camera=TimingCamera(None, method="slow"),
     )
 
     measure(worker, monkeypatch, shot=shot)
 
-    assert posted and posted[0]["ball_speed_mph"] == 33.2
+    assert all(p.get("ball_speed_source") != "ops243" for p in posted)
+    assert logged(tmp_path)["ops243_folded"]["ti_mph"] == 92.9
+    # the TI's speed comes before the folded one when the camera followed both
+    assert posted and posted[0]["ball_speed_mph"] == 92.9
+    assert posted[0]["ball_speed_source"] == "unsure"
+
+
+def test_a_strike_seen_leaving_with_only_an_unconfirmed_10_ksps_read_is_kept_unsure(
+    tmp_path, monkeypatch
+):
+    """2026-12-23 #88, a 44 mph lob wedge, its dump thinned to 10 ksps: the
+    clip check saw the ball leave, the TI read no ball and the camera neither
+    timed nor followed it. It stays a strike, at the OPS's read, as unsure."""
+    folded_pitch = SwingEvidence(
+        fast_readings=26, fastest_clear_mph=43.9, ball_mph=43.9, folds_above_mph=69.5
+    )
+    worker, posted = worker_for(
+        tmp_path, monkeypatch, FoldedOps(folded_pitch), shot=measurement(found=False)
+    )
+
+    assert measure(worker, monkeypatch) == "shot"
+    assert posted == [{"ball_speed_mph": 43.9, "ball_speed_source": "unsure"}]
+    assert "unconfirmed" in logged(tmp_path)["unsure_hit"]["basis"]
 
 
 # --- the clip check's three verdicts (accuracy review of 8d9c74e / 4a11977) ---

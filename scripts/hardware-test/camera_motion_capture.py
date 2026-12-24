@@ -80,6 +80,7 @@ from openflight.camera.flight_fit import (  # noqa: E402
     CameraModel,
     PreparedClip,
     RestingBall,
+    camera_speed_check,
     find_resting_ball,
     finish_launch,
     finish_launch_without_speed,
@@ -1163,6 +1164,29 @@ class CameraLaunchReader:
             print(f"CAMERA #{capture.sequence}: following the ball failed: {error}")
             return None
 
+    def time_ball(
+        self,
+        capture,
+        record: dict,
+        *,
+        geometry: dict | None = None,
+        case_pitch_deg: float | None = None,
+        case_roll_deg: float | None = None,
+    ) -> CameraLaunch | None:
+        """The camera's own speed for the ball (``camera_speed_check``), for
+        checking a radar's; None without a clip or on any failure."""
+        clip = self.ball_sizes.clip_near(capture.trigger_timestamp)
+        if clip is None or clip.clip_path is None:
+            return None
+        try:
+            prepared, _aim, camera_geometry = self._swing_inputs(
+                clip, geometry, record, case_pitch_deg, case_roll_deg
+            )
+            return camera_speed_check(prepared, camera_geometry)
+        except Exception as error:  # pylint: disable=broad-exception-caught
+            print(f"CAMERA #{capture.sequence}: timing the ball failed: {error}")
+            return None
+
     def camera_ball(
         self,
         capture,
@@ -1737,9 +1761,14 @@ def _ti_ball_mph(measurement) -> float | None:
     )
 
 
-# A TI ball this fraction of an OPS dump's folding speed or faster says the OPS's
-# low-rate read can be a folded one (``RadarWorker.folded_evidence``).
-FOLDED_TI_FRACTION = 0.9
+# An OPS speed read at a low rate (10 ksps: everything over ~70 mph folds to a
+# slower speed) stands only when the camera's own timing of the ball
+# (``camera_speed_check``) is within this fraction of it. A follow test cannot
+# tell: on 2026-12-23's 53 strikes at 75+ mph the camera "followed" the ball at
+# some wrong speed of 17-65 mph in 29. Camera vs OPS at 30 ksps, 9 sessions, 21
+# balls where the OPS line is not known wrong: -18..+18 % in 20, +33 % in one
+# (Dec 19 16:54 #83, 41.8 vs 31.4); the folded chip 2026-12-23 #85: 32.7 vs 33.2.
+FOLDED_SPEED_TOLERANCE = 0.2
 
 
 class RadarWorker(threading.Thread):
@@ -1941,6 +1970,30 @@ class RadarWorker(threading.Thread):
             return None
         return camera
 
+    def camera_timing(self, capture, record: dict, **rig) -> CameraLaunch | None:
+        """The camera's own timing of this swing's ball when it read one (once
+        per swing); None when it did not."""
+        cached = getattr(self, "_camera_timing", None)
+        if cached is not None and cached[0] is capture:
+            return cached[1]
+        time_ball = getattr(getattr(self, "camera_launch", None), "time_ball", None)
+        camera = None if time_ball is None else time_ball(capture, record, **rig)
+        if camera is not None and (not camera.accepted or camera.camera_speed_mph is None):
+            camera = None
+        self._camera_timing = (capture, camera)
+        return camera
+
+    def folded_speed_stands(self, capture, speed_mph, record: dict, **rig) -> bool:
+        """Whether an OPS speed read at a low rate is the ball's: the camera timed
+        the ball within FOLDED_SPEED_TOLERANCE of it."""
+        if speed_mph is None or speed_mph <= 0:
+            return False
+        camera = self.camera_timing(capture, record, **rig)
+        return (
+            camera is not None
+            and abs(camera.camera_speed_mph - speed_mph) <= FOLDED_SPEED_TOLERANCE * speed_mph
+        )
+
     def unsure_hit(
         self, capture, measurement, club: str | None, record: dict, **rig
     ) -> dict | None:
@@ -1954,6 +2007,8 @@ class RadarWorker(threading.Thread):
         is its clip check enough, with a long TI track: with the
         radar's word that nothing swung, that is a waggle at address.
         Never when the clip check saw the resting ball stay on its spot.
+        A speed radar read at a low rate (``folded_evidence``) counts first only
+        when the camera's timing agrees with it, and last otherwise, after the TI.
         """
         if self.spot_stayed(capture):
             return None
@@ -1961,10 +2016,16 @@ class RadarWorker(threading.Thread):
         near = getattr(ops, "near", None)
         heard = near(capture.trigger_timestamp) if near is not None else None
         ops_ball = getattr(heard, "ball_speed_mph", None)
+        folded = getattr(heard, "folds_above_mph", None) is not None
         track = getattr(measurement, "track", None)
         ti_ball = ball_speed(measurement) if track is not None and measurement.ball_found else None
         speed, basis = None, None
-        for candidate, name in ((ops_ball, "speed radar"), (ti_ball, "TI radar")):
+        candidates = [(ops_ball, "speed radar"), (ti_ball, "TI radar")]
+        if folded:
+            if ops_ball is not None and self.folded_speed_stands(capture, ops_ball, record, **rig):
+                speed, basis = ops_ball, "the speed radar's at a low rate, the camera timed it"
+            candidates = [(ti_ball, "TI radar"), (ops_ball, "speed radar's at a low rate")]
+        for candidate, name in candidates if speed is None else ():
             if candidate is None or candidate < UNSURE_MIN_MPH:
                 continue
             if self.camera_followed(capture, candidate, record, **rig) is not None:
@@ -2072,6 +2133,14 @@ class RadarWorker(threading.Thread):
             return False
         ops_ball = getattr(verdict, "ops_ball_mph", None)
         if ops_ball is None or abs(ops_ball - ti_ball) > ball_tolerance_mph(ti_ball):
+            return False
+        folds = (getattr(verdict, "capture", None) or {}).get("folds_above_mph")
+        if folds is not None and not self.folded_speed_stands(
+            capture, ops_ball, {} if record is None else record, **rig
+        ):
+            # At 10 ksps a fast ball folds to a slow reading that can match a false
+            # slow TI track: real 116-163 mph shots, thinned to 10 ksps, "agreed"
+            # with a 60 mph TI line. Only the camera's own timing confirms it.
             return False
         measurement.quality = "low"
         measurement.confirmed_by = "speed radar and camera"
@@ -2298,7 +2367,7 @@ class RadarWorker(threading.Thread):
         check: dict = {"swing": None if evidence is None else evidence.to_record()}
         record["camera_strike"] = check
         if evidence is None or not (evidence.full_swing or chip):
-            return self.camera_timed_strike(
+            payload = self.camera_timed_strike(
                 capture,
                 club,
                 record,
@@ -2307,6 +2376,19 @@ class RadarWorker(threading.Thread):
                 case_pitch_deg=case_pitch_deg,
                 case_roll_deg=case_roll_deg,
             )
+            if payload is None and evidence is None and "ops243_folded" in record:
+                # the camera saw the ball leave and the OPS saw a swing, at a rate
+                # whose speeds no check confirmed: a strike, its speed unsure
+                payload = self.unsure_folded_strike(
+                    capture,
+                    measurement,
+                    held_payload,
+                    record,
+                    geometry=geometry,
+                    case_pitch_deg=case_pitch_deg,
+                    case_roll_deg=case_roll_deg,
+                )
+            return payload
         if evidence.ball_mph is not None:
             speed, source, basis = evidence.ball_mph, "ops243", "the speed radar's ball"
         elif chip:
@@ -2472,34 +2554,79 @@ class RadarWorker(threading.Thread):
         return self.clip_check_verdict(capture) == "stayed"
 
     def folded_evidence(self, capture, evidence, record: dict, *, ti_mph=None, **rig):
-        """The OPS's evidence from a dump read at a low rate, or None when it can
-        have folded.
+        """The OPS's evidence from a dump read at a low rate, or None unless the
+        camera timed the ball at its speed.
 
         At 10 ksps everything above ~70 mph folds back into the readings: on
         2026-12-12 14:11 twelve such dumps gave 17-61 mph for 9-irons the TI
-        timed at 93-127 mph (seq 10: OPS 21.8, TI 92.9 at low quality). A chip
-        reads true (2026-12-23 seq 85, 33.2 mph, its re-hit 31.9; the TI read
-        nothing). So the evidence stands when the camera followed a ball at its
-        speed, or when the TI read no ball near the folding speed or above; else
-        the strike is timed by the camera alone, as with no OPS.
+        timed at 93-127 mph. A chip reads true (2026-12-23 seq 85, 33.2 mph; the
+        camera's own timing 32.7). Neither the TI (it may have read nothing, or
+        a false slow track) nor the camera following the ball at the folded speed
+        (it does at wrong speeds on most fast clips) tells the two apart; the
+        camera's own speed (``FOLDED_SPEED_TOLERANCE``) does. Without it the
+        evidence, its speeds and its swing count, is not used: the strike is
+        timed by the camera alone, or kept as unsure (``unsure_hit``).
         """
         speed = evidence.ball_mph or evidence.chip_ball_mph or evidence.short_ball_mph
         fold = evidence.folds_above_mph
-        ti_fast = ti_mph is not None and ti_mph >= FOLDED_TI_FRACTION * fold
-        followed = None if speed is None else self.camera_followed(capture, speed, record, **rig)
+        stands = speed is not None and self.folded_speed_stands(capture, speed, record, **rig)
+        camera = self.camera_timing(capture, record, **rig) if speed is not None else None
         record["ops243_folded"] = {
             "ball_mph": speed,
             "folds_above_mph": fold,
             "ti_mph": None if ti_mph is None else round(ti_mph, 1),
-            "camera_followed": followed is not None,
+            "camera_mph": None if camera is None else round(camera.camera_speed_mph, 1),
+            "camera_agrees": stands,
         }
-        if followed is None and ti_fast:
+        if not stands:
+            seen = "no ball" if camera is None else f"{camera.camera_speed_mph:.1f} mph"
             print(
                 f"OPS #{capture.sequence}: the dump was read at a low rate (speeds over"
-                f" {fold:.0f} mph fold) and the TI read {ti_mph:.0f} mph: its speeds are not used"
+                f" {fold:.0f} mph fold) and the camera timed {seen}, not"
+                f" {'no speed' if speed is None else f'{speed:.1f} mph'}: its speeds are not used"
             )
             return None
         return evidence
+
+    def unsure_folded_strike(
+        self, capture, measurement, held_payload, record: dict, **rig
+    ) -> dict | None:
+        """A strike the camera saw leave whose only speed radar read it at a low
+        rate the camera's timing did not confirm (``folded_evidence``): kept as
+        unsure (in the history, never sent to a simulator), at the TI's ball when
+        it read one, else the OPS's read. Thinning the 9 saved sessions' 30 ksps
+        dumps to 10 ksps, 2026-12-23 #88 (a 44 mph lob wedge, no TI ball, the
+        camera did not time it) was otherwise lost."""
+        folded = record.get("ops243_folded") or {}
+        if held_payload is not None:
+            speed, basis = held_payload["ball_speed_mph"], "the TI radar's, held back"
+        elif folded.get("ti_mph") is not None:
+            speed, basis = folded["ti_mph"], "the TI radar's"
+        elif folded.get("ball_mph") is not None:
+            speed, basis = folded["ball_mph"], "the speed radar's at a low rate, unconfirmed"
+        else:
+            return None
+        speed = round(speed, 1)
+        record["unsure_hit"] = {"ball_speed_mph": speed, "basis": basis}
+        print(
+            f"RADAR #{capture.sequence}: strike kept, speed unsure: {speed:.1f} mph ({basis};"
+            " the speed radar read the swing at a low rate)"
+        )
+        payload = {"ball_speed_mph": speed, "ball_speed_source": "unsure"}
+        camera_launch = getattr(self, "camera_launch", None)
+        if camera_launch is None:
+            return payload
+        return camera_launch.apply(
+            capture,
+            measurement,
+            None,
+            payload,
+            rig.get("geometry"),
+            record,
+            case_pitch_deg=rig.get("case_pitch_deg"),
+            case_roll_deg=rig.get("case_roll_deg"),
+            speed_mph=speed,
+        )
 
     def camera_timed_strike(
         self,
