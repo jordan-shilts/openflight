@@ -83,6 +83,13 @@
   height: 100%;
 }
 
+/* The whole flight is a touch target; what lies over it comes later in the page. */
+.shot-view .shot-view__turn-area {
+  position: absolute;
+  inset: 0;
+  -webkit-tap-highlight-color: transparent;
+}
+
 .shot-view__hero {
   position: absolute;
   inset: 0 auto 0 0;

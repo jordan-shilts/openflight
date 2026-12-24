@@ -37,3 +37,7 @@
 .shot-view--old .flight-card dl {
   opacity: var(--old-shot-opacity);
 }
+
+.shot-view .shot-view__turn {
+  margin-right: 0;
+}

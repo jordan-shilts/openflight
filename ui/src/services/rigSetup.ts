@@ -9,7 +9,8 @@ import { getServerOrigin } from '../utils/serverOrigin';
 export interface RigSetupChange {
   active?: RigSetupId;
   setup?: RigSetupId;
-  ball_distance_m?: number;
+  /** Null: not measured yet. */
+  ball_distance_m?: number | null;
   auto_distance?: boolean;
   net_enabled?: boolean;
   net_distance_m?: number;

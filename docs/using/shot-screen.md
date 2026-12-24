@@ -15,6 +15,13 @@ over the range the ball flew down.
   never wait for it. The camera stays put, so two shots compare honestly; only for
   a chip under 40 yards does it step in, and the yardage lines say so. Small dots
   are your earlier shots with that club.
+- **Tap the flight** to see it from straight above, and again to go back. There the
+  dashed line is the target line, the faint lines are your last 20 shots with that
+  club, and the words at the ball say how far left or right it came down. Sideways is
+  drawn up to three times wider than along the range, so small misses show; the marks along
+  both say how far. A shot whose direction was not read has no view from above.
+
+  ![The same 7 iron from above: a line a little left of the target line, among the faint lines of earlier shots](images/shot-screen-above.png)
 - **The arrow in a circle**, beside the landing angle and hang time, flies it again.
   A device set to reduce motion shows the finished line at once.
 - The switch at the top shows which view you are on: **Picture** (this one) or

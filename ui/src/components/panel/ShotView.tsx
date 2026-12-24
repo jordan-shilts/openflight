@@ -1,7 +1,7 @@
 import { useMemo, useRef, useState, type ReactNode } from 'react';
 import type { HistoryRow } from '../../services/shotHistory';
 import type { Shot } from '../../types/shot';
-import { isPuttShot } from '../../types/shot';
+import { hasMeasuredStartLine, isPuttShot } from '../../types/shot';
 import { useDrillStore, type Drill } from '../../stores/useDrillStore';
 import { usePracticeStore } from '../../stores/usePracticeStore';
 import { t as translate } from '../../i18n';
@@ -31,6 +31,9 @@ interface ShotViewProps {
   /** One number across the whole screen, to read from the ball. Kept by the parent, so it outlasts a shot. */
   bigNumber: boolean;
   onBigNumberChange?: (big: boolean) => void;
+  /** The flight seen from straight above instead of from behind the ball. Kept by the parent too. */
+  fromAbove?: boolean;
+  onFromAboveChange?: (above: boolean) => void;
   /** Omit to read `useDrillStore`; pass it in tests, where SSR keeps the store's first state. */
   drill?: Drill | null;
   /** Ready, measuring and warning lines, kept in view over the full screen number. */
@@ -102,6 +105,8 @@ export function ShotView({
   onSelectMetric,
   bigNumber,
   onBigNumberChange,
+  fromAbove = false,
+  onFromAboveChange,
   drill: drillProp,
   statusBanner,
   old = false,
@@ -151,6 +156,10 @@ export function ShotView({
   });
   const showFlight = !unsure && !isPuttShot(shot);
   const canReplay = showFlight && (shot.trajectory?.points.length ?? 0) >= 2;
+  // From above, a flight nobody read the direction of would be a straight line that says nothing.
+  // A drill's question may be about the height, and it leaves the picture too low to look down on.
+  const canTurn = canReplay && !drillStatus?.choices && (hasMeasuredStartLine(shot) || shot.spin_axis_deg !== null);
+  const above = fromAbove && canTurn;
 
   if (!hero) {
     return null;
@@ -186,6 +195,19 @@ export function ShotView({
       <span className="shot-view__replay-label">{t('shot.replayFlight')}</span>
     </button>
   );
+  const turn = () => onFromAboveChange?.(!above);
+  const turnButton = (
+    <button type="button" className="shot-view__replay shot-view__turn" aria-pressed={above} onClick={turn}>
+      <svg className="shot-view__replay-icon" viewBox="0 0 24 24" aria-hidden="true">
+        {above ? (
+          <path d="M3 18h18M4 18C8 4 15 4 19 14" />
+        ) : (
+          <path d="M12 21V4M12 21C12 14 9 9 5 6M12 21c0-7 3-12 7-15" />
+        )}
+      </svg>
+      <span className="shot-view__replay-label">{t('shot.fromAbove')}</span>
+    </button>
+  );
   const banner = drill ? <DrillBanner drill={drill} /> : null;
   // Two shots can read the same; the number says that a new one came.
   const shotNumber = shot.shot_number == null ? null : t('shot.number', { number: shot.shot_number });
@@ -204,11 +226,21 @@ export function ShotView({
             showFlight={showFlight}
             animate={animate || mountedWithoutTrajectory || replays > 0}
             unitSystem={unitSystem}
+            fromAbove={above}
             targetYards={drill?.targetYards}
             old={isOld}
           />
+          {/* The same as the small button by the landing angle, which has the name. */}
+          {canTurn ? (
+            <button type="button" className="shot-view__turn-area" tabIndex={-1} aria-hidden="true" onClick={turn} />
+          ) : null}
           {bannerRow ? null : banner}
-          {canReplay ? <FlightCard shot={shot}>{replayButton}</FlightCard> : null}
+          {canReplay ? (
+            <FlightCard shot={shot}>
+              {canTurn ? turnButton : null}
+              {replayButton}
+            </FlightCard>
+          ) : null}
         </div>
         <div className="shot-view__stack">
           <div className="shot-view__hero">

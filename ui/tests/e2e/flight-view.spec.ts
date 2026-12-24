@@ -73,6 +73,47 @@ for (const viewport of [...KIOSK_VIEWPORTS, PHONE_PORTRAIT]) {
       expect(await picture()).toBe(atRest);
     });
 
+    test('turns to the view from above and back with a tap on the flight', async ({ page }) => {
+      await gotoApp(page);
+      const apex = page.locator('.shot-view__apex');
+      await expect(apex).toHaveText(/^Apex/);
+      const tapFlight = async () => {
+        const scene = (await page.locator('.shot-view__scene').boundingBox())!;
+        await page.touchscreen.tap(scene.x + scene.width * 0.72, scene.y + scene.height * 0.68);
+      };
+      await tapFlight();
+      await expect(apex).toHaveText(/(\d+ yds (left|right)|On the target line)$/);
+      const layout = await page.evaluate(() => {
+        const box = (selector: string) => document.querySelector(selector)!.getBoundingClientRect();
+        const label = box('.shot-view__apex');
+        const covered = ['.shot-view__sentence', '.shot-view__strip', '.panel-header__actions', '.flight-card dl'];
+        const root = document.documentElement;
+        return {
+          covered: covered.filter((name) => {
+            const b = box(name);
+            return label.left < b.right && b.left < label.right && label.top < b.bottom && b.top < label.bottom;
+          }),
+          inside: label.left >= 0 && label.right <= innerWidth,
+          scrolls: root.scrollHeight > root.clientHeight || root.scrollWidth > root.clientWidth,
+        };
+      });
+      expect(layout).toEqual({ covered: [], inside: true, scrolls: false });
+      await tapFlight();
+      await expect(apex).toHaveText(/^Apex/);
+
+      // The flight's touch area stays off everything else there is to tap.
+      const blocked = await page.evaluate(() =>
+        [...document.querySelectorAll('.panel button:not(.shot-view__turn-area), .panel-footer button')]
+          .filter((button) => {
+            const { left, top, width, height } = button.getBoundingClientRect();
+            const hit = document.elementFromPoint(left + width / 2, top + height / 2);
+            return width > 0 && hit?.classList.contains('shot-view__turn-area');
+          })
+          .map((button) => button.textContent)
+      );
+      expect(blocked).toEqual([]);
+    });
+
     test('runs the picture to the bottom of the screen, under the tabs', async ({ page }) => {
       await gotoApp(page);
       const reach = (canvas: string) =>

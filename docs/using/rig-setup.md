@@ -13,12 +13,19 @@ The simulator doesn't move, so measure it once with a tape:
 - **Net:** from the radar board to the net.
 - **Radar height:** from the floor to the middle of the red board.
 
-Use the minus and plus buttons; hold one to keep going. Changes apply on the
-next swing with no restart.
+![Setup's picture of the room, with the radar's height, the ball and the net](../assets/images/setup-room.png)
+
+Take hold of the radar, the ball or the net and drag it, or tap its number for
+minus and plus; hold one to keep going. **Undo** puts back what you changed.
+Changes apply on the next swing with no restart.
+
+The height is drawn larger than it is, so you can see it move.
 
 The next three swings in Simulator also teach the camera how big a ball looks
 at that distance. If you correct the ball distance later, the camera relearns
-from the following three swings.
+from the following three swings. Going back to the earlier distance, as Undo
+does, brings back what it had learned there. The height and the net don't
+change what the camera learned.
 
 ## Course
 
@@ -35,7 +42,7 @@ The label under **Ball distance** says where the number came from:
 | Set by you | You adjusted it, or Auto has nothing better |
 | Waiting for a swing | Auto is on and hasn't seen a ball yet |
 
-To correct it, press minus or plus. That switches to your number until you
+To correct it, drag the ball or press minus or plus. That switches to your number until you
 press **Auto** again. A hand adjustment never changes what the camera learned
 in Simulator.
 

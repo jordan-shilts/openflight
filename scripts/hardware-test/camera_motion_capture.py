@@ -47,6 +47,7 @@ import zipfile
 import zlib
 from collections import deque
 from concurrent.futures import Future, ThreadPoolExecutor
+from dataclasses import replace
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Callable, NamedTuple
@@ -90,6 +91,7 @@ from openflight.camera.flight_fit import (  # noqa: E402
     find_resting_ball,
     finish_launch,
     finish_launch_without_speed,
+    follow_unread_launch,
     load_clip,
     prepare_launch,
     warm_launch,
@@ -874,7 +876,7 @@ def merge_camera_launch(
     if aim.status == "moved":
         drop_horizontal()
     elif aim.usable or aim.status == "unset":
-        target_yaw = aim.target_yaw_deg if aim.usable else 0.0
+        target_yaw = _target_yaw(aim)
         if camera.accepted and camera.hla_axis_deg is not None:
             hla_target = camera.hla_axis_deg - target_yaw
             drop_horizontal()
@@ -907,6 +909,59 @@ def merge_camera_launch(
     return out
 
 
+# Speed sources with no radar-measured, confirmed ball behind them.
+SPOTS_NOT_FOR_SOURCES = ("unsure", "estimated", "camera")
+
+
+def _target_yaw(aim: AimReading) -> float:
+    """The target line from the camera's axis: 0 while no straight line is set."""
+    return aim.target_yaw_deg if aim.usable else 0.0
+
+
+def launch_is_missing(payload: dict, aim: AimReading) -> bool:
+    """Whether a shot has an angle no sensor read that the camera may still give
+    (never a sideways once the monitor has moved)."""
+    return "launch_angle_vertical" not in payload or (
+        "launch_angle_horizontal" not in payload and aim.status != "moved"
+    )
+
+
+# How far the radar's angle may stand from the spots' and still be the same ball:
+# about twice their usual scatter on the 41 shots of 2026-12-23 that had both
+# (launch 1.4 +- 2.2 deg apart, sideways +- 2.5 once the offset is taken out).
+MAX_SPOTS_FROM_RADAR_DEG = 6.0
+
+
+def spots_against_radar(payload: dict, spots: CameraLaunch, aim: AimReading) -> dict:
+    """The radar's angles in the payload less the spots' (deg), where they can be
+    compared: sideways only once carried into the camera's frame by the learned
+    offset (source "radar")."""
+    apart = {}
+    if "launch_angle_vertical" in payload:
+        apart["vla_deg"] = round(payload["launch_angle_vertical"] - spots.vla_deg, 2)
+    if payload.get("launch_angle_horizontal_source") == "radar":
+        sideways = spots.hla_axis_deg - _target_yaw(aim)
+        apart["hla_deg"] = round(payload["launch_angle_horizontal"] - sideways, 2)
+    return apart
+
+
+def fill_missing_launch(payload: dict, spots: CameraLaunch, aim: AimReading) -> dict:
+    """The payload with the angles nothing else read taken from ``spots``
+    (``follow_unread_launch``). A speed or an angle already there stays as it is."""
+    out = dict(payload)
+    hla_target = None
+    if "launch_angle_vertical" not in out:
+        out["launch_angle_vertical"] = round(spots.vla_deg, 2)
+        out["launch_angle_vertical_source"] = "camera"
+    if aim.status != "moved":
+        hla_target = spots.hla_axis_deg - _target_yaw(aim)
+        if "launch_angle_horizontal" not in out and abs(hla_target) <= MAX_CAMERA_SIDEWAYS_DEG:
+            out["launch_angle_horizontal"] = round(hla_target, 2)
+            out["launch_angle_horizontal_source"] = "camera"
+    out["camera_launch"] = camera_diagnostics(spots, aim, hla_target)
+    return out
+
+
 class CameraLaunchReader:
     """Fits each swing's clip and points it at the target line (radar worker side)."""
 
@@ -921,6 +976,8 @@ class CameraLaunchReader:
             else CameraAim.load(args.camera_aim, focal_px=args.camera_focal_px)
         )
         self._club_inputs: tuple | None = None
+        # the last swing's clip when its fit was not accepted (``fill_unread``)
+        self._unread: tuple | None = None
         # the last swing's ball-line inputs, to teach the line once its fit
         # is accepted: (swing key, scene reading, bearing, quiet mean, full swing)
         self._ball_line_inputs: tuple | None = None
@@ -1227,6 +1284,7 @@ class CameraLaunchReader:
         so a camera problem never costs a shot. The flight is fitted at the
         radar's ball speed, or at ``speed_mph`` when the shot's speed came from
         elsewhere (``RadarWorker.camera_strike``)."""
+        self._unread = None
         clip = self.ball_sizes.clip_near(capture.trigger_timestamp)
         if clip is None or clip.clip_path is None:
             record["camera_launch"] = "no clip"
@@ -1274,6 +1332,8 @@ class CameraLaunchReader:
             )
             if camera.accepted and speed_mph is None and camera.vla_deg is not None:
                 merged = speed_at_camera_angle(merged, measurement, camera.vla_deg, record)
+            if not camera.accepted:
+                self._unread = (capture.trigger_timestamp, prepared, geometry, aim)
         except Exception as error:  # pylint: disable=broad-exception-caught
             print(f"CAMERA #{capture.sequence}: launch fit failed: {error}")
             record["camera_launch"] = f"failed: {error}"
@@ -1281,6 +1341,50 @@ class CameraLaunchReader:
         record["camera_launch"] = merged["camera_launch"]
         print(f"CAMERA #{capture.sequence}: {camera_line(merged)}")
         return merged
+
+    def fill_unread(self, capture, payload: dict, record: dict) -> dict:
+        """The shot about to be posted, with an angle nothing read filled from the
+        ball's spots (``follow_unread_launch``); as it was on any failure.
+
+        Refused when an angle the radar did read is far from the spots' own
+        (``MAX_SPOTS_FROM_RADAR_DEG``): they may have followed something else.
+        Only for a confirmed strike whose speed a radar measured: moving things
+        with no strike in them gave a flight too (2026-12-11 #15 and #26). Asked
+        last, so it cannot make a strike or teach the aim or the radar's offset."""
+        unread, self._unread = self._unread, None
+        if unread is None or payload.get("ball_speed_source") in SPOTS_NOT_FOR_SOURCES:
+            return payload
+        timestamp, prepared, geometry, aim = unread
+        if timestamp != capture.trigger_timestamp or not launch_is_missing(payload, aim):
+            return payload
+        started = time.monotonic()
+        try:
+            spots = follow_unread_launch(prepared, payload["ball_speed_mph"] * 0.44704, geometry)
+            record["camera_spots"] = {"elapsed_s": round(time.monotonic() - started, 3)}
+            if spots is None:
+                return payload
+            apart = spots_against_radar(payload, spots, aim)
+            refused = any(abs(gap) > MAX_SPOTS_FROM_RADAR_DEG for gap in apart.values())
+            record["camera_spots"].update(
+                hla_axis_deg=_rounded(spots.hla_axis_deg),
+                vla_deg=_rounded(spots.vla_deg),
+                own_speed_mph=_rounded(spots.camera_speed_mph, 1),
+                own_speed_sigma_mph=_rounded(spots.camera_speed_sigma_mph, 1),
+                radar_minus_spots=apart,
+                used=not refused,
+            )
+            if refused:
+                print(f"CAMERA #{capture.sequence}: the ball's spots disagree with the radar")
+                return payload
+            # its own speed is only a check, far too rough to be shown as a reading
+            spots = replace(spots, camera_speed_mph=None, camera_speed_sigma_mph=None)
+            filled = fill_missing_launch(payload, spots, aim)
+        except Exception as error:  # pylint: disable=broad-exception-caught
+            print(f"CAMERA #{capture.sequence}: following the ball's spots failed: {error}")
+            return payload
+        record["camera_launch"] = filled["camera_launch"]
+        print(f"CAMERA #{capture.sequence}: {camera_line(filled)}")
+        return filled
 
     def follow_ball(
         self,
@@ -3516,9 +3620,13 @@ class RadarWorker(threading.Thread):
     def post(self, capture, payload: dict, club: str | None, record: dict, shown_s: float) -> str:
         """Send one shot to the kiosk, log it and learn from it; returns "shot".
 
+        An angle nothing read is filled here (``CameraLaunchReader.fill_unread``).
         Why the shot is unsure or estimated, and why any value is missing, go
-        along with it and into its record (``measure_reasons``); added in place,
+        along with it and into its record (``measure_reasons``); all added in place,
         so whoever holds the payload sees them."""
+        fill_unread = getattr(getattr(self, "camera_launch", None), "fill_unread", None)
+        if fill_unread is not None:
+            payload.update(fill_unread(capture, payload, record))
         reasons = measure_reasons.explain_shot(
             record, payload, speed_radar=getattr(self, "ops_club_speed", None) is not None
         )
