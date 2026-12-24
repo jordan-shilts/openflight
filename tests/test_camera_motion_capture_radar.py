@@ -1197,10 +1197,95 @@ def test_a_radar_ball_is_posted_when_the_camera_saw_it_leave(tmp_path, monkeypat
     assert "camera" not in logged
 
 
-def test_without_a_clip_the_radar_ball_still_posts(tmp_path, monkeypatch):
-    posted, _logged = posted_with_clip(tmp_path, monkeypatch, None, add_clip=False)
+def test_without_a_clip_check_in_time_the_radar_ball_goes_up_unsure(tmp_path, monkeypatch):
+    # 2026-12-19 16:54 #110: a TI line off a ball that stayed. Had the clip
+    # check been late, nothing would have held it back.
+    posted, logged = posted_with_clip(tmp_path, monkeypatch, None, add_clip=False)
 
-    assert posted == [{"ball_speed_mph": 101.4}]
+    assert posted == [{"ball_speed_mph": 101.4, "ball_speed_source": "unsure"}]
+    assert logged["unsure_hit"]["code"] == "unsure_strike_unclear"
+    assert logged["status_reason_code"] == "unsure_strike_unclear"
+
+
+def test_a_failed_clip_check_sends_nothing_to_the_simulator(tmp_path, monkeypatch):
+    worker, _used = worker_for_handle(tmp_path, GEOMETRY, monkeypatch)
+    worker.ball_sizes = recorder.BallSizes()
+    # what the camera loop records when check_saved_clip raises
+    worker.ball_sizes.add(
+        10.0, None, check={"left": False, "verdict": "unknown", "note": "check failed"}
+    )
+    worker.args.post_to = "http://kiosk/api/shots/measured"
+    worker.args.no_camera_confirm = False
+    posted = []
+    monkeypatch.setattr(recorder, "CAMERA_CONFIRM_WAIT_S", 0.0)
+    monkeypatch.setattr(worker, "measure_launch", lambda *a, **k: None)
+    monkeypatch.setattr(
+        recorder, "post_shot", lambda url, payload: posted.append(without_reasons(payload)) or "ok"
+    )
+    worker.handle(capture_for_handle())
+
+    assert posted == [{"ball_speed_mph": 101.4, "ball_speed_source": "unsure"}]
+
+
+def late_check_worker(check, *, lands=True):
+    """A worker whose clip check is not in by CAMERA_CONFIRM_WAIT_S; with ``lands``
+    it comes in just after, with ``check``."""
+    worker = radar_worker(None)
+    worker.ball_sizes = recorder.BallSizes()
+    worker.args.no_camera_confirm = False
+    ticks = iter([0.0, 0.0, 2.0])
+    capture = SimpleNamespace(trigger_timestamp=10.0, sequence=3)
+    assert worker.camera_verdict(capture, sleep=lambda _s: None, clock=lambda: next(ticks)) is None
+    if lands:
+        worker.ball_sizes.add(10.0, 14.0 if check.get("left") else None, check=check)
+    return worker, capture
+
+
+def test_a_clip_check_later_than_the_wait_saying_stayed_keeps_the_shot_unsure():
+    worker, capture = late_check_worker({"left": False, "verdict": "stayed"})
+    record = {}
+
+    out = worker.unsure_without_clip_check(capture, {"ball_speed_mph": 92.8}, record)
+
+    assert out == {"ball_speed_mph": 92.8, "ball_speed_source": "unsure"}
+    assert record["unsure_hit"]["code"] == "unsure_strike_unclear"
+
+
+def test_a_clip_check_later_than_the_wait_that_saw_the_ball_leave_keeps_the_shot():
+    worker, capture = late_check_worker({"left": True, "verdict": "left"})
+
+    assert worker.unsure_without_clip_check(capture, {"ball_speed_mph": 92.8}, {}) == {
+        "ball_speed_mph": 92.8
+    }
+
+
+def test_no_clip_check_at_all_is_not_waited_for_twice(monkeypatch):
+    worker, capture = late_check_worker({}, lands=False)
+    monkeypatch.setattr(
+        worker, "camera_verdict", lambda *_a, **_k: pytest.fail("waited a second time")
+    )
+
+    out = worker.unsure_without_clip_check(capture, {"ball_speed_mph": 29.6}, {})
+
+    assert out["ball_speed_source"] == "unsure" and out["ball_speed_mph"] == 29.6
+
+
+def test_an_answered_clip_check_or_a_shot_already_unsure_is_left_alone():
+    worker = radar_worker(None)
+    worker.ball_sizes = recorder.BallSizes()
+    worker.args.no_camera_confirm = False
+    worker.ball_sizes.add(10.0, None, check={"left": False, "verdict": "stayed"})
+    capture = SimpleNamespace(trigger_timestamp=10.0, sequence=3)
+    unsure = {"ball_speed_mph": 50.0, "ball_speed_source": "unsure"}
+
+    assert worker.unsure_without_clip_check(capture, {"ball_speed_mph": 50.0}, {}) == {
+        "ball_speed_mph": 50.0
+    }
+    assert worker.unsure_without_clip_check(capture, unsure, {}) is unsure
+    worker.ball_sizes = None  # no camera: nothing to wait for
+    assert worker.unsure_without_clip_check(capture, {"ball_speed_mph": 50.0}, {}) == {
+        "ball_speed_mph": 50.0
+    }
 
 
 def test_the_camera_check_can_be_turned_off(tmp_path, monkeypatch):

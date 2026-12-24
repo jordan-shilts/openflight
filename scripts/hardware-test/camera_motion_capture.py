@@ -2314,7 +2314,8 @@ class RadarWorker(threading.Thread):
         The radar finds ball-like tracks in captures with no strike: on
         2026-11-13 it read 90 mph while a new ball was being raked into place,
         and 104 mph while the camera was being handled. The clip settles it.
-        With no clip (camera off, or later than the wait), nothing is held.
+        With no clip (camera off, or later than the wait), nothing is held here;
+        a shot with no clip check in time goes up unsure (``unsure_without_clip_check``).
         When the clip check could not tell ("unknown": no resting ball seen, or
         its spot went dark some other way), the older rule holds: the departure
         search saw no ball-shaped change leave (``StrikeCheck.found``).
@@ -2338,8 +2339,59 @@ class RadarWorker(threading.Thread):
             if left is not None or self.clip_check_verdict(capture) == "unknown":
                 return left
             if clock() >= deadline:
+                if not self.clip_check_answered(capture):
+                    self._note_late_clip_check(capture)
                 return left
             sleep(0.05)
+
+    def clip_check_answered(self, capture) -> bool:
+        """Whether this swing's clip is in with its check (or, for a clip from
+        before the check, its ball measured): the camera loop has answered."""
+        if self.ball_sizes.left_near(capture.trigger_timestamp) is not None:
+            return True
+        return self.clip_check_verdict(capture) is not None
+
+    def _note_late_clip_check(self, capture) -> None:
+        """Remember that this swing's clip check had not answered within
+        CAMERA_CONFIRM_WAIT_S (``unsure_without_clip_check``)."""
+        late = self.__dict__.setdefault("_late_clip_checks", {})
+        late[capture.trigger_timestamp] = True
+        while len(late) > 64:
+            late.pop(next(iter(late)))
+
+    def unsure_without_clip_check(self, capture, payload: dict | None, record: dict) -> dict | None:
+        """A shot goes up unsure when the clip check gave no answer in time.
+
+        The clip check is what tells a strike from a radar line with no ball
+        leaving (2026-12-19 16:54 #110: the TI read 92.8 mph off a ball that
+        stayed; 15:28 #10: the OPS read 29.6 with hands at the lens). Live it
+        runs while the TI reads out, so it is nearly always in; when it is
+        late past CAMERA_CONFIRM_WAIT_S, or fails before it records anything,
+        nothing confirmed the strike, and the shot is kept as unsure (in the
+        history, never sent to a simulator), its speed unchanged. A check that
+        comes in late and says the ball stayed counts as no answer: it held
+        nothing back in time. A late check that saw the ball leave, or could
+        not tell, goes on as any other (``unsure_unless_seen``). Without a
+        camera, or with --no-camera-confirm, nothing changes.
+        """
+        late = self.__dict__.get("_late_clip_checks", {}).pop(capture.trigger_timestamp, False)
+        if payload is None or payload.get("ball_speed_source") == "unsure":
+            return payload
+        if self.ball_sizes is None or getattr(self.args, "no_camera_confirm", False):
+            return payload
+        if not late and not self.clip_check_answered(capture):
+            self.camera_verdict(capture)  # its last chance, at most CAMERA_CONFIRM_WAIT_S
+        if self.clip_check_answered(capture) and not (
+            late and self.clip_check_verdict(capture) == "stayed"
+        ):
+            return payload
+        record["unsure_hit"] = {
+            "ball_speed_mph": payload.get("ball_speed_mph"),
+            "basis": "the clip check gave no answer in time",
+            "code": "unsure_strike_unclear",
+        }
+        print(f"RADAR #{capture.sequence}: shot kept as unsure, the clip check gave no answer")
+        return {**payload, "ball_speed_source": "unsure"}
 
     def camera_followed(
         self, capture, speed_mph: float | None, record: dict, **rig
@@ -3029,6 +3081,7 @@ class RadarWorker(threading.Thread):
         "stayed" holds back all but ``unsure_ball_in_place``. A ball seen leaving
         ("left") that nothing kept goes up the same way.
         """
+        payload = self.unsure_without_clip_check(capture, payload, record)
         verdict = self.clip_check_verdict(capture)
         if verdict == "stayed" and payload is None:
             return self.unsure_ball_in_place(capture, club, record)
