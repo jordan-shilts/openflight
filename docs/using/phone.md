@@ -118,7 +118,8 @@ A phone set down by the mat can read each shot out while its screen is on. Tap *
 ## Limits
 
 - **Same Wi-Fi only**, but no internet needed. The phone has to reach the Pi directly. It does not work
-  over mobile data or from another network.
+  over mobile data or from another network. For past shots elsewhere, see
+  [Your shots away from the monitor](shots-website.md).
 - **No offline mode.** The Pi serves plain HTTP, and browsers only allow
   service workers and offline storage over HTTPS. The icon opens nothing while
   the Pi is off or out of reach.

@@ -24,7 +24,7 @@ from typing import Callable, List, Optional
 from flask import Flask, Response, jsonify, request, send_file, send_from_directory
 from flask_cors import CORS
 
-from . import clock_sync as pi_clock, system_power
+from . import clock_sync as pi_clock, shots_site, system_power
 from .ballistics import (
     display_trajectory,
     is_putt,
@@ -2241,6 +2241,8 @@ def init_kld7(
 
 
 _cloud_copy = CloudCopy()
+# Set in main() when a private shots website is linked.
+site_uploader: shots_site.ShotsSite | None = None
 HISTORY_PAGE = Path(__file__).resolve().parent / "web" / "history.html"
 
 
@@ -2257,6 +2259,11 @@ def shot_history_page():
 @app.route("/history/api/history")
 def shot_history_data():
     """Every measured shot: this device's logs, plus any only Supabase still has."""
+    return jsonify(_shot_history()), 200, {"Cache-Control": "no-store"}
+
+
+def _shot_history() -> dict:
+    """The stored shots as every screen reads them, corrected and with deletions marked."""
     from . import cloud_shots  # pylint: disable=import-outside-toplevel
 
     session_log = get_session_logger()
@@ -2272,7 +2279,20 @@ def shot_history_data():
         copy=_cloud_copy,
     )
     history["shots"] = _deleted_shots().mark(_shot_corrections().apply(history["shots"]))
-    return jsonify(history), 200, {"Cache-Control": "no-store"}
+    return history
+
+
+def _shots_site_content() -> dict | None:
+    """What the player's private website shows (see shots_site)."""
+    return shots_site.site_content(
+        _shot_history(), get_profile_store().snapshot(), _practice_records().list
+    )
+
+
+def _shots_site_changed() -> None:
+    """A stored shot, a player or a practice record is different now."""
+    if site_uploader is not None:
+        site_uploader.changed()
 
 
 @app.route("/api/practice/<profile_id>")
@@ -2306,6 +2326,7 @@ def add_practice_record(profile_id: str):
     except OSError as error:
         logger.error("[PRACTICE] could not save a record: %s", error)
         return jsonify({"error": "The practice record could not be saved"}), 500
+    _shots_site_changed()
     return jsonify(record), 201
 
 
@@ -3537,6 +3558,7 @@ def _emit_profiles(to: str | None = None) -> None:
         socketio.emit("profiles", {**snapshot, "sim_player": _sim_player_hint()}, to=to)
         _publish_phone_event(build_profiles_event(snapshot))
         _share_player_with_sims()
+    _shots_site_changed()
 
 
 def request_profiles(_payload=None):
@@ -3730,6 +3752,7 @@ def apply_delete_shot(payload):
     try:
         _deleted_shots().add(timestamp)
         remembered = True
+        _shots_site_changed()
     except OSError as error:
         remembered = False
         logger.error("[HISTORY] could not remember a deleted shot: %s", error)
@@ -7431,6 +7454,12 @@ def main():
         cloud_uploader = start_from_config()
         if cloud_uploader is not None:
             get_session_logger().add_listener(cloud_uploader.observe)
+        # And to the player's private website, when one is linked
+        # (~/.config/openflight/shots-site.json).
+        global site_uploader  # pylint: disable=global-statement
+        site_uploader = shots_site.start_from_config(_shots_site_content)
+        if site_uploader is not None:
+            get_session_logger().add_listener(site_uploader.observe)
         print(f"Session logging enabled (location: {args.session_location})")
     else:
         init_session_logger(enabled=False)

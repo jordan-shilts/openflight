@@ -871,6 +871,20 @@ export const fr: Messages = {
   'proving.unfinished': 'Inachevée',
   'proving.listVersion': 'Liste {version}',
   'proving.rules': 'Les coups incertains comptent, notés incertains. Les coups simulés ou d’autres joueurs non.',
+
+  // The private shots website
+  'site.title': 'Vos coups',
+  'site.pasteKey': 'Collez le lien de connexion ou sa clé.',
+  'site.key': 'Clé de connexion',
+  'site.signIn': 'Se connecter',
+  'site.wrongKey': 'Cette clé n’est pas la bonne.',
+  'site.unreachable': 'Le site est injoignable. Réessayez.',
+  'site.signOut': 'Se déconnecter',
+  'site.offline': 'Pas de connexion',
+  'site.nothingKept': 'Ces coups ne sont pas encore enregistrés sur cet appareil. Réessayez avec du réseau.',
+  'site.updated': 'Dernière mise à jour : {when}',
+  'site.nothingSent': 'Le moniteur n’a encore envoyé aucun coup.',
+
   // Why a shot is unsure or estimated, why a swing gave no shot, why a value is missing
   // (codes from openflight.measure_reasons): a few words under the number.
   'reason.unsure_speed_unconfirmed': 'Vitesse non confirmée',

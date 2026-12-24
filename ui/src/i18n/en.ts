@@ -869,6 +869,20 @@ export const en = {
   'proving.unfinished': 'Not finished',
   'proving.listVersion': 'List {version}',
   'proving.rules': 'Unsure shots count, saved as unsure. Simulated shots and other players’ shots do not.',
+
+  // The private shots website
+  'site.title': 'Your shots',
+  'site.pasteKey': 'Paste the sign-in link or its key.',
+  'site.key': 'Sign-in key',
+  'site.signIn': 'Sign in',
+  'site.wrongKey': 'That key is not right.',
+  'site.unreachable': 'The website could not be reached. Try again.',
+  'site.signOut': 'Sign out',
+  'site.offline': 'No connection',
+  'site.nothingKept': 'These shots have not been saved on this device yet. Try again with a signal.',
+  'site.updated': 'Last updated {when}',
+  'site.nothingSent': 'The monitor has not sent any shots yet.',
+
   // Why a shot is unsure or estimated, why a swing gave no shot, why a value is missing
   // (codes from openflight.measure_reasons): a few words under the number.
   'reason.unsure_speed_unconfirmed': 'Speed not confirmed',

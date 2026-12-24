@@ -871,6 +871,20 @@ export const pt: Messages = {
   'proving.unfinished': 'Incompleta',
   'proving.listVersion': 'Lista {version}',
   'proving.rules': 'Tacadas incertas contam, salvas como incertas. As simuladas e as de outros não.',
+
+  // The private shots website
+  'site.title': 'Suas tacadas',
+  'site.pasteKey': 'Cole o link de acesso ou a chave dele.',
+  'site.key': 'Chave de acesso',
+  'site.signIn': 'Entrar',
+  'site.wrongKey': 'Essa chave não está correta.',
+  'site.unreachable': 'Não foi possível acessar o site. Tente de novo.',
+  'site.signOut': 'Sair',
+  'site.offline': 'Sem conexão',
+  'site.nothingKept': 'Estas tacadas ainda não foram salvas neste aparelho. Tente de novo quando houver sinal.',
+  'site.updated': 'Última atualização: {when}',
+  'site.nothingSent': 'O monitor ainda não enviou tacadas.',
+
   // Why a shot is unsure or estimated, why a swing gave no shot, why a value is missing
   // (codes from openflight.measure_reasons): a few words under the number.
   'reason.unsure_speed_unconfirmed': 'Velocidade não confirmada',

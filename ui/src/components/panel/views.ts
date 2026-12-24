@@ -1,3 +1,5 @@
+import { SITE_MODE } from '../../site/mode';
+
 export type PanelView =
   | 'live'
   | 'practice'
@@ -14,8 +16,14 @@ export type PanelView =
   | 'settings'
   | 'trouble';
 
+const MONITOR_TABS = ['live', 'practice', 'bag', 'session', 'more'] as const satisfies readonly PanelView[];
+/** On the shots website, which only looks back. */
+const SITE_TABS = ['session', 'bag', 'shots', 'stats', 'more'] as const satisfies readonly PanelView[];
+
+export type MainView = (typeof MONITOR_TABS)[number] | (typeof SITE_TABS)[number];
+
 /** Footer tabs, in order: what a player uses between shots. */
-export const MAIN_VIEWS = ['live', 'practice', 'bag', 'session', 'more'] as const satisfies readonly PanelView[];
+export const MAIN_VIEWS: readonly MainView[] = SITE_MODE ? SITE_TABS : MONITOR_TABS;
 
 /** The other screens, one tap further, on the More page. */
 export const MORE_VIEWS = [
@@ -29,8 +37,6 @@ export const MORE_VIEWS = [
 
 /** For finding a problem, behind one card on the More page. */
 export const TROUBLE_VIEWS = ['camera', 'debug'] as const satisfies readonly PanelView[];
-
-export type MainView = (typeof MAIN_VIEWS)[number];
 
 /** The tab a screen belongs to. */
 export function tabFor(view: PanelView): MainView {
