@@ -19,9 +19,15 @@ const MOCK_REPLAY_MP4 = Buffer.from(
 const app = express();
 app.use(express.json());
 
-app.post('/api/shutdown', (_req, res) => {
-  // UI expects 200; do not exit so the mock stays up during UI work.
-  res.json({ status: 'shutting_down' });
+// Answer like the Pi kiosk, so UI work sees the "Turn off the monitor?" dialog.
+app.get('/api/shutdown', (_req, res) => {
+  res.json({ mode: 'system', swing_in_progress: false });
+});
+
+app.post('/api/shutdown', (req, res) => {
+  // UI expects 200; do not exit or power anything off, so the mock stays up.
+  const target = req.body?.target === 'app' ? 'app' : 'system';
+  res.json({ status: target === 'system' ? 'powering_off' : 'shutting_down', target });
 });
 
 app.post('/api/camera/replays/:replayId/prepare', (req, res) => {

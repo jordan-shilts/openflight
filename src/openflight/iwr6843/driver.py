@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import glob
 import logging
+import termios
 import time
 
 import serial
@@ -43,6 +44,16 @@ _PORT_GLOBS = ("/dev/ttyUSB*", "/dev/tty.SLAB_USBtoUART*")
 #   250 ms (``l3_freezeHwaAfterPostFrames``).
 # 1.0 s is four times that limit; a short dump now costs 1.2 s, not 4.2 s.
 STALL_TOLERANCE_S = 1.0
+# How long a TI may send nothing at all, not even the command's echo, before a
+# dump is given up on. It echoes in milliseconds unless its RF restart after the
+# last dump runs long (up to 1.47 s, above). A TI without its firmware running
+# never answers, and the full 40 s kept the kiosk off Ready on every such swing.
+SILENT_TOLERANCE_S = 3.0
+
+# What a handle whose USB dropped raises. pyserial's own SerialException is an
+# OSError, but flushing its input (the first thing every command does) raises
+# termios.error, which is not.
+PORT_GONE_ERRORS = (OSError, termios.error)
 
 logger = logging.getLogger(__name__)
 
@@ -66,28 +77,62 @@ class IWR6843Radar:
             if port is None:
                 raise RuntimeError("no IWR6843 CLI found — board on, flashed, single-port fw?")
         self.port = port
+        self.baud = baud
         self.ser = open_port(port, baud)
 
+    def reopen(self, *, window_s: float = 0.6) -> bool:
+        """Open the TI's port again after its USB dropped; False while it is not back.
+
+        The old handle stays dead when the port returns, and the port can return
+        under another name: the one it had is tried first.
+        """
+        try:
+            self.close()
+        except PORT_GONE_ERRORS:
+            pass
+        baud = getattr(self, "baud", BAUD)
+        port = self.detect_port(baud, window_s=window_s, prefer=self.port)
+        if port is None:
+            return False
+        self.ser = open_port(port, baud)
+        self.port = port
+        return True
+
     @staticmethod
-    def detect_port(baud: int = BAUD) -> str | None:
-        """First serial port whose CLI answers `help` with our commands."""
+    def detect_port(
+        baud: int = BAUD, *, window_s: float = 1.5, prefer: str | None = None
+    ) -> str | None:
+        """First serial port whose CLI answers `help` with our commands.
+
+        ``prefer`` is tried first (the port the TI answered on before), and
+        ``window_s`` is how long a silent port is listened to. A port that
+        vanishes or errors mid-probe (a USB dropout) is skipped, never raised.
+        """
         candidates: list[str] = []
         for pattern in _PORT_GLOBS:
             candidates.extend(sorted(glob.glob(pattern)))
+        if prefer in candidates:
+            candidates.remove(prefer)
+            candidates.insert(0, prefer)
         for cand in candidates:
             try:
                 ser = open_port(cand, baud)
             except (OSError, serial.SerialException):
                 continue
+            resp = b""
             try:
                 ser.reset_input_buffer()
                 ser.write(b"help\n")
-                resp = b""
-                deadline = time.time() + 1.5
+                deadline = time.time() + window_s
                 while time.time() < deadline and b"sensorStart" not in resp:
                     resp += ser.read(512)
+            except PORT_GONE_ERRORS:
+                continue
             finally:
-                ser.close()
+                try:
+                    ser.close()
+                except (OSError, serial.SerialException):
+                    pass
             if b"sensorStart" in resp:
                 return cand
         return None
@@ -186,14 +231,18 @@ class IWR6843Radar:
             raise RuntimeError(f"IWR6843 did not enter active capture mode: {health.strip()}")
 
     def read_dump(
-        self, timeout_s: float = 40.0, stall_tolerance_s: float = STALL_TOLERANCE_S
+        self,
+        timeout_s: float = 40.0,
+        stall_tolerance_s: float = STALL_TOLERANCE_S,
+        silent_tolerance_s: float = SILENT_TOLERANCE_S,
     ) -> bytes:
         """Fire `l3dump` and return one dump: complete, or what arrived of it.
 
         Syncs on the ILD1 magic past the CLI echo and sizes the read from the
         dump's own header, so any firmware geometry works. A dump that goes
         silent for ``stall_tolerance_s`` before its declared size is returned
-        short (see ``STALL_TOLERANCE_S``).
+        short (see ``STALL_TOLERANCE_S``), and one that never starts empty
+        (``SILENT_TOLERANCE_S``).
         """
         self.ser.reset_input_buffer()
         self.ser.write(b"l3dump\n")
@@ -207,7 +256,7 @@ class IWR6843Radar:
             if chunk:
                 buf.extend(chunk)
                 last = time.time()
-            elif buf and time.time() - last > stall_tolerance_s:
+            elif time.time() - last > (stall_tolerance_s if buf else silent_tolerance_s):
                 break
             if expected is None:
                 idx = buf.find(MAGIC)

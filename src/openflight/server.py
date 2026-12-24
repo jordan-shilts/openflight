@@ -17,7 +17,7 @@ import threading
 import time
 from collections import deque
 from dataclasses import asdict, dataclass, fields, replace
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Callable, List, Optional
 
@@ -25,6 +25,7 @@ from flask import Flask, Response, jsonify, request, send_file, send_from_direct
 from flask_cors import CORS
 from flask_socketio import SocketIO
 
+from . import clock_sync as pi_clock, system_power
 from .ballistics import (
     display_trajectory,
     is_putt,
@@ -57,8 +58,11 @@ from .durable import wait_for_sync
 from .history import CloudCopy, load_history
 from .hotspot import read_hotspot
 from .launch_monitor import SPIN_CONFIDENCE_HIGH, SPIN_CONFIDENCE_RELIABLE, Shot, summarize_shots
+from .local_origin import is_local_request
+from .measure_reasons import fill_shot_reasons
 from .measured_shot import ClubDelivery, parse_measured_shot
 from .measuring_status import (
+    MEASURING,
     MISSED as MEASURING_MISSED,
     NO_RADAR as MEASURING_NO_RADAR,
     OFFLINE,
@@ -285,6 +289,15 @@ phone_shot_cache = PhoneShotCache()
 
 shutdown_lock = threading.Lock()
 shutdown_cleanup_started = False
+# systemd took the power-off: its SIGTERM is all that is left to wait for.
+power_off_accepted = threading.Event()
+# A Shut down accepted and on its way (a double tap, or REST and socket at once,
+# must not start a second one, nor an "app" exit under a power-off).
+shutdown_requested: Optional[str] = None
+# How long a power-off waits for a swing that started after the tap.
+SWING_FINISH_WAIT_S = 15.0
+# How long an accepted power-off may take before it counts as not happening.
+POWER_OFF_GRACE_S = 20.0
 # One active hardware job plus two waiting shots is enough for normal golf
 # cadence without allowing a stuck peripheral to consume memory indefinitely.
 _SHOT_ENRICHMENT_QUEUE_CAPACITY = 2
@@ -614,6 +627,137 @@ def _shutdown_process_after_delay(delay_s: float = 0.5) -> None:
     os._exit(0)
 
 
+def _stop_swing_recorder() -> None:
+    if not system_power.stop_recorder():
+        logger.warning("[SERVER] Swing recorder did not stop cleanly; powering off anyway")
+
+
+def _power_off_after_delay(delay_s: float = 0.5) -> None:
+    """Turn the whole monitor off: recorder, this server's hardware, sync, poweroff.
+
+    The recorder goes first so its last clip and ``radar.jsonl`` line are on
+    the card before anything else stops. A power-off that does not happen
+    (cleanup already started elsewhere, systemd refuses it, it fails, or the
+    machine is still up POWER_OFF_GRACE_S after systemd accepted it) never
+    leaves the monitor dead: the recorder it stopped is started again and
+    the Shut down latch is cleared. Once this server's hardware is stopped it
+    exits non-zero, and the openflight unit's ``Restart=on-failure`` brings
+    the app back instead of leaving a dead screen.
+    """
+    time.sleep(delay_s)
+    with shutdown_lock:
+        cleanup_started = shutdown_cleanup_started
+    if cleanup_started:
+        logger.info("[SERVER] Shutdown cleanup already started; not powering off")
+        _recover_from_power_off(recorder_was_running=False, hardware_stopped=False)
+        return
+    logger.info("[SERVER] Turning the monitor off")
+    recorder_was_running = False
+    hardware_stopped = False
+    try:
+        # A swing may have started between the tap and now: let its clip and
+        # radar line be written before the recorder gets its stop.
+        deadline = time.monotonic() + SWING_FINISH_WAIT_S
+        while _swing_in_progress() and time.monotonic() < deadline:
+            time.sleep(0.2)
+        recorder_was_running = system_power.recorder_running()
+        _run_shutdown_step("swing recorder stop", _stop_swing_recorder)
+        if not _cleanup_hardware_for_shutdown():
+            logger.warning("[SERVER] Shutdown cleanup already started elsewhere; not powering off")
+            _recover_from_power_off(recorder_was_running, hardware_stopped=False)
+            return
+        hardware_stopped = True
+        _run_shutdown_step("disk sync", os.sync)
+        if system_power.power_off():
+            logger.info("[SERVER] Power-off accepted; systemd stops the rest")
+            # Its SIGTERM may end this process now (_exit_on_sigterm).
+            power_off_accepted.set()
+            _wait_for_power_off()
+            logger.error(
+                "[SERVER] Still running %.0f s after the power-off was accepted",
+                POWER_OFF_GRACE_S,
+            )
+        else:
+            logger.error("[SERVER] systemctl poweroff was refused")
+    except Exception:  # pylint: disable=broad-except
+        logger.exception("[SERVER] Power-off failed")
+    _recover_from_power_off(recorder_was_running, hardware_stopped=hardware_stopped)
+
+
+def _wait_for_power_off() -> None:
+    """Wait for systemd to stop this process; returning means it did not."""
+    time.sleep(POWER_OFF_GRACE_S)
+
+
+def _recover_from_power_off(recorder_was_running: bool, *, hardware_stopped: bool) -> None:
+    """A power-off that did not happen: recorder back on, latch cleared, app restarted."""
+    global shutdown_requested  # pylint: disable=global-statement
+    if recorder_was_running and not system_power.start_recorder():
+        # systemd restarts this app, but nothing restarts the recorder it stopped
+        logger.error("[SERVER] Could not start the swing recorder again")
+    with shutdown_lock:
+        shutdown_requested = None
+    if hardware_stopped:
+        logger.error("[SERVER] The monitor did not power off; exiting so the app restarts")
+        os._exit(1)
+
+
+def _swing_in_progress() -> bool:
+    """The recorder is still reading or measuring a swing: its "measuring" state,
+    and a Ready that came before that swing's result (``pending``)."""
+    status = measuring_status.snapshot()
+    return status.get("state") == MEASURING or bool(status.get("pending"))
+
+
+def _shutdown_info() -> dict:
+    mode = system_power.shutdown_mode()
+    return {"mode": mode, "swing_in_progress": _swing_in_progress()}
+
+
+def _begin_shutdown(target: str | None, *, force: bool = False) -> tuple[dict, int]:
+    """Validate a Shut down request and start it; returns (body, HTTP status).
+
+    ``target`` is ``system`` (power the monitor off) or ``app`` (stop this
+    server only); None means what this machine does by default. A swing the
+    recorder is still measuring blocks it unless ``force``: its clip and radar
+    line are written when the measurement ends.
+    """
+    mode = system_power.shutdown_mode()
+    # Powering the Pi off needs an explicit "system": an old cached UI (or
+    # any request) without a target only closes the app.
+    target = target or system_power.APP
+    if target not in system_power.MODES:
+        return {"error": "bad_target", "message": "target must be system or app"}, 400
+    if target == system_power.SYSTEM and mode != system_power.SYSTEM:
+        return {
+            "error": "power_off_unavailable",
+            "message": "This computer was not started by the OpenFlight service",
+        }, 409
+    if _swing_in_progress() and not force:
+        return {
+            "error": "swing_in_progress",
+            "message": "A swing is still being measured",
+        }, 409
+    if target == system_power.SYSTEM and not system_power.can_power_off():
+        return {
+            "error": "power_off_not_allowed",
+            "message": "sudo does not allow systemctl poweroff; see docs/setup/power-off.md",
+        }, 503
+    global shutdown_requested  # pylint: disable=global-statement
+    with shutdown_lock:
+        already = shutdown_requested
+        if already is None:
+            shutdown_requested = target
+    if already is not None:
+        status = "powering_off" if already == system_power.SYSTEM else "shutting_down"
+        return {"status": status, "target": already, "already": True}, 200
+    if target == system_power.SYSTEM:
+        threading.Thread(target=_power_off_after_delay, daemon=True).start()
+        return {"status": "powering_off", "target": target}, 200
+    threading.Thread(target=_shutdown_process_after_delay, daemon=True).start()
+    return {"status": "shutting_down", "target": target}, 200
+
+
 def _shut_down_on_sigterm(_signum, _frame) -> None:
     """Clean up when told to end, as systemd does by signalling every process.
 
@@ -621,7 +765,15 @@ def _shut_down_on_sigterm(_signum, _frame) -> None:
     line for a shot still waiting for a simulator. The work runs in a thread
     because the interrupted code may hold a lock that the cleanup needs.
     """
-    threading.Thread(target=_shutdown_process_after_delay, args=(0,), daemon=True).start()
+    threading.Thread(target=_exit_on_sigterm, daemon=True).start()
+
+
+def _exit_on_sigterm() -> None:
+    _shutdown_process_after_delay(0)
+    # Still here: a shutdown was already under way. It ends the process itself,
+    # except after a power-off, which leaves that to this signal.
+    power_off_accepted.wait()
+    os._exit(0)
 
 
 # Max smash factor adjustment in degrees (clamped to prevent floor-dependence)
@@ -1544,12 +1696,39 @@ def api_screen_sleep():
         return jsonify({"error": "Unable to control backlight"}), 500
 
 
+@app.route("/api/shutdown", methods=["GET"])
+def api_shutdown_info():
+    """What Shut down does here (``system`` or ``app``) and whether it must wait."""
+    return jsonify(_shutdown_info())
+
+
 @app.route("/api/shutdown", methods=["POST"])
 def api_shutdown():
-    """Cleanly shut down the server via REST API."""
-    logger.info("[SERVER] Shutdown requested via REST API")
-    threading.Thread(target=_shutdown_process_after_delay, daemon=True).start()
-    return {"status": "shutting_down"}, 200
+    """Turn the monitor off (or close the app only) via REST API.
+
+    Optional JSON body: ``{"target": "system" | "app", "force": false}``.
+    """
+    if not is_local_request(request.headers.get("Origin"), request.host):
+        logger.warning(
+            "[SERVER] Shutdown refused: foreign origin %r (host %r)",
+            request.headers.get("Origin"),
+            request.host,
+        )
+        return jsonify(
+            {
+                "error": "foreign_origin",
+                "message": "Shut down only from this monitor's own screen or phone page",
+            }
+        ), 403
+    payload = request.get_json(silent=True) or {}
+    if not isinstance(payload, dict):
+        payload = {}
+    target = payload.get("target")
+    logger.info("[SERVER] Shutdown requested via REST API (target=%s)", target or "app")
+    body, status = _begin_shutdown(target, force=payload.get("force") is True)
+    if status != 200:
+        logger.warning("[SERVER] Shutdown refused: %s", body.get("error"))
+    return jsonify(body), status
 
 
 def init_camera_capture(
@@ -2368,6 +2547,122 @@ def _on_measuring_status_change(payload: dict) -> None:
 
 measuring_status = MeasuringStatus(_on_measuring_status_change)
 
+# --- clock (no RTC battery: the Mac or a browser gives the time) -------------
+
+clock_service: Optional[pi_clock.ClockService] = None
+_swing_activity_mono = -1e9
+
+
+def _mark_swing_activity() -> None:
+    """A swing is being captured, measured or posted: no clock changes for a while.
+
+    The set-clock wrapper is told too (``clock_sync.BUSY_FILE``), so it refuses
+    a step meanwhile from anyone, the Mac's ssh fallback included."""
+    global _swing_activity_mono  # pylint: disable=global-statement
+    _swing_activity_mono = time.monotonic()
+    if clock_service is not None:
+        pi_clock.write_busy_until(_swing_activity_mono + pi_clock.IDLE_AFTER_S)
+
+
+def _clock_busy() -> bool:
+    """Whether a swing may be in flight, so its OPS/TI/camera stamps must not straddle a jump."""
+    if _swing_in_progress():
+        return True
+    return time.monotonic() - _swing_activity_mono < pi_clock.IDLE_AFTER_S
+
+
+def _on_clock_jump(jump: pi_clock.Jump, source: str) -> None:
+    """Re-date the session named before the jump and tell every screen once."""
+    corrected_shots = {}
+    session_log = get_session_logger()
+    if session_log is not None:
+        entry = session_log.restamp(jump, source)
+        for item in (entry or {}).get("corrected", []):
+            if item.get("type") == "shot_detected" and item.get("shot_number") is not None:
+                corrected_shots[item["shot_number"]] = item
+    if monitor is not None and corrected_shots:
+        for shot in getattr(monitor, "_shots", []):
+            if shot.shot_number in corrected_shots and isinstance(shot.timestamp, datetime):
+                if shot.timestamp_uncorrected is None:
+                    shot.timestamp_uncorrected = shot.timestamp
+                shot.timestamp = pi_clock.shift_time(shot.timestamp, jump.offset_s)
+        socketio.emit("session_state", _session_state_payload())
+    socketio.emit("clock_set", {"source": source, "offset_s": round(jump.offset_s, 1)})
+
+
+def start_clock_service(log_dir: Optional[Path]) -> pi_clock.ClockService:
+    global clock_service  # pylint: disable=global-statement
+    base = Path(log_dir) if log_dir else Path.home() / "openflight_sessions"
+    clock_service = pi_clock.ClockService(
+        is_busy=_clock_busy,
+        on_jump=_on_clock_jump,
+        floor_paths=[base, base / "camera_motion"],
+    )
+    clock_service.start()
+    return clock_service
+
+
+def _client_time_reply(payload) -> tuple[dict, int]:
+    if clock_service is None:
+        return {"action": "ignore", "reason": "clock service off"}, 503
+    if not isinstance(payload, dict):
+        return {"action": "reject", "reason": "send a JSON object"}, 400
+    epoch_ms = payload.get("epoch_ms")
+    epoch_s = (
+        epoch_ms / 1000.0
+        if isinstance(epoch_ms, (int, float)) and not isinstance(epoch_ms, bool)
+        else None
+    )
+    decision = clock_service.offer(epoch_s, str(payload.get("device") or "a browser"))
+    return decision.to_dict(), 400 if decision.reason == "not a time" else 200
+
+
+@app.route("/api/clock", methods=["GET", "POST"])
+def api_clock():
+    """GET: the Pi's clock (``?text=1``: "epoch ntp_synced boot_id"), with ``busy``
+    while a swing is measured or within ``IDLE_AFTER_S`` of one (the set-clock
+    wrapper refuses then; the text form keeps its three fields for the Mac's
+    watcher, which hears the refusal as exit 75). POST: a client's time.
+
+    POST {"epoch_ms": Date.now(), "device": "iPhone"}; the answer says whether it
+    was applied, will be once no swing is being measured, or why not.
+    """
+    if request.method == "POST":
+        if not is_local_request(request.headers.get("Origin"), request.host):
+            # any web page on any device in the house could otherwise set the clock
+            return jsonify({"action": "reject", "reason": "foreign origin"}), 403
+        reply, code = _client_time_reply(request.get_json(silent=True))
+        return jsonify(reply), code
+    status = (
+        clock_service.status()
+        if clock_service is not None
+        else {
+            "epoch": time.time(),
+            "ntp_synced": pi_clock.ntp_synced(),
+            "boot_id": pi_clock.boot_id(),
+            "busy": _clock_busy(),
+        }
+    )
+    if request.args.get("text"):
+        return (
+            f"{status['epoch']:.3f} {'yes' if status['ntp_synced'] else 'no'} {status['boot_id'] or '-'}\n",
+            200,
+            {"Content-Type": "text/plain"},
+        )
+    return jsonify(status)
+
+
+@socketio.on("client_time")
+def handle_client_time(data):
+    """The kiosk page's Date.now(), sent from every browser as it connects."""
+    if not is_local_request(request.headers.get("Origin"), request.host):
+        socketio.emit(
+            "client_time_result", {"action": "reject", "reason": "foreign origin"}, to=request.sid
+        )
+        return
+    reply, _code = _client_time_reply(data)
+    socketio.emit("client_time_result", reply, to=request.sid)
+
 
 @app.route("/api/shots/measuring", methods=["POST"])
 def post_measuring_status():
@@ -2385,6 +2680,8 @@ def post_measuring_status():
     except ValueError as error:
         return jsonify({"error": str(error)}), 400
     state = report.pop("state")
+    if state == MEASURING or report.get("result") is not None:
+        _mark_swing_activity()
     if report.get("result") == MEASURING_MISSED:
         # A swing nothing could measure: on the screen for a moment, and in the
         # session log for good.
@@ -2420,12 +2717,13 @@ def post_measured_shot():
         swing = parse_measured_shot(request.get_json(silent=True))
     except ValueError as error:
         return jsonify({"error": str(error)}), 400
+    _mark_swing_activity()
 
     # A club or player picked since the swing is for the next shot.
     player = get_profile_store().active_at(swing.swing_age_s)
     shot = Shot(
         ball_speed_mph=swing.ball_speed_mph,
-        timestamp=datetime.now(),
+        timestamp=_struck_at(swing.swing_age_s),
         club=_club_at_swing(swing.swing_age_s),
         profile_id=player.id,
         profile_name=player.name,
@@ -2435,6 +2733,7 @@ def post_measured_shot():
         ball_speed_source=swing.ball_speed_source,
         camera_launch=swing.camera_launch,
         radar_launch=swing.radar_launch,
+        **(swing.reasons or {}),
     )
     if swing.launch.radar is not None:
         _apply_radar_launch(shot, swing.launch.radar)
@@ -2446,6 +2745,7 @@ def post_measured_shot():
     )
     if swing.club_delivery is not None:
         _apply_recorder_club_delivery(shot, swing.club_delivery)
+    _airborne_putt_as_chip(shot)
     _log_measured_shot_sources(shot)
     monitor.record_measured_shot(shot)
     saved = _wait_until_saved(shot.shot_number, SHOT_SAVE_WAIT_S)
@@ -2472,13 +2772,58 @@ def post_measured_shot():
     ), 201
 
 
+def _struck_at(swing_age_s: float) -> datetime:
+    """When a posted swing was struck, on the kiosk's clock as it reads now.
+
+    The recorder times the swing's age on the monotonic clock, so a wall-clock
+    step (NTP, a client time) between the strike and the post leaves the shot
+    dated at its strike in the same frame as the log the jump re-dated.
+    """
+    return datetime.now() - timedelta(seconds=swing_age_s)
+
+
+# A "putt" the camera or radar measured leaving this steeply, this fast, was a
+# chip with the putter still selected (round of 2026-12-23, hole 1: 18.7 mph at
+# 20.3 deg and 24.1 mph at 29.7 deg; GSPro rolled the first as a putt).
+AIRBORNE_PUTT_MIN_VLA_DEG = 8.0
+AIRBORNE_PUTT_MIN_MPH = 10.0
+AIRBORNE_PUTT_CLUB = ClubType.SW
+
+
+def _airborne_putt_as_chip(shot: Shot) -> bool:
+    """Relabel a measured airborne "putt" as a wedge chip, and say so in the log.
+
+    Only the club label changes (and with it the club-typical estimates, such as
+    spin, that the kiosk derives from it); the measured speed and angles stay
+    exactly as measured. An estimated vertical never counts as airborne.
+    """
+    if shot.club is not ClubType.PUTTER:
+        return False
+    if shot.launch_angle_vertical_source not in ("camera", "radar"):
+        return False
+    vla = shot.launch_angle_vertical
+    if vla is None or vla <= AIRBORNE_PUTT_MIN_VLA_DEG:
+        return False
+    if shot.ball_speed_mph is None or shot.ball_speed_mph <= AIRBORNE_PUTT_MIN_MPH:
+        return False
+    shot.club = AIRBORNE_PUTT_CLUB
+    logger.warning(
+        "[SERVER] Putter selected but the ball left at %.1f deg (%.1f mph): sent as a %s chip."
+        " Pick the club you hit on the kiosk and in the simulator.",
+        vla,
+        shot.ball_speed_mph,
+        AIRBORNE_PUTT_CLUB.value,
+    )
+    return True
+
+
 def _log_measured_shot_sources(shot: Shot) -> None:
     """Say which sensor each measured value came from, camera and radar side by side."""
     camera = shot.camera_launch or {}
     radar = shot.radar_launch or {}
     logger.info(
         "[SERVER] Measured swing: ball %s mph (%s), vertical %s (%s), horizontal %s (%s); "
-        "camera fit %s (accepted %s) vla=%s hla=%s hits=%s/%s aim=%s; "
+        "camera fit %s (accepted %s, %s) vla=%s hla=%s hits=%s/%s aim=%s (%s, %s); "
         "radar read vla=%s hla=%s; "
         "club speed %s (%s); club path %s, attack %s (%s)",
         shot.ball_speed_mph,
@@ -2489,11 +2834,14 @@ def _log_measured_shot_sources(shot: Shot) -> None:
         shot.launch_angle_horizontal_source,
         camera.get("status"),
         camera.get("accepted"),
+        camera.get("method"),
         camera.get("vla_deg"),
         camera.get("hla_deg"),
         camera.get("hits"),
         camera.get("frames"),
         camera.get("aim_status"),
+        camera.get("aim_source"),
+        camera.get("aim_confidence"),
         radar.get("vla_deg"),
         radar.get("hla_deg"),
         shot.club_speed_mph,
@@ -2880,6 +3228,20 @@ def _unregister_camera_replay(shot: Shot) -> None:
         logger.warning("[CAMERA] Could not unregister replay %s: %s", replay_id, error)
 
 
+def _shot_timestamps(shot) -> list[str]:
+    """The times clients may know a shot by: its own, and the one before a clock jump."""
+    first = getattr(shot, "timestamp_uncorrected", None)
+    return [stamp.isoformat() for stamp in (shot.timestamp, first) if stamp is not None]
+
+
+def _known_timestamps(timestamp: str) -> list[str]:
+    """Every time the session shot with this timestamp is known by (at least the given one)."""
+    for shot in getattr(monitor, "_shots", None) or []:
+        if timestamp in (known := _shot_timestamps(shot)):
+            return known
+    return [timestamp]
+
+
 def _delete_session_row(timestamp: str) -> bool:
     """Delete one shot or swing-speed rep by UI timestamp."""
     from .swing_speed import SwingSpeedMonitor  # pylint: disable=import-outside-toplevel
@@ -2901,7 +3263,7 @@ def _delete_session_row(timestamp: str) -> bool:
     if shots is None:
         return False
     for index, shot in enumerate(shots):
-        if shot.timestamp.isoformat() == timestamp:
+        if timestamp in _shot_timestamps(shot):
             _unregister_camera_replay(shot)
             del shots[index]
             return True
@@ -3006,6 +3368,9 @@ def handle_connect():
     _send_storage_status(to=sid)
     socketio.emit("club_changed", {"club": active_club.value}, to=sid)
     _emit_measuring_status(measuring_status.snapshot(), to=sid)
+    notice = clock_service.recent_notice() if clock_service is not None else None
+    if notice is not None:
+        socketio.emit("clock_set", notice, to=sid)
     if monitor:
         socketio.emit("session_state", _session_state_payload(include_runtime_meta=True), to=sid)
         socketio.emit("trigger_status", _get_trigger_status(), to=sid)
@@ -3229,6 +3594,7 @@ def apply_delete_shot(payload):
     history marks them ``deleted``.
     """
     timestamp = payload.get("timestamp") if isinstance(payload, dict) else None
+    known_as = _known_timestamps(timestamp)
     deleted = _delete_session_row(timestamp)
 
     if not deleted:
@@ -3247,8 +3613,10 @@ def apply_delete_shot(payload):
     # When the mark could not be saved, the screen says that the shot still counts.
     socketio.emit("shot_deleted", {"timestamp": timestamp, "remembered": remembered})
     # Remembered so a phone that is away now hears of it when it reconnects.
-    phone_shot_cache.remember_deletion(timestamp)
-    _publish_phone_event(build_shot_deleted_event(timestamp))
+    # A phone may hold a re-dated shot under either of its times: name both.
+    for known in known_as:
+        phone_shot_cache.remember_deletion(known)
+        _publish_phone_event(build_shot_deleted_event(known))
     return {"status": "deleted", "timestamp": timestamp}, 200
 
 
@@ -3427,15 +3795,27 @@ def handle_set_radar_config(data):
 
 
 @socketio.on("shutdown")
-def handle_shutdown():
-    """Cleanly shut down the server and all hardware."""
-    logger.info("[SERVER] Shutdown requested from UI (WebSocket)")
-    socketio.emit("shutdown_ack", {"message": "Shutting down..."})
-    threading.Thread(target=_shutdown_process_after_delay, daemon=True).start()
+def handle_shutdown(data=None):
+    """Cleanly shut down the server and all hardware (``{"target": "system"}`` powers off)."""
+    if not is_local_request(request.headers.get("Origin"), request.host):
+        logger.warning(
+            "[SERVER] Shutdown refused (WebSocket): foreign origin %r",
+            request.headers.get("Origin"),
+        )
+        socketio.emit("shutdown_error", {"error": "foreign_origin"}, to=request.sid)
+        return
+    target = data.get("target") if isinstance(data, dict) else None
+    logger.info("[SERVER] Shutdown requested from UI (WebSocket, target=%s)", target or "app")
+    body, status = _begin_shutdown(target)
+    if status != 200:
+        socketio.emit("shutdown_error", body, to=request.sid)
+        return
+    socketio.emit("shutdown_ack", {"message": "Shutting down...", **body})
 
 
 def on_shot_processing(state: str) -> None:
     """Forward the rolling-buffer processing lifecycle to the UI."""
+    _mark_swing_activity()
     socketio.emit("shot_processing", {"state": state})
     try:
         _publish_phone_event(build_shot_processing_event(state))
@@ -3456,7 +3836,14 @@ def _forward_shot_to_simulators(shot: Shot) -> None:
     if shot.ball_speed_source == "unsure":
         # A wrong speed would count as a stroke in the round; the golfer hits again.
         logger.info("[sim] shot #%s not sent: its speed is unsure", shot.shot_number)
-        socketio.emit("sim_shot_dropped", {"reason": "ball speed unsure"})
+        socketio.emit(
+            "sim_shot_dropped",
+            {
+                "reason": "ball speed unsure",
+                "status_reason_code": shot.status_reason_code,
+                "status_reason": shot.status_reason,
+            },
+        )
         return
     try:
         resolved = resolve_shot(shot, sim_player_state)
@@ -4933,6 +5320,8 @@ def _finalize_shot_detected(
             spin_for_carry,
             "" if shot.spin_rpm and shot.spin_rpm > 0 else " avg",
         )
+    if shot.mode == MEASURED_SHOT_MODE:
+        fill_shot_reasons(shot)
     if shot.spin_rejection_reason:
         logger.info(
             "[SERVER] Spin unavailable: %s (snr=%s, candidate=%s rpm)",
@@ -6908,6 +7297,7 @@ def main():
     if not args.no_logging:
         log_dir = Path(args.log_dir) if args.log_dir else None
         init_session_logger(log_dir=log_dir, location=args.session_location, enabled=True)
+        start_clock_service(log_dir)
         # Every measured shot also goes to the player's Supabase, when one is
         # linked (~/.config/openflight/supabase.json); offline it waits on disk.
         from .cloud_shots import start_from_config  # pylint: disable=import-outside-toplevel
@@ -6918,6 +7308,7 @@ def main():
         print(f"Session logging enabled (location: {args.session_location})")
     else:
         init_session_logger(enabled=False)
+        start_clock_service(Path(args.log_dir) if args.log_dir else None)
         print("Session logging DISABLED")
 
     if ballistics_enabled:

@@ -81,6 +81,27 @@ describe('useMeasuringStore', () => {
     expect(store().notice).toBe('no_ball');
   });
 
+  it('says a result is still to come until it does, and keeps both radar notices through it', () => {
+    ingest({ state: 'measuring', expected_s: 2.9 });
+    ingest({ state: 'ready', pending: true, ti_radar: 'restarting', radar_notice: 'Net too short' });
+    expect(store()).toMatchObject({ resultPending: true, tiRadar: 'restarting', radarNotice: 'Net too short' });
+
+    ingest({ state: 'ready', pending: true, ti_radar: 'needs_reset', speed_radar_ready: false });
+    expect(store()).toMatchObject({
+      resultPending: true,
+      tiRadar: 'needs_reset',
+      speedRadarArming: true,
+      notice: null,
+    });
+
+    ingest({ state: 'ready', result: 'shot' });
+    expect(store()).toMatchObject({ resultPending: false, tiRadar: 'ok', radarNotice: null });
+
+    ingest({ state: 'ready', pending: true });
+    store().goOffline();
+    expect(store().resultPending).toBe(false);
+  });
+
   it('a pending Ready followed by the shot ends without a notice', () => {
     ingest({ state: 'ready' });
     ingest({ state: 'measuring', expected_s: 2.9 });

@@ -71,6 +71,19 @@ reference.
   ~1 in from shot to shot. The decision is the run's, not each ball's, so a
   placement is either on the ball line or off it for every shot.
 
+  The ball line is taken once per placement of the monitor, then followed by
+  the scene like any other line (``ball_line_aim``): the first full swings'
+  balls (``BALL_LINE_ANCHOR_BALLS``, each carried into the anchor's frame by
+  the scene's bump) give its direction, and after that where a ball sits on
+  the mat changes nothing. Only a scene that says the monitor moved (or a
+  changed scene that cannot say) takes it again. A ball put down sideways moves
+  where the ball starts, not where the target is: the target line is parallel
+  to the one through the first balls. Course round 2026-12-23: the line was
+  re-read from every teed ball; the balls crept ~20 px (2.1 deg, ~6 cm) left
+  over the round while the scene moved 4 px (0.4 deg), so "straight" turned
+  ~1.8 deg left and the late shots were sent ~1.4 deg right of their line
+  (hole 15's 5-iron: +6.4 sent, ~+5.0 against the line followed by the scene).
+
 The radar's sideways reading turns with the monitor too. Its offset from the
 camera, both in the monitor's own frame, is learned from shots both measured,
 so a shot the camera missed can still be given a target-relative direction.
@@ -96,9 +109,25 @@ MAX_SHIFT_X_PX = 70  # ~ 7.5 deg either way
 MAX_SHIFT_Y_PX = 8
 COARSE_FACTOR = 2
 REFINE_PX = 2
+# The scene region is split into these blocks (rows, columns) that vote on
+# the shift; each is searched this far either side of the whole region's
+# shift (and BLOCK_SEARCH_Y_PX up and down). At least BLOCKS_NEEDED must be
+# recognised, and more than half of them within BLOCK_AGREE_PX of the median.
+SCENE_BLOCKS = (2, 4)
+BLOCK_SEARCH_PX = 12
+BLOCK_SEARCH_Y_PX = 2
+# 5 of the 8, not 3: a bright lamp stand moved 30-45 px drags the whole
+# region's best with it, and the 3-4 blocks it covers then out-voted the rest,
+# which are searched only near that shift (review, synthetic garage: a false
+# 3.2 deg turn, "high"). Same readings as 3 on 12-11 x2, 12-19 and 12-23.
+BLOCKS_NEEDED = 5
+BLOCK_AGREE_PX = 1.5
 # Below this the scene is not recognised (golfer in the way, lights changed,
 # monitor moved too far): the last good bump stands in, flagged.
 MIN_SCENE_MATCH = 0.45
+# The most a scene the blocks do not confirm may match: just under
+# MIN_SCENE_MATCH, so it is never taken as recognised.
+UNCONFIRMED_MATCH = MIN_SCENE_MATCH - 0.01
 # Two clips of the same scene, with no golfer in the way, match at 0.94-1.00;
 # the 4.9 deg turn on 2026-12-11 still matched 0.85 clip to clip, while a
 # scene that changed reads 0.16-0.30. Following needs a clear match, well
@@ -144,6 +173,19 @@ BALL_LINE_MAX_DEG = 3.0
 # it (the teed ball's spot scatters ~0.7 deg). A ball further off starts a new
 # run only when the next one agrees with it: a turn of the monitor moves every
 # ball, a tee put down 2 in off moves one.
+
+# The ball line is taken from this many full swings' balls after the monitor
+# is put down (their median, each in the anchor's scene frame), then frozen
+# and followed by the scene until the monitor is moved again.
+BALL_LINE_ANCHOR_BALLS = 5
+# Statuses of the scene reading under which an anchored ball line is followed;
+# any other ("moved", "unverified", "unset") takes the line from the ball again.
+BALL_LINE_FOLLOWED = ("set", "followed", "scene_lost")
+
+# Lines set by hand (clubs or sticks on the mat, or the recent swings' median
+# by Setup's Set or camera_aim.py): set after the ball line was switched on,
+# such a line is the line, and the ball line never overwrites it.
+HAND_SET_METHODS = ("clubs", "shots")
 
 # Swings whose scene bumps differ by more than this were hit with the
 # monitor standing differently; only the newest run of alike ones counts.
@@ -200,7 +242,11 @@ def _downsample(image: np.ndarray, factor: int) -> np.ndarray:
 
 
 def scene_shift(reference: np.ndarray, current: np.ndarray) -> SceneShift:
-    """How far ``current``'s scene slid from ``reference`` (+dx = to the right)."""
+    """How far ``current``'s scene slid from ``reference`` (+dx = to the right).
+
+    The whole region finds the shift to within a few pixels; the blocks of it
+    then vote (``_block_vote``), so a thing that moved on its own (the lamp
+    stand, the mat) does not pass for a turn of the monitor."""
     if reference.shape != current.shape:
         raise ValueError("scene signatures differ in size; set the straight line again")
     f = COARSE_FACTOR
@@ -217,7 +263,70 @@ def scene_shift(reference: np.ndarray, current: np.ndarray) -> SceneShift:
         range(cx - REFINE_PX, cx + REFINE_PX + 1),
         range(cy - REFINE_PX, cy + REFINE_PX + 1),
     )
-    return SceneShift(dx_px=float(dx), dy_px=float(dy), match=score)
+    voted = _block_vote(reference, current, dx, dy)
+    if voted is None:
+        # no part of the scene confirms the whole region's best: a lamp stand
+        # moved across a dark garage can match 0.48 at a false 25 px (garage
+        # 2026-12-19), so the scene is not recognised
+        return SceneShift(dx_px=float(dx), dy_px=float(dy), match=min(score, UNCONFIRMED_MATCH))
+    vdx = int(round(voted))
+    match = score if vdx == dx else _ncc(current, reference, vdx, dy)
+    return SceneShift(dx_px=round(float(voted), 2), dy_px=float(dy), match=match)
+
+
+def _block_vote(reference: np.ndarray, current: np.ndarray, dx: int, dy: int) -> float | None:
+    """The shift most of the scene agrees on, to a tenth of a pixel, or None.
+
+    Each block of the reference (``SCENE_BLOCKS``) is found in the current
+    scene within ``BLOCK_SEARCH_PX`` of the whole region's shift; the median of
+    the blocks that are recognised is the scene's shift. A turn of the monitor
+    slides every block alike (the lens maps angle to pixels evenly); a lamp
+    stand or the mat pushed aside slides only its own, and a monitor that
+    slid as well as turned moves near things more than far ones. Course round
+    2026-12-23: at hole 18 the lamp stand and the mat moved 6-7 px right, the
+    shelves not at all, and the whole region read +7 px (blocks: 0). At 11:21
+    the monitor turned and slid: the whole region read -19 px, the blocks
+    -15.5, the shelves alone -15.6 (the visual agent's registration)."""
+    rows, cols = SCENE_BLOCKS
+    height, width = reference.shape
+    shifts = []
+    for i in range(rows):
+        for j in range(cols):
+            r0, r1 = i * height // rows, (i + 1) * height // rows
+            c0, c1 = j * width // cols, (j + 1) * width // cols
+            block = reference[r0:r1, c0:c1]
+            block = block - block.mean()
+            norm = math.sqrt(float((block * block).sum()))
+            if norm < 1e-9:
+                continue
+            scores: dict[tuple[int, int], float] = {}
+            for sy in range(dy - BLOCK_SEARCH_Y_PX, dy + BLOCK_SEARCH_Y_PX + 1):
+                for sx in range(dx - BLOCK_SEARCH_PX, dx + BLOCK_SEARCH_PX + 1):
+                    if r0 + sy < 0 or r1 + sy > height or c0 + sx < 0 or c1 + sx > width:
+                        continue
+                    window = current[r0 + sy : r1 + sy, c0 + sx : c1 + sx]
+                    window = window - window.mean()
+                    denom = norm * math.sqrt(float((window * window).sum())) + 1e-12
+                    scores[(sx, sy)] = float((block * window).sum()) / denom
+            if not scores:
+                continue
+            (bx, by), best = max(scores.items(), key=lambda item: item[1])
+            if best < MIN_SCENE_MATCH:
+                continue
+            left, right = scores.get((bx - 1, by)), scores.get((bx + 1, by))
+            sub = 0.0
+            if left is not None and right is not None:
+                curve = left - 2.0 * best + right
+                if curve < 0:
+                    sub = max(-0.5, min(0.5, 0.5 * (left - right) / curve))
+            shifts.append(bx + sub)
+    if len(shifts) < BLOCKS_NEEDED:
+        return None
+    voted = float(statistics.median(shifts))
+    agreeing = [x for x in shifts if abs(x - voted) <= BLOCK_AGREE_PX]
+    if 2 * len(agreeing) <= len(shifts):
+        return None
+    return float(statistics.median(agreeing))
 
 
 def shift_to_yaw_deg(dx_px: float, focal_px: float, width: int) -> float:  # noqa: ARG001
@@ -301,14 +410,32 @@ class AimReading:
     target_yaw_deg: float | None = None
     bump_deg: float | None = None
     shift: SceneShift | None = None
-    # what measured the bump: "scene" (or none), or "ball" (the resting ball's
-    # spot, when the scene was not recognised)
+    # what measured the bump: "scene" (or none), "ball" (the resting ball's
+    # spot, when the scene was not recognised), "ball_line" (the line taken
+    # from the ball at this placement, followed by the scene), or "own_ball"
+    # (this shot's own ball stands in for a ball line not taken yet)
     source: str = "scene"
 
     @property
     def usable(self) -> bool:
         """Whether this target direction may be used for the shot's sideways."""
         return self.target_yaw_deg is not None and self.status in AIMED_STATUSES
+
+    @property
+    def confidence(self) -> str:
+        """How far this line can be trusted, for the kiosk and the session log.
+
+        "high": this clip's scene was recognised (the blocks agreed), or the
+        line was taken at this clip; "held": the last good line carried on
+        (scene hidden, unverified after the scene changed, a turn read from
+        the ball's spot, or a chip's own ball before any line was taken),
+        sent but flagged; "none": no line (moved or unset), so no sideways.
+        """
+        if not self.usable:
+            return "none"
+        if self.status in ("set", "followed") and self.source in ("scene", "ball_line"):
+            return "high"
+        return "held"
 
     @property
     def measured(self) -> bool:
@@ -371,7 +498,29 @@ class CameraAim:  # pylint: disable=too-many-instance-attributes
     # view looks for the ball (the lit mat corner outshines it elsewhere)
     ball_px: tuple[float, float] | None = None
     # a full swing's ball that disagreed with the run, waiting for the next
+    # (ball_line_reading); while the anchor is learned, the newest balls that
+    # disagree with it but agree with each other (ball_line_aim)
     ball_line_pending: float | None = field(default=None, repr=False)
+    ball_line_pending_run: list[float] = field(default_factory=list)
+    # when the ball line was switched on (time.time()), to tell which came
+    # last: it, or a line set by hand
+    ball_line_since: float | None = None
+    # why the anchored ball line was dropped to be taken again from the next
+    # accepted full swing's ball ("restart_scene", "setup_slide"), else None
+    ball_line_retake: str | None = None
+    # False from loading a saved line until the first clip's scene is checked
+    # against the saved reference (``_register``)
+    registered: bool = field(default=True, repr=False)
+    # the swing the last read was for, so one swing read several times
+    # (followed, then measured) counts once: (key, scene reading, ball-checked)
+    _swing_read: tuple | None = field(default=None, repr=False)
+    # the swing whose ball last taught the ball line
+    _ball_line_swing: object = field(default=None, repr=False)
+    # the last full swing's ball when it lay off the line under a hidden scene
+    _ball_lost_at: float | None = field(default=None, repr=False)
+    # the anchored ball line: its full swings' ball directions, each at zero
+    # bump of the scene taken with it (empty: not anchored since it was turned on)
+    ball_line_anchor: list[float] = field(default_factory=list)
     # The swing recorder reads and learns on its radar thread while Setup
     # peeks and sets from the preview server's.
     lock: threading.RLock = field(default_factory=threading.RLock, repr=False, compare=False)
@@ -383,52 +532,95 @@ class CameraAim:  # pylint: disable=too-many-instance-attributes
 
     @classmethod
     def load(cls, path: Path | str, *, focal_px: float = 535.0) -> "CameraAim":
-        """The saved aim, or an unset one when there is none (or it is unreadable)."""
+        """The saved aim, or an unset one when there is none.
+
+        A damaged file (not JSON, fields of the wrong kind, a reference scene
+        that is not a picture's signature) is moved aside as
+        ``<name>.damaged-<time>`` with its scene, and the aim starts fresh: a
+        damaged file must never stop the recorder (it used to raise on a list
+        that was a number)."""
         aim = cls(path=Path(path), focal_px=focal_px)
         try:
-            data = json.loads(aim.path.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
+            text = aim.path.read_text(encoding="utf-8")
+        except FileNotFoundError:
             return aim
-        if not isinstance(data, dict):
-            return aim
+        except (OSError, ValueError):  # unreadable, or not text
+            return aim._damaged()
+        try:
+            data = json.loads(text)
+            if not isinstance(data, dict):
+                raise ValueError("not a JSON object")
+            aim._restore(data)
+        except Exception:  # pylint: disable=broad-exception-caught
+            return aim._damaged()
+        return aim
+
+    def _damaged(self) -> "CameraAim":
+        """Move the damaged file (and its scene) aside; a fresh aim in its place."""
+        stamp = time.strftime("%Y%m%d-%H%M%S")
+        for source in (self.path, self.reference_path):
+            try:
+                if source.exists():
+                    source.replace(source.with_name(f"{source.name}.damaged-{stamp}"))
+            except OSError:
+                pass
+        print(
+            f"AIM: {self.path} was damaged; kept as {self.path.name}.damaged-{stamp}, starting fresh"
+        )
+        return type(self)(path=self.path, focal_px=self.focal_px)
+
+    def _restore(self, data: dict) -> None:
+        """Fill this aim from the saved ``data``; raises on a field of the wrong kind."""
+        aim = self
         # Swings hit before the line was ever set still count for setting it.
         aim.recent_swings = _swings_from(data.get("recent_swings"))
         aim.ball_zeros = _ball_points(data.get("ball_zeros"))
-        aim.ball_run = [
-            b for b in (_finite_or(v, None) for v in data.get("ball_run") or []) if b is not None
-        ][-BALL_RUN_KEPT:]
+        aim.ball_run = _numbers(data.get("ball_run"))[-BALL_RUN_KEPT:]
         aim.ball_line = data.get("ball_line") is True
+        aim.ball_line_since = _finite_or(data.get("ball_line_since"), None)
+        retake = data.get("ball_line_retake")
+        aim.ball_line_retake = retake if isinstance(retake, str) else None
         points = _ball_points([data.get("ball_px")])
         aim.ball_px = points[0] if points else None
-        aim.ball_line_run = [
-            b
-            for b in (_finite_or(v, None) for v in data.get("ball_line_run") or [])
-            if b is not None
-        ][-BALL_RUN_KEPT:]
+        aim.ball_line_run = _numbers(data.get("ball_line_run"))[-BALL_RUN_KEPT:]
+        aim.ball_line_anchor = _numbers(data.get("ball_line_anchor"))[:BALL_LINE_ANCHOR_BALLS]
+        aim.ball_line_pending_run = _numbers(data.get("ball_line_pending_run"))[
+            -BALL_LINE_ANCHOR_BALLS:
+        ]
         yaw = data.get("target_yaw_deg")
         if isinstance(yaw, bool) or not isinstance(yaw, (int, float)) or not math.isfinite(yaw):
-            return aim
+            return
         pending = data.get("reference_pending") is True
         reference = None
         if not pending:
             try:
-                reference = np.load(aim.reference_path)
-            except (OSError, ValueError):
-                return aim
+                reference = np.load(aim.reference_path, allow_pickle=False)
+            except FileNotFoundError:
+                return  # the line without its scene cannot be followed: unset
+            if (
+                not isinstance(reference, np.ndarray)
+                or reference.ndim != 2
+                or reference.dtype.kind != "f"
+                or not np.isfinite(reference).all()
+            ):
+                raise ValueError("the reference scene is not a scene signature")
+        method = data.get("method")
+        set_at = data.get("set_at")
         aim.target_yaw_deg = float(yaw)
-        aim.method = data.get("method")
-        aim.set_at = data.get("set_at")
+        aim.method = method if isinstance(method, str) else None
+        aim.set_at = _finite_or(set_at, None)
         aim.reference = reference
         aim.reference_pending = pending
         aim.last_bump_deg = _finite_or(data.get("last_bump_deg"), 0.0)
         aim.reference_bump_deg = _finite_or(data.get("reference_bump_deg"), 0.0)
         aim.unverified = data.get("unverified") is True
         aim.last_good = reference
+        # a saved scene: the first clip says whether the monitor still stands
+        # where it was (a restart, or a move while it was off)
+        aim.registered = reference is None
         zero = data.get("radar_zero")
         aim.radar_zero = None if zero is None else _finite_or(zero, None)
-        pairs = data.get("radar_pairs") or []
-        aim.radar_pairs = [_finite_or(p, None) for p in pairs if _finite_or(p, None) is not None]
-        return aim
+        aim.radar_pairs = _numbers(data.get("radar_pairs"))
 
     def save(self) -> None:
         """Write atomically, so a power cut never leaves half a file."""
@@ -456,6 +648,10 @@ class CameraAim:  # pylint: disable=too-many-instance-attributes
             "ball_run": self.ball_run[-BALL_RUN_KEPT:],
             "ball_line": self.ball_line,
             "ball_line_run": self.ball_line_run[-BALL_RUN_KEPT:],
+            "ball_line_anchor": self.ball_line_anchor[:BALL_LINE_ANCHOR_BALLS],
+            "ball_line_pending_run": self.ball_line_pending_run[-BALL_LINE_ANCHOR_BALLS:],
+            "ball_line_since": self.ball_line_since,
+            "ball_line_retake": self.ball_line_retake,
             "ball_px": None if self.ball_px is None else list(self.ball_px),
             "focal_px": self.focal_px,
         }
@@ -487,15 +683,49 @@ class CameraAim:  # pylint: disable=too-many-instance-attributes
             # a new line: the ball's spot is learned again from the clips after it
             self.ball_zeros = []
             self.ball_run = []
+            self.registered = True
+            self._swing_read = None
+            if method in HAND_SET_METHODS and self.ball_line:
+                # a line set by hand is the line: the ball's is off (the
+                # ball line used to take it over on the next swing)
+                self.ball_line = False
+                self._forget_ball_line()
             self._save()
 
-    def read(self, quiet_mean: np.ndarray, ball: tuple[float, float] | None = None) -> AimReading:
+    def read(
+        self,
+        quiet_mean: np.ndarray,
+        ball: tuple[float, float] | None = None,
+        *,
+        swing: object = None,
+    ) -> AimReading:
         """The target direction for a clip whose quiet frames average to
-        ``quiet_mean``; ``ball`` is the resting ball's (column, row) in it."""
+        ``quiet_mean``; ``ball`` is the resting ball's (column, row) in it.
+
+        ``swing`` names the swing (its clip): the recorder reads one swing up
+        to three times (following the ball at each radar's speed, then
+        measuring it), and a hidden scene must count once per swing, not per
+        read, or one swing's ball could take the line as "moved". The same
+        swing read again gets the first reading back, with the ball checked
+        once if it comes only now."""
         signature = scene_signature(quiet_mean)
         with self.lock:
+            cached = self._swing_read
+            if swing is not None and cached is not None and cached[0] == swing:
+                _, scene, checked = cached
+                if checked is not None:
+                    return checked
+                if ball is None:
+                    return scene
+                checked = self._ball_checked(scene, signature, ball)
+                self._swing_read = (swing, scene, checked)
+                return checked
             reading = self._read(quiet_mean, signature)
-            return self._ball_checked(reading, signature, ball)
+            checked = self._ball_checked(reading, signature, ball)
+            self._swing_read = (
+                None if swing is None else (swing, reading, None if ball is None else checked)
+            )
+            return checked
 
     def ball_zero(self) -> tuple[float, float] | None:
         """The resting ball's (column, row) at zero turn, once a clip taught it."""
@@ -619,9 +849,197 @@ class CameraAim:  # pylint: disable=too-many-instance-attributes
         """Use (or stop using) the line through the resting ball as straight."""
         with self.lock:
             self.ball_line = bool(on)
-            self.ball_line_run = []
-            self.ball_line_pending = None
+            self.ball_line_since = time.time() if on else None
+            self._forget_ball_line()
             self._save()
+
+    def _forget_ball_line(self) -> None:
+        self.ball_line_run = []
+        self.ball_line_pending = None
+        self.ball_line_pending_run = []
+        self.ball_line_anchor = []
+        self.ball_line_retake = None
+        self._ball_line_swing = None
+        self._ball_lost_at = None
+
+    def retake_ball_line(self, reason: str) -> bool:
+        """Drop the anchored ball line so the next accepted full swing's ball
+        takes it again: the monitor was put down anew (Setup saw it slid
+        behind the ball, or a restart found another scene). Until then a
+        shot's own ball stands in, flagged "held". False when there was no
+        anchored line to drop."""
+        with self.lock:
+            if not self.ball_line_anchored:
+                return False
+            self.ball_line_anchor = []
+            self.ball_line_pending = None
+            self.ball_line_pending_run = []
+            self.ball_line_retake = reason
+            self._save()
+            print(f"AIM: ball line to be taken again from the next full swing ({reason})")
+            return True
+
+    def _hand_set_wins(self) -> bool:
+        """Whether the line now was set by hand after the ball line was switched
+        on (or by a recorder that did not note when it was switched on)."""
+        if self.method not in HAND_SET_METHODS or self.target_yaw_deg is None:
+            return False
+        if self.ball_line_since is None or self.set_at is None:
+            return True
+        return self.set_at > self.ball_line_since
+
+    @property
+    def ball_line_anchored(self) -> bool:
+        """Whether the line now is the ball line taken at this placement."""
+        return (
+            self.ball_line
+            and self.method == "ball_line"
+            and self.target_yaw_deg is not None
+            and bool(self.ball_line_anchor)
+        )
+
+    def ball_line_aim(  # pylint: disable=too-many-arguments
+        self,
+        reading: AimReading,
+        bearing_deg: float | None,
+        quiet_mean: np.ndarray | None,
+        *,
+        full_swing: bool,
+        learn: bool = True,
+        swing: object = None,
+    ) -> AimReading:
+        """The target direction with the ball line on: taken from the ball once
+        per placement, then followed by the scene.
+
+        ``reading`` is the scene's (``read``, or ``peek`` with ``learn`` False),
+        ``bearing_deg`` the resting ball's direction from the camera axis.
+        ``learn`` True only for a swing whose camera fit was accepted (the
+        recorder calls once with False before the fit, and again with True
+        once it is accepted): a ball the fit rejected is no evidence of where
+        the target is. ``swing`` names it, so it teaches once however often
+        it is read.
+
+        * A line set by hand after the ball line was switched on: it stands.
+        * Anchored and the scene recognised (or briefly hidden): the scene's
+          reading of the anchored line. Until ``BALL_LINE_ANCHOR_BALLS`` full
+          swings agree, each one's ball, less the scene's bump, joins the
+          anchor's median when it is within ``BALL_RUN_DEG`` of it; balls
+          that disagree with it but agree with each other replace it once
+          they outnumber it (two wrong first balls no longer lock it); after
+          that the ball's spot changes nothing.
+        * Not anchored, or the scene says the monitor moved (or changed so it
+          cannot say): a full swing's ball within ``BALL_LINE_MAX_DEG`` of the
+          axis is the line, with this scene as its reference. A chip or putt
+          before that uses its own ball and keeps nothing.
+        * The ball off the axis: ``reading`` stands (the line set otherwise).
+        """
+        with self.lock:
+            if not self.ball_line or self._hand_set_wins():
+                return reading
+            if learn and swing is not None:
+                if swing == self._ball_line_swing:
+                    learn = False  # this swing has taught the line already
+                else:
+                    self._ball_line_swing = swing
+            bearing = _finite_or(bearing_deg, None)
+            if bearing is not None and abs(bearing) > BALL_MAX_DEG:
+                bearing = None
+            moved = (
+                learn
+                and full_swing
+                and self.ball_line_anchored
+                and self._two_balls_elsewhere(reading, bearing)
+            )
+            if (
+                self.ball_line_anchored
+                and not moved
+                and reading.status in BALL_LINE_FOLLOWED
+                and reading.target_yaw_deg is not None
+                and reading.bump_deg is not None
+            ):
+                if (
+                    learn
+                    and full_swing
+                    and bearing is not None
+                    and reading.measured
+                    and len(self.ball_line_anchor) < BALL_LINE_ANCHOR_BALLS
+                ):
+                    self._learn_anchor(bearing - reading.bump_deg)
+                return AimReading(
+                    status=reading.status,
+                    target_yaw_deg=self.target_yaw_deg + reading.bump_deg,
+                    bump_deg=reading.bump_deg,
+                    shift=reading.shift,
+                    source="ball_line",
+                )
+            if bearing is None or abs(bearing) > BALL_LINE_MAX_DEG:
+                return reading
+            # Taken again because the scene could not be read (hidden for
+            # LOST_CLIPS_MEAN_MOVED clips, or changed so it cannot say), not
+            # because it measured a turn: the monitor may not have moved and
+            # this is one ball's spot, so the line is "held", not "high".
+            blind = self.ball_line_anchored and (
+                moved
+                or reading.status == "unverified"
+                or (reading.status == "moved" and reading.bump_deg is None)
+            )
+            if full_swing and learn and quiet_mean is not None:
+                self.set_straight(quiet_mean, bearing, "ball_line")
+                self.ball_line_anchor = [bearing]
+                self.ball_line_pending = None
+                self.ball_line_pending_run = []
+                self.ball_line_retake = None
+                self._save()
+            elif not full_swing and self.ball_line_anchored:
+                return reading
+            taken = full_swing and learn and quiet_mean is not None
+            return AimReading(
+                status="set",
+                target_yaw_deg=bearing,
+                bump_deg=0.0,
+                # a chip's own ball (or Setup's look, or a swing not yet
+                # accepted) stands in, nothing taken
+                source=("ball_line_blind" if blind else "ball_line") if taken else "own_ball",
+            )
+
+    def _two_balls_elsewhere(self, reading: AimReading, bearing: float | None) -> bool:
+        """Whether this swing and the one before both hid the scene and had
+        their ball off the line at the same place: the monitor was put down
+        anew. One such swing alone can be a golfer in the way; without this
+        two swings, not one, were measured from the old place's line."""
+        last, self._ball_lost_at = self._ball_lost_at, None
+        if (
+            reading.status != "scene_lost"
+            or bearing is None
+            or reading.target_yaw_deg is None
+            or abs(bearing - reading.target_yaw_deg) <= BALL_RUN_DEG
+        ):
+            return False
+        self._ball_lost_at = bearing
+        return last is not None and abs(bearing - last) <= BALL_RUN_DEG
+
+    def _learn_anchor(self, zero: float) -> None:
+        """One accepted full swing's ball, in the anchor's frame, while the
+        anchor is still learned."""
+        anchor = list(self.ball_line_anchor)
+        run = list(self.ball_line_pending_run)
+        if abs(zero - statistics.median(anchor)) <= BALL_RUN_DEG:
+            anchor.append(zero)
+            run = []
+        else:
+            # a ball off the line says nothing, unless more balls agree with
+            # it than with the line: then the line's first balls were the odd ones
+            if run and abs(zero - statistics.median(run)) > BALL_RUN_DEG:
+                run = []
+            run.append(zero)
+            if len(run) > len(anchor):
+                anchor, run = run, []
+        self.ball_line_pending_run = run[-BALL_LINE_ANCHOR_BALLS:]
+        straight = float(statistics.median(anchor))
+        if anchor != self.ball_line_anchor and abs(straight) <= BALL_LINE_MAX_DEG:
+            self.ball_line_anchor = anchor[:BALL_LINE_ANCHOR_BALLS]
+            self.target_yaw_deg = straight
+        self._save()
 
     def ball_line_reading(
         self, bearing_deg: float | None, *, full_swing: bool, learn: bool = True
@@ -771,6 +1189,8 @@ class CameraAim:  # pylint: disable=too-many-instance-attributes
             shift = scene_shift(self.reference, signature)
         except ValueError:
             return AimReading(status="moved")
+        if not self.registered:
+            self._register(shift)
         if shift.match >= MIN_SCENE_MATCH:
             bump = self.reference_bump_deg + self._yaw(shift, quiet_mean)
             return self._aimed("unverified" if self.unverified else "set", signature, bump, shift)
@@ -797,6 +1217,31 @@ class CameraAim:  # pylint: disable=too-many-instance-attributes
             target_yaw_deg=self.target_yaw_deg + self.last_bump_deg,
             bump_deg=self.last_bump_deg,
             shift=shift,
+        )
+
+    def _register(self, shift: SceneShift) -> None:
+        """The first clip after loading a saved line: is the scene still the
+        one the line was saved with? Not recognised, the monitor was moved or
+        the scene changed while the recorder was off, and the saved line is
+        a guess: it is held (sent, flagged) until the scene is recognised
+        again (or, as before, "moved" after LOST_CLIPS_MEAN_MOVED clips), and
+        an anchored ball line is taken again from the next
+        accepted full swing's ball. Course 2026-12-23 review: after a move
+        the saved line was used, "high", until it was retaken (4.5 deg off
+        for two swings, and chips never retook it)."""
+        self.registered = True
+        if shift.match >= MIN_SCENE_MATCH:
+            return
+        # this clip reads "scene_lost" (held) as any unrecognised one does
+        if self.ball_line and self.method == "ball_line" and self.ball_line_anchor:
+            self.ball_line_anchor = []
+            self.ball_line_pending = None
+            self.ball_line_pending_run = []
+            self.ball_line_retake = "restart_scene"
+        self.save()
+        print(
+            f"AIM: the saved line's scene is not recognised (match {shift.match:.2f}): "
+            "the line is held until the scene or a full swing's ball confirms it"
         )
 
     def _yaw(self, shift: SceneShift, quiet_mean: np.ndarray) -> float:
@@ -908,6 +1353,16 @@ def _ball_points(saved) -> list[tuple[float, float]]:
             if u is not None and v is not None:
                 points.append((u, v))
     return points[-BALL_ZEROS_KEPT:]
+
+
+def _numbers(saved) -> list[float]:
+    """The finite numbers of a saved list; anything else in it is skipped.
+    Raises on a value that is not a list (a damaged file)."""
+    if saved is None:
+        return []
+    if not isinstance(saved, list):
+        raise ValueError("expected a list")
+    return [b for b in (_finite_or(v, None) for v in saved) if b is not None]
 
 
 def _finite_or(value, default):

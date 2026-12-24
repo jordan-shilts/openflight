@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import math
+from dataclasses import replace
 
 import numpy as np
 import pytest
@@ -42,6 +43,8 @@ def make_clip(
     still_club: bool = False,
     drop_after: int | None = None,
     fps: float = FPS,
+    speed_mps: float = SPEED_MPS,
+    visible_frames: int | None = None,
 ):
     """Frames, timestamps and trigger index of a dim garage-like swing."""
     geometry = geometry or CameraGeometry()
@@ -53,7 +56,7 @@ def make_clip(
     times = (stamps - stamps[TRIGGER]) / 1e9
     camera = CameraModel(geometry, WIDTH, HEIGHT, RestingBall(*BALL_UV, 15.0, 40.0))
     u, v, travel = camera.flight(
-        math.radians(hla_deg), math.radians(vla_deg), impact_s, times, SPEED_MPS
+        math.radians(hla_deg), math.radians(vla_deg), impact_s, times, speed_mps
     )
     depth0 = geometry.ball_distance_m
     out = np.empty((frames, HEIGHT, WIDTH), dtype=np.float32)
@@ -62,6 +65,9 @@ def make_clip(
         frame += rng.normal(0.0, 3.0, frame.shape)
         if ball:
             if flies and travel[k] > 0:
+                if visible_frames is not None and k > TRIGGER + visible_frames:
+                    out[k] = frame  # the fast ball has left the light
+                    continue
                 depth = depth0 + travel[k] * math.cos(math.radians(vla_deg))
                 _disc(frame, u[k], v[k], 7.5 * depth0 / depth, 35.0)
             else:
@@ -130,6 +136,15 @@ def test_ball_that_never_left_is_refused_even_with_a_bright_club_behind_it():
     result = ff.measure_launch(frames, stamps, trig, SPEED_MPS, CameraGeometry())
     assert not result.accepted
     assert result.status in ("ball_stayed", "ball_not_seen", "edge_of_search")
+
+
+def test_one_dropped_frame_is_read_through():
+    frames, stamps, trig = make_clip(4.0, 14.0)
+    keep = [i for i in range(len(frames)) if i != trig + 2]
+    frames, stamps = frames[keep], stamps[keep]
+    result = ff.measure_launch(frames, stamps, trig, SPEED_MPS, CameraGeometry())
+    assert result.accepted, result.status
+    assert result.hla_axis_deg == pytest.approx(4.0, abs=0.3)
 
 
 def test_dropped_frames_are_refused():
@@ -366,15 +381,126 @@ def test_a_lit_stick_beside_the_ball_is_not_taken_for_it():
     for frame in lit:
         _disc(frame, 450.0, 230.0, 7.0, 90.0)
     frames = np.clip(lit, 0, 255).astype(np.uint8)
+    # the brightest spot alone is the stick ...
+    quiet = frames[: ff.QUIET_FRAMES].astype(np.float32).mean(axis=0)
+    assert ff.find_resting_ball(quiet).u == pytest.approx(450.0, abs=2.0)
+    # ... but the clip's resting ball is the spot that left
     prepared = ff.prepare_launch(frames, stamps, trig, focal_px=CameraGeometry().focal_px)
-    assert prepared.ball.u == pytest.approx(450.0, abs=2.0)
-    assert not prepared.ball_left
+    assert prepared.ball.u == pytest.approx(BALL_UV[0], abs=2.0)
+    assert prepared.ball_left
 
     result = ff.measure_launch(frames, stamps, trig, SPEED_MPS, CameraGeometry())
 
     assert result.accepted, result.status
     assert result.ball_u == pytest.approx(BALL_UV[0], abs=2.0)
     assert result.hla_axis_deg == pytest.approx(4.0, abs=0.7)
+
+
+def _add(frames, u, v, radius, level, *, until=None):
+    """A bright disc in every frame (or up to ``until``)."""
+    lit = frames.astype(np.float32)
+    for k, frame in enumerate(lit):
+        if until is None or k < until:
+            _disc(frame, u, v, radius, level)
+    return np.clip(lit, 0, 255).astype(np.uint8)
+
+
+def test_the_balls_reflection_below_it_is_not_taken_for_it():
+    """2026-12-23: the recorder's hint sat on the ball's reflection in the floor,
+    30 px below it, a fainter spot that also goes at impact."""
+    frames, stamps, trig = make_clip(4.0, 14.0)
+    frames = _add(frames, BALL_UV[0], BALL_UV[1] + 30, 5.0, 15.0, until=trig + 1)
+    hint = (BALL_UV[0], BALL_UV[1] + 30)
+    prepared = ff.prepare_launch(frames, stamps, trig, focal_px=535.0, ball_hint=hint)
+    assert prepared.ball.u == pytest.approx(BALL_UV[0], abs=1.0)
+    assert prepared.ball.v == pytest.approx(BALL_UV[1], abs=1.0)
+    assert prepared.ball_left
+
+
+def test_a_hint_far_off_the_ball_does_not_hold_the_search_there():
+    """A hint 45 px off (nothing but noise near it) still finds the ball."""
+    frames, stamps, trig = make_clip(4.0, 14.0)
+    prepared = ff.prepare_launch(
+        frames, stamps, trig, focal_px=535.0, ball_hint=(BALL_UV[0] - 45, BALL_UV[1] + 10)
+    )
+    assert prepared.ball.u == pytest.approx(BALL_UV[0], abs=1.0)
+    assert prepared.ball_left
+
+
+def test_a_bright_still_spot_loses_to_the_struck_ball():
+    """2026-12-23: the lit end of a lamp stand's leg (small, brighter than the
+    ball, never moves) was the brightest spot in 34 of 78 clips."""
+    frames, stamps, trig = make_clip(-3.0, 12.0)
+    frames = _add(frames, 500.0, 218.0, 4.0, 120.0)
+    prepared = ff.prepare_launch(frames, stamps, trig, focal_px=535.0)
+    assert prepared.ball.u == pytest.approx(BALL_UV[0], abs=1.0)
+
+
+def test_a_teed_ball_leaves_its_tee_behind():
+    """The empty tee stays under a teed ball's spot; the ball's own spot goes."""
+    frames, stamps, trig = make_clip(2.0, 12.0)
+    lit = frames.astype(np.float32)
+    for frame in lit:  # a thin peg from under the ball down to the mat
+        frame[int(BALL_UV[1]) + 8 : int(BALL_UV[1]) + 20, int(BALL_UV[0]) - 1 : int(BALL_UV[0]) + 2] += 40
+    frames = np.clip(lit, 0, 255).astype(np.uint8)
+    prepared = ff.prepare_launch(frames, stamps, trig, focal_px=535.0)
+    assert prepared.ball.u == pytest.approx(BALL_UV[0], abs=1.0)
+    assert prepared.ball.v == pytest.approx(BALL_UV[1], abs=1.5)
+    assert prepared.ball_left
+
+
+def test_a_brighter_spot_gone_long_before_the_strike_loses_to_the_ball():
+    """A brighter spot that also vanishes is not the ball when its spot emptied
+    well before the strike: a glint on the clubhead at address, gone at the
+    takeaway (Dec 19 16:54 clip 39, dark from 11 frames before the trigger)."""
+    frames, stamps, trig = make_clip(-3.0, 12.0)
+    frames = _add(frames, 500.0, 218.0, 6.0, 120.0, until=trig - 12)
+    quiet = frames[: ff.QUIET_FRAMES].astype(np.float32).mean(axis=0)
+    glint = [c for c in ff.rest_candidates(frames, quiet, trig) if abs(c.ball.u - 500.0) < 2]
+
+    assert glint and glint[0].departed and not glint[0].ball_like  # it would have won
+    assert ff.choose_resting_ball(frames, quiet, trig).u == pytest.approx(BALL_UV[0], abs=1.0)
+
+
+def test_a_brighter_streak_gone_at_the_strike_loses_to_the_ball():
+    """The same with a glint shaped like a streak, not a ball, that goes as the
+    club comes through."""
+    frames, stamps, trig = make_clip(-3.0, 12.0)
+    lit = frames.astype(np.float32)
+    for frame in lit[: trig + 1]:
+        frame[216:221, 488:513] += 120.0  # 25 x 5 px
+    frames = np.clip(lit, 0, 255).astype(np.uint8)
+    quiet = frames[: ff.QUIET_FRAMES].astype(np.float32).mean(axis=0)
+    streak = [c for c in ff.rest_candidates(frames, quiet, trig) if abs(c.ball.u - 500.0) < 6]
+
+    assert streak and streak[0].departed and not streak[0].ball_like
+    assert ff.choose_resting_ball(frames, quiet, trig).u == pytest.approx(BALL_UV[0], abs=1.0)
+
+
+def test_a_brighter_round_spot_gone_at_the_strike_loses_to_the_last_balls_place():
+    """A lamp's spot, round and brighter than the ball, covered at impact: with
+    the last swing's ball known, the ball that left there is this swing's."""
+    frames, stamps, trig = make_clip(-3.0, 12.0)
+    frames = _add(frames, 420.0, 226.0, 6.0, 150.0, until=trig)
+    quiet = frames[: ff.QUIET_FRAMES].astype(np.float32).mean(axis=0)
+
+    assert ff.choose_resting_ball(frames, quiet, trig).u == pytest.approx(420.0, abs=2.0)
+    near = ff.choose_resting_ball(frames, quiet, trig, previous=(BALL_UV[0] + 6, BALL_UV[1]))
+    assert near.u == pytest.approx(BALL_UV[0], abs=1.0)
+    # the monitor moved: nothing left near the old spot, so the old rule stands
+    far = ff.choose_resting_ball(frames, quiet, trig, previous=(250.0, 226.0))
+    assert far.u == pytest.approx(420.0, abs=2.0)
+
+
+def test_with_no_ball_gone_the_previous_balls_spot_wins():
+    """A waggle (the ball stays): not the brightest spot, the one where the
+    last swing's ball rested."""
+    frames, stamps, trig = make_clip(ball=True, flies=False)
+    frames = _add(frames, 500.0, 218.0, 4.0, 120.0)
+    quiet = frames[: ff.QUIET_FRAMES].astype(np.float32).mean(axis=0)
+    assert ff.choose_resting_ball(frames, quiet, trig).u == pytest.approx(500.0, abs=1.5)
+    near = ff.choose_resting_ball(frames, quiet, trig, previous=(BALL_UV[0] + 12, BALL_UV[1]))
+    assert near.u == pytest.approx(BALL_UV[0], abs=1.0)
 
 
 def _with_a_glint_on_a_downward_path(frames, stamps, trig):
@@ -414,3 +540,93 @@ def test_a_glint_on_a_downward_path_does_not_hide_the_ball(monkeypatch):
     assert result.method == "rising"
     assert result.hla_axis_deg == pytest.approx(2.0, abs=0.7)
     assert result.vla_deg == pytest.approx(12.0, abs=1.0)
+
+
+# -- a fast ball that fades (garage round 2026-12-23) ------------------------------
+
+FAST_MPS = 67.0  # 150 mph
+# struck before the standard search's earliest impact, as on 2026-12-23, so
+# only the recovery search can read it
+EARLY_IMPACT_S = -0.008
+
+
+@pytest.mark.parametrize("hla, vla", [(4.0, 9.0), (-3.5, 6.0), (-1.0, 14.0)])
+def test_a_fast_ball_that_fades_after_six_frames_is_read(hla, vla):
+    frames, stamps, trig = make_clip(
+        hla, vla, EARLY_IMPACT_S, speed_mps=FAST_MPS, visible_frames=6
+    )
+
+    result = ff.measure_launch(frames, stamps, trig, FAST_MPS, CameraGeometry())
+
+    assert result.accepted, result.status
+    assert result.method == "recovery_faded"
+    assert result.hla_axis_deg == pytest.approx(hla, abs=0.2)
+    # the centre fit allows for gravity, which the synthetic flight leaves out
+    assert result.vla_deg == pytest.approx(vla, abs=0.5)
+    assert result.track_rms_px is not None and result.track_rms_px < 0.6
+
+
+def test_a_fast_ball_seen_in_too_few_frames_stays_unread():
+    frames, stamps, trig = make_clip(
+        4.0, 9.0, EARLY_IMPACT_S, speed_mps=FAST_MPS, visible_frames=4
+    )
+
+    result = ff.measure_launch(frames, stamps, trig, FAST_MPS, CameraGeometry())
+
+    assert not result.accepted
+
+
+def test_a_fast_ball_seen_throughout_keeps_the_plain_reading():
+    frames, stamps, trig = make_clip(4.0, 9.0, 0.002, speed_mps=FAST_MPS)
+
+    result = ff.measure_launch(frames, stamps, trig, FAST_MPS, CameraGeometry())
+
+    assert result.accepted
+    assert result.method == "standard"
+
+
+# -- an early trigger (stress test, 2026-12-23) ------------------------------
+
+
+def test_a_ball_struck_well_after_an_early_trigger_is_searched_where_it_left():
+    """A slow swing fires the motion trigger early: struck 17 ms after it, the
+    flight is outside the impact search (-6..+10 ms) and the fit fails. Given
+    the frame the clip check saw the spot empty in, the search is made there."""
+    frames, stamps, trig = make_clip(4.0, 14.0, impact_s=0.017)
+    plain = ff.measure_launch(frames, stamps, trig, SPEED_MPS, CameraGeometry())
+    departure = trig + 4  # 17 ms at 230 fps: the spot is empty from t+4
+
+    prepared = ff.prepare_launch(
+        frames, stamps, trig, focal_px=CameraGeometry().focal_px, departure_index=departure
+    )
+    result = ff.finish_launch(prepared, SPEED_MPS, CameraGeometry())
+
+    assert not (plain.accepted and plain.hla_axis_deg == pytest.approx(4.0, abs=0.3))
+    assert prepared.trigger_index == trig and prepared.shifted.trigger_shift_frames == 3
+    assert result.accepted, result.status
+    assert result.hla_axis_deg == pytest.approx(4.0, abs=0.3)
+    assert result.vla_deg == pytest.approx(14.0, abs=0.4)
+    assert result.impact_ms == pytest.approx(17.0, abs=2.0)  # from the clip's own trigger
+
+
+def test_a_ball_that_left_at_the_trigger_is_searched_as_before():
+    frames, stamps, trig = make_clip(4.0, 14.0)
+
+    prepared = ff.prepare_launch(
+        frames, stamps, trig, focal_px=CameraGeometry().focal_px, departure_index=trig + 1
+    )
+
+    assert prepared.shifted is None and prepared.trigger_index == trig
+
+
+def test_an_accepted_reading_around_the_trigger_is_kept(monkeypatch):
+    """The search around the departure runs only when the trigger's is not accepted."""
+    frames, stamps, trig = make_clip(4.0, 14.0)
+    prepared = ff.prepare_launch(
+        frames, stamps, trig, focal_px=CameraGeometry().focal_px, departure_index=trig + 5
+    )
+    plain = ff.finish_launch(replace(prepared, shifted=None), SPEED_MPS, CameraGeometry())
+
+    result = ff.finish_launch(prepared, SPEED_MPS, CameraGeometry())
+
+    assert plain.accepted and result == plain

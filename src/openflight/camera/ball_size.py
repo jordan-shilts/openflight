@@ -47,6 +47,9 @@ class BallSize:
     y: float
     diameter_px: float
     contrast: float
+    # which search found it: "candidates" (the strict shape), "split", "opened"
+    # (a tee opened away) or "loose" (the loose shape, often the floor reflection)
+    found_by: str | None = None
 
 
 def _half_height_width(row: np.ndarray, center: int, half: float) -> float | None:
@@ -110,6 +113,17 @@ def _left_suddenly(frames: np.ndarray, box: tuple[slice, slice], after_start: in
     return len(gone) > 0 and int(gone[0]) <= MAX_DEPARTURE_FRAMES
 
 
+# A teed ball's departure blob runs into its tee and shadow below: 18x26 px on
+# the driver strikes of 2026-12-23 (seq 21, 22), which the 1.25 limit refused.
+# Only tried when nothing passes the strict shape (``measure_ball_before_impact``).
+TALL_ASPECT_STRICT = 1.25
+TALL_ASPECT_LOOSE = 1.6
+# ...and then only down at the mat: a loose shape high in the frame is an arm or a
+# shaft (2026-12-19 seq 7 and 85, 2026-12-23 seq 10), never the resting ball.
+LOOSE_MIN_ROW_FRACTION = 0.55
+_tall_aspect = TALL_ASPECT_STRICT
+
+
 def _ball_like(region: np.ndarray, box: tuple[slice, slice]) -> bool:
     """Size and shape tests for one blob; ``region`` marks its pixels inside ``box``."""
     rows, columns = box
@@ -121,7 +135,7 @@ def _ball_like(region: np.ndarray, box: tuple[slice, slice]) -> bool:
     if not (MIN_SIDE_PX <= width <= MAX_SIDE_PX and MIN_SIDE_PX <= height <= MAX_SIDE_PX):
         return False
     # A ball half hidden in grass is wider than tall, never the reverse.
-    if width / height > MAX_ASPECT or height / width > 1.25:
+    if width / height > MAX_ASPECT or height / width > _tall_aspect:
         return False
     return area / (width * height) >= MIN_FILL
 
@@ -189,12 +203,85 @@ def _split_candidates(signal: np.ndarray) -> list[tuple[float, tuple[slice, slic
     return found
 
 
+# A ball on a low tee leaves one blob with its tee, the tee's shadow and the
+# mat edge under it (2026-12-23: 18x26, 23x26, 19x30 and 61x25 px on the four
+# lost driver strikes, seq 21, 22, 36 and 63), which the shape tests refuse.
+# Opening the departure mask with a disc a little smaller than the ball cuts
+# the thin tee and streaks away and leaves the ball, at its own spot and size
+# (12.3-12.6 px). Tried only when the strict shape found nothing, and only for a
+# strong departure in the band of rows where a resting ball sits (teed or on the
+# mat), so an arm, a shaft or a ball set down in front of the mat never counts.
+# (A band around the last swing's ball row instead let a ball being set down
+# 13 px lower count, 2026-12-23 seq 13; the fixed band changed nothing in 8
+# older sessions.)
+OPEN_RADIUS_PX = 3
+OPENED_MIN_CONTRAST = 100.0
+OPENED_ROW_BAND = (0.51, 0.60)  # fractions of the frame height, the ball's centre
+# With the resting ball's row known (``strike_check``), the band follows it:
+# Dec 19's ball sat at row ~248 (0.62), outside the fixed band, and six of its
+# wedge strikes from the mat were missed.
+OPENED_ROWS_ABOVE_REST_PX = 30.0
+OPENED_ROWS_BELOW_REST_PX = 15.0
+_opened_rows: tuple[float, float] | None = None
+
+
+def _opened_candidates(signal: np.ndarray) -> list[tuple[float, tuple[slice, slice]]]:
+    """Ball-shaped departures once thin attachments (a tee, a shaft) are opened away."""
+    radius = OPEN_RADIUS_PX
+    yy, xx = np.mgrid[-radius : radius + 1, -radius : radius + 1]
+    disc = xx * xx + yy * yy <= radius * radius + 0.5
+    opened = ndimage.binary_opening(_departure_mask(signal), structure=disc)
+    labels, _count = ndimage.label(opened)
+    if _opened_rows is not None:
+        low, high = _opened_rows
+    else:
+        low, high = (fraction * signal.shape[0] for fraction in OPENED_ROW_BAND)
+    found = []
+    for index, box in enumerate(ndimage.find_objects(labels), start=1):
+        if box is None:
+            continue
+        region = labels[box] == index
+        centre_row = (box[0].start + box[0].stop - 1) / 2.0
+        if not low <= centre_row <= high or not _ball_like(region, box):
+            continue
+        contrast = float(np.mean(signal[box][region]))
+        if contrast >= OPENED_MIN_CONTRAST:
+            found.append((contrast, box))
+    return found
+
+
+@dataclass(frozen=True)
+class _Pass:
+    """One try of the departure search: its finders, shape limit and lowest row."""
+
+    finders: tuple
+    tall_aspect: float
+    loose: bool = False
+
+
+# In order: the strict shape (and its split pieces), the tee opened away, and
+# last the loose shape low in the frame. The loose pass often finds the ball's
+# floor reflection (9-10 px, ~30 px under the ball), not the ball: it is kept
+# for the one strike only it saw (2026-12-23 seq 97, a sand wedge), and the
+# strike check (strike_check.py) reports the resting ball's spot for it instead.
+_PASSES = (
+    _Pass((_candidates, _split_candidates), TALL_ASPECT_STRICT),
+    _Pass((_opened_candidates,), TALL_ASPECT_STRICT),
+    _Pass((_candidates, _split_candidates), TALL_ASPECT_LOOSE, loose=True),
+)
+
+
 def measure_ball_before_impact(
     frames: np.ndarray,
     *,
     trigger_frame_index: int,
+    rest_row: float | None = None,
 ) -> BallSize | None:
-    """The ball that left during this clip, or None if no ball clearly did."""
+    """The ball that left during this clip, or None if no ball clearly did.
+
+    ``rest_row``: the resting ball's row, when known; the opened search keeps to
+    the rows around it instead of the fixed ``OPENED_ROW_BAND``.
+    """
     if frames.ndim != 3 or len(frames) < MIN_FRAMES:
         return None
     if not 0 <= trigger_frame_index < len(frames):
@@ -206,14 +293,31 @@ def measure_ball_before_impact(
     after = np.median(frames[after_start : after_start + AFTER_FRAMES], axis=0).astype(np.float32)
     signal = ndimage.gaussian_filter(before - after, sigma=0.6)
 
+    global _tall_aspect, _opened_rows  # pylint: disable=global-statement
     best = None
-    for finder in (_candidates, _split_candidates):  # split blobs only when nothing else left
-        departures = sorted(finder(signal), key=lambda item: item[0], reverse=True)
-        best = next(
-            (item for item in departures if _left_suddenly(frames, item[1], after_start)), None
-        )
-        if best is not None:
-            break
+    found_by = None
+    if rest_row is not None:
+        _opened_rows = (rest_row - OPENED_ROWS_ABOVE_REST_PX, rest_row + OPENED_ROWS_BELOW_REST_PX)
+    try:
+        for search in _PASSES:
+            _tall_aspect = search.tall_aspect
+            for finder in search.finders:  # split blobs only when nothing else left
+                departures = sorted(finder(signal), key=lambda item: item[0], reverse=True)
+                if search.loose:
+                    floor_row = LOOSE_MIN_ROW_FRACTION * signal.shape[0]
+                    departures = [item for item in departures if item[1][0].start >= floor_row]
+                best = next(
+                    (item for item in departures if _left_suddenly(frames, item[1], after_start)),
+                    None,
+                )
+                if best is not None:
+                    found_by = "loose" if search.loose else finder.__name__.strip("_").split("_")[0]
+                    break
+            if best is not None:
+                break
+    finally:
+        _tall_aspect = TALL_ASPECT_STRICT
+        _opened_rows = None
     if best is None:
         return None
     contrast, (rows, columns) = best
@@ -246,6 +350,7 @@ def measure_ball_before_impact(
         y=float((rows.start + rows.stop - 1) / 2.0),
         diameter_px=diameter,
         contrast=contrast,
+        found_by=found_by,
     )
 
 
@@ -255,6 +360,6 @@ def measure_ball_in_clip(clip_dir: Path | str) -> BallSize | None:
         with np.load(Path(clip_dir) / "frames.npz") as archive:
             frames = archive["frames"]
             trigger_frame_index = int(archive["pre_trigger_count"]) - 1
-    except (OSError, KeyError, ValueError):
+    except (OSError, KeyError, ValueError, EOFError):
         return None
     return measure_ball_before_impact(frames, trigger_frame_index=trigger_frame_index)
