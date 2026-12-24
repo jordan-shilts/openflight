@@ -107,6 +107,7 @@ nav = [
     "development/index.md",
     "development/firmware.md",
     "development/spin-replay.md",
+    "development/monitor-comparison.md",
     "development/camera-yolo.md",
     "development/color-palette.md",
   ] },
