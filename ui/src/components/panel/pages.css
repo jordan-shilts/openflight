@@ -365,57 +365,6 @@
   inset: 0 0 auto;
 }
 
-/* What that row takes from the range on an 800x400 screen comes out of the big number. */
-@container (max-height: 170px) {
-  .shot-view .shot-view__big .shot-view__digits,
-  .shot-view .shot-view__big .shot-view__digits--long {
-    font-size: 3.2rem;
-  }
-
-  .shot-view .shot-view__sentence {
-    max-width: none;
-  }
-}
-
-@container (max-height: 130px) {
-  .shot-view .shot-view__big .shot-view__digits,
-  .shot-view .shot-view__big .shot-view__digits--long {
-    font-size: 2.2rem;
-  }
-}
-
-/* The instruction took two lines. */
-@container (max-height: 108px) {
-  .shot-view .shot-view__big .shot-view__digits,
-  .shot-view .shot-view__big .shot-view__digits--long {
-    font-size: 1.75rem;
-  }
-}
-
-/* A fault, an alert and a drill at once: the number and its unit on one line. */
-@container (max-height: 85px) {
-  .shot-view .shot-view__hero {
-    flex-direction: row;
-    align-items: center;
-    justify-content: flex-start;
-  }
-
-  .shot-view .shot-view__big {
-    display: flex;
-    align-items: center;
-    align-self: center;
-    gap: 0.6rem;
-  }
-
-  .shot-view .shot-view__big .shot-view__caption {
-    margin-top: 0;
-  }
-
-  .shot-view .shot-view__sentence {
-    display: none;
-  }
-}
-
 @media (max-height: 440px) {
   .drill-banner--choices strong {
     font-size: 1.6rem;
@@ -438,7 +387,7 @@
   }
 
   /* The big number starts below the drill's taller strip. */
-  .shot-view .shot-view__scene:has(.drill-banner--large) .shot-view__hero {
+  .shot-view .shot-view__scene:has(.drill-banner--large) + .shot-view__stack .shot-view__hero {
     padding-top: 8rem;
   }
 

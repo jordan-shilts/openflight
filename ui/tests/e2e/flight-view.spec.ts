@@ -24,37 +24,53 @@ for (const viewport of [...KIOSK_VIEWPORTS, PHONE_PORTRAIT]) {
       });
     });
 
-    test('draws both flights from one ground line to one height, covering nothing', async ({ page }) => {
+    test('flies the ball over the range without covering a number', async ({ page }) => {
       await gotoApp(page);
 
       const card = page.locator('.flight-card');
-      await expect(card.getByRole('img')).toHaveAccessibleName(/^Side view of the flight: /);
       await expect(card.getByRole('button', { name: 'Replay flight' })).toBeVisible();
-      await expect(card.locator('.flight-chart__label')).toHaveText(/^Apex \d+ ft$/);
+      await expect(page.locator('.shot-view__apex')).toHaveText(/^Apex \d+ ft$/);
 
       const layout = await page.evaluate(() => {
-        const box = (selector: string) => {
-          const { left, right, top, bottom } = document.querySelector(selector)!.getBoundingClientRect();
-          return { left, right, top, bottom };
-        };
-        const facts = box('.flight-card__facts');
-        const line = box('.flight-chart__flight');
-        const ground = box('.flight-chart__ground');
-        const names = ['.shot-view__big', '.shot-view__sentence', '.shot-view__strip', '.panel-header__actions'];
-        const covers = (a: typeof line, b: typeof line) =>
+        const box = (selector: string) => document.querySelector(selector)!.getBoundingClientRect();
+        const covers = (a: DOMRect, b: DOMRect) =>
           a.left < b.right - 1 && b.left < a.right - 1 && a.top < b.bottom - 1 && b.top < a.bottom - 1;
+        const flight = ['.shot-view__apex', '.flight-card'];
+        const numbers = ['.shot-view__digits', '.shot-view__strip', '.panel-header__actions', '.panel-footer'];
         const root = document.documentElement;
         return {
-          covered: names.filter((name) => covers(facts, box(name)) || covers(line, box(name))),
-          startsOnGround: Math.abs(line.bottom - ground.bottom),
-          factsUnderGround: facts.top - ground.bottom,
+          covered: flight.flatMap((name) => numbers.filter((number) => covers(box(name), box(number)))),
           scrolls: root.scrollWidth > root.clientWidth || root.scrollHeight > root.clientHeight,
         };
       });
       expect(layout.covered).toEqual([]);
-      expect(layout.startsOnGround).toBeLessThan(3);
-      expect(layout.factsUnderGround).toBeGreaterThanOrEqual(-1);
       expect(layout.scrolls).toBe(false);
+    });
+
+    test('replays the flight on the picture and comes to rest on the same line', async ({ page }) => {
+      await gotoApp(page);
+      const picture = () =>
+        page.locator('.shot-view__range canvas').evaluate((canvas: HTMLCanvasElement) => canvas.toDataURL());
+      // The shot may still be on its way when the page opens.
+      await expect.poll(async () => (await picture()) === (await picture()), { timeout: 8000 }).toBe(true);
+      const atRest = await picture();
+
+      await page.getByRole('button', { name: 'Replay flight' }).click();
+      await page.waitForTimeout(400);
+      expect(await picture()).not.toBe(atRest);
+      await expect.poll(picture, { timeout: 8000 }).toBe(atRest);
+    });
+
+    test('draws the line at rest at once with reduced motion', async ({ page }) => {
+      await page.emulateMedia({ reducedMotion: 'reduce' });
+      await gotoApp(page);
+      const picture = () =>
+        page.locator('.shot-view__range canvas').evaluate((canvas: HTMLCanvasElement) => canvas.toDataURL());
+      await page.waitForTimeout(500);
+      const atRest = await picture();
+      await page.getByRole('button', { name: 'Replay flight' }).click();
+      await page.waitForTimeout(300);
+      expect(await picture()).toBe(atRest);
     });
 
     test('runs the picture to the bottom of the screen, under the tabs', async ({ page }) => {

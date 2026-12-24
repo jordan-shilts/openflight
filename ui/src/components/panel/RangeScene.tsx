@@ -1,14 +1,15 @@
-import { useEffect, useMemo, useRef } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { Shot } from '../../types/shot';
 import { getDisplayCarryYards, hasMeasuredStartLine } from '../../types/shot';
-import { useFlightTime, type ChartSize } from '../../hooks/useFlightPlayback';
+import { prefersReducedMotion, type ChartSize } from '../../hooks/useFlightPlayback';
 import { useRangeSize } from './useRangeSize';
+import { useI18n } from '../../i18n/useI18n';
 import type { UnitSystem } from '../../utils/units';
-import { formatDistance, getDistanceUnit } from '../../utils/units';
-import { flownBy } from './flightChart';
+import { convertHeightFromFeet, getHeightUnit } from '../../utils/units';
+import { apexPoint, flightAnimationMs, flightTimeAt, flownBy } from './flightChart';
 import { carryProvenance, isLoose } from './provenance';
 import { paintBackdrop } from './rangeBackdrop';
-import { drawFlight, levelView, liftToScale, sceneView, toRangePoints } from './rangeDrawing';
+import { drawFlight, liftToScale, project, rangeView, smoothFlight, toRangePoints } from './rangeDrawing';
 
 interface RangeSceneProps {
   shot: Shot;
@@ -16,22 +17,23 @@ interface RangeSceneProps {
   earlierShots: Shot[];
   /** Whether the flight is drawn at all: an unsure read or a putt shows the empty range. */
   showFlight: boolean;
+  /** Fly the ball once; otherwise its line is at rest from the start. */
   animate: boolean;
   unitSystem: UnitSystem;
-  /** A drill's target; the range is framed to hold it. */
+  /** A drill's target. */
   targetYards?: number;
   /** A later swing gave no shot (yet): the flight steps back, the range stays. */
   old?: boolean;
-  /** The side view stands beside it: both start on one line and share one height scale. */
-  level?: boolean;
 }
 
 /** Used until the first measurement. */
-const DEFAULT_SIZE: ChartSize = { width: 1024, height: 340, rem: 24 };
+const DEFAULT_SIZE: ChartSize = { width: 1024, height: 528, rem: 24 };
 /** Keep in step with `--old-shot-opacity` in LivePanel.css. */
 const OLD_SHOT_OPACITY = 0.55;
+/** After landing, the bright tail takes this long to come to rest. */
+const SETTLE_MS = 900;
 
-/** The latest flight over a driving range. Decorative: the numbers beside it say the same in text. */
+/** The latest flight over the driving range. The numbers beside it say the same in text. */
 export function RangeScene({
   shot,
   earlierShots,
@@ -40,25 +42,21 @@ export function RangeScene({
   unitSystem,
   targetYards,
   old = false,
-  level = false,
 }: RangeSceneProps) {
+  const { t } = useI18n();
   const holderRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  const [playing] = useState(() => animate && !prefersReducedMotion());
+  /** When the ball left, so that a resize or a new setting never starts the flight again. */
+  const leftAt = useRef<number | null>(null);
   const size = useRangeSize(holderRef, DEFAULT_SIZE);
+  const yards =
+    showFlight || targetYards ? Math.max(showFlight ? getDisplayCarryYards(shot) : 0, targetYards ?? 0) : undefined;
+  const view = useMemo(() => rangeView(size, yards), [size, yards]);
   const trajectory = showFlight && shot.trajectory && shot.trajectory.points.length >= 2 ? shot.trajectory : null;
-  const time = useFlightTime(trajectory?.flight_time_s ?? 0, animate);
-
-  const flight = useMemo(() => (trajectory ? toRangePoints(trajectory) : []), [trajectory]);
-  const view = useMemo(
-    () =>
-      level
-        ? levelView(size)
-        : sceneView(size, Math.max(showFlight ? getDisplayCarryYards(shot) : 0, targetYards ?? 0), flight),
-    [size, shot, showFlight, flight, targetYards, level]
-  );
   const points = useMemo(
-    () => (level && trajectory ? liftToScale(flight, view, trajectory.apex_ft) : flight),
-    [flight, view, level, trajectory]
+    () => (trajectory ? liftToScale(smoothFlight(toRangePoints(trajectory)), view, trajectory.apex_ft) : []),
+    [trajectory, view]
   );
   const earlier = useMemo(
     () =>
@@ -70,34 +68,73 @@ export function RangeScene({
       }),
     [earlierShots]
   );
-  // An estimated carry is named where it has room for the word, not out on the grass; beside the side view it would only repeat the big number.
-  const landingLabel =
-    level || isLoose(carryProvenance(shot))
-      ? ''
-      : `${formatDistance(getDisplayCarryYards(shot), unitSystem, 0)} ${getDistanceUnit(unitSystem)}`;
-  const directionKnown = hasMeasuredStartLine(shot);
+  const provenance = carryProvenance(shot);
+  const broken = !hasMeasuredStartLine(shot) || isLoose(provenance);
 
   useEffect(() => {
     const canvas = canvasRef.current;
     const ctx = canvas?.getContext('2d');
     if (!canvas || !ctx) {
-      return;
+      return undefined;
     }
-    paintBackdrop(canvas, ctx, view, unitSystem, !level);
-    drawFlight(ctx, view, {
-      flown: points.length > 0 ? flownBy(points, time) : [],
-      landed: trajectory !== null && time >= trajectory.flight_time_s,
-      directionKnown,
-      earlier,
-      landingLabel,
-      targetYards,
-      opacity: old ? OLD_SHOT_OPACITY : 1,
-    });
-  }, [old, targetYards, view, points, time, trajectory, directionKnown, earlier, landingLabel, unitSystem, level]);
+    const seconds = trajectory?.flight_time_s ?? 0;
+    const flightMs = flightAnimationMs(seconds);
+    // Drawn straight onto the canvas: a frame costs the screen nothing else.
+    const paint = (elapsed: number) => {
+      const rest = Math.min(1, Math.max(0, (elapsed - flightMs) / SETTLE_MS));
+      paintBackdrop(canvas, ctx, view, unitSystem);
+      drawFlight(ctx, view, {
+        flown: points.length > 0 ? flownBy(points, flightTimeAt(elapsed, seconds)) : [],
+        settled: rest * rest * (3 - 2 * rest),
+        broken,
+        earlier,
+        targetYards,
+        opacity: old ? OLD_SHOT_OPACITY : 1,
+      });
+    };
+    if (!playing || !trajectory) {
+      paint(Infinity);
+      return undefined;
+    }
+    let frame = 0;
+    const step = (now: number) => {
+      leftAt.current ??= now;
+      const elapsed = now - leftAt.current;
+      paint(elapsed);
+      if (elapsed < flightMs + SETTLE_MS) {
+        frame = requestAnimationFrame(step);
+      }
+    };
+    if (leftAt.current === null) paint(0);
+    frame = requestAnimationFrame(step);
+    return () => cancelAnimationFrame(frame);
+  }, [playing, old, targetYards, view, points, trajectory, broken, earlier, unitSystem]);
 
+  const apex = apexPoint(points);
+  const top = apex && project(view, apex.distance, apex.height, apex.lateral);
   return (
-    <div ref={holderRef} className="shot-view__range" aria-hidden="true">
-      <canvas ref={canvasRef} style={{ height: view.height + view.foot }} />
+    <div ref={holderRef} className="shot-view__range">
+      <canvas ref={canvasRef} style={{ height: view.height + view.foot }} aria-hidden="true" />
+      {trajectory && apex && top ? (
+        <span
+          className="shot-view__apex"
+          style={{
+            left: top.x,
+            top: top.y,
+            // It comes up as the ball goes over the top.
+            animationDelay: `${playing ? (flightAnimationMs(trajectory.flight_time_s) * apex.time) / trajectory.flight_time_s : 0}ms`,
+          }}
+        >
+          {[
+            t('flight.apex'),
+            convertHeightFromFeet(trajectory.apex_ft, unitSystem).toFixed(0),
+            getHeightUnit(unitSystem),
+            isLoose(provenance) ? t(`shot.${provenance}`) : null,
+          ]
+            .filter(Boolean)
+            .join(' ')}
+        </span>
+      ) : null}
     </div>
   );
 }

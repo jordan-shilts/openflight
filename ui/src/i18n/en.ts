@@ -339,7 +339,6 @@ export const en = {
   'flight.landingAngle': 'Landing angle',
   'flight.hangTime': 'Hang time',
   'flight.puttDetail': 'It rolled {distance} {unit} along the green',
-  'flight.chartLabel': 'Side view of the flight: carry {carry} {distanceUnit}, apex {apex} {heightUnit}',
   'flight.offlineRight': '{distance} {unit} right',
   'flight.offlineLeft': '{distance} {unit} left',
   'flight.onLine': 'On the target line',

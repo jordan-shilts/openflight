@@ -378,11 +378,11 @@ describe('LivePanel', () => {
       );
     }
 
-    it('shows the flight from the side beside the range, not the tiles', () => {
+    it('shows the flight over the range, not the tiles', () => {
       const html = renderPicture([makeShot({ trajectory })], <button type="button">Data</button>);
 
       expect(html).toContain('shot-view__range');
-      expect(html).toContain('<svg class="flight-chart"');
+      expect(html).toContain('shot-view__apex');
       expect(html).not.toContain('live-panel__grid');
       expect(html).toMatch(/panel-header__actions[\s\S]*>Data</);
     });
@@ -398,14 +398,14 @@ describe('LivePanel', () => {
       const html = renderPicture([]);
 
       expect(html).toContain('Ready');
-      expect(html).not.toContain('flight-chart');
+      expect(html).not.toContain('shot-view__apex');
     });
 
     it('defaults to the tiles', () => {
       const html = render(makeShot({ trajectory }));
 
       expect(html).toContain('live-panel__grid');
-      expect(html).not.toContain('flight-chart');
+      expect(html).not.toContain('shot-view__apex');
     });
   });
 

@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef } from 'react';
 import { useRangeSize } from './useRangeSize';
 import { useUnitPreference } from '../../state/useUnitPreference';
 import { paintBackdrop } from './rangeBackdrop';
-import { sceneView } from './rangeDrawing';
+import { rangeView } from './rangeDrawing';
 import './EmptyRange.css';
 
 const DEFAULT_SIZE = { width: 1024, height: 528, rem: 24 };
@@ -13,7 +13,7 @@ export function EmptyRange({ labels = false }: { labels?: boolean }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const { unitSystem } = useUnitPreference();
   const size = useRangeSize(holderRef, DEFAULT_SIZE);
-  const view = useMemo(() => sceneView(size, 0), [size]);
+  const view = useMemo(() => rangeView(size), [size]);
   useEffect(() => {
     const canvas = canvasRef.current;
     const ctx = canvas?.getContext('2d');

@@ -1,7 +1,6 @@
 import { renderToString } from 'react-dom/server';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import type { Shot, ShotTrajectory } from '../../types/shot';
-import type { UnitSystem } from '../../utils/units';
 import { FlightCard } from './FlightCard';
 
 function text(html: string): string {
@@ -53,20 +52,10 @@ function makeShot(overrides: Partial<Shot> = {}): Shot {
   };
 }
 
-function render(shot: Shot, animate = false, unitSystem: UnitSystem = 'imperial'): string {
-  return text(renderToString(<FlightCard shot={shot} animate={animate} unitSystem={unitSystem} />));
-}
-
-function drawnPoints(html: string): string[] {
-  return html.match(/class="flight-chart__flight[^"]*" points="([^"]*)"/)?.[1].split(' ') ?? [];
-}
+const render = (shot: Shot) => text(renderToString(<FlightCard shot={shot} />));
 
 describe('FlightCard', () => {
-  afterEach(() => {
-    vi.unstubAllGlobals();
-  });
-
-  it('stays away when there is no flight to draw: a putt, an unsure read, or a shot flown nowhere', () => {
+  it('stays away when there is no flight: a putt, an unsure read, or a shot flown nowhere', () => {
     const { points } = flightOf(263.4, 92.6);
     const onePoint = { ...flightOf(263.4, 92.6), points: points.slice(0, 1) };
 
@@ -76,26 +65,10 @@ describe('FlightCard', () => {
     expect(render(makeShot({ trajectory: onePoint }))).toBe('');
   });
 
-  it('draws the landed flight as one line with its height in words', () => {
-    const html = render(makeShot());
-
-    expect(drawnPoints(html)).toHaveLength(5);
-    expect(html).toContain('Apex 93 ft');
-    expect(html.match(/<text/g)).toHaveLength(1);
-    expect(html).toContain('aria-label="Side view of the flight: carry 263 yds, apex 93 ft"');
-  });
-
-  it('draws a low flight lower than a high one', () => {
-    const top = (apexFt: number) =>
-      Math.min(...drawnPoints(render(makeShot({ trajectory: flightOf(150, apexFt) }))).map((p) => +p.split(',')[1]));
-
-    expect(top(40)).toBeGreaterThan(top(100) + 20);
-  });
-
-  it('gives the landing angle and hang time underneath, beside whatever it is handed', () => {
+  it('gives the landing angle and hang time, beside whatever it is handed', () => {
     const html = text(
       renderToString(
-        <FlightCard shot={makeShot()} animate={false} unitSystem="imperial">
+        <FlightCard shot={makeShot()}>
           <button type="button">Replay flight</button>
         </FlightCard>
       )
@@ -106,34 +79,9 @@ describe('FlightCard', () => {
     expect(html).toMatch(/<\/dl><button type="button">Replay flight/);
   });
 
-  it('switches to meters for metric units', () => {
-    const html = render(makeShot(), false, 'metric');
-
-    expect(html).toContain('Apex 28 m');
-    expect(html).toContain('carry 240 m');
-  });
-
-  it('starts an arriving shot at launch, with its height still hidden', () => {
-    const html = render(makeShot(), true);
-
-    expect(drawnPoints(html)).toHaveLength(2);
-    expect(html).not.toContain('Apex 93 ft');
-  });
-
-  it('skips the animation when the viewer prefers reduced motion', () => {
-    vi.stubGlobal('window', { matchMedia: (query: string) => ({ matches: query.includes('reduce') }) });
-
-    const html = render(makeShot(), true);
-
-    expect(drawnPoints(html)).toHaveLength(5);
-    expect(html).toContain('Apex 93 ft');
-  });
-
-  it('breaks the line of an estimated flight and names every number that rests on it', () => {
+  it('names every number that rests on an estimate', () => {
     const html = render(makeShot({ angle_source: 'estimated' }));
 
-    expect(html).toContain('flight-chart__flight--estimated');
-    expect(html).toContain('Apex 93 ft estimated');
     expect(html).toContain('38.4° estimated');
     expect(html).toContain('6.0 s estimated');
     expect(render(makeShot())).not.toContain('estimated');

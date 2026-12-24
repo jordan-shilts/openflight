@@ -53,9 +53,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   its distance, so far more balls are in the picture.
 - **Live shows which view you are on.** One switch, Picture and Data, sits in
   the same spot on both with the current one filled in.
-- **The flight is part of the Picture.** The side and top views, landing angle and
-  hang time sit on a card over the range, beside the big number, in place of a
-  Flight view of their own. Data shows its tiles over the same range.
+- **The flight is part of the Picture**, in place of a Flight view of its own. The
+  carry and the other numbers stand in one stack on the left. The range is seen
+  from a little to the ball's left, so one line shows height, distance and side.
+  The ball flies the shot's own path at twice its real speed, with the line fading
+  out behind it, and the line then rests more quietly. Heights are drawn to one
+  scale from shot to shot, except that the camera steps in for a chip and a shot over
+  130 ft is drawn to fit. Data shows its tiles over the same range.
 - **Data groups what no shot has had**, such as spin axis and club path, in one
   tile, which leaves more room for the numbers that were read.
 - **Every missing or doubtful number says why** in a few words.

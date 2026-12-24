@@ -156,13 +156,12 @@ what the simulator connectors receive.
 When the simulator runs, the UI shot payload also carries a `trajectory`: up to
 60 points (`[distance_yd, height_ft, lateral_yd, time_s]`) taken from that same
 flight, plus apex height, landing angle, flight time and carry. The Live
-screen's Flight view draws it, so its landing point always matches the Carry
-tile. Under the side-on arc, a strip shows the same flight from above with the
-target line and how far left or right it landed; the strip appears only when
-the ball's direction was measured. Mock shots (`--mock`) run the simulator too. The points stay out of the
+screen's Picture draws it, so its landing point always matches the Carry
+tile. The range is seen from a little to the ball's left, so one line shows height,
+distance and side; it is dotted when the direction was not measured. Mock shots (`--mock`) run the simulator too. The points stay out of the
 session log, cloud uploads, phone events and simulator connectors.
 
-![Live's Flight view: the side-on arc with the top-view strip underneath](../using/images/flight-top-view.png)
+![The Shot screen: the simulated flight over the driving range, with its apex, landing angle and hang time](../using/images/shot-screen.png)
 
 ## Disabling it
 

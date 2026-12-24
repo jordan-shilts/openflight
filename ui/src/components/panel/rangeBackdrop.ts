@@ -9,19 +9,7 @@ let cachedBackdrop: { key: string; canvas: HTMLCanvasElement } | null = null;
 /** The range without the ball, kept between shots: it only changes with the size, zoom or units. */
 function backdrop(view: SceneView, ratio: number, unitSystem: UnitSystem, labels: boolean): HTMLCanvasElement {
   const fontReady = document.fonts.check('600 16px Outfit');
-  const key = [
-    view.width,
-    view.height,
-    view.foot,
-    view.rem,
-    view.scale,
-    view.centerX,
-    view.horizon,
-    ratio,
-    unitSystem,
-    labels,
-    fontReady,
-  ].join();
+  const key = [view.width, view.height, view.foot, view.rem, view.scale, ratio, unitSystem, labels, fontReady].join();
   if (cachedBackdrop?.key !== key) {
     const canvas = document.createElement('canvas');
     canvas.width = Math.round(view.width * ratio);
