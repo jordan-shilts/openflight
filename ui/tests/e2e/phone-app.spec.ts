@@ -138,6 +138,8 @@ const TAB_CHECKS: Record<string, (page: Page) => Promise<void>> = {
     expect(Math.abs(end - PHONE.width)).toBeLessThanOrEqual(1);
   },
   Camera: async (page) => {
+    // It is drawn anew when the camera's answer comes in.
+    await expect(page.locator('.camera-feed__message p')).toBeVisible();
     const message = await page.locator('.camera-feed__message p').boundingBox();
     expect(message!.x).toBeGreaterThanOrEqual(12);
     expect(message!.x + message!.width).toBeLessThanOrEqual(PHONE.width - 12);
@@ -214,11 +216,18 @@ test.describe('phone held upright (390×844)', () => {
   });
 
   test('does not offer "Open on your phone" once it is the app on the phone', async ({ page }) => {
-    const devtools = await page.context().newCDPSession(page);
-    await devtools.send('Emulation.setEmulatedMedia', { features: [{ name: 'display-mode', value: 'standalone' }] });
     await gotoApp(page);
     await dismissPicker(page);
-    expect(await page.evaluate(() => matchMedia('(display-mode: standalone)').matches)).toBe(true);
+    // The browser cannot pretend to be the installed app, so that app's own rules are switched on.
+    const switchedOn = await page.evaluate(() => {
+      const rules = [...document.styleSheets].flatMap((sheet) => [...sheet.cssRules]);
+      const standalone = rules.filter(
+        (rule) => rule instanceof CSSMediaRule && rule.conditionText.includes('display-mode: standalone')
+      ) as CSSMediaRule[];
+      for (const rule of standalone) rule.media.mediaText = 'all';
+      return standalone.length;
+    });
+    expect(switchedOn).toBeGreaterThan(0);
 
     await openTab(page, 'More');
     await expect(page.locator('.more__card', { hasText: 'Troubleshooting' })).toBeVisible();
