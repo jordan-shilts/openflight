@@ -2323,13 +2323,16 @@ class RadarWorker(threading.Thread):
         return not (check or {}).get("found")
 
     def camera_verdict(self, capture, *, sleep=time.sleep, clock=time.monotonic) -> bool | None:
-        """Whether this swing's clip saw the ball leave; None with no clip or no check."""
+        """Whether this swing's clip saw the ball leave; None with no clip or no check,
+        and at once when the check is in and could not tell ("unknown")."""
         if self.ball_sizes is None or getattr(self.args, "no_camera_confirm", False):
             return None
         deadline = clock() + CAMERA_CONFIRM_WAIT_S
         while True:
             left = self.ball_sizes.left_near(capture.trigger_timestamp)
-            if left is not None or clock() >= deadline:
+            if left is not None or self.clip_check_verdict(capture) == "unknown":
+                return left
+            if clock() >= deadline:
                 return left
             sleep(0.05)
 

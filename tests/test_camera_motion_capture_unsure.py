@@ -6,7 +6,7 @@ import pytest
 
 from openflight.ops243_club_speed import BallPick, ClubSpeedVerdict, SwingEvidence
 from tests.test_camera_motion_capture_ball_pick import PickingOps
-from tests.test_camera_motion_capture_ops243 import logged, measurement
+from tests.test_camera_motion_capture_ops243 import logged, measurement, recorder
 from tests.test_camera_motion_capture_strikes import (
     RecordingCameraLaunch,
     measure,
@@ -236,3 +236,27 @@ def test_a_ball_seen_leaving_with_no_speed_at_all_is_failed_not_no_ball(tmp_path
     assert posted == []
     assert worker.last_reason == "no_ball_not_timed"
     assert logged(tmp_path)["status_reason_code"] == "no_ball_not_timed"
+
+
+# --- 5. a clip check that is in and could not tell is not waited for -------------
+
+
+def test_a_finished_check_that_could_not_tell_is_not_waited_for():
+    worker = recorder.RadarWorker.__new__(recorder.RadarWorker)
+    worker.args = SimpleNamespace()
+    worker.ball_sizes = recorder.BallSizes()
+    capture = SimpleNamespace(trigger_timestamp=10.0)
+    naps = []
+
+    def nap(seconds):
+        naps.append(seconds)
+        worker.ball_sizes.add(10.0, None, check={"verdict": "unknown", "left": False})
+
+    ticks = iter(range(100))
+    clock = lambda: next(ticks) / 100  # noqa: E731
+
+    # not in yet: waited for; the answer lands and ends the wait
+    assert worker.camera_verdict(capture, sleep=nap, clock=clock) is None
+    assert naps == [0.05]
+    assert worker.camera_verdict(capture, sleep=nap, clock=clock) is None
+    assert naps == [0.05]
