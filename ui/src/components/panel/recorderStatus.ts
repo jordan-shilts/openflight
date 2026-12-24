@@ -18,7 +18,7 @@ const STATUS: Record<MeasuringState, RecorderStatus> = {
 /** Ready, but the speed radar has not re-armed: a swing now gets no club speed. */
 const SPEED_RADAR_ARMING: RecorderStatus = { word: 'measuring.speedRadarNotReady', fault: false };
 
-/** Null when no recorder reported since the page loaded: then the screen speaks for itself. */
+/** Null when no recorder reported since the page loaded: then `unheardWord` is on the empty screen. */
 export function recorderStatus(
   state: MeasuringState,
   recorderSeen: boolean,
@@ -26,4 +26,14 @@ export function recorderStatus(
 ): RecorderStatus | null {
   if (!recorderSeen) return null;
   return state === 'ready' && speedRadarArming ? SPEED_RADAR_ARMING : STATUS[state];
+}
+
+/**
+ * The empty screen's words while no recorder has reported. Ready only when it is
+ * known: the page has reached the monitor, and the monitor measures the swings
+ * itself. A mock-mode monitor leaves that to a recorder, which may not be ready.
+ */
+export function unheardWord(connected: boolean, mockMode: boolean): MessageKey {
+  if (!connected) return 'settings.connecting';
+  return mockMode ? 'measuring.firstSwing' : 'live.ready';
 }

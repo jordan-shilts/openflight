@@ -14,6 +14,7 @@ import { PanelHeader } from './PanelHeader';
 import { ShotView } from './ShotView';
 import { buildLiveMetrics, leadMetricIds, metricCardProps, neverRead, pinSelectedMetric } from './liveMetrics';
 import type { LiveView } from './liveView';
+import type { MessageKey } from '../../i18n';
 import type { RecorderStatus } from './recorderStatus';
 import './LivePanel.css';
 
@@ -39,6 +40,8 @@ interface LivePanelProps {
   statusBanner?: ReactNode;
   /** How that recorder is doing; null when none ever reported. */
   recorder?: RecorderStatus | null;
+  /** The empty screen's words while `recorder` is null (`unheardWord`). */
+  waitingWord?: MessageKey;
   /** A swing came after the shown shot and gave none (yet): the shot is marked as the last one. */
   shotIsOld?: boolean;
   view?: LiveView;
@@ -70,6 +73,7 @@ export function LivePanel({
   playerButton,
   statusBanner,
   recorder = null,
+  waitingWord = 'live.ready',
   shotIsOld = false,
   view = 'metrics',
   history = NO_HISTORY,
@@ -127,8 +131,8 @@ export function LivePanel({
   );
 
   if (!selected) {
-    // The row above says how the monitor is doing; without one the picture says Ready itself.
-    const words = recorder ? (recorder.fault ? null : t('measuring.firstSwing')) : t('live.ready');
+    // The row above says how the monitor is doing; without one the picture says it itself.
+    const words = recorder ? (recorder.fault ? null : t('measuring.firstSwing')) : t(waitingWord);
     return (
       <div className="panel">
         {header}
