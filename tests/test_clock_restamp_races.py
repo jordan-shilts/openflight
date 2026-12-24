@@ -302,3 +302,47 @@ def test_the_recorder_writes_mono_with_each_row():
         Path(__file__).resolve().parents[1] / "scripts/hardware-test/camera_motion_capture.py"
     ).read_text()
     assert '"mono": mono_at(capture.trigger_timestamp),' in source
+
+
+# --- across a daylight-saving change ----------------------------------------------------------
+
+
+@pytest.fixture
+def new_york(monkeypatch):
+    monkeypatch.setenv("TZ", "America/New_York")
+    time.tzset()
+    yield
+    monkeypatch.undo()
+    time.tzset()
+
+
+@pytest.mark.parametrize(
+    ("before", "after"),
+    [
+        ("2026-10-30T10:00:00.123456", "2026-11-04T09:00:00.123456"),  # clocks went back
+        ("2026-03-06T10:00:00", "2026-03-11T11:00:00"),  # and forward
+        ("2026-06-01T10:00:00", "2026-06-06T10:00:00"),
+        ("2026-10-30T10:00:00-04:00", "2026-11-04T10:00:00-04:00"),
+        ("2026-10-30T14:00:00+00:00", "2026-11-04T14:00:00+00:00"),
+    ],
+)
+def test_five_days_later_across_a_daylight_saving_change(new_york, before, after):
+    moved = clock_sync.shift_entry({"ts": before}, 5 * DAY)["ts"]
+    assert moved == after
+    elapsed = datetime.fromisoformat(moved).timestamp() - datetime.fromisoformat(before).timestamp()
+    assert elapsed == pytest.approx(5 * DAY)
+
+
+def test_the_recorder_folder_name_crosses_daylight_saving(new_york, tmp_path):
+    folder = tmp_path / "20261030_100000"
+    folder.mkdir()
+    wall = datetime(2026, 10, 30, 10).timestamp()
+    jump = Jump(5 * DAY, 10.0, wall, wall + 5 * DAY)
+    plan = clock_sync.restamp_recorder_dir(folder, jump, write=False)
+    assert plan["new_dir"].endswith("20261104_090000")
+
+
+def test_the_kiosks_shot_moves_as_its_log_row_does(new_york, played):
+    rows = {r.get("shot_number"): r for r in _rows(played.log._session_path)}
+    for shot in played.monitor._shots:
+        assert rows[shot.shot_number]["timestamp"] == shot.timestamp.isoformat()

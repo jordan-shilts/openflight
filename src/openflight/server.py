@@ -17,7 +17,7 @@ import threading
 import time
 from collections import deque
 from dataclasses import asdict, dataclass, fields, replace
-from datetime import datetime, timedelta
+from datetime import datetime
 from pathlib import Path
 from typing import Callable, List, Optional
 
@@ -2580,7 +2580,7 @@ def _on_clock_jump(jump: pi_clock.Jump, source: str) -> None:
             if shot.shot_number in corrected_shots and isinstance(shot.timestamp, datetime):
                 if shot.timestamp_uncorrected is None:
                     shot.timestamp_uncorrected = shot.timestamp
-                shot.timestamp = shot.timestamp + timedelta(seconds=jump.offset_s)
+                shot.timestamp = pi_clock.shift_time(shot.timestamp, jump.offset_s)
         socketio.emit("session_state", _session_state_payload())
     socketio.emit("clock_set", {"source": source, "offset_s": round(jump.offset_s, 1)})
 

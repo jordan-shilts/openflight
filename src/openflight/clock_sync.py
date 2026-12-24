@@ -47,7 +47,7 @@ import sys
 import threading
 import time
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Callable, Iterable, Optional
 
@@ -469,8 +469,17 @@ class ClockService:
 # --- re-dating entries ------------------------------------------------------------
 
 
+def shift_time(when: datetime, offset_s: float) -> datetime:
+    """``when`` moved by real seconds: a naive local time crosses a
+    daylight-saving change right, an aware one keeps its zone."""
+    moved = when.astimezone(timezone.utc) + timedelta(seconds=offset_s)
+    if when.tzinfo is None:
+        return moved.astimezone().replace(tzinfo=None)
+    return moved.astimezone(when.tzinfo)
+
+
 def _shift_text(text: str, offset_s: float) -> str:
-    return (datetime.fromisoformat(text) + timedelta(seconds=offset_s)).isoformat()
+    return shift_time(datetime.fromisoformat(text), offset_s).isoformat()
 
 
 def shift_entry(entry: dict, offset_s: float) -> dict:
@@ -682,7 +691,7 @@ def restamp_recorder_dir(
         name_offset = _offset_through(started.timestamp(), named_mono, jumps)
     else:
         name_offset = net.offset_s if wall_before_jump(started.timestamp(), net) else 0.0
-    new_name = (started + timedelta(seconds=name_offset)).strftime("%Y%m%d_%H%M%S") + path.name[15:]
+    new_name = shift_time(started, name_offset).strftime("%Y%m%d_%H%M%S") + path.name[15:]
     new_path = free_path(path.with_name(new_name)) if new_name != path.name else path
     radar = path / "radar.jsonl"
     shifted = 0
