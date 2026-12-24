@@ -134,9 +134,11 @@ test('every screen looks back, and none acts on the monitor', async ({ page }) =
       page.getByRole('button', { name: /shut down|clear session|change club|upload|delete|open on your phone|record/i })
     ).toHaveCount(0);
   }
+  await expect(page.locator('.panel-header')).toContainText('More');
   await page.getByRole('button', { name: /^Club/ }).click();
   await expect(page.locator('.club-panel')).toBeVisible();
-  await expect(page.locator('.panel-header')).toContainText('Morgan');
+  await page.getByRole('button', { name: 'Back' }).click();
+  await expect(page.locator('.panel-header')).toContainText('More');
 
   await openSettings(page);
   await expect(page.getByText(/^Last updated .*\(.*\)$/)).toBeVisible();

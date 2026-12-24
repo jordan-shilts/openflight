@@ -1,6 +1,7 @@
 import { EmptyRange } from '../components/panel/EmptyRange';
 import { MoreCard } from '../components/panel/MorePanel';
 import type { PanelView } from '../components/panel/views';
+import { PhoneHeader } from '../components/phone/PhoneHeader';
 import { useI18n } from '../i18n/useI18n';
 
 interface SiteMoreProps {
@@ -16,6 +17,7 @@ export function SiteMore({ playerName, playerCount, updated, onOpen, onPickPlaye
   const { t } = useI18n();
   return (
     <div className="panel more">
+      <PhoneHeader title={t('nav.more')} />
       <EmptyRange />
       <div className="more__cards">
         {playerCount > 1 ? (
