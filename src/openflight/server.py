@@ -23,7 +23,6 @@ from typing import Callable, List, Optional
 
 from flask import Flask, Response, jsonify, request, send_file, send_from_directory
 from flask_cors import CORS
-from flask_socketio import SocketIO
 
 from .ballistics import (
     display_trajectory,
@@ -113,6 +112,17 @@ from .status_led import (
 )
 from .storage_watch import StorageWatch
 from .swing_speed import SwingSpeedEvent
+from .trusted_phones import (
+    CODE_LIFETIME_S,
+    COOKIE_MAX_AGE_S,
+    COOKIE_NAME,
+    GuardedSocketIO,
+    TrustedPhones,
+    guard_http,
+    is_owner,
+    refusal,
+    trusted_phones_path,
+)
 from .web_delivery import init_web_delivery
 
 # Configure logging
@@ -126,7 +136,13 @@ FRONTEND_SOURCE_DIR = REPO_ROOT / "ui"
 app = Flask(__name__, static_folder=str(FRONTEND_DIST_DIR), static_url_path="")
 CORS(app)
 init_web_delivery(app)
-socketio = SocketIO(app, cors_allowed_origins="*", async_mode="threading")
+guard_http(app, lambda: get_trusted_phones())  # pylint: disable=unnecessary-lambda
+socketio = GuardedSocketIO(
+    app,
+    cors_allowed_origins="*",
+    async_mode="threading",
+    phones=lambda: get_trusted_phones(),  # pylint: disable=unnecessary-lambda
+)
 
 # Global state
 monitor = None
@@ -149,6 +165,20 @@ def get_profile_store() -> ProfileStore:
     if profile_store is None:
         profile_store = ProfileStore()
     return profile_store
+
+
+trusted_phones: TrustedPhones | None = None
+_trusted_phones_lock = threading.Lock()
+
+
+def get_trusted_phones() -> TrustedPhones:
+    """The owner's own phones, kept beside the profile roster."""
+    global trusted_phones  # pylint: disable=global-statement
+    path = trusted_phones_path(get_profile_store().path)
+    with _trusted_phones_lock:
+        if trusted_phones is None or trusted_phones.path != path:
+            trusted_phones = TrustedPhones(path)
+        return trusted_phones
 
 
 rig_setup_store: RigSetupStore | None = None
@@ -1375,6 +1405,8 @@ def _share_player_with_sims() -> None:
 last_sim_player: Optional[dict] = None
 # Socket events run side by side, so a double tap must not add a player twice.
 _add_profile_lock = threading.Lock()
+_profiles_emit_lock = threading.Lock()
+_training_implement_lock = threading.Lock()
 
 
 def _sim_player_hint() -> Optional[dict]:
@@ -1513,6 +1545,59 @@ def api_phone_link():
     # The Pi's own Wi-Fi password goes to its own screen, never over a network.
     hotspot = read_hotspot() if is_from_this_device(request) else None
     return jsonify(phone_link(bind_host, port, hotspot)), 200, {"Cache-Control": "no-store"}
+
+
+def _my_phones_reply(status: int = 200, **more):
+    """How many phones are the owner's; the monitor's own screen shows it."""
+    body = {"count": get_trusted_phones().count(), **more}
+    return jsonify(body), status, {"Cache-Control": "no-store"}
+
+
+@app.route("/api/my-phone")
+def api_my_phones():
+    """How many phones are paired as the owner's."""
+    return _my_phones_reply()
+
+
+@app.route("/api/my-phone/code", methods=["POST"])
+def api_my_phone_code():
+    """A single-use code that makes the phone it is opened on the owner's."""
+    return _my_phones_reply(code=get_trusted_phones().make_code(), expires_in_s=CODE_LIFETIME_S)
+
+
+@app.route("/api/my-phone", methods=["POST"])
+def api_claim_my_phone():
+    """Trade the code for a cookie that marks this phone as the owner's."""
+    payload = request.get_json(silent=True)
+    code = payload.get("code") if isinstance(payload, dict) else None
+    try:
+        token = get_trusted_phones().claim(code, request.cookies.get(COOKIE_NAME))
+    except OSError as error:
+        logger.error("[ACCESS] Could not save a paired phone: %s", error)
+        return jsonify({"error": "The phone could not be saved"}), 500
+    if token is None:
+        return jsonify({"error": "That code no longer works", "reason": "bad_code"}), 403
+    response = jsonify({"owner": True})
+    response.headers["Cache-Control"] = "no-store"
+    # Not Secure: the monitor serves plain HTTP.
+    response.set_cookie(
+        COOKIE_NAME, token, max_age=COOKIE_MAX_AGE_S, httponly=True, samesite="Strict"
+    )
+    return response
+
+
+@app.route("/api/my-phone", methods=["DELETE"])
+def api_forget_my_phones():
+    """Forget every paired phone, those connected now too."""
+    try:
+        get_trusted_phones().forget_all()
+    except OSError as error:
+        # Forgotten until the next start, when the old file would bring them back.
+        logger.error("[ACCESS] Could not save that the phones were forgotten: %s", error)
+        return _my_phones_reply(500, error="The phones may be back after a restart")
+    finally:
+        _send_access_to_all()
+    return _my_phones_reply()
 
 
 @app.route("/<path:path>")
@@ -2030,6 +2115,9 @@ def add_practice_record(profile_id: str):
     body = request.get_json(silent=True)
     if not isinstance(body, dict):
         return jsonify({"error": "Send a JSON object"}), 400
+    if body.get("kind") == "wedge_reset" and not is_owner(request, get_trusted_phones()):
+        # It takes saved balls out of the player's chart.
+        return refusal()
     try:
         record = _practice_records().add(
             profile_id, body.get("kind"), body.get("data"), body.get("id")
@@ -2857,6 +2945,25 @@ def _session_state_payload(*, include_runtime_meta: bool = False) -> dict:
     return payload
 
 
+# A few swings or picks can land while one state is sent; endlessly many cannot.
+SESSION_STATE_TRIES = 5
+
+
+def _send_session_state(to: str | None = None, *, include_runtime_meta: bool = False) -> None:
+    """Send one client (or all) the session, again if it changed while it was being read.
+
+    A shot or a club pick sent meanwhile reaches the client before this older
+    state does, which would then wipe it off that screen.
+    """
+    payload = _session_state_payload(include_runtime_meta=include_runtime_meta)
+    for _try in range(SESSION_STATE_TRIES):
+        socketio.emit("session_state", payload, to=to)
+        latest = _session_state_payload(include_runtime_meta=include_runtime_meta)
+        if latest == payload:
+            return
+        payload = latest
+
+
 def _session_shots() -> list[dict]:
     """Return current session rows in the UI's shot-shaped payload format."""
     from .swing_speed import SwingSpeedMonitor  # pylint: disable=import-outside-toplevel
@@ -2988,6 +3095,21 @@ def _send_storage_status(to: str) -> None:
         socketio.emit("storage_status", storage_watch.status, to=to)
 
 
+def _send_access(to: str) -> None:
+    """Tell the client this request came from whether it is the owner's."""
+    socketio.emit("access", {"owner": is_owner(request, get_trusted_phones())}, to=to)
+
+
+def _send_access_to_all() -> None:
+    """Tell every connected client its role again, after the owner's phones changed."""
+    server = socketio.server
+    for sid, _eio_sid in list(server.manager.get_participants("/", None)):
+        environ = server.get_environ(sid, namespace="/")
+        if environ:
+            owner = is_owner(app.request_class(environ), get_trusted_phones())
+            socketio.emit("access", {"owner": owner}, to=sid)
+
+
 @socketio.on("connect")
 def handle_connect():
     """Send the connecting client the current state.
@@ -2998,6 +3120,7 @@ def handle_connect():
     """
     print("Client connected")
     sid = request.sid
+    _send_access(to=sid)
     _emit_sim_snapshot(to=sid)
     _send_recent_sim_problems(to=sid)
     _emit_profiles(to=sid)
@@ -3007,7 +3130,7 @@ def handle_connect():
     socketio.emit("club_changed", {"club": active_club.value}, to=sid)
     _emit_measuring_status(measuring_status.snapshot(), to=sid)
     if monitor:
-        socketio.emit("session_state", _session_state_payload(include_runtime_meta=True), to=sid)
+        _send_session_state(sid, include_runtime_meta=True)
         socketio.emit("trigger_status", _get_trigger_status(), to=sid)
 
 
@@ -3043,10 +3166,12 @@ def _emit_profiles(to: str | None = None) -> None:
     ``to`` is one client's Socket.IO session id; without it every client gets
     the roster. The phones get it either way.
     """
-    snapshot = get_profile_store().snapshot()
-    socketio.emit("profiles", {**snapshot, "sim_player": _sim_player_hint()}, to=to)
-    _publish_phone_event(build_profiles_event(snapshot))
-    _share_player_with_sims()
+    # Read and sent as one, or a slower pick would send the player before last.
+    with _profiles_emit_lock:
+        snapshot = get_profile_store().snapshot()
+        socketio.emit("profiles", {**snapshot, "sim_player": _sim_player_hint()}, to=to)
+        _publish_phone_event(build_profiles_event(snapshot))
+        _share_player_with_sims()
 
 
 def request_profiles(_payload=None):
@@ -3136,12 +3261,13 @@ def handle_set_training_implement(data):
         socketio.emit("training_implement_error", {"error": "Unknown training implement"})
         return
 
-    if monitor and hasattr(monitor, "set_training_implement"):
-        monitor.set_training_implement(implement, label)
-    socketio.emit(
-        "training_implement_changed",
-        {"implement": implement, "label": label},
-    )
+    with _training_implement_lock:
+        if monitor and hasattr(monitor, "set_training_implement"):
+            monitor.set_training_implement(implement, label)
+        socketio.emit(
+            "training_implement_changed",
+            {"implement": implement, "label": label},
+        )
 
 
 def _profile_has_session_rows(profile_id: str) -> bool:
@@ -3217,9 +3343,9 @@ def handle_upload_cloud():
 
 @socketio.on("get_session")
 def handle_get_session():
-    """Get current session data."""
+    """Send the session to the client that asked; the others have it."""
     if monitor:
-        socketio.emit("session_state", _session_state_payload())
+        _send_session_state(request.sid)
 
 
 def apply_delete_shot(payload):
@@ -3242,7 +3368,7 @@ def apply_delete_shot(payload):
         remembered = False
         logger.error("[HISTORY] could not remember a deleted shot: %s", error)
 
-    socketio.emit("session_state", _session_state_payload())
+    _send_session_state()
     # The stored shots now carry the mark, so a screen can read them again.
     # When the mark could not be saved, the screen says that the shot still counts.
     socketio.emit("shot_deleted", {"timestamp": timestamp, "remembered": remembered})

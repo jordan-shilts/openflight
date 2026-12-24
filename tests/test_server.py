@@ -1846,6 +1846,7 @@ class TestConnectSnapshot:
         received = {event["name"]: event["args"][0] for event in socket_client().get_received()}
 
         assert set(received) == {
+            "access",
             "sim_status",
             "profiles",
             "power_status",

@@ -314,7 +314,11 @@ def test_a_reconnecting_screen_does_not_touch_the_light(recorder_kiosk, monkeypa
     """A new client gets the recorder's snapshot (offline here); the light must not."""
     fitted, _led = recorder_kiosk
     # handle_connect addresses its snapshot to the connecting client's session id
-    monkeypatch.setattr(server_module, "request", SimpleNamespace(sid="screen-1"))
+    monkeypatch.setattr(
+        server_module,
+        "request",
+        SimpleNamespace(sid="screen-1", remote_addr="127.0.0.1", headers={}),
+    )
 
     server_module.handle_connect()
 
