@@ -49,17 +49,18 @@ If the stored shots cannot be read, the page says so and shows today's.
 
 ![Session: today's balls with one club](images/session.png)
 
-**Session** lists every ball the player hit today, newest first, one club at a
-time. A ball that was read unsure stays in the list but not in the pattern.
+**Session** lists every ball the player hit, newest first, in one list you drag up
+and down. **Today** and **All shots** choose which balls. A ball that was read unsure stays in the list but not in the pattern.
 
 After a restart or a cleared session the monitor's list starts empty. Balls stored
 earlier today still count here, in the pattern and in the recap, and the page says
 how many there are, but they can no longer be opened.
 
-- **Pick a club** with the button under the list. Each club shows its usual
-  carry, by the same rules as the Bag and marked "estimated" when too few
-  launches were read, and how many balls were hit with it. On the touchscreen,
-  **‹ All clubs** above the list goes back to every ball.
+- **Clubs** shows a tile for each club hit from the player's bag, with its usual
+  carry and how many balls were hit with it. A "~" means estimated. **Tap a club**
+  for its balls alone; on the touchscreen, **‹ All clubs** goes back.
+- **Shots** lists every ball, with clubs outside the bag too.
+- **The "i"** says why some balls have no landing spot.
 - **Hollow dots** in the strip on the right are balls whose side was not read, at
   the distance they went. Fainter ones are estimates.
 - **Tap a ball** for all its values and how each was obtained: measured,
