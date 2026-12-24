@@ -28,8 +28,8 @@ from openflight.clubs import ClubType
 from openflight.measured_shot import CLUB_SPEED_SOURCES, parse_measured_shot
 from openflight.ops243 import OPS243Radar
 from openflight.ops243_club_speed import (
-    MAX_CONSECUTIVE_FAILURES,
     CLUB_SPEED_SOURCE,
+    MAX_CONSECUTIVE_FAILURES,
     ClubSpeedVerdict,
     OPS243ClubSpeed,
     OPSCapture,
@@ -1168,3 +1168,161 @@ def test_every_saved_dump_says_how_far_the_ops_was_overloaded(stop_workers, tmp_
     assert saved["overload_pct"] == pytest.approx(1.0, abs=0.01)
     assert saved["transmit_power"] == 5
     assert "P5" in worker.overload_summary() and "1.0%" in worker.overload_summary()
+
+
+# -- the board starting a recording itself (2026-12-24) ------------------------------
+#
+# Clean hits left no recording: the camera's trigger was the only way to start one.
+
+
+def self_starting(tmp_path=None, *, dump=None, on_self_start=None, **kwargs):
+    """The worker on the real driver, its board allowed to trigger itself."""
+    opened, factory = fake_uart(dump=recorded_dump(10) if dump is None else dump)
+    logs = []
+    worker = OPS243ClubSpeed(
+        "/dev/ttyAMA0",
+        log=logs.append,
+        save_path=None if tmp_path is None else tmp_path / "ops243.jsonl",
+        self_trigger_mph=25.0,
+        on_self_start=on_self_start,
+        **kwargs,
+    )
+    return worker, opened, factory, logs
+
+
+def test_a_swing_the_camera_missed_starts_from_the_board(tmp_path):
+    starts = []
+
+    def on_self_start(swing, age_s):
+        starts.append((swing, age_s, time.time()))
+
+    worker, opened, factory, logs = self_starting(tmp_path, on_self_start=on_self_start)
+    with patch("openflight.ops243.serial.Serial", side_effect=factory):
+        worker.start()
+        try:
+            assert wait_until(lambda: worker.armed, timeout_s=8.0), logs
+            port = opened[-1]
+            # the setup ends by starting the sampling: on the bench of 2026-12-24 the
+            # first S! after a setup without it got no answer
+            assert b"".join(port.writes).endswith(b"ST-25\rPA")
+            fired = time.time()
+            port._pending += port.dump  # the board's own dump, no S!
+            assert wait_until(lambda: starts, timeout_s=2.0)
+            swing, age_s, told = starts[0]
+            capture = worker.wait_near(swing, timeout_s=3.0)
+            assert wait_until(lambda: worker.armed, timeout_s=5.0)
+        finally:
+            worker.stop()
+
+    # the board fills 68 ms after its trigger, which the club sets off ~21 ms early
+    assert fired - swing == pytest.approx(0.047, abs=0.03)
+    assert age_s == pytest.approx(told - swing, abs=0.01)
+    assert capture.status == "ok" and capture.self_started
+    assert capture.ball_speed_mph == pytest.approx(149.0, abs=5.0)
+    written = b"".join(port.writes)
+    assert b"S!" not in written
+    assert b"S#16\r" in written and b"ST-25\r" in written
+    # re-armed with PA alone, then asked for its rate (``_rate_dropped``)
+    assert written.endswith(b"PAS?") and not written.endswith(b"S#16\rPAS?")
+    saved = json.loads((tmp_path / "ops243.jsonl").read_text().splitlines()[0])
+    assert saved["self_started"] is True
+    assert worker.self_starts == 1
+
+
+def test_the_boards_own_dump_serves_the_cameras_trigger_too():
+    """Both saw the swing: one dump, kept under the camera's time, and no S! to
+    wipe the start of it out of the port."""
+    starts = []
+    worker, opened, factory, logs = self_starting(on_self_start=lambda *a: starts.append(a))
+    with patch("openflight.ops243.serial.Serial", side_effect=factory):
+        worker.start()
+        try:
+            assert wait_until(lambda: worker.armed, timeout_s=8.0), logs
+            port = opened[-1]
+            swing = time.time()
+            with worker._condition:  # both at once: the camera's is queued first
+                worker._in_flight = swing
+                worker._armed = False
+                worker._triggers.put_nowait(swing)
+                port._pending += port.dump
+            capture = worker.wait_near(swing, timeout_s=3.0)
+        finally:
+            worker.stop()
+
+    assert capture.status == "ok" and capture.self_started
+    assert starts == []
+    assert b"S!" not in b"".join(port.writes)
+
+
+def test_a_self_started_dump_is_kept_under_the_time_the_recorder_gives_it():
+    given = time.time() - 0.05
+    worker, opened, factory, logs = self_starting(on_self_start=lambda _swing, _age: given)
+    with patch("openflight.ops243.serial.Serial", side_effect=factory):
+        worker.start()
+        try:
+            assert wait_until(lambda: worker.armed, timeout_s=8.0), logs
+            opened[-1]._pending += opened[-1].dump
+            assert wait_until(lambda: worker.near(given, 0.001), timeout_s=3.0)
+        finally:
+            worker.stop()
+
+
+def test_a_stray_reply_starts_nothing_and_the_board_stays_armed():
+    starts = []
+    worker, opened, factory, logs = self_starting(on_self_start=lambda *a: starts.append(a))
+    with patch("openflight.ops243.serial.Serial", side_effect=factory):
+        worker.start()
+        try:
+            assert wait_until(lambda: worker.armed, timeout_s=8.0), logs
+            port = opened[-1]
+            writes = len(port.writes)
+            port._pending += b'{"PowerMode":"Active"}\r\n'
+            assert wait_until(lambda: not port.in_waiting, timeout_s=1.0)
+            time.sleep(0.1)
+            assert worker.armed and starts == [] and len(port.writes) == writes
+            swing = time.time()
+            assert worker.trigger(swing)  # and the camera's trigger works as before
+            assert worker.wait_near(swing, timeout_s=3.0).status == "ok"
+        finally:
+            worker.stop()
+
+
+def test_a_board_that_keeps_firing_on_nothing_loses_its_own_trigger():
+    """Each empty dump leaves the radar deaf for 2.5 s: that would cost hits."""
+    rng = np.random.default_rng(1)
+    noise = [np.round(2048 + rng.normal(0, 2, 4096)) for _ in range(2)]
+    worker, opened, factory, logs = self_starting(dump=dump_text(*noise))
+    with (
+        patch("openflight.ops243.serial.Serial", side_effect=factory),
+        patch("openflight.ops243_club_speed.SELF_FALSE_LIMIT", 2),
+    ):
+        worker._false_starts = type(worker._false_starts)(maxlen=2)
+        worker.start()
+        try:
+            assert wait_until(lambda: worker.armed, timeout_s=8.0), logs
+            for count in (1, 2):
+                opened[-1]._pending += opened[-1].dump
+                assert wait_until(lambda n=count: worker.self_starts == n, timeout_s=3.0)
+                assert wait_until(lambda: worker.armed, timeout_s=8.0)
+            assert not worker.self_trigger_on
+            assert any("its own trigger fired" in line for line in logs)
+            swing = time.time()
+            assert worker.trigger(swing)
+            assert worker.wait_near(swing, timeout_s=3.0) is not None
+        finally:
+            worker.stop()
+
+
+def test_older_firmware_keeps_the_cameras_trigger_and_says_so():
+    class OldBoard(FakeRadar):
+        def configure_for_internal_speed_trigger(self, **_kwargs):
+            raise RuntimeError("requires OPS243-A firmware v1.3.2")
+
+    radar = OldBoard()
+    worker, logs = started(radar, self_trigger_mph=25.0)
+    try:
+        assert worker.armed and not worker.self_trigger_on
+        assert any(call[0] == "configure" for call in radar.calls if isinstance(call, tuple))
+        assert any("can't start a recording itself" in line for line in logs)
+    finally:
+        worker.stop()

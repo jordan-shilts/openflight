@@ -74,6 +74,27 @@ ball) the RMSE is 5.47 mph for production, 5.81 for median and 6.67 for
 magnitude, and the median's bias is twice production's (-4.6 against -2.4
 mph). Club speed is radial too and needs no cosine correction
 (``speed_correction``: the club travels almost along the line of sight).
+
+Starting a recording itself
+---------------------------
+With ``self_trigger_mph`` the board also watches for a club itself (its internal
+speed trigger, firmware 1.3.2 or later): the second way to start a recording, for
+the swings the camera's trigger misses. Of the 301 saved dumps with a label
+(2026-12-19 to 24), 164 of 166 real strikes and 22 of 135 other triggers hold
+something outbound at 25 mph or more; the two strikes without it are chips with
+the ball at 19 and 23 mph. The club first reads 25 mph a median 21 ms (-5 to 42)
+before the camera's trigger would come (``SELF_START_LEAD_S``).
+
+The Pi hears of it only when the dump starts, once the board has filled the part
+after its trigger: at S#16 68 ms after it, so 26-73 ms after the camera's trigger
+would have come. The camera still holds those frames; the TI radar, which records
+mostly after its trigger, would see only the end of the flight, so it is left out
+of a swing started this way (``on_self_start``). Cutting the saved dumps to where
+the board would have cut them, the ball reads the same on 183 of 186 and the club
+on 180 of 185: the split stays as it is.
+
+A dump is a dump whichever way it started: when the camera triggers too, the one
+the board is already sending is taken for it.
 """
 
 from __future__ import annotations
@@ -283,6 +304,8 @@ class OPSCapture:
     trigger_offset_ms: Optional[float] = None
     impact_ms: Optional[float] = None
     impact_source: Optional[str] = None
+    # The board's own speed trigger started this dump, not S!.
+    self_started: bool = False
     # Read at a rate below 30 ksps (``settings_from_split``): any speed above this
     # folds back into the readings, so a full swing can look like a chip.
     folds_above_mph: Optional[float] = None
@@ -774,10 +797,55 @@ def pick_ball(  # pylint: disable=too-many-return-statements
     return None
 
 
+# The board's own trigger (module docstring). The magnitude gate is the driver's
+# default; the bench test (test_ops243_self_trigger.py) shows what a club reads.
+SELF_TRIGGER_MPH = 25.0
+SELF_TRIGGER_MAGNITUDE = 25
+SELF_START_LEAD_S = 0.021
+# How often the port is looked at for a dump the board started itself.
+SELF_POLL_S = 0.004
+# What is in the port is a dump if its first marker is there within this long; else
+# a stray reply, which must not hold up a camera trigger. This many in a row are the
+# end of a dump whose start was lost, after which the board waits to be re-armed.
+OWN_DUMP_WAIT_S = 0.03
+STRAY_LIMIT = 5
+STRAY_WINDOW_S = 1.0
+# This many dumps the board started with no ball and no club in them, within
+# SELF_FALSE_WINDOW_S, and its own trigger is turned off: each one leaves the
+# radar deaf for ~2.5 s, which would cost more hits than it catches.
+SELF_FALSE_LIMIT = 6
+SELF_FALSE_WINDOW_S = 60.0
+
+
 def _default_radar(port: str):
     from .ops243 import OPS243Radar  # pylint: disable=import-outside-toplevel
 
     return OPS243Radar(port=port)
+
+
+def arm_self_trigger(
+    radar,
+    mph: float,
+    magnitude: int,
+    *,
+    pre_trigger_segments: int = DEFAULT_PRE_TRIGGER_SEGMENTS,
+    transmit_power: int = DEFAULT_TRANSMIT_POWER,
+) -> None:
+    """Set the board to start a dump itself, and to answer ``S!``, from now on.
+
+    Ends with ``PA``: after a change of settings the board samples again only then.
+    Without it, on the bench of 2026-12-24, the first ``S!`` after the setup got no
+    answer; after the re-arm's ``PA`` every one did.
+    """
+    radar.configure_for_internal_speed_trigger(
+        trigger_threshold_mph=mph,
+        pre_trigger_segments=pre_trigger_segments,
+        trigger_magnitude=magnitude,
+        sample_rate_ksps=SAMPLE_RATE_KSPS,
+        transmit_power=transmit_power,
+    )
+    if not radar.rearm_internal_speed_trigger(SAMPLE_RATE_KSPS):
+        raise ConnectionError("the OPS243 did not take the command to start sampling")
 
 
 class OPS243ClubSpeed(threading.Thread):
@@ -804,7 +872,15 @@ class OPS243ClubSpeed(threading.Thread):
         log: Callable[[str], None] = print,
         keep: int = 16,
         retry_s: Optional[float] = None,
+        self_trigger_mph: Optional[float] = None,
+        self_trigger_magnitude: int = SELF_TRIGGER_MAGNITUDE,
+        on_self_start: Optional[Callable[[float, float], Optional[float]]] = None,
     ):
+        """``self_trigger_mph`` lets the board start a dump itself. ``on_self_start``
+        is then called with the swing's wall time and how many seconds ago it was,
+        as soon as such a dump starts (it must be quick: the dump is arriving). It
+        returns the time to keep the capture under, or None for the one it was given.
+        """
         super().__init__(name="ops243-club-speed", daemon=True)
         if not 1 <= pre_trigger_segments <= SEGMENTS:
             # S#0 keeps nothing from before the trigger, and the impact is before it.
@@ -822,6 +898,15 @@ class OPS243ClubSpeed(threading.Thread):
         self.log = log
         # Seconds between tries to reach a radar that does not answer; None gives up.
         self.retry_s = retry_s
+        self.self_trigger_mph = self_trigger_mph
+        self.self_trigger_magnitude = self_trigger_magnitude
+        self.on_self_start = on_self_start
+        # Whether the board is set to start a dump itself right now, how many it
+        # started, and when the ones with nothing in them were.
+        self.self_trigger_on = False
+        self.self_starts = 0
+        self._strays: deque[float] = deque(maxlen=STRAY_LIMIT)
+        self._false_starts: deque[float] = deque(maxlen=SELF_FALSE_LIMIT)
         self.radar = None
         self.enabled = True
         self.off_reason: Optional[str] = None
@@ -1015,7 +1100,9 @@ class OPS243ClubSpeed(threading.Thread):
         try:
             while self.enabled and not self._stop_event.is_set():
                 try:
-                    timestamp = self._triggers.get(timeout=0.25)
+                    timestamp = self._triggers.get(
+                        timeout=SELF_POLL_S if self.self_trigger_on else 0.25
+                    )
                 except queue.Empty:
                     self._idle()
                     continue
@@ -1046,15 +1133,38 @@ class OPS243ClubSpeed(threading.Thread):
                 raise ConnectionError(
                     f"its UART only reached {radar.baud} baud, {dump_s:.0f} s per dump"
                 )
-            radar.configure_for_rolling_buffer(
-                pre_trigger_segments=self.pre_trigger_segments,
-                sample_rate_ksps=SAMPLE_RATE_KSPS,
-                transmit_power=self.transmit_power,
-            )
+            self._configure(radar)
         except Exception:
             radar.disconnect()
             raise
         return radar
+
+    def _configure(self, radar) -> None:
+        """Set the board to its rolling buffer, with its own trigger when asked for.
+
+        A board that will not take its own trigger (older firmware) is set up
+        without it: the camera's trigger works as before.
+        """
+        self.self_trigger_on = False
+        if self.self_trigger_mph is not None:
+            try:
+                arm_self_trigger(
+                    radar,
+                    self.self_trigger_mph,
+                    self.self_trigger_magnitude,
+                    pre_trigger_segments=self.pre_trigger_segments,
+                    transmit_power=self.transmit_power,
+                )
+                self.self_trigger_on = True
+                return
+            except (RuntimeError, ValueError) as error:
+                self.self_trigger_mph = None
+                self.log(f"OPS243 can't start a recording itself ({error}); the camera still does")
+        radar.configure_for_rolling_buffer(
+            pre_trigger_segments=self.pre_trigger_segments,
+            sample_rate_ksps=SAMPLE_RATE_KSPS,
+            transmit_power=self.transmit_power,
+        )
 
     def _close(self) -> None:
         with self._condition:
@@ -1094,6 +1204,9 @@ class OPS243ClubSpeed(threading.Thread):
             if self._in_flight is not None:
                 return  # a trigger just arrived; its S! comes next
             self._armed = False
+        if self.self_trigger_on:
+            self._take_self_started()
+            return
         # HOST_INT still wired to the faulty sound sensor, or line noise: the
         # board dumped on its own and now idles until re-armed.
         self.unsolicited += 1
@@ -1124,13 +1237,110 @@ class OPS243ClubSpeed(threading.Thread):
                 rearmed=True,
             )
             return
+        own = False
         try:
-            response = self.radar.trigger_capture(timeout=DUMP_TIMEOUT_S)
-            result = self._process(timestamp, response, sent_by=before_send)
+            # The board may be sending this swing already: S! would clear the start
+            # of that dump out of the port.
+            own = self.self_trigger_on and bool(self.radar.serial.in_waiting)
+            if own:
+                response = self._read_own_dump()
+                own = bool(response)  # else a stray reply to a command
+            if not own:
+                response = self.radar.trigger_capture(timeout=DUMP_TIMEOUT_S)
+                own = self._answered_too_soon()
+            result = self._process(timestamp, response, sent_by=before_send, self_started=own)
         except Exception as error:  # pylint: disable=broad-exception-caught
             result = OPSCapture(timestamp, "no_dump", detail=f"{type(error).__name__}: {error}")
         # S! is written microseconds after this thread picks the trigger up.
         result.send_delay_ms = send_delay_ms
+        self._finish_take(timestamp, result)
+
+    def _read_own_dump(self, on_first_byte: Optional[Callable[[], None]] = None) -> str:
+        """The dump the board started itself, whose first bytes are in the port."""
+        return self.radar.wait_for_hardware_trigger(
+            timeout=OWN_DUMP_WAIT_S,
+            discard_pending_input=False,
+            on_first_byte=on_first_byte,
+        )
+
+    def _answered_too_soon(self) -> bool:
+        """Whether S!'s dump started before the board can have filled the part after
+        S!: the board had triggered itself first, and this is its own dump."""
+        if not self.self_trigger_on:
+            return False
+        sent = getattr(self.radar, "last_software_trigger_timestamp", None)
+        first = getattr(self.radar, "last_software_trigger_first_byte_timestamp", None)
+        if sent is None or first is None:
+            return False
+        return (first - sent) * 1000.0 < self.post_ms - SEGMENT_SAMPLES / SAMPLE_RATE_KSPS
+
+    def _take_self_started(self) -> None:
+        """A dump the board started itself: tell the recorder, read it, keep it."""
+        seen = self.clock()
+        swing = seen - self.post_ms / 1000.0 + SELF_START_LEAD_S
+        kept_as = {"timestamp": swing, "dump": False}
+
+        def started() -> None:
+            kept_as["dump"] = True
+            self.self_starts += 1
+            with self._condition:
+                self._in_flight = swing
+            if self.on_self_start is None:
+                return
+            try:
+                taken_as = self.on_self_start(swing, max(0.0, self.clock() - swing))
+            except Exception as error:  # pylint: disable=broad-exception-caught
+                self.log(f"OPS243: starting a recording failed: {error!r}")
+                return
+            if taken_as is not None:
+                kept_as["timestamp"] = float(taken_as)
+                with self._condition:
+                    self._in_flight = kept_as["timestamp"]
+
+        try:
+            response = self._read_own_dump(started)
+            if not kept_as["dump"]:
+                self._note_stray(seen)
+                return
+            self._strays.clear()
+            result = self._process(kept_as["timestamp"], response, sent_by=seen, self_started=True)
+        except Exception as error:  # pylint: disable=broad-exception-caught
+            result = OPSCapture(
+                kept_as["timestamp"], "no_dump", detail=f"{type(error).__name__}: {error}"
+            )
+        self._finish_take(kept_as["timestamp"], result)
+        self._note_false_start(result)
+
+    def _note_stray(self, now: float) -> None:
+        """Bytes that were no dump: carry on, or re-arm after the end of a lost one."""
+        self._strays.append(now)
+        if len(self._strays) == STRAY_LIMIT and 0 <= now - self._strays[0] <= STRAY_WINDOW_S:
+            self._strays.clear()
+            self.unsolicited += 1
+            self._rearm()
+            return
+        with self._condition:
+            self._armed = True
+
+    def _note_false_start(self, result: OPSCapture) -> None:
+        """Turn the board's own trigger off when it keeps firing on nothing."""
+        if result.status != "no_ball" or not self.enabled:
+            return
+        now = self.clock()
+        self._false_starts.append(now)
+        if len(self._false_starts) < SELF_FALSE_LIMIT:
+            return
+        if not 0 <= now - self._false_starts[0] <= SELF_FALSE_WINDOW_S:
+            return
+        self._false_starts.clear()
+        self.self_trigger_mph = None
+        self._configure_again(
+            f"its own trigger fired {SELF_FALSE_LIMIT} times in"
+            f" {SELF_FALSE_WINDOW_S:.0f} s with no ball, so it is off until a restart"
+        )
+
+    def _finish_take(self, timestamp: float, result: OPSCapture) -> None:
+        """Keep a dump's result and re-arm the board, or set it up again."""
         self._keep(result, rearmed=False)
         if result.status in ("no_dump", "unparseable"):
             self._failures += 1
@@ -1198,11 +1408,7 @@ class OPS243ClubSpeed(threading.Thread):
         self.log(f"OPS243 off its setting ({why}); setting the OPS243 up again")
         logger.warning("[OPS-CLUB] %s; configuring again", why)
         try:
-            self.radar.configure_for_rolling_buffer(
-                pre_trigger_segments=self.pre_trigger_segments,
-                sample_rate_ksps=SAMPLE_RATE_KSPS,
-                transmit_power=self.transmit_power,
-            )
+            self._configure(self.radar)
         except Exception as error:  # pylint: disable=broad-exception-caught
             self._turn_off(f"could not set the OPS243 up again ({error})")
             return
@@ -1211,10 +1417,21 @@ class OPS243ClubSpeed(threading.Thread):
             self._armed = True
             self._condition.notify_all()
 
-    def _process(self, timestamp: float, response: str, *, sent_by: float) -> OPSCapture:
-        """Parse and process one S! reply into the swing's OPSCapture."""
-        sent = getattr(self.radar, "last_software_trigger_timestamp", None) or sent_by
-        first_byte = getattr(self.radar, "last_software_trigger_first_byte_timestamp", None)
+    def _process(
+        self, timestamp: float, response: str, *, sent_by: float, self_started: bool = False
+    ) -> OPSCapture:
+        """Parse and process one dump into the swing's OPSCapture."""
+        if self_started:
+            # whichever read it: the port's own dump, or an S! it had come before
+            first_byte = max(
+                getattr(self.radar, "last_hardware_trigger_first_byte_timestamp", None) or 0.0,
+                getattr(self.radar, "last_software_trigger_first_byte_timestamp", None) or 0.0,
+            )
+            first_byte = first_byte or None
+            sent = (first_byte or sent_by) - self.post_ms / 1000.0
+        else:
+            sent = getattr(self.radar, "last_software_trigger_timestamp", None) or sent_by
+            first_byte = getattr(self.radar, "last_software_trigger_first_byte_timestamp", None)
         dump_s = self.clock() - sent
         if len(response) < 1000:
             return OPSCapture(
@@ -1285,6 +1502,7 @@ class OPS243ClubSpeed(threading.Thread):
                         # shots read true (2026-12-23 seq 85, a 33 mph chip).
                         result.folds_above_mph = round(folding_speed_mph(rate), 1)
                         result.detail += f", speeds over {result.folds_above_mph:.0f} mph fold"
+            result.self_started = self_started
             self._save(result, capture)
             return result
         lag_ms = None
@@ -1307,6 +1525,7 @@ class OPS243ClubSpeed(threading.Thread):
             result.club_speed_mph = processed.club_speed_mph
             result.impact_ms = processed.impact.timestamp_ms if processed.impact else None
             result.impact_source = processed.impact.source if processed.impact else None
+        result.self_started = self_started
         self._save(result, capture)
         return result
 
@@ -1351,10 +1570,16 @@ class OPS243ClubSpeed(threading.Thread):
                 self._armed = True
             self._condition.notify_all()
 
+    def _send_rearm(self) -> bool:
+        if self.self_trigger_on:
+            return self.radar.rearm_internal_speed_trigger(SAMPLE_RATE_KSPS)
+        return self.radar.rearm_rolling_buffer(pre_trigger_segments=self.pre_trigger_segments)
+
     def _rearm(self) -> None:
-        """PA, S#n, PA after a dump; twice before counting it a failure."""
+        """PA, S#n, PA after a dump (PA alone with its own trigger on, which keeps its
+        settings); twice before counting it a failure."""
         for _attempt in range(2):
-            if self.radar.rearm_rolling_buffer(pre_trigger_segments=self.pre_trigger_segments):
+            if self._send_rearm():
                 self._needs_rearm = False
                 if self._rate_dropped():
                     return

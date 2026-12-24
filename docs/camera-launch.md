@@ -121,6 +121,29 @@ one flight at the radar's speed. `method` is then `spots`.
 - Still unread: a ball hit down into the mat that bounces (its path does not start
   at the tee), and one hidden by the clubhead until it is out of the light.
 
+## What starts a recording, and what counts
+
+The camera starts one when the resting ball leaves, or on strong movement. With
+`--ops243-self-trigger` the speed radar starts one too when a club comes through at
+25 mph or more (`--ops243-self-trigger-mph`, `--ops243-self-trigger-magnitude`). The Pi
+hears of that 26-73 ms after the hit, so the camera keeps 100 ms more in memory, and the
+angle radar, which records after its trigger, is left out of such a swing. Both on one
+swing make one recording.
+
+A shot counts only when the camera saw the ball go **and** a radar read the ball or the
+club. One alone is unsure: shown, never sent to a simulator. A recording only the speed
+radar started shows nothing when the camera saw no ball go. Measured this way, the 77
+real strikes saved on 2026-12-23 and 24 all showed (68 sure, 9 unsure) and none of 39
+other triggers did; one of the sure ones had a wrong speed (73 mph for 95).
+
+Before turning the radar's start on, run `test_ops243_self_trigger.py` (in
+`scripts/hardware-test/`), first alone and then with `--wave 60`. Its top says what each
+part checks.
+
+`near_misses.jsonl` in the session folder has what the camera held back, and why:
+`held_by` says which rule, `before_pct` how much moved just before and
+`before_limit_pct` the most it could have been.
+
 ## Timing on the Pi
 
 Fitting a clip in one go took ~0.8 s on the Pi 5 (0.14 s on a Mac), all of it

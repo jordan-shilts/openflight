@@ -34,6 +34,9 @@ logger = logging.getLogger(__name__)
 
 # The error on a capture made for a swing the TI refused while reading out.
 TI_BUSY_ERROR = "TI radar still reading the last swing"
+# The error on a capture made for a swing the speed radar started: the Pi hears of it
+# some 50 ms after the hit, when the TI would record only the end of the flight.
+RADAR_START_ERROR = "started by the speed radar, too late for the TI radar"
 # About an OPS243 dump plus its processing: the speed radar's reading of the
 # swing, when it took it, is in by then (RadarWorker waits up to 1 s more).
 DEFAULT_HOLD_S = 2.0
@@ -120,24 +123,37 @@ class ReadoutQueue:
         with self._lock:
             if self._stopped:
                 return False
-            self._last_edge = edge
-            capture = IWR6843Capture(
-                sequence=0,  # numbered when it comes out
-                trigger_timestamp=edge,
-                completed_timestamp=edge,
-                dump_duration_s=0.0,
-                raw=None,
-                path=None,
-                error=TI_BUSY_ERROR,
-                trigger_monotonic=self._clock(),
-            )
-            self._stand_ins.append((self._clock() + self.hold_s, capture))
+            self._stand_in(edge, TI_BUSY_ERROR)
             self.busy_swings += 1
         self._log(
             "TRIGGER during the TI readout: the TI radar is still reading the last swing,"
             " so the camera (and the speed radar, if it is ready) measure this one"
         )
         return True
+
+    def radar_started(self, timestamp: float) -> bool:
+        """A swing the speed radar started (``RADAR_START_ERROR``): a capture
+        without the TI, which stays free for the next one. False after ``stop``."""
+        with self._lock:
+            if self._stopped:
+                return False
+            self._stand_in(float(timestamp), RADAR_START_ERROR)
+        return True
+
+    def _stand_in(self, edge: float, error: str) -> None:
+        """Queue a capture without the TI (caller holds the lock)."""
+        self._last_edge = edge
+        capture = IWR6843Capture(
+            sequence=0,  # numbered when it comes out
+            trigger_timestamp=edge,
+            completed_timestamp=edge,
+            dump_duration_s=0.0,
+            raw=None,
+            path=None,
+            error=error,
+            trigger_monotonic=self._clock(),
+        )
+        self._stand_ins.append((self._clock() + self.hold_s, capture))
 
     def clock_moved(self) -> None:
         """The wall clock was stepped: the last edge's wall stamp means nothing now."""
@@ -240,4 +256,4 @@ class ReadoutQueue:
         self._monitor.stop()
 
 
-__all__ = ["DEFAULT_HOLD_S", "ReadoutQueue", "TI_BUSY_ERROR"]
+__all__ = ["DEFAULT_HOLD_S", "RADAR_START_ERROR", "ReadoutQueue", "TI_BUSY_ERROR"]

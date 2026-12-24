@@ -252,6 +252,16 @@ for (const viewport of KIOSK_VIEWPORTS) {
       expect(await fitsSideways(page)).toBe(true);
       await ball.getByRole('button', { name: 'Delete' }).tap();
       await expect(balls).toHaveCount(3);
+      // Left alone, the question goes away and Delete is back: nothing was deleted.
+      const confirm = ball.getByRole('button', { name: 'Delete this ball' });
+      await expect(confirm).toBeVisible();
+      await expect(confirm).toBeHidden({ timeout: 8000 });
+      await expect(ball.getByRole('status')).toHaveText('Not deleted');
+      await expect(ball.getByRole('status')).toBeInViewport({ ratio: 1 });
+      await expect(ball.getByRole('button', { name: 'Delete', exact: true })).toBeInViewport({ ratio: 1 });
+      expect(await fitsSideways(page)).toBe(true);
+      await expect(balls).toHaveCount(3);
+      await ball.getByRole('button', { name: 'Delete', exact: true }).tap();
       const storedShotsReadAgain = page.waitForRequest('**/api/history');
       await ball.getByRole('button', { name: 'Delete this ball' }).tap();
       await storedShotsReadAgain;

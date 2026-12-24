@@ -2,7 +2,13 @@
 
 import numpy as np
 
-from openflight.camera.ball_leaves_trigger import BallLeavesSettings, BallLeavesTrigger
+from openflight.camera.ball_leaves_trigger import (
+    HELD_AFTER_SHOT,
+    HELD_MOVING,
+    HELD_SMALL,
+    BallLeavesSettings,
+    BallLeavesTrigger,
+)
 from openflight.camera.motion_trigger import MotionTriggerSettings
 
 FPS = 230.0
@@ -192,7 +198,7 @@ def test_a_newly_teed_ball_fires_inside_the_hold():
     assert [why for _t, why in fired] == ["ball left"]
 
 
-def test_strong_motion_is_held_after_a_shot_too():
+def test_strong_motion_is_held_right_after_a_shot_too():
     trigger = BallLeavesTrigger(MOTION, HOLD)
     _shot(trigger)
     big = scene(ball=None)
@@ -318,3 +324,136 @@ def test_a_lamp_foot_that_outlived_a_shot_no_longer_passes_for_the_ball():
     )
 
     assert [reason for _at, reason in fired] == ["motion (no resting ball seen)"]
+
+
+# --- 2026-12-24: clean hits that started nothing ---
+#
+# The picture's own grain changed 0.12-0.24% of the zone with nobody moving, right at
+# the 0.24% the zone may change to count as still, so a grainier moment before the
+# hit held the camera back. And for 10 s after a ball left, only another ball the
+# trigger had found could start a recording.
+
+
+def grainy(frames, share, seed=3):
+    """The same frames with ``share`` of the zone's pixels flickering, as grain does."""
+    rng = np.random.default_rng(seed)
+    out = []
+    for image in frames:
+        noisy = image.copy()
+        flick = rng.random(image.shape) < share / 2  # each flick changes two frame pairs
+        noisy[flick] = np.where(noisy[flick] > 127, noisy[flick] - 60, noisy[flick] + 60)
+        out.append(noisy)
+    return out
+
+
+# the zone's limit is 0.3 x MOTION.min_fraction = 0.06%
+GRAIN = 0.0009
+
+
+def _big_swing():
+    big = scene(ball=None)
+    big[215:330, 150:500] = 200
+    return big
+
+
+def test_a_hit_in_a_grainy_picture_still_fires():
+    trigger = BallLeavesTrigger(MOTION, BALL)
+    frames = grainy([scene(ball=None)] * 300, GRAIN) + [_big_swing()]
+
+    assert [why for _t, why in _feed(trigger, frames, 0.0)] == ["strong motion"]
+    assert 0.0004 < trigger.grain < 0.0010
+
+
+def test_a_busy_zone_is_not_taken_for_grain():
+    """A club that never rests at address raises the quiet level only so far."""
+    trigger = BallLeavesTrigger(MOTION, BALL)
+    waggle = [waggle_scene(i) for i in range(400)]
+
+    assert _feed(trigger, waggle + [_big_swing()], 0.0) == []
+    assert trigger.grain <= BALL.grain_max_share * MOTION.min_fraction
+
+
+def test_a_swing_seconds_before_leaves_the_grain_as_it_was():
+    trigger = BallLeavesTrigger(MOTION, BALL)
+    _feed(trigger, grainy([scene(ball=None)] * 600, GRAIN), 0.0)
+    before = trigger.grain
+    _feed(trigger, [scene(club_x=250 + 8 * (i % 20)) for i in range(60)], 600 / FPS)
+
+    assert abs(trigger.grain - before) < 0.0003
+
+
+def test_the_other_players_hit_seconds_after_a_shot_fires():
+    """Hits 7-12 s apart, the second ball never found: strong motion is enough."""
+    trigger = BallLeavesTrigger(MOTION, HOLD)
+    _shot(trigger)
+
+    fired = _feed(trigger, [scene(ball=None)] * 40 + [_big_swing()], 7.0)
+    assert [why for _t, why in fired] == ["strong motion"]
+
+
+def _near(trigger):
+    misses = []
+    while (miss := trigger.take_near_miss()) is not None:
+        misses.append(miss)
+    return misses
+
+
+def test_a_swing_out_of_a_moving_zone_is_kept_as_one_near_miss():
+    trigger = BallLeavesTrigger(MOTION, BALL)
+    waggle = [waggle_scene(i) for i in range(60)]
+    frames = [scene(club_x=330)] * 30 + waggle + [_big_swing()] + [scene(ball=None)] * 200
+
+    assert _feed(trigger, frames, 0.0) == []
+    (miss,) = _near(trigger)
+    assert miss.held_by == HELD_MOVING
+    assert miss.before > miss.before_limit
+    assert miss.fraction > 0.2
+    assert miss.image is not None and miss.image.shape == (400, 640)
+    assert miss.to_record()["held_by"] == HELD_MOVING
+
+
+def test_movement_just_after_a_hit_is_kept_as_a_near_miss():
+    trigger = BallLeavesTrigger(MOTION, HOLD)
+    _shot(trigger)
+    step = [scene(ball=None)] * 5 + [scene(ball=None, club_x=300)] + [scene(ball=None)] * 200
+
+    assert _feed(trigger, step, 4.0) == []
+    assert [miss.held_by for miss in _near(trigger)] == [HELD_AFTER_SHOT]
+
+
+def test_a_small_movement_with_a_ball_at_rest_is_kept_as_a_near_miss():
+    trigger = BallLeavesTrigger(MOTION, BALL)
+    nudge = scene()
+    nudge[260:270, 200:217] = 200  # well under three times the usual motion
+
+    assert _feed(trigger, [scene()] * 60 + [nudge] + [scene()] * 200, 0.0) == []
+    assert [miss.held_by for miss in _near(trigger)] == [HELD_SMALL]
+
+
+def test_a_hit_that_fires_leaves_no_near_miss():
+    trigger = BallLeavesTrigger(MOTION, BALL)
+    frames = [scene()] * 60 + [scene(ball=None, club_x=300), scene(ball=None, club_x=360)]
+
+    assert len(_feed(trigger, frames + [scene(ball=None)] * 250, 0.0)) == 1
+    assert _near(trigger) == []
+
+
+def test_a_soft_strike_held_back_is_a_near_miss_however_little_moved():
+    """Review of PR 99: a ball gone from its spot in a moving zone, with less change
+    than the motion fallback asks for, left no line in the log."""
+
+    def small_waggle(i, ball=(232, 320)):
+        image = scene(ball=ball)
+        column = 345 + abs((i + 10) % 20 - 10)
+        image[240:275, column : column + 6] = 180
+        return image
+
+    trigger = BallLeavesTrigger(MOTION, BALL)
+    frames = [small_waggle(0)] * 30 + [small_waggle(i) for i in range(60)]
+    frames += [small_waggle(59, ball=None)] * 4 + [scene(ball=None)] * 200
+
+    assert _feed(trigger, frames, 0.0) == []
+    misses = [miss for miss in _near(trigger) if miss.ball_left]
+    assert [miss.held_by for miss in misses] == [HELD_MOVING]
+    assert misses[0].fraction < MOTION.min_fraction
+    assert misses[0].to_record()["ball_left"] is True
