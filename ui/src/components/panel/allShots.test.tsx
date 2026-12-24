@@ -91,7 +91,7 @@ describe('all shots', () => {
       <ShotsPanel {...player} shots={shots} practiceRecords={[]} onDeleteShot={() => {}} onReplay={() => {}} />
     );
     expect(list).toContain(`<span role="status">${SAVED}</span>`);
-    expect(list).toContain('Page 1 of 1');
+    expect(list).toContain('Page 1 of 2');
     expect(
       text(<SessionPanel {...player} shots={shots} practiceRecords={[]} onDeleteShot={() => {}} onReplay={() => {}} />)
     ).toContain(`All shots <small>${SAVED}</small>`);

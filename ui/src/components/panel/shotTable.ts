@@ -12,6 +12,7 @@ import {
   getSpeedUnit,
 } from '../../utils/units';
 import { isLoose, metricProvenance } from './provenance';
+import { shotTime } from './sessionShots';
 import { isSimulatedShot } from './usualRange';
 import { whyMissing } from './whyMissing';
 
@@ -66,8 +67,7 @@ function playerKey(shot: Shot): string {
 const NO_DAY = '';
 
 function dayKey(shot: Shot): string {
-  const at = new Date(shot.timestamp);
-  return Number.isNaN(at.getTime()) ? NO_DAY : at.toDateString();
+  return shotTime(shot)?.toDateString() ?? NO_DAY;
 }
 
 const FILTER_KEYS: Record<FilterKey, (shot: Shot) => string> = {

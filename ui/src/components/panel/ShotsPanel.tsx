@@ -57,7 +57,7 @@ interface ShotsPanelProps {
 
 /** Room for a number with a word under it, and the rows on a screen nobody measured. */
 const SHOT_ROW_REM = 1.9;
-const SHOT_ROWS = 8;
+const SHOT_ROWS = 6;
 
 const COLUMN_NAMES: Record<ShotColumn, MessageKey> = {
   number: 'shots.colNumber',
@@ -247,8 +247,13 @@ export function ShotsPanel({
         rows.length === 0 ? null : (
           <>
             {isDefault ? null : (
-              <button type="button" className="page__button shots-panel__clear" onClick={() => show(ownShots)}>
-                <span aria-hidden="true">✕</span> {t('shots.clear')}
+              <button
+                type="button"
+                className="page__button shots-panel__clear"
+                aria-label={t('shots.clear')}
+                onClick={() => show(ownShots)}
+              >
+                <span aria-hidden="true">✕</span> <span>{t('shots.clear')}</span>
               </button>
             )}
             {FILTER_KEYS.map((key) => (

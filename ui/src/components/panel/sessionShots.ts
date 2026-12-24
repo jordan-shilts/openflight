@@ -69,10 +69,16 @@ export function leftOutReasons(shots: Shot[]): Array<[reason: string, count: num
   return [...counts].sort((a, b) => b[1] - a[1]);
 }
 
+/** Null when it was not kept. `storedShot` then makes up a key like "stored-9", which some browsers read as a date. */
+export function shotTime(shot: Shot): Date | null {
+  const at = new Date(shot.timestamp);
+  return shot.timestamp.startsWith('stored-') || Number.isNaN(at.getTime()) ? null : at;
+}
+
 /** The time of a ball hit today, the day of an older one; empty when neither was kept. */
 export function whenText(shot: Shot, now = new Date()): string {
-  const at = new Date(shot.timestamp);
-  if (Number.isNaN(at.getTime())) {
+  const at = shotTime(shot);
+  if (at === null) {
     return '';
   }
   const options: Intl.DateTimeFormatOptions =

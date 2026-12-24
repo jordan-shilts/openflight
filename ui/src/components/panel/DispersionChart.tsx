@@ -25,10 +25,8 @@ export const CHART_WIDTH = 330;
 export const CHART_HEIGHT = 230;
 /** Never zooms in past this half-height in yards, so a tight group looks tight. */
 const MIN_REACH = 9;
-/** The same sideways: a chip a yard off line is on line. */
-const MIN_SIDE_REACH = 6;
-/** Sideways is drawn this much larger than distance at most, so a straight club does not look wild. */
-const MAX_STRETCH = 4;
+/** The same sideways, so a club hit on line looks it. */
+const MIN_SIDE_REACH = 8;
 /** Room around the balls. */
 const MARGIN = 1.2;
 /** Along the bottom, for how far left and right the lines are. */
@@ -70,7 +68,7 @@ export function DispersionChart({
   const reach = Math.max(MIN_REACH, ((farthest - nearest) / 2) * MARGIN);
   const field = bare ? height : height - SIDE_LABELS;
   const scale = field / 2 / reach;
-  const sideReach = Math.max(MIN_SIDE_REACH, widest * MARGIN, CHART_WIDTH / 2 / (scale * MAX_STRETCH));
+  const sideReach = Math.max(MIN_SIDE_REACH, widest * MARGIN);
   const sideScale = CHART_WIDTH / 2 / sideReach;
   const x = (side: number) => CHART_WIDTH / 2 + side * sideScale;
   const y = (carry: number) => field / 2 - (carry - middle) * scale;

@@ -26,7 +26,7 @@
   display: block;
 }
 
-/* The words of the reason, never cut off by a longer one of the recorder's. */
+/* The recorder can send longer words: two lines here, all of them in the sheet of the shot. */
 .shot-cell__why {
   display: -webkit-box;
   overflow: hidden;

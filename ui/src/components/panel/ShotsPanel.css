@@ -134,6 +134,8 @@
   font-weight: 600;
   font-size: 0.7rem;
   line-height: 1.05;
+  /* "Alexandria / Taylor-Parker", not "Alexandria Taylor- / Parker". */
+  text-wrap: balance;
 }
 
 .shots-panel__cell--club {
@@ -225,6 +227,20 @@
   .panel-app .shots-panel__heading button {
     min-height: 44px;
   }
+
+  /* A ball with its whole flight has seven rows of numbers. */
+  .session-sheet:has(.session-sheet__values) .session-sheet__box {
+    gap: 0.2rem;
+  }
+
+  .session-sheet__values > div {
+    min-height: 1.8rem;
+    line-height: 1.1;
+  }
+
+  .session-sheet__values + .session-sheet__actions {
+    padding-top: 0.4rem;
+  }
 }
 
 /* ---- comparing with another monitor, in the shot's sheet ---- */
@@ -281,7 +297,7 @@
 }
 
 /* On a sheet a quiet button needs the page's colour to look like one. */
-.panel-app .session-sheet__actions :is(.panel-action--secondary, .page__button) {
+.panel-app .session-sheet .session-sheet__actions :is(.panel-action--secondary, .page__button) {
   background: var(--color-bg);
 }
 
@@ -313,6 +329,14 @@
     flex: 1;
     min-width: 0;
     padding: 0 0.5rem;
+    font-size: 0.6875rem;
+    line-height: 1.05;
+  }
+
+  /* The cross says it; the room goes to the filters. */
+  .shots-panel__clear > span:last-child,
+  .shots-panel__filter > [aria-hidden] {
+    display: none;
   }
 
   .shots-panel,
