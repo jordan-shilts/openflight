@@ -143,9 +143,9 @@ const TAB_CHECKS: Record<string, (page: Page) => Promise<void>> = {
   },
   Setup: async (page) => {
     await page.locator('.step-tile', { hasText: 'Distances' }).tap();
-    const rows = page.locator('.distance-row');
-    await expect(rows).toHaveCount(3);
-    for (const row of await rows.all()) {
+    for (const part of ['Height', 'Ball', 'Net']) {
+      await page.locator('.room__tag', { hasText: part }).tap();
+      const row = page.locator('.distance-row');
       const label = row.locator('.distance-row__name');
       expect(await label.evaluate((node) => node.scrollWidth <= node.clientWidth)).toBe(true);
       for (const control of await row.locator('button').all()) {

@@ -32,6 +32,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   it round; pick a player, club or day. A tap on a row shows the whole shot.
 - **Setup is five steps:** Place, Level, Aim, Distances, Straight line. It opens
   on the first one that needs something.
+- **Setup's picture is the control.** Monitor, golfer, ball and net stand where
+  they are, with the distances drawn to scale. Tap a part, then drag it or use
+  minus and plus; Undo puts it back. A net too close to the ball to be hit into
+  is no longer ticked: it asks to be measured from the monitor.
 - **Club leads with what the monitor reads.** Club speed, ball speed and smash are
   large, each with a picture and the difference from the player's usual, over the
   last ten club speeds. Club path and the other angles are one tap away once a
@@ -252,6 +256,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   [Electron Kiosk Shell](electron-kiosk-shell.md#browser-local-state-breaking-on-first-electron-launch).
 
 ### Fixed
+- Setup drew the net's distance from the ball, but it is measured from the
+  monitor. Both lengths now start at the monitor, and the stretch from ball to
+  net is worked out beside them.
 - **The session recap no longer gives advice from chips.** It uses full swings
   only, calls a club steady or worth work only when it stands out, and otherwise
   says so.

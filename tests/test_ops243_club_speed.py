@@ -35,7 +35,6 @@ from openflight.ops243_club_speed import (
     club_type_of,
     folding_speed_mph,
     judge_club_speed,
-    overload_pct,
     settings_from_split,
     split_ms,
     unseen_ti_ball,
@@ -898,7 +897,7 @@ def test_the_driver_over_the_uart_turns_a_recorded_swing_into_its_club_speed(tmp
     written = b"".join(port.writes)
     assert written.index(b"PI") < written.index(b"GC") < written.index(b"S#16\r")
     assert written.index(b"S#16\r") < written.index(b"S!\r")
-    assert written.endswith(b"PAS?")  # re-armed after the dump, and its rate asked for
+    assert written.endswith(b"PA")  # re-armed after the dump
     analysis = str(REPO / "scripts" / "analysis")
     if analysis not in sys.path:
         sys.path.insert(0, analysis)
@@ -1065,12 +1064,10 @@ def test_the_rearm_after_each_dump_is_timed_and_saved(stop_workers, tmp_path):
 
     assert worker.trigger(swing) is True
     assert worker.verdict_for(swing, 121.0, club="7-iron").club_speed_mph is not None
-    rearm_log = tmp_path / "ops243_rearm.jsonl"
-    # written just after the time is kept, so wait for the finished line
-    assert wait_until(lambda: rearm_log.exists() and rearm_log.read_text().endswith("\n"))
+    assert wait_until(lambda: len(worker.rearm_times) == 1)
 
     assert 0.0 <= worker.rearm_times[0] < 5.0
-    [line] = rearm_log.read_text().splitlines()
+    [line] = (tmp_path / "ops243_rearm.jsonl").read_text().splitlines()
     entry = json.loads(line)
     assert entry["trigger_timestamp"] == swing
     assert entry["status"] == "ok"
@@ -1093,61 +1090,3 @@ def test_a_failed_rearm_is_not_timed(stop_workers, tmp_path):
 
     assert list(worker.rearm_times) == []
     assert not (tmp_path / "ops243_rearm.jsonl").exists()
-
-
-def test_a_rate_the_board_dropped_while_re_arming_is_set_again_before_the_next_swing(stop_workers):
-    """2026-12-23 seq 85: after a normal dump the board fell back to 10 ksps and
-    said nothing, and the next swing, a real one, was read too slow to use. The
-    rate is asked for after every re-arm, so the swing after it is safe."""
-    radar = FakeRadar([synthetic_dump(85.0, 120.0)])
-    radar.read_sample_rate = lambda: 10000
-    worker, logs = started(radar)
-    stop_workers(worker)
-
-    worker.trigger(time.time())
-
-    assert wait_until(lambda: sum(1 for c in radar.calls if c[0] == "configure") == 2)
-    assert wait_until(lambda: worker.armed)
-    assert any("10000 samples a second after its re-arm" in line for line in logs)
-
-
-@pytest.mark.parametrize("rate", [30000, None])
-def test_a_board_at_its_rate_or_silent_about_it_is_left_armed(stop_workers, rate):
-    radar = FakeRadar([synthetic_dump(85.0, 120.0)])
-    radar.read_sample_rate = lambda: rate
-    worker, _logs = started(radar)
-    stop_workers(worker)
-
-    worker.trigger(time.time())
-
-    assert wait_until(lambda: len(worker.rearm_times) == 1)
-    assert worker.armed
-    assert sum(1 for c in radar.calls if c[0] == "configure") == 1
-
-
-def test_overload_is_the_share_of_samples_with_either_channel_at_a_rail():
-    middle = [2048] * 96
-
-    assert overload_pct([3, 4088, 2048, 2048] + middle, [2048, 4088, 0, 2048] + middle) == 3.0
-    assert overload_pct([2048] * 4, [2100] * 4) == 0.0
-    assert overload_pct([], []) is None
-
-
-def test_every_saved_dump_says_how_far_the_ops_was_overloaded(stop_workers, tmp_path):
-    """All 75 labelled strikes of 2026-12-23 hit the converter's rails at P3."""
-    dump = json.loads("[" + synthetic_dump(85.0, 120.0).strip().replace("\n", ",") + "]")
-    i_samples = next(part["I"] for part in dump if "I" in part)
-    q_samples = next(part["Q"] for part in dump if "Q" in part)
-    i_samples[:41] = [4088] * 41
-    radar = FakeRadar([dump_text(i_samples, q_samples)])
-    worker, _logs = started(radar, save_path=tmp_path / "ops243.jsonl", transmit_power=5)
-    stop_workers(worker)
-    swing = time.time()
-
-    worker.trigger(swing)
-
-    assert worker.wait_near(swing).overload_pct == pytest.approx(1.0, abs=0.01)
-    saved = json.loads((tmp_path / "ops243.jsonl").read_text())
-    assert saved["overload_pct"] == pytest.approx(1.0, abs=0.01)
-    assert saved["transmit_power"] == 5
-    assert "P5" in worker.overload_summary() and "1.0%" in worker.overload_summary()

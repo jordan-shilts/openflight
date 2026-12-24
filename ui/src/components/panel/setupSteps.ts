@@ -1,6 +1,7 @@
 import type { CameraAimState } from '../../services/cameraAim';
 import type { RigDistanceSource, RigSetupSnapshot } from '../../stores/useRigSetupStore';
 import type { MessageKey } from '../../i18n/en';
+import { netTooClose, type Room } from './roomLayout';
 import { formatDegrees, levelReading, noReadingText, squareLine, wantsNewLine, type Translate } from './squareLevel';
 
 export const SETUP_STEPS = ['place', 'level', 'aim', 'distances', 'straight'] as const;
@@ -73,6 +74,16 @@ export function waitingForSwing(snapshot: RigSetupSnapshot): boolean {
   );
 }
 
+/** Where everything stands in the place being played. */
+export function roomOf(snapshot: RigSetupSnapshot): Room {
+  const setup = snapshot.setups[snapshot.active];
+  return {
+    ball: snapshot.effective.ball_distance_m,
+    net: setup.net_enabled ? setup.net_distance_m : null,
+    height: snapshot.radar_height_m,
+  };
+}
+
 function distancesStep(
   snapshot: RigSetupSnapshot,
   format: (metres: number) => string,
@@ -82,9 +93,9 @@ function distancesStep(
   if (waitingForSwing(snapshot)) {
     return { status: 'waiting', value: distance === null ? t('setup.sourceWaiting') : format(distance) };
   }
-  return distance === null
-    ? { status: 'needs', value: t('setup.sourceNone') }
-    : { status: 'done', value: format(distance) };
+  if (distance === null) return { status: 'needs', value: t('setup.sourceNone') };
+  if (netTooClose(roomOf(snapshot))) return { status: 'needs', value: t('setup.checkNet') };
+  return { status: 'done', value: format(distance) };
 }
 
 export interface StraightProgress {

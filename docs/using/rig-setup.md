@@ -130,3 +130,12 @@ whether 8-bit samples cost any accuracy on your rig. The trimmed profile gave
 the same balls, speeds and angles as the default when 367 recorded captures were
 cut down to it, but it has not been used on a live radar yet. A profile is only a
 start-up setting: leave the flag off and restart the recorder to go back.
+
+To turn it on for the swing recorder's service, add this to its command line and
+restart it (nobody hitting, and no RESET on the radar board):
+
+```bash
+--iwr6843-config config/iwr6843_l3dump_ball_16f3ms_trim_iq8.cfg
+```
+
+Use the file's full path if the service does not start in the recorder's folder.
