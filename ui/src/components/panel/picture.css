@@ -445,7 +445,7 @@
     font-size: 0.8333rem;
   }
 
-  .panel:has(> .live-panel__body--shot) > :is(.sim-problem, .aim-banner) {
+  .panel:has(> .live-panel__body--shot) > :is(.sim-problem, .aim-banner, .sim-player) {
     grid-area: 2 / 1 / 3 / -1;
     justify-self: end;
     z-index: 2;
@@ -468,7 +468,7 @@
     right: var(--gap);
   }
 
-  .panel:has(> :is(.sim-problem, .aim-banner)) .shot-view .drill-banner:not(.drill-banner--choices) {
+  .panel:has(> :is(.sim-problem, .aim-banner, .sim-player)) .shot-view .drill-banner:not(.drill-banner--choices) {
     top: calc(var(--gap) + 2 * var(--tile) + 2 * var(--gap-in));
   }
 

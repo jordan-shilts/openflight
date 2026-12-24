@@ -198,6 +198,7 @@ class GSProCodec:
                     handed=str(resp.Player["Handed"]) if "Handed" in resp.Player else None,
                     club=club,
                     name=None if greeting else _player_name_from(resp.Player.get("Name")),
+                    named=not greeting and "Name" in resp.Player,
                     ignored_club=ignored,
                 )
             )

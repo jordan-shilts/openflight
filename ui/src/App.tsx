@@ -17,6 +17,7 @@ import { DebugPanel } from './components/DebugPanel';
 import { DisplayMode } from './components/DisplayMode';
 import { SimShotBadges } from './components/SimShotBadges';
 import { ShotProcessingArea } from './components/ShotProcessingArea';
+import { ADD_PLAYER, playerSections } from './components/panel/playerSections';
 import { AppAlert } from './components/panel/AppAlert';
 import { ShutdownDialog, type ShutdownState } from './components/ShutdownDialog';
 import { CameraReplayDialog } from './components/CameraReplayDialog';
@@ -40,7 +41,6 @@ import {
   PanelAction,
   PickerOverlay,
   PhoneLinkOverlay,
-  PlayerStrip,
   PracticePanel,
   ClubPanel,
   ShotsPanel,
@@ -141,6 +141,7 @@ function AppContent() {
   // shot; dismissing keeps the default. The /display route returns early below,
   // so this never appears in the passive TV view.
   const [pickerOpen, setPickerOpen] = useState(true);
+  const [playerPickerOpen, setPlayerPickerOpen] = useState(false);
   const [profileDialog, setProfileDialog] = useState<{ mode: 'add' | 'rename'; target: Profile | null } | null>(null);
   const [profileDialogName, setProfileDialogName] = useState('');
   const [clearSessionOpen, setClearSessionOpen] = useState(false);
@@ -330,6 +331,11 @@ function AppContent() {
 
   const liveHeaderActions = (
     <>
+      {profiles.length > 1 ? (
+        <PanelAction variant="secondary" onClick={() => setPlayerPickerOpen(true)}>
+          {t('live.switchProfile')}
+        </PanelAction>
+      ) : null}
       {isSwingSpeedMode ? null : <LiveViewToggle view={liveView} onChange={setLiveView} />}
       {latestReplay ? (
         <PanelAction variant="secondary" onClick={() => openReplay(latestReplay)}>
@@ -414,7 +420,10 @@ function AppContent() {
                 headerAction={liveHeaderActions}
                 statusBanner={
                   <>
-                    <LiveAlert />
+                    <LiveAlert
+                      profileName={activeProfileName}
+                      onAddProfile={(name) => socketService.addProfile(name)}
+                    />
                     <MeasuringBanner />
                   </>
                 }
@@ -424,15 +433,6 @@ function AppContent() {
                 history={shotHistory}
                 bigNumber={bigNumber}
                 onBigNumberChange={setBigNumber}
-                playerStrip={
-                  <PlayerStrip
-                    profiles={profiles}
-                    activeProfileId={activeProfileId}
-                    shots={everyShot}
-                    onSelectProfile={(profileId) => socketService.setActiveProfile(profileId)}
-                    onAddProfile={openAddProfile}
-                  />
-                }
               />
             </ShotProcessingArea>
             {debugMode && <SimShotBadges latestSimShots={latestSimShots} />}
@@ -611,6 +611,21 @@ function AppContent() {
           onSelect={handlePickerSelect}
           onClose={() => setPickerOpen(false)}
           wide={isSwingSpeedMode}
+        />
+      ) : null}
+
+      {playerPickerOpen ? (
+        <PickerOverlay
+          title={t('live.switchProfile')}
+          selectedId={activeProfileId}
+          sections={playerSections(profiles, everyShot, t('menu.addProfile'))}
+          onSelect={(id) => {
+            setPlayerPickerOpen(false);
+            if (id === ADD_PLAYER) openAddProfile();
+            else if (id !== activeProfileId) socketService.setActiveProfile(id);
+          }}
+          onClose={() => setPlayerPickerOpen(false)}
+          wide
         />
       ) : null}
 

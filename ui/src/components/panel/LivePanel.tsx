@@ -31,7 +31,6 @@ interface LivePanelProps {
   isNewShot?: boolean;
   /** Pinned header control, e.g. Change club. */
   headerAction?: ReactNode;
-  playerStrip?: ReactNode;
   /** Ready / measuring line for the camera-triggered radar recorder. */
   statusBanner?: ReactNode;
   /** How that recorder is doing; null when none ever reported. */
@@ -62,7 +61,6 @@ export function LivePanel({
   onSelectMetric,
   isNewShot = false,
   headerAction,
-  playerStrip,
   statusBanner,
   recorder = null,
   shotIsOld = false,
@@ -111,10 +109,9 @@ export function LivePanel({
   const header = (
     <PanelHeader
       title={t('nav.live')}
-      subtitle={profileName}
+      subtitle={profileName ? t('live.savingAs', { name: profileName }) : undefined}
       club={clubLabel}
       actions={headerAction}
-      toolbar={playerStrip}
     />
   );
 

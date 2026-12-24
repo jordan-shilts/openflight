@@ -167,7 +167,11 @@ export function SetupPanelView({
               format={format}
               onCommit={(value) => changeRigSetup({ ball_distance_m: value })}
             />
-            <div className="setup-panel__trailing">
+          </div>
+
+          <div className="setting-row setup-panel__row">
+            <div className="setup-panel__label setup-panel__label--switch">
+              <span>{t('setup.net')}</span>
               {isCourse ? (
                 <button
                   type="button"
@@ -179,12 +183,6 @@ export function SetupPanelView({
                 </button>
               ) : null}
             </div>
-          </div>
-
-          <div className="setting-row setup-panel__row">
-            <div className="setup-panel__label">
-              <span>{t('setup.net')}</span>
-            </div>
             {setup.net_enabled ? (
               <Stepper
                 {...labels(t('setup.net'))}
@@ -195,9 +193,7 @@ export function SetupPanelView({
                 format={format}
                 onCommit={(value) => changeRigSetup({ net_distance_m: value })}
               />
-            ) : (
-              <div />
-            )}
+            ) : null}
             <div className="setup-panel__trailing">
               <button
                 type="button"

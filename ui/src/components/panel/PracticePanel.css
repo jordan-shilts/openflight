@@ -117,10 +117,16 @@
 .practice__side {
   display: flex;
   flex-direction: column;
-  justify-content: space-between;
   gap: var(--gap-in);
   min-width: 0;
   min-height: 0;
+  padding: var(--gap);
+  border-radius: var(--tile-radius);
+  background: var(--color-surface);
+}
+
+.panel-app .practice__side :is(.stepper__button, .page__button:not(.page__button--primary)) {
+  background: var(--color-nav);
 }
 
 .practice__side .page__title {
@@ -146,7 +152,8 @@
 }
 
 .practice__fact {
-  padding-top: 0.6rem;
+  margin-top: auto;
+  padding-top: var(--gap-in);
   border-top: 1px solid var(--color-border-soft);
 }
 

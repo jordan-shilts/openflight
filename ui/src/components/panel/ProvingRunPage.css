@@ -80,13 +80,13 @@
 }
 
 .panel-app .proving__card .page__button:not(.page__button--primary) {
-  flex: 1 1 auto;
+  flex: 1 1 0;
   background: rgba(8, 26, 32, 0.45);
   color: inherit;
 }
 
 .panel-app .proving__card .page__button--primary {
-  flex: 1 1 100%;
+  flex: 1 1 0;
   font-size: 1.125rem;
 }
 

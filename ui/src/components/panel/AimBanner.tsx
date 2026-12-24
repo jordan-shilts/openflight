@@ -1,7 +1,4 @@
 import { useI18n } from '../../i18n/useI18n';
-import { useRigSetupStore } from '../../stores/useRigSetupStore';
-import { useShotStore } from '../../stores/useShotStore';
-import { currentAimStatus } from './squareLevel';
 import './AimBanner.css';
 
 const BANNERS = {
@@ -25,10 +22,4 @@ export function AimBannerView({ status }: { status: string | null }) {
       <span className="aim-banner__detail">{t(banner.detail)}</span>
     </div>
   );
-}
-
-export function AimBanner() {
-  const setupAim = useRigSetupStore((state) => state.snapshot?.camera_aim);
-  const lastShotAim = useShotStore((state) => state.latestShot?.camera_launch?.aim_status);
-  return <AimBannerView status={currentAimStatus(setupAim, lastShotAim)} />;
 }

@@ -95,6 +95,17 @@
   font-weight: 600;
 }
 
+.setup-panel__label--switch {
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.3rem;
+}
+
+.panel-app .setup-panel__label--switch .setup-panel__auto {
+  width: 2.8rem;
+}
+
 .setup-panel__label small {
   color: var(--color-text-muted);
   font-size: 0.65rem;
@@ -202,19 +213,6 @@
 
 /* The camera's own picture shows the room better than a drawing. */
 .setup-panel :has(> .square-level .aim-picture) > .room-picture {
-  display: none;
-}
-
-.setting-row.setup-panel__row {
-  grid-template-columns: var(--setting-label) minmax(0, 1fr) 3.4rem;
-}
-
-.setup-panel__row:not(:has(.setup-panel__trailing)) > :last-child,
-.setup-panel__row:has(.setup-panel__trailing:empty) > .stepper {
-  grid-column: 2 / -1;
-}
-
-.setup-panel__trailing:empty {
   display: none;
 }
 

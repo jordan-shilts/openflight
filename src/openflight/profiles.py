@@ -14,6 +14,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+import re
 import threading
 import uuid
 from dataclasses import dataclass, field
@@ -51,6 +52,33 @@ def clean_profile_name(raw: Any) -> str:
     if raw is None:
         return ""
     return str(raw).strip()[:MAX_NAME_LENGTH]
+
+
+# Names a simulator uses when it has no real player: GSPro's driving range
+# writes "Practice", and games default to "Guest", "Player" or "Player 1".
+# 2026-12-23: GSPro's range sent "Practice" and the monitor made a profile of
+# it, so 17 shots were filed under nobody.
+_STAND_IN_NAMES = re.compile(
+    r"(practice|practice range|range|driving range|guest|player|golfer|user|"
+    r"unknown|default|none|null|anonymous)( ?#? ?\d+)?",
+    re.IGNORECASE,
+)
+
+# Where a profile came from, kept in its settings. Only profiles added on the
+# monitor (or the phone) are marked; one without the mark predates it, or was
+# made from a simulator's name before simulators stopped making profiles.
+ORIGIN_KEY = "origin"
+ORIGIN_MONITOR = "monitor"
+
+
+def looks_like_stand_in(raw: Any) -> bool:
+    """Whether a simulator's player name is a placeholder rather than a person.
+
+    Empty or missing names count. This looks at the name only; see
+    ``ProfileStore.sim_player_match`` for the roster check.
+    """
+    cleaned = clean_profile_name(raw)
+    return not cleaned or _STAND_IN_NAMES.fullmatch(cleaned) is not None
 
 
 def _utc_now_iso() -> str:
@@ -136,6 +164,27 @@ class ProfileStore:
         """Who was active ``age_s`` seconds ago; the active one if since removed."""
         return self._find(self._active_history.at(age_s)) or self.get_active()
 
+    def sim_player_match(self, raw: Any) -> Optional[Profile]:
+        """The profile a simulator's player name means, or None to keep the active one.
+
+        Names match a profile without regard to case. A simulator never adds a
+        profile. A placeholder name such as "Guest" or "Player 1" is followed only
+        when someone on the roster really has that name; "Practice" only when
+        that profile was added on the monitor, not one a simulator once made.
+        An empty or missing name never matches.
+        """
+        cleaned = clean_profile_name(raw)
+        if not cleaned:
+            return None
+        wanted = cleaned.casefold()
+        with self._lock:
+            match = next((p for p in self._profiles if p.name.casefold() == wanted), None)
+        if match is None:
+            return None
+        if wanted == "practice" and match.settings.get(ORIGIN_KEY) != ORIGIN_MONITOR:
+            return None
+        return match
+
     def snapshot(self) -> dict:
         """The authoritative payload broadcast on the socket."""
         with self._lock:
@@ -143,14 +192,22 @@ class ProfileStore:
 
     # -- mutations -----------------------------------------------------
 
-    def add(self, name: Any) -> Optional[Profile]:
-        """Append a profile and make it active. None when rejected."""
+    def add(self, name: Any, origin: Optional[str] = None) -> Optional[Profile]:
+        """Append a profile and make it active. None when rejected.
+
+        ``origin`` (e.g. ``ORIGIN_MONITOR``) is kept in the profile's settings.
+        """
         cleaned = clean_profile_name(name)
         if not cleaned or len(self._profiles) >= MAX_PROFILES:
             return None
 
         with self._lock:
-            profile = Profile(id=uuid.uuid4().hex, name=cleaned, created_at=_utc_now_iso())
+            profile = Profile(
+                id=uuid.uuid4().hex,
+                name=cleaned,
+                created_at=_utc_now_iso(),
+                settings={ORIGIN_KEY: origin} if origin else {},
+            )
             self._profiles.append(profile)
             self._active_id = profile.id
             self._active_history.record(profile.id)
