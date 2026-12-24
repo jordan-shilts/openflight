@@ -193,6 +193,15 @@ def test_a_paired_phone_is_the_owner_and_a_friend_still_is_not(phones):
     assert "Set-Cookie" not in again.headers
 
 
+def test_what_an_owner_changes_in_a_test_never_reaches_the_real_settings(phones, tmp_path):
+    own = phones(OWN_SCREEN, connect=False)
+
+    assert own.http.post("/api/rig-setup", json={"net_enabled": False}).status_code == 200
+
+    saved = tmp_path / "home" / ".config" / "openflight" / "rig-setups.json"
+    assert '"net_enabled": false' in saved.read_text()
+
+
 def test_a_paired_phone_is_still_not_the_recorder_nor_the_monitors_screen(phones):
     phone, _code, _response = pair(phones)
 
