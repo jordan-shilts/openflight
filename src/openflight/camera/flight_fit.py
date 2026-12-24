@@ -112,6 +112,7 @@ FRESH_GAP_FRAMES = 2
 # ball has gone; a ball that never left means the clip missed the strike.
 BALL_SPOT_RADIUS_PX = 4
 BALL_GONE_FRACTION = 0.3
+BALL_GONE_FRACTION_EMPTY = 0.5  # the spot's darkening, in ball contrasts, read as empty
 # Dropped frames: a step this many times the clip's usual frame interval. One
 # frame missing is let through (the fit's times are the sensor's own): the
 # stress test dropped the trigger frame from every 2026-12-23 strike, and
@@ -156,6 +157,17 @@ REST_MAX_RING_SHARE = 0.5
 # With no spot gone (the ball stayed, or no ball), the brightest spot this
 # close to the previous swing's ball wins; else the hint's, else the brightest.
 REST_PREVIOUS_RADIUS_PX = 25.0
+# Of the spots that left, the one that darkened most can still be no ball: a
+# glint on the clubhead at address is brighter than the ball and gone when the
+# club moves (Dec 19 16:54 clip 39: a streak 7.7 times as long as it is wide,
+# dark from 11 frames before the trigger). So a spot shaped and sized like a
+# ball, whose spot emptied when the strike was, is preferred. On the 192 real
+# strikes of the 9 saved sessions the ball chosen measured 8.7-14.4 px across,
+# at most 2.7 times as long as wide (a tee under it), and its spot went dark
+# for good 2 frames before to 10 frames after the trigger.
+REST_BALL_DIAMETER_PX = (7.5, 20.0)
+REST_BALL_MAX_ELONGATION = 3.5
+REST_EMPTIED_FRAMES = (-8, 12)  # from the trigger, as the strike check watches
 
 GRAVITY_MPS2 = 9.81
 MPH = 0.44704  # m/s per mph
@@ -532,6 +544,8 @@ class RestCandidate:
     source: str  # "peak" or "hint"
     gone_before: float = 0.0  # how far it had darkened just before the trigger
     ring_gone: float = 0.0  # how far its surroundings darkened after impact
+    elongation: float = 1.0  # its lit core's length over its width
+    emptied_at: int | None = None  # frames from the trigger it stayed dark from
 
     @property
     def departed(self) -> bool:
@@ -541,6 +555,17 @@ class RestCandidate:
             and self.gone >= BALL_GONE_FRACTION
             and self.quiet_spread <= REST_MAX_QUIET_SPREAD
             and self.ring_gone <= REST_MAX_RING_SHARE * self.gone
+        )
+
+    @property
+    def ball_like(self) -> bool:
+        """Sized and shaped like a ball, and gone when the strike was."""
+        lo, hi = REST_BALL_DIAMETER_PX
+        return (
+            lo <= self.ball.diameter_px <= hi
+            and self.elongation <= REST_BALL_MAX_ELONGATION
+            and self.emptied_at is not None
+            and REST_EMPTIED_FRAMES[0] <= self.emptied_at <= REST_EMPTIED_FRAMES[1]
         )
 
     @property
@@ -604,9 +629,40 @@ def rest_candidates(
                 source=source,
                 gone_before=(base - float(np.median(before))) / ball.contrast,
                 ring_gone=(ring_base - float(np.median(ring[after:]))) / ball.contrast,
+                elongation=_elongation(image, ball),
+                emptied_at=_emptied_at(spot, base, ball.contrast, trigger_index),
             )
         )
     return out
+
+
+def _elongation(image: np.ndarray, ball: RestingBall) -> float:
+    """How much longer than wide the spot's lit core (over half its peak) is,
+    from its second moments: a ball's is round, a glint or an edge a streak."""
+    half = REST_PATCH_HALF_PX
+    x, y = int(round(ball.u)), int(round(ball.v))
+    patch = image[y - half : y + half + 1, x - half : x + half + 1].astype(np.float64)
+    if patch.shape != (2 * half + 1, 2 * half + 1):
+        return math.inf
+    ring = np.concatenate(
+        [patch[:3].ravel(), patch[-3:].ravel(), patch[:, :3].ravel(), patch[:, -3:].ravel()]
+    )
+    signal = patch - float(np.median(ring))
+    ys, xs = np.nonzero(signal > signal.max() / 2)
+    if len(xs) < 3:
+        return 1.0
+    low, high = np.linalg.eigvalsh(np.cov(np.vstack([xs, ys])))
+    return math.sqrt(high / max(low, 1e-6))
+
+
+def _emptied_at(spot: np.ndarray, base: float, contrast: float, trigger_index: int) -> int | None:
+    """Frames from the trigger from which the spot stayed under half the ball's
+    contrast to the clip's end; None when its last frame is not dark."""
+    dark = spot < base - BALL_GONE_FRACTION_EMPTY * contrast
+    if not dark[-1]:
+        return None
+    lit = np.nonzero(~dark)[0]
+    return (int(lit[-1]) + 1 if len(lit) else 0) - trigger_index
 
 
 def choose_resting_ball(
@@ -619,7 +675,8 @@ def choose_resting_ball(
 ) -> RestingBall | None:
     """The resting ball of a clip: of the spots that sat still in the quiet
     frames and were gone after impact on their own (see REST_CANDIDATES), the
-    one that darkened most. A spot that stays (a lamp stand, an empty tee, the
+    one that darkened most, preferring one sized and shaped like a ball whose
+    spot emptied when the strike was (``RestCandidate.ball_like``). A spot that stays (a lamp stand, an empty tee, the
     mat's edge) loses to it however bright; a teed ball leaves its tee behind
     but its own spot goes dark.
 
@@ -634,7 +691,8 @@ def choose_resting_ball(
     candidates = rest_candidates(frames, quiet_mean, trigger_index, hint)
     departed = [c for c in candidates if c.departed]
     if departed:
-        return max(departed, key=lambda c: c.darkening).ball
+        ball_like = [c for c in departed if c.ball_like]
+        return max(ball_like or departed, key=lambda c: c.darkening).ball
     if previous is not None:
         near = [
             c

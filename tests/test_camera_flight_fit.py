@@ -449,6 +449,34 @@ def test_a_teed_ball_leaves_its_tee_behind():
     assert prepared.ball_left
 
 
+def test_a_brighter_spot_gone_long_before_the_strike_loses_to_the_ball():
+    """A brighter spot that also vanishes is not the ball when its spot emptied
+    well before the strike: a glint on the clubhead at address, gone at the
+    takeaway (Dec 19 16:54 clip 39, dark from 11 frames before the trigger)."""
+    frames, stamps, trig = make_clip(-3.0, 12.0)
+    frames = _add(frames, 500.0, 218.0, 6.0, 120.0, until=trig - 12)
+    quiet = frames[: ff.QUIET_FRAMES].astype(np.float32).mean(axis=0)
+    glint = [c for c in ff.rest_candidates(frames, quiet, trig) if abs(c.ball.u - 500.0) < 2]
+
+    assert glint and glint[0].departed and not glint[0].ball_like  # it would have won
+    assert ff.choose_resting_ball(frames, quiet, trig).u == pytest.approx(BALL_UV[0], abs=1.0)
+
+
+def test_a_brighter_streak_gone_at_the_strike_loses_to_the_ball():
+    """The same with a glint shaped like a streak, not a ball, that goes as the
+    club comes through."""
+    frames, stamps, trig = make_clip(-3.0, 12.0)
+    lit = frames.astype(np.float32)
+    for frame in lit[: trig + 1]:
+        frame[216:221, 488:513] += 120.0  # 25 x 5 px
+    frames = np.clip(lit, 0, 255).astype(np.uint8)
+    quiet = frames[: ff.QUIET_FRAMES].astype(np.float32).mean(axis=0)
+    streak = [c for c in ff.rest_candidates(frames, quiet, trig) if abs(c.ball.u - 500.0) < 6]
+
+    assert streak and streak[0].departed and not streak[0].ball_like
+    assert ff.choose_resting_ball(frames, quiet, trig).u == pytest.approx(BALL_UV[0], abs=1.0)
+
+
 def test_with_no_ball_gone_the_previous_balls_spot_wins():
     """A waggle (the ball stays): not the brightest spot, the one where the
     last swing's ball rested."""
