@@ -173,6 +173,12 @@ RING_END_MAX_CHANGED = 0.45
 # The change found stands for the ball when it is this close to the emptied
 # spot and not from the loose search (often the floor reflection).
 SAME_BALL_PX = 15.0
+# With no ball seen leaving, the camera's word counts only when its picture could have
+# shown one: the scene's brightest things (its 99.5th percentile) must stand this far
+# over its middle. 28 real strikes of 2026-12-23: 150-215 counts as saved, and every
+# ball still found at 0.6 of the light (90-129); at 0.25 (37-53) or with the lamp off
+# no ball is seen at all. The false shots of 2026-12-24 had 68 and 92.
+SCENE_MIN_CONTRAST = 60.0
 # Another ball on the mat is about as wide as the one that stayed. The change on the
 # golfer's legs of 2026-12-23 seq 60 was 7 px wide, and above ``WIDE_ROWS``.
 OTHER_BALL_WIDTH_RATIO = (0.7, 1.5)
@@ -248,7 +254,8 @@ class StrikeCheck:
     rest: SpotDeparture | None  # the resting ball's spot that emptied
     rest_left: bool
     note: str
-    watched: bool = True  # the clip was long enough to watch the spots
+    # the clip was long enough to watch the spots, and light enough to show a ball
+    watched: bool = True
     verdict: str = UNKNOWN
     stayed_at: tuple[int, int] | None = None  # the resting ball still there
     unclear: tuple[tuple[int, int, str], ...] = ()
@@ -701,6 +708,7 @@ def check_strike(
             spot,
             False,
             f"can't tell: the spot at ({spot.x}, {spot.y}) went dark but {why}{change}",
+            _shows_a_ball(frames),
             verdict=UNKNOWN,
             unclear=((spot.x, spot.y, why),),
             covered=True,
@@ -743,6 +751,13 @@ def _another_ball(frames, watch: SpotWatch, found: BallSize | None) -> str | Non
     return f"a ball-sized change at ({found.x:.0f}, {found.y:.0f}) may be another ball leaving"
 
 
+def _shows_a_ball(frames: np.ndarray) -> bool:
+    """Whether the picture has the light to show a ball at all (``SCENE_MIN_CONTRAST``)."""
+    before = np.median(frames[:BEFORE_FRAMES, ::2, ::2], axis=0)
+    middle, brightest = np.percentile(before, (50, 99.5))
+    return float(brightest - middle) >= SCENE_MIN_CONTRAST
+
+
 def _not_left(frames, trigger_index, watch: SpotWatch, found: BallSize | None) -> StrikeCheck:
     """The verdict when no spot emptied as a struck ball's does."""
     if not checkable(frames, trigger_index):
@@ -778,12 +793,16 @@ def _not_left(frames, trigger_index, watch: SpotWatch, found: BallSize | None) -
         note = f"can't tell: the spot at ({x}, {y}) went dark but {why}{change}"
     else:
         note = f"can't tell: no resting ball seen{change}"
+    watched = _shows_a_ball(frames)
+    if not watched:
+        note += "; the picture is too dark to show a ball"
     return StrikeCheck(
         None,
         found,
         None,
         False,
         note,
+        watched,
         verdict=UNKNOWN,
         unclear=watch.unclear,
     )

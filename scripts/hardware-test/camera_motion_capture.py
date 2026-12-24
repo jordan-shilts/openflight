@@ -110,7 +110,11 @@ from openflight.camera.square_level import (  # noqa: E402
     level_report,
     slide_deg,
 )
-from openflight.camera.strike_check import StrikeCheck, check_strike_in_clip  # noqa: E402
+from openflight.camera.strike_check import (  # noqa: E402
+    SAME_BALL_PX,
+    StrikeCheck,
+    check_strike_in_clip,
+)
 from openflight.clock_sync import ClockGuard, RecorderClockNotes, mono_at  # noqa: E402
 from openflight.clubs.physics import get_club_physics  # noqa: E402
 from openflight.durable import sync_soon, wait_for_sync  # noqa: E402
@@ -1661,6 +1665,19 @@ def clip_verdict(check: dict | None) -> str | None:
     return "left" if check.get("left") else "unknown"
 
 
+def ball_left_a_doubted_spot(check: dict) -> bool:
+    """Whether the departure search saw a ball-sized change on the very spot that
+    went dark in a way the clip check doubts (a slow chip clearing its spot late):
+    not proof of a strike, but the camera did see something ball-shaped go."""
+    found = check.get("found")
+    if not found or check.get("found_by") == "loose" or check.get("covered"):
+        return False
+    return any(
+        math.hypot(found[0] - x, found[1] - y) <= SAME_BALL_PX
+        for x, y, *_why in check.get("unclear") or ()
+    )
+
+
 def check_saved_clip(
     clip_path: Path | str,
     trigger_timestamp: float,
@@ -3196,6 +3213,10 @@ class RadarWorker(threading.Thread):
         when a radar had a ball, goes up unsure rather than vanishing. A ball that
         "stayed" holds back all but ``unsure_ball_in_place``. A ball seen leaving
         ("left") that nothing kept goes up the same way.
+
+        A radar's word alone is no strike when the camera watched and saw no ball
+        leave (``strike_unwitnessed``): that is somebody moving by the monitor,
+        and it shows no shot at all.
         """
         payload = self.unsure_without_clip_check(capture, payload, record)
         verdict = self.clip_check_verdict(capture)
@@ -3206,6 +3227,10 @@ class RadarWorker(threading.Thread):
         check = getattr(self.ball_sizes.clip_near(capture.trigger_timestamp), "check", None) or {}
         no_ball = verdict == "unknown" and not check.get("unclear")
         covered = bool(check.get("covered"))
+        if verdict == "unknown" and self.strike_unwitnessed(
+            capture, measurement, payload, check, record
+        ):
+            return self.drop_unwitnessed(capture, measurement, payload, record)
         if payload is not None and covered:
             # the resting ball's spot went dark under a foot or a shoe, not a club
             # (20261219_164356 #4): whatever kept a ball goes up unsure, never sent
@@ -3283,6 +3308,71 @@ class RadarWorker(threading.Thread):
             case_roll_deg=rig.get("case_roll_deg"),
             speed_mph=speed,
         )
+
+    def strike_unwitnessed(
+        self, capture, measurement, payload: dict | None, check: dict, record: dict
+    ) -> bool:
+        """Whether nothing backs a radar's word that this swing was a strike, though the
+        camera watched its clip and saw no ball leave.
+
+        2026-12-24: somebody moved by the monitor, with no ball and no swing, and
+        a 33.7 mph shot came up as unsure. Across the nine sessions replayed, the
+        clip check saw the ball leave ("left") on all 192 real strikes; the 30
+        triggers with no strike that still showed as unsure were all "unknown",
+        and in none did the two radars read the same ball. The same morning a hand
+        over the mat gave the TI a confident 99.0 mph line while the ball lay still,
+        so a confident TI line alone is one radar's word too. So an "unknown" is
+        kept only on one of:
+
+        * a clip the camera could not watch (damaged, too short or too dark to show a
+          ball): it has no word;
+        * both radars on the same ball;
+        * a ball-shaped change on the spot that went dark (``ball_left_a_doubted_spot``);
+        * a ball at rest whose spot went dark, and the camera following the ball from
+          it. Following proves nothing when no ball was at rest, or a foot covered
+          it: the fit follows a hand or a shoe as well.
+        """
+        if not check.get("watched") or check.get("left") or ball_left_a_doubted_spot(check):
+            return False
+        found = measurement is not None and getattr(measurement, "ball_found", False)
+        ti_ball = ball_speed(measurement) if found and measurement.track is not None else None
+        ops_ball = self.ops_ball_heard(capture, ti_ball)
+        if (
+            ti_ball is not None
+            and ops_ball is not None
+            and abs(ops_ball - ti_ball) <= ball_tolerance_mph(ti_ball)
+        ):
+            return False
+        if payload is None or check.get("covered"):
+            return True
+        if not check.get("unclear"):
+            return True
+        # a strike rescued as sure had the camera follow its ball (``camera_strike``)
+        if "camera_strike" in record and payload.get("ball_speed_source") != "unsure":
+            return False
+        launch = record.get("camera_launch") or {}
+        followed = launch.get("accepted") and (launch.get("hits") or 0) >= FOLLOWED_MIN_HITS
+        return not followed
+
+    def drop_unwitnessed(self, capture, measurement, payload: dict | None, record: dict) -> None:
+        """No shot, with what the radars read kept in the record
+        (``unconfirmed_reading``) so a wrong call can be found later."""
+        found = measurement is not None and getattr(measurement, "ball_found", False)
+        ti_ball = ball_speed(measurement) if found and measurement.track is not None else None
+        ops_ball = self.ops_ball_heard(capture, ti_ball)
+        record.pop("unsure_hit", None)
+        readings = {
+            "ops_ball_mph": ops_ball,
+            "ti_ball_mph": ti_ball,
+            "held_shot_mph": None if payload is None else payload.get("ball_speed_mph"),
+        }
+        readings = {name: round(mph, 1) for name, mph in readings.items() if mph is not None}
+        if readings:
+            record["unconfirmed_reading"] = readings
+            print(
+                f"RADAR #{capture.sequence}: no shot, the camera saw no ball leave and nothing"
+                f" backs what the radars read ({readings})"
+            )
 
     @staticmethod
     def unsure_ball_in_place(capture, club: str | None, record: dict) -> dict | None:
