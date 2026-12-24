@@ -65,7 +65,7 @@ test('supports club selection choose and dismiss flows against mock backend', as
 
   await openView(page, 'Shots');
   await expect(page.locator('.shots-panel__row')).toHaveCount(1);
-  await expect(page.getByText('7-iron')).toBeVisible();
+  await expect(page.locator('.shots-panel__cell--club')).toContainText(['7i']);
 
   await page.reload();
   await expect(page.getByRole('dialog', { name: 'Select club' })).toBeVisible();
@@ -176,7 +176,7 @@ test('switches between primary navigation views', async ({ page }) => {
 
   await openView(page, 'Shots');
   await expect(page.locator('.shots-panel__row')).toHaveCount(2);
-  await expect(page.getByText('7-iron')).toBeVisible();
+  await expect(page.locator('.shots-panel__cell--club')).toContainText(['7i']);
   await expect(page.getByRole('button', { name: 'Simulate shot' })).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Change club' })).toHaveCount(0);
 
@@ -255,7 +255,7 @@ test('does not allow deleting a profile that still has shots', async ({ page }) 
   await page.locator('.profiles-panel__card').filter({ hasText: 'Alex' }).click();
   await openView(page, 'Shots');
   await expect(page.locator('.shots-panel__row')).toHaveCount(1);
-  await expect(page.locator('.shots-panel__profile-name')).toHaveText('Alex');
+  await expect(page.getByRole('button', { name: 'Filter by player: Alex' })).toBeVisible();
 });
 
 test('confirms before clearing and only removes that profile, then returns to Live', async ({ page }) => {
@@ -450,7 +450,7 @@ test('renaming a profile keeps its shots', async ({ page }) => {
   await renamedCard.click();
   await openView(page, 'Shots');
   await expect(page.locator('.shots-panel__row')).toHaveCount(1);
-  await expect(page.locator('.shots-panel__profile-name')).toHaveText('Range');
+  await expect(page.getByRole('button', { name: 'Filter by player: Range' })).toBeVisible();
 });
 
 test('reaches every shot in the list with the page buttons', async ({ page }) => {
@@ -466,11 +466,11 @@ test('reaches every shot in the list with the page buttons', async ({ page }) =>
   await dismissPicker(page);
   await openView(page, 'Shots');
 
-  const list = page.getByRole('region', { name: 'Recorded shots' });
+  const list = page.getByRole('table', { name: 'Recorded shots' });
   const numbers = await textOnEveryPage(page.locator('.shots-panel'), list.locator('.shots-panel__index'));
   expect(numbers).toEqual(Array.from({ length: 16 }, (_, index) => String(16 - index)));
   // Turning pages opens nothing.
-  await expect(page.locator('.shots-panel__validation')).toHaveCount(0);
+  await expect(page.getByRole('dialog')).toHaveCount(0);
 
   await page.getByRole('button', { name: 'Previous page' }).click();
   await expect(list.locator('.shots-panel__index').last()).not.toHaveText('1');
@@ -503,7 +503,7 @@ test('reaches every stats club with the page buttons without changing the filter
   await expect(shots.locator('.metric-card__value')).toHaveText('16');
 });
 
-test('expands a shot row to reveal its validation fields', async ({ page }) => {
+test('compares a shot with another monitor from its sheet', async ({ page }) => {
   await withControlSocket(async (socket) => {
     await simulateShot(socket);
   });
@@ -512,10 +512,9 @@ test('expands a shot row to reveal its validation fields', async ({ page }) => {
   await dismissPicker(page);
   await openView(page, 'Shots');
 
-  // 7b's row has no room for the fields inline, so they live behind a tap.
-  await expect(page.locator('.shots-panel__validation')).toHaveCount(0);
-
   await page.locator('.shots-panel__row-main').first().click();
+  await expect(page.locator('.shots-panel__validation')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Compare' }).click();
 
   await expect(page.locator('.shots-panel__validation')).toBeVisible();
   await expect(page.getByPlaceholder('mph')).toBeVisible();
@@ -534,9 +533,46 @@ test.describe('shots list on a touchscreen', () => {
     await dismissPicker(page);
     await openView(page, 'Shots');
 
-    await expect(page.locator('.shots-panel__validation')).toHaveCount(0);
-    await page.locator('.shots-panel__row-main').first().tap();
-    await expect(page.locator('.shots-panel__validation')).toBeVisible();
+    // Anywhere on the row, not only its number.
+    await page.locator('.shots-panel__row').first().tap();
+    const sheet = page.getByRole('dialog', { name: /^Ball 1, / });
+    await expect(sheet).toBeVisible();
+    await sheet.getByRole('button', { name: 'Delete' }).tap();
+    await sheet.getByRole('button', { name: 'Delete this ball' }).tap();
+    await expect(sheet).toBeHidden();
+    await expect(page.getByText('No shots yet')).toBeVisible();
+  });
+
+  test('sorts by a tap on a heading and filters by club and player', async ({ page }) => {
+    await withControlSocket(async (socket) => {
+      for (const club of ['driver', 'pw', '7-iron']) {
+        await setClub(socket, club);
+        await simulateShot(socket);
+      }
+    });
+    await gotoApp(page);
+    await dismissPicker(page);
+    await openView(page, 'Shots');
+
+    const clubs = page.locator('.shots-panel__row .shots-panel__cell--club');
+    await expect(clubs).toHaveText(['7i', 'PW', 'DR']);
+    const heading = page.getByRole('columnheader', { name: 'Club', exact: true });
+    await heading.getByRole('button').tap();
+    await expect(clubs).toHaveText(['DR', '7i', 'PW']);
+    await expect(heading).toHaveAttribute('aria-sort', 'ascending');
+    await heading.getByRole('button').tap();
+    await expect(clubs).toHaveText(['PW', '7i', 'DR']);
+
+    await page.getByRole('button', { name: 'Filter by club: All clubs' }).tap();
+    await page.getByRole('button', { name: 'Pitching Wedge, 1' }).tap();
+    await expect(clubs).toHaveText(['PW']);
+    await expect(page.locator('.panel-header__subtitle')).toHaveText('1 of 3');
+    await page.getByRole('button', { name: 'Clear' }).tap();
+    await expect(clubs).toHaveCount(3);
+
+    await page.getByRole('button', { name: /^Filter by player/ }).tap();
+    await page.getByRole('button', { name: 'Everyone, 3' }).tap();
+    await expect(page.locator('.shots-panel__row .shots-panel__cell--player')).toHaveCount(3);
   });
 });
 

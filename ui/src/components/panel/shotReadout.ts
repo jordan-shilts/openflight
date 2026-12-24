@@ -35,7 +35,8 @@ export function shotStats(shot: Shot, unitSystem: UnitSystem): Map<string, ShotS
       const stat: ShotStat = {
         id: metric.id,
         label: metric.label,
-        value: metric.value === NO_VALUE ? null : metric.value,
+        // A stored shot can lack its speed or carry, which formats as "NaN".
+        value: metric.value === NO_VALUE || metric.value === 'NaN' ? null : metric.value,
         unit: metric.unit ?? '',
         provenance: metricProvenance(metric.id, shot),
         note: metric.subtext ?? null,
@@ -101,6 +102,12 @@ export function sideText(yards: number, unitSystem: UnitSystem): string {
     return t('flight.onLine');
   }
   return t(yards > 0 ? 'flight.offlineRight' : 'flight.offlineLeft', { distance, unit: getDistanceUnit(unitSystem) });
+}
+
+/** The same for a list: "12 R", "3 L" or "0". */
+export function sideShort(yards: number, unitSystem: UnitSystem): string {
+  const distance = formatDistance(Math.abs(yards), unitSystem, 0);
+  return Number(distance) === 0 ? '0' : `${distance} ${t(yards > 0 ? 'flight.rightShort' : 'flight.leftShort')}`;
 }
 
 function directionSentence(shot: Shot, unitSystem: UnitSystem): string | null {

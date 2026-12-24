@@ -19,7 +19,11 @@ export function comparatorDifference(shot: Shot, entry: ValidationEntry): number
   return Number.isFinite(comparatorSpeed) ? openflightSpeedMph(shot) - comparatorSpeed : null;
 }
 
-export function buildValidationCsv(shots: Shot[], entries: Record<string, ValidationEntry>): string {
+/** `rows` carry the numbers the Shots screen shows, so a filtered file still matches it. */
+export function buildValidationCsv(
+  rows: Array<{ shot: Shot; number: number }>,
+  entries: Record<string, ValidationEntry>
+): string {
   const headers = [
     'shot_number',
     'timestamp',
@@ -37,12 +41,12 @@ export function buildValidationCsv(shots: Shot[], entries: Record<string, Valida
     'notes',
   ];
 
-  const rows = shots.map((shot, index) => {
+  const lines = rows.map(({ shot, number }) => {
     const validation = entries[shot.timestamp] ?? getEmptyValidationEntry();
     const difference = comparatorDifference(shot, validation);
 
     return [
-      index + 1,
+      number,
       shot.timestamp,
       shot.profile_name ?? '',
       shot.mode ?? '',
@@ -59,7 +63,7 @@ export function buildValidationCsv(shots: Shot[], entries: Record<string, Valida
     ].map(csvValue);
   });
 
-  return [headers.map(csvValue), ...rows].map((row) => row.join(',')).join('\n');
+  return [headers.map(csvValue), ...lines].map((row) => row.join(',')).join('\n');
 }
 
 export function downloadCsv(filename: string, content: string) {

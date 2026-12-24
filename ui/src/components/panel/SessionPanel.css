@@ -1,4 +1,151 @@
-/* The Session page's list of balls. The page itself is in picture.css. */
+/* The Session page: one club's picture beside the list of balls. The halves themselves are in picture.css. */
+
+/* ---- the club in three numbers ---- */
+.session__facts {
+  display: grid;
+  grid-auto-columns: auto;
+  grid-auto-flow: column;
+  align-items: end;
+  justify-content: space-between;
+  gap: var(--gap);
+  padding: var(--gap);
+}
+
+.session__fact {
+  font-weight: 600;
+  font-size: 0.75rem;
+  line-height: 1;
+}
+
+.session__fact > :first-child {
+  display: block;
+  margin-bottom: 0.45rem;
+}
+
+.session__fact > span:first-child {
+  color: var(--color-text-muted);
+  font-weight: 500;
+  font-size: 0.7rem;
+}
+
+.session__fact .page__title {
+  font-size: 1rem;
+  line-height: 1;
+}
+
+.session__fact .page__number {
+  font-size: 2.2rem;
+}
+
+.session__picture {
+  position: relative;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.session__shown {
+  display: flex;
+  align-items: center;
+  height: 2rem;
+  padding-left: var(--gap);
+  font-weight: 600;
+  font-size: 0.7rem;
+}
+
+.session__picture > .page__no-pattern {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--gap-in);
+  padding: var(--gap);
+  border: 0;
+  border-radius: 0;
+  background: var(--page-grass);
+  color: var(--page-ball);
+  font-size: 0.8333rem;
+  text-align: center;
+}
+
+.page__no-pattern p {
+  margin: 0;
+  font-weight: 700;
+}
+
+.session__reasons {
+  display: grid;
+  gap: 0.4rem;
+  margin: 0;
+}
+
+.session__reasons > div {
+  display: flex;
+  flex-direction: row-reverse;
+  align-items: baseline;
+  justify-content: flex-end;
+  gap: 0.6rem;
+}
+
+.session__reasons dd {
+  min-width: 1.6rem;
+  margin: 0;
+  font-size: 1.3rem;
+  text-align: right;
+}
+
+/* ---- today or everything, and the end ---- */
+.session__top {
+  display: grid;
+  grid-template-columns: minmax(0, 1.7fr) minmax(0, 1fr);
+  gap: var(--gap-in);
+}
+
+/* One switch, quieter than the yellow button beside it. */
+.session__scope {
+  display: grid;
+  grid-auto-columns: minmax(0, 1fr);
+  grid-auto-flow: column;
+  border-radius: var(--tile-radius);
+  background: var(--color-surface);
+}
+
+.panel-app :is(.session__scope, .session__top) .page__button {
+  padding: 0 0.4rem;
+}
+
+.panel-app .session__scope .page__button[aria-pressed='true'] {
+  background: var(--color-text);
+  color: var(--color-bg);
+}
+
+/* ---- the balls ---- */
+.session__headings,
+.panel-app .session__shot {
+  display: grid;
+  grid-template-columns: 2.5rem minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.15fr) 3.4rem;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.session__headings {
+  margin-bottom: calc(-0.5 * var(--gap-in));
+  color: var(--color-text-muted);
+  font-weight: 600;
+  font-size: 0.6667rem;
+  line-height: 1;
+}
+
+.session__headings small {
+  font-weight: 500;
+  font-size: 0.625rem;
+}
+
+.session__headings > :last-child {
+  text-align: right;
+}
 
 .session__list {
   display: grid;
@@ -12,10 +159,6 @@
 }
 
 .panel-app .session__shot {
-  display: grid;
-  grid-template-columns: 2.4rem 3.4rem minmax(0, 1.1fr) minmax(0, 1.3fr) minmax(0, 0.9fr);
-  align-items: center;
-  gap: 0.35rem;
   width: 100%;
   height: 100%;
   min-height: 44px;
@@ -50,19 +193,14 @@
   font-size: 0.8333rem;
 }
 
-.session__carry .page__number {
-  font-size: 1.4rem;
+.session__finish--wide {
+  grid-column: span 2;
 }
 
-.session__carry small {
-  display: block;
-  font-size: 0.55rem;
-  line-height: 1;
-}
-
-.session__finish,
-.session__speed {
-  line-height: 1.15;
+/* The carry is the number of the row; the speed only backs it up. */
+.session__speed .shot-cell .page__number {
+  font-weight: 600;
+  font-size: 1.05rem;
 }
 
 .session__when {
@@ -74,30 +212,69 @@
 .session-recap {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 0.75rem;
-  margin-bottom: 0.6rem;
+  gap: var(--gap);
+  margin-bottom: 0.4rem;
 }
 
 /* The same turf as the patterns, in both themes. */
 .session-recap__card {
-  padding: 0.8rem 1rem;
-  border-radius: 0.6rem;
+  display: flex;
+  overflow: hidden;
+  min-height: 9.5rem;
+  border-radius: var(--tile-radius);
   background: var(--page-turf);
   color: var(--page-ball);
 }
 
-.session-recap__card h3,
-.session-recap__card p {
+.session-recap__card > div {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 0.6rem;
+  padding: var(--gap);
+}
+
+.session-recap__card :is(h3, p) {
   margin: 0;
+  font-size: 0.8333rem;
+  line-height: 1.25;
+}
+
+.session-recap__card h3 {
   font-weight: 500;
-  font-size: 0.8125rem;
-  line-height: 1.35;
+}
+
+.session-recap__card p {
+  font-weight: 700;
 }
 
 .session-recap__card .page__number {
-  display: block;
-  margin: 0.3rem 0;
-  font-size: 3rem;
+  font-size: 3.4rem;
+}
+
+.session-recap__card .dispersion {
+  flex: none;
+  width: 45%;
+  height: auto;
+}
+
+.session-recap__card .dispersion__turf {
+  fill: none;
+}
+
+@media (max-height: 520px) and (orientation: landscape) {
+  .session__facts {
+    padding-block: var(--gap-in);
+  }
+
+  .session__fact .page__number {
+    font-size: 1.8rem;
+  }
+
+  .session-recap__card {
+    min-height: 8rem;
+  }
 }
 
 @media (max-width: 640px) and (orientation: portrait) {

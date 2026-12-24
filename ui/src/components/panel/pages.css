@@ -235,6 +235,8 @@
 
 .dispersion__shot {
   fill: var(--page-ball);
+  /* Tells balls that landed on each other apart. */
+  stroke: rgba(11, 32, 39, 0.6);
 }
 
 .dispersion__shot--selected {

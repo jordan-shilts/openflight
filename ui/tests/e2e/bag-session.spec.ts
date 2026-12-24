@@ -159,7 +159,7 @@ for (const viewport of [...KIOSK_VIEWPORTS, PHONE_PORTRAIT]) {
       await page.getByRole('button', { name: 'Finish session' }).tap();
       const recap = page.getByRole('dialog', { name: 'Balls today: 2' });
       await expect(recap).toBeInViewport({ ratio: 1 });
-      await expect(recap).toContainText('Too few balls to say.');
+      await expect(recap).toContainText('Needs 5 full balls with 2 clubs');
       await recap.getByRole('button', { name: 'Keep hitting' }).tap();
       await expect(balls).toHaveCount(2);
     });

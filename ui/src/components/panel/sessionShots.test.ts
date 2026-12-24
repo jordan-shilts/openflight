@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Shot } from '../../types/shot';
-import { clubCounts, finishText, mostHitClub, shotDetail } from './sessionShots';
+import { clubCounts, finishText, leftOutReasons, mostHitClub, shotDetail } from './sessionShots';
 
 const shot = (overrides: Partial<Shot> = {}) =>
   ({
@@ -56,13 +56,27 @@ describe('where a ball finished', () => {
   it('says the side, or why there is none', () => {
     const text = (overrides: Partial<Shot>) => finishText(shot(overrides), 'imperial');
     expect(text({})).toBe('6 yds right');
-    expect(text({ ball_speed_source: 'unsure' })).toBe('Unsure read');
+    expect(text({ ball_speed_source: 'unsure' })).toBe('Speed not confirmed');
     expect(text({ launch_angle_vertical_source: 'mock' })).toBe('Simulated');
-    expect(text({ launch_angle_horizontal: null })).toBe('Not read');
-    expect(text({ launch_angle_horizontal_source: 'estimated' })).toBe('Not read');
+    expect(text({ launch_angle_horizontal: null })).toBe('Direction not seen');
+    expect(text({ launch_angle_horizontal_source: 'estimated' })).toBe('Direction not seen');
+    expect(text({ launch_angle_horizontal: null, camera_launch: { aim_status: 'moved' } })).toBe('Camera not aimed');
     expect(text({ trajectory: null })).toBe('Not read');
-    expect(text({ club: 'putter', roll_distance_ft: 12 })).toBe('');
-    expect(text({ mode: 'swing-speed' })).toBe('');
+    expect(text({ club: 'putter', roll_distance_ft: 12 })).toBe('Putt: it rolled, no flight');
+    expect(text({ mode: 'swing-speed' })).toBe('Swing only');
+  });
+
+  it('counts why balls are not in the landing picture, the most common reason first', () => {
+    const shots = [
+      shot(),
+      shot({ launch_angle_horizontal: null }),
+      shot({ ball_speed_source: 'unsure', launch_angle_horizontal: null }),
+      shot({ launch_angle_horizontal: null }),
+    ];
+    expect(leftOutReasons(shots)).toEqual([
+      ['Direction not seen', 2],
+      ['Speed not confirmed', 1],
+    ]);
   });
 });
 
@@ -96,6 +110,24 @@ describe('shot detail', () => {
       carry: ['145 yds', 'estimated'],
       // The camera still read the direction; how far right rests on the carry.
       finish: ['6 yds right', 'estimated'],
+    });
+  });
+
+  it('says why a number is missing or doubtful', () => {
+    const why = (overrides?: Partial<Shot>) =>
+      Object.fromEntries(shotDetail(shot(overrides), 'imperial').map((row) => [row.id, row.why]));
+    expect(why({ club_speed_mph: null, smash_factor: null, angle_source: 'estimated' })).toMatchObject({
+      ball_speed: '',
+      club_speed: 'Club not seen',
+      smash: 'Club not seen',
+      launch_v: 'Launch not seen',
+      carry: 'Launch not seen',
+      apex: 'Launch not seen',
+      spin_axis: 'Not read',
+    });
+    expect(why({ launch_angle_horizontal: null })).toMatchObject({
+      finish: 'Direction not seen',
+      launch_h: 'Direction not seen',
     });
   });
 
