@@ -11,6 +11,8 @@ import pytest
 
 from openflight.camera import flight_fit as ff
 from openflight.camera.flight_fit import CameraGeometry, CameraModel, RestingBall
+from openflight.camera.flight_search import best_cell
+from openflight.camera.lens import Lens
 
 WIDTH, HEIGHT = 640, 400
 FPS = 230.0
@@ -312,27 +314,95 @@ def test_flat_gather_sampler_gives_the_same_values():
     )
 
 
-def test_block_search_scores_equal_the_whole_grid_at_once():
-    frames, stamps, trig = make_clip(3.0, 14.0)
+def _whole_grid_best(screen, score, grids):
+    """The search as first written: every cell scored exactly, the first best taken."""
+    del screen
+    values = score(*np.meshgrid(*grids, indexing="ij"))
+    index = np.unravel_index(int(np.argmax(values)), values.shape)
+    return tuple(int(i) for i in index), float(values[index])
+
+
+LENS = Lens(640, 400, 541.0, 540.0, 317.0, 206.0, -0.31, 0.12, 0.0008, -0.0006, -0.02)
+
+
+@pytest.mark.parametrize(
+    "clip_kwargs, speed, geometry",
+    [
+        ({"hla_deg": 3.0, "vla_deg": 14.0}, 50.0, CameraGeometry()),
+        ({"hla_deg": 3.0, "vla_deg": 14.0}, 50.0, CameraGeometry(roll_deg=-2.5, lens=LENS)),
+        ({"hla_deg": -35.0, "vla_deg": 8.0}, 50.0, CameraGeometry(lens=LENS)),  # leaves the frame
+        ({"speed_mps": 12.0, "frames": 66, "vla_deg": 30.0}, 12.0, CameraGeometry(lens=LENS)),
+        ({"visible_frames": 3}, 60.0, CameraGeometry()),  # little to find: many near-ties
+        ({"flies": False, "still_club": True}, 40.0, CameraGeometry(lens=LENS)),
+    ],
+    ids=["plain", "roll and lens", "sideways", "chip", "faded", "no flight"],
+)
+def test_the_fast_search_picks_what_the_whole_grid_does(monkeypatch, clip_kwargs, speed, geometry):
+    """To the last bit: cell, score and so every angle of the fit."""
+    frames, stamps, trig = make_clip(**clip_kwargs)
+    prepared = ff.prepare_launch(frames, stamps, trig, focal_px=geometry.focal_px)
+    fast = ff.finish_launch(prepared, speed, geometry)
+    monkeypatch.setattr(ff, "best_cell", _whole_grid_best)
+    assert ff.finish_launch(prepared, speed, geometry) == fast
+
+
+@pytest.mark.parametrize("lens", [None, LENS])
+def test_rough_scores_stay_well_inside_the_margin(lens):
+    """The skipped cells rest on this: no rough score is under by the margin."""
+    frames, stamps, trig = make_clip(4.0, 20.0)
     prepared = ff.prepare_launch(frames, stamps, trig, focal_px=535.0)
-    camera = CameraModel(CameraGeometry(), WIDTH, HEIGHT, prepared.ball)
+    geometry = CameraGeometry(roll_deg=1.5, lens=lens)
+    camera = CameraModel(geometry, WIDTH, HEIGHT, prepared.ball)
+    seen = []
+
+    def watch(screen, score, grids):
+        whole = score(*np.meshgrid(*grids, indexing="ij"))
+        seen.append(float((whole - screen.scores(grids)).max()) / screen.margin)
+        return best_cell(screen, score, grids)
+
     r0, _r1, c0, _c1 = prepared.window
-    frame_idx = np.arange(len(prepared.times_s))
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(ff, "best_cell", watch)
+        ff.fit_flight(prepared.maps, prepared.times_s, camera, SPEED_MPS, origin=(r0, c0))
+    assert len(seen) == 3
+    assert max(seen) < 0.2
 
-    def score(hla, vla, impact):
-        u, v, travel = camera.flight(
-            hla[..., None], vla[..., None], impact[..., None], prepared.times_s, SPEED_MPS
-        )
-        value = ff._sample(prepared.maps, frame_idx, u - c0, v - r0)
-        return np.where(travel > ff.MIN_TRAVEL_M, np.clip(value, 0, ff.SAMPLE_CLIP), 0.0).sum(-1)
 
-    grids = (
-        np.radians(ff._grid(-6.0, 6.0, 1.0)),
-        np.radians(ff._grid(8.0, 20.0, 1.0)),
-        ff._grid(0.0, 0.004, 0.0005),
-    )
-    whole = score(*np.meshgrid(*grids, indexing="ij"))
-    assert np.array_equal(ff._score_grid(score, grids), whole)
+def test_a_search_with_nothing_in_it_still_answers():
+    maps = np.zeros((4, 30, 40), dtype=np.float32)
+    camera = CameraModel(CameraGeometry(), 40, 30, RestingBall(20.0, 15.0, 8.0, 40.0))
+    _best, score, on_edge = ff.fit_flight(maps, np.arange(4) * 0.004, camera, SPEED_MPS)
+    assert score == 0.0 and on_edge
+
+
+def test_blob_maps_are_made_once_and_are_the_same_made_ahead(monkeypatch):
+    frames, stamps, trig = make_clip(33.0, 14.0, 0.004)  # needs the recovery search
+    cold = ff.prepare_launch(frames, stamps, trig, focal_px=535.0)
+    warm = ff.prepare_launch(frames, stamps, trig, focal_px=535.0)
+    ff.warm_launch(warm)
+    expected = ff.finish_launch(cold, SPEED_MPS, CameraGeometry())
+    assert expected.method == "recovery"
+
+    def no_more(*_args, **_kwargs):
+        raise AssertionError("a map was made again")
+
+    monkeypatch.setattr(ff, "blob_map", no_more)
+    assert ff.finish_launch(warm, SPEED_MPS, CameraGeometry()) == expected
+    ff.finish_launch_without_speed(warm, CameraGeometry())
+
+
+def test_warming_a_clip_that_cannot_be_fitted_does_nothing():
+    frames, stamps, trig = make_clip()
+    ff.warm_launch(ff.prepare_launch(frames, stamps[:-1], trig, focal_px=535.0))
+
+
+def test_lens_offsets_match_to_real_and_stay_float32():
+    du = np.linspace(-300, 300, 50, dtype=np.float32)
+    dv = np.linspace(180, -180, 50, dtype=np.float32)
+    u, v = LENS.offsets_to_real(du, dv, shift=(320.0, 200.0), origin=(7, 3))
+    assert u.dtype == v.dtype == np.float32
+    exact_u, exact_v = LENS.to_real(du.astype(float) + 320.0, dv.astype(float) + 200.0)
+    assert np.allclose(u, exact_u - 7, atol=5e-4) and np.allclose(v, exact_v - 3, atol=5e-4)
 
 
 # -- the recovery search (garage round 2026-12-19) --------------------------------
@@ -441,7 +511,9 @@ def test_a_teed_ball_leaves_its_tee_behind():
     frames, stamps, trig = make_clip(2.0, 12.0)
     lit = frames.astype(np.float32)
     for frame in lit:  # a thin peg from under the ball down to the mat
-        frame[int(BALL_UV[1]) + 8 : int(BALL_UV[1]) + 20, int(BALL_UV[0]) - 1 : int(BALL_UV[0]) + 2] += 40
+        frame[
+            int(BALL_UV[1]) + 8 : int(BALL_UV[1]) + 20, int(BALL_UV[0]) - 1 : int(BALL_UV[0]) + 2
+        ] += 40
     frames = np.clip(lit, 0, 255).astype(np.uint8)
     prepared = ff.prepare_launch(frames, stamps, trig, focal_px=535.0)
     assert prepared.ball.u == pytest.approx(BALL_UV[0], abs=1.0)
@@ -552,9 +624,7 @@ EARLY_IMPACT_S = -0.008
 
 @pytest.mark.parametrize("hla, vla", [(4.0, 9.0), (-3.5, 6.0), (-1.0, 14.0)])
 def test_a_fast_ball_that_fades_after_six_frames_is_read(hla, vla):
-    frames, stamps, trig = make_clip(
-        hla, vla, EARLY_IMPACT_S, speed_mps=FAST_MPS, visible_frames=6
-    )
+    frames, stamps, trig = make_clip(hla, vla, EARLY_IMPACT_S, speed_mps=FAST_MPS, visible_frames=6)
 
     result = ff.measure_launch(frames, stamps, trig, FAST_MPS, CameraGeometry())
 
@@ -567,9 +637,7 @@ def test_a_fast_ball_that_fades_after_six_frames_is_read(hla, vla):
 
 
 def test_a_fast_ball_seen_in_too_few_frames_stays_unread():
-    frames, stamps, trig = make_clip(
-        4.0, 9.0, EARLY_IMPACT_S, speed_mps=FAST_MPS, visible_frames=4
-    )
+    frames, stamps, trig = make_clip(4.0, 9.0, EARLY_IMPACT_S, speed_mps=FAST_MPS, visible_frames=4)
 
     result = ff.measure_launch(frames, stamps, trig, FAST_MPS, CameraGeometry())
 
