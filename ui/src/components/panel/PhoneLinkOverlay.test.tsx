@@ -9,6 +9,7 @@ const noop = () => {};
 const choice: PhoneLinkChoice = {
   primary: { kind: 'ipv4', host: '192.168.1.23', url: 'http://192.168.1.23:8080' },
   alternates: [{ kind: 'mdns', host: 'openflight.local', url: 'http://openflight.local:8080' }],
+  wifi: null,
 };
 
 function render(lookup: PhoneLinkLookup) {
@@ -71,6 +72,16 @@ describe('PhoneLinkView', () => {
 
   it('says it only works on this Wi-Fi and that anyone on it can open it', () => {
     expect(render(choice)).toContain('Only on this Wi-Fi, for anyone on it.');
+  });
+
+  it('on the Wi-Fi of the monitor itself, shows a code to join and then one to open', () => {
+    const html = render({ ...choice, wifi: { ssid: 'OpenFlight', password: 'stand-in' } });
+
+    expect(html.match(/class="qr-code"/g)).toHaveLength(2);
+    expect(html.indexOf('1. Join the Wi-Fi')).toBeLessThan(html.indexOf('2. Open the page'));
+    expect(html).toContain('aria-label="QR code to join the Wi-Fi OpenFlight"');
+    // In the code only, not in words anyone can read across the room.
+    expect(html).not.toContain('stand-in');
   });
 
   it('says it is looking while the server has not answered', () => {

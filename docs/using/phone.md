@@ -24,6 +24,24 @@ The address is also printed next to the code, for example
 IP address because a `.local` name does not resolve on every network; the
 `.local` name is listed underneath as a second thing to try.
 
+### With no home Wi-Fi
+
+When the Pi is on [its own Wi-Fi](../setup/no-wifi.md), the screen shows two
+codes instead: the first joins the phone to **OpenFlight**, the second opens
+the page. The Wi-Fi password is inside the first code. Only the monitor's own
+touchscreen is ever given it; a phone or laptop that opens the same screen gets
+the address alone.
+
+## When the phone sleeps or walks away
+
+- A phone that wakes, or comes back to the page, reconnects at once and picks
+  up the shots hit meanwhile.
+- With the monitor out of reach the open page keeps its shots and says **Not
+  connected to the monitor**. Taps that would change something on the monitor
+  do nothing then; they are not saved up for later.
+- The first load is about 0.3 MB. After that the phone keeps the app's files
+  and asks only whether there is a newer version.
+
 ## Add it to the home screen
 
 === "iPhone"
@@ -53,7 +71,7 @@ A phone set down by the mat can read each shot out while its screen is on. Tap *
 
 ## Limits
 
-- **Same Wi-Fi only.** The phone has to reach the Pi directly. It does not work
+- **Same Wi-Fi only**, but no internet needed. The phone has to reach the Pi directly. It does not work
   over mobile data or from another network.
 - **No offline mode.** The Pi serves plain HTTP, and browsers only allow
   service workers and offline storage over HTTPS. The icon opens nothing while
