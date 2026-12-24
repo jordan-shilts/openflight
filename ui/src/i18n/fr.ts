@@ -702,4 +702,126 @@ export const fr: Messages = {
   'proving.listVersion': 'Liste {version}',
   'proving.rules':
     'Les coups incertains comptent comme affichés et sont notés incertains. Les coups simulés et ceux des autres joueurs ne comptent jamais.',
+
+  // Why a shot is unsure or estimated, why a swing gave no shot, why a value is missing
+  // (codes from openflight.measure_reasons): a few words under the number.
+  'reason.unsure_speed_unconfirmed': 'Vitesse non confirmée',
+  'reason.unsure_estimate_not_followed': 'Estimée, balle non suivie',
+  'reason.unsure_estimate_contradicted': 'Estimation club contredite',
+  'reason.unsure_no_resting_ball': "Pas de balle à l'adresse",
+  'reason.unsure_strike_unclear': 'Impact non confirmé',
+  'reason.unsure_low_rate': 'Radar de vitesse replié',
+  'reason.unsure_radars_disagree': 'Radars en désaccord',
+  'reason.estimated_from_club': "Estimée d'après le club",
+  'reason.estimated_from_history': "Estimée d'après vos coups",
+  'reason.estimated_typical': 'Typique de ce club',
+  'reason.no_ball_stayed': 'Balle immobile',
+  'reason.no_ball_not_seen_leaving': 'Balle pas vue partir',
+  'reason.no_ball_not_timed': 'Balle non chronométrée',
+  'reason.no_ball_weak_reading': 'Lecture radar trop faible',
+  'reason.no_ball_nothing': 'Aucune balle vue',
+  'reason.failed_capture': 'Enregistrement échoué',
+  'reason.failed_analysis': 'Enregistrement illisible',
+  'reason.failed_stuck': 'Mesure bloquée',
+  'reason.missed_radar_busy': 'Radar encore en lecture',
+  'reason.club_speed_no_speed_radar': 'Pas de radar de vitesse',
+  'reason.club_speed_radar_off': 'Radar de vitesse éteint',
+  'reason.club_speed_late': 'Radar de vitesse en retard',
+  'reason.club_speed_no_recording': 'Swing non enregistré',
+  'reason.club_speed_bad_recording': 'Enregistrement inutilisable',
+  'reason.club_speed_no_ball': "Radar n'a pas vu la balle",
+  'reason.club_speed_low_rate': 'Radar de vitesse replié',
+  'reason.club_speed_unchecked': 'Rien pour vérifier',
+  'reason.club_speed_balls_disagree': 'Radars en désaccord',
+  'reason.club_speed_no_club': 'Club non vu',
+  'reason.club_speed_smash': 'Club et balle incohérents',
+  'reason.club_speed_out_of_range': 'Lecture hors limites',
+  'reason.club_speed_check_failed': 'Vérification échouée',
+  'reason.camera_missed': 'Balle non suivie',
+  'reason.camera_no_ball': 'Balle pas vue en vol',
+  'reason.camera_ball_stayed': 'Balle immobile',
+  'reason.no_clip': 'Pas de vidéo caméra',
+  'reason.camera_failed': 'Caméra en échec',
+  'reason.wrong_ball': 'Radar a lu autre chose',
+  'reason.radar_none': 'Radar sans angle',
+  'reason.no_ball_distance': 'Réglez la distance',
+  'reason.monitor_moved': 'Moniteur déplacé, revisez',
+  'reason.direction_implausible': 'Trop hors ligne',
+  'reason.straight_not_set': 'Ligne droite non fixée',
+  'reason.carry_estimated_launch': 'Départ estimé',
+  'reason.not_measured': 'Non mesuré',
+  'reason.aim_held': 'Ligne de visée reprise',
+  'reason.aim_unset': 'Ligne droite non fixée',
+  'reason.aim_not_level': 'Moniteur pas de niveau',
+  'reason.aim_no_ball': 'Balle non confirmée',
+  // The same, in a sentence.
+  'reasonDetail.unsure_speed_unconfirmed':
+    "Vitesse incertaine : la caméra a vu un coup, mais aucun second capteur n'a confirmé la vitesse du radar",
+  'reasonDetail.unsure_estimate_not_followed':
+    "Vitesse incertaine : c'est une estimation d'après la vitesse du club, et la caméra n'a pas suivi la balle en vol",
+  'reasonDetail.unsure_estimate_contradicted':
+    "Vitesse incertaine : la balle du radar de vitesse ne correspond pas à l'estimation d'après la vitesse du club",
+  'reasonDetail.unsure_no_resting_ball':
+    "Coup incertain : la caméra n'a vu aucune balle à l'adresse, elle n'a donc pas pu confirmer l'impact",
+  'reasonDetail.unsure_strike_unclear':
+    "Coup incertain : la caméra n'a pas pu dire si la balle est partie ; seul un radar l'a lue",
+  'reasonDetail.unsure_low_rate':
+    "Vitesse incertaine : le radar de vitesse a lu ce swing à basse fréquence, et la caméra n'a pas pu confirmer la vitesse",
+  'reasonDetail.unsure_radars_disagree':
+    'Vitesse incertaine : les deux radars ont lu des balles différentes, et aucune ne correspond à la vitesse du club',
+  'reasonDetail.estimated_from_club':
+    "Vitesse de balle estimée d'après la vitesse du club : aucun radar n'a lu la balle",
+  'reasonDetail.estimated_from_history':
+    "Vitesse de balle estimée d'après vos derniers coups avec ce club : aucun radar n'a lu la balle ni le club",
+  'reasonDetail.estimated_typical': "Vitesse de balle typique pour ce club : aucun radar n'a lu la balle ni le club",
+  'reasonDetail.no_ball_stayed': 'Pas de coup : la caméra a vu la balle toujours en place',
+  'reasonDetail.no_ball_not_seen_leaving':
+    "Pas de coup : un radar a lu quelque chose, mais la caméra n'a vu partir aucune balle",
+  'reasonDetail.no_ball_not_timed':
+    "Pas de coup : la caméra a vu partir la balle, mais aucun radar ne l'a lue et la caméra n'a pas pu la chronométrer",
+  'reasonDetail.no_ball_weak_reading':
+    "Pas de coup : la lecture du radar de balle était trop faible, et rien d'autre n'a confirmé un impact",
+  'reasonDetail.no_ball_nothing': "Pas de coup : aucun radar n'a lu de balle et la caméra n'en a vu partir aucune",
+  'reasonDetail.failed_capture': "Non mesuré : l'enregistrement du radar de balle pour ce swing a échoué",
+  'reasonDetail.failed_analysis': "Non mesuré : l'enregistrement du radar de balle n'a pas pu être lu",
+  'reasonDetail.failed_stuck': 'Non mesuré : le calcul de ce swing a pris beaucoup trop de temps',
+  'reasonDetail.missed_radar_busy':
+    "Non mesuré : le radar de balle lisait encore le swing précédent et rien d'autre n'a pu mesurer celui-ci",
+  'reasonDetail.club_speed_no_speed_radar': "Il n'y a pas de radar de vitesse sur cette installation",
+  'reasonDetail.club_speed_radar_off': 'Le radar de vitesse est éteint ou ne répond pas',
+  'reasonDetail.club_speed_late': 'La lecture du radar de vitesse est arrivée trop tard',
+  'reasonDetail.club_speed_no_recording': "Le radar de vitesse n'a pas enregistré ce swing",
+  'reasonDetail.club_speed_bad_recording': "L'enregistrement de ce swing par le radar de vitesse était inutilisable",
+  'reasonDetail.club_speed_no_ball':
+    "Le radar de vitesse n'a pas vu la balle, sa lecture du club n'a donc pas pu être vérifiée",
+  'reasonDetail.club_speed_low_rate':
+    'Le radar de vitesse a lu ce swing à basse fréquence, où les vitesses élevées ne se distinguent pas',
+  'reasonDetail.club_speed_unchecked': "Aucune vitesse de balle d'un radar pour vérifier la vitesse du club",
+  'reasonDetail.club_speed_balls_disagree':
+    "Les deux radars ont lu des vitesses de balle différentes, la vitesse du club n'a donc pas pu être vérifiée",
+  'reasonDetail.club_speed_no_club': "Le radar de vitesse n'a pas trouvé le club",
+  'reasonDetail.club_speed_smash': 'Les vitesses du club et de la balle ne concordent pas',
+  'reasonDetail.club_speed_out_of_range': "La lecture dépassait ce qu'un club peut faire",
+  'reasonDetail.club_speed_check_failed': 'La vérification de la vitesse du club a échoué',
+  'reasonDetail.camera_missed': "La caméra n'a pas pu suivre la balle en vol",
+  'reasonDetail.camera_no_ball': "La caméra n'a pas vu la balle voler",
+  'reasonDetail.camera_ball_stayed': 'La caméra a vu la balle rester en place',
+  'reasonDetail.no_clip': "La caméra n'avait pas de vidéo de ce swing",
+  'reasonDetail.camera_failed': 'La lecture de ce swing par la caméra a échoué',
+  'reasonDetail.wrong_ball': 'Le radar de balle a lu autre chose que la balle, ses angles ont donc été écartés',
+  'reasonDetail.radar_none': "Le radar de balle n'a lu aucun angle",
+  'reasonDetail.no_ball_distance': "La Configuration n'a pas encore de distance de balle",
+  'reasonDetail.monitor_moved': 'Le moniteur a bougé ; refixez la ligne droite dans Configuration',
+  'reasonDetail.direction_implausible': "La direction indiquait plus de 45 degrés hors ligne, trop pour s'y fier",
+  'reasonDetail.straight_not_set': "La ligne droite n'est pas encore fixée dans Configuration",
+  'reasonDetail.carry_estimated_launch': "Carry approximatif : l'angle de départ a été estimé",
+  'reasonDetail.not_measured': "Rien ne l'a mesuré",
+  'reasonDetail.aim_held':
+    "La direction peut être fausse : la ligne de visée a été reprise d'avant, pas vue sur ce swing",
+  'reasonDetail.aim_unset':
+    "La direction suit l'axe propre du moniteur : la ligne droite n'est pas fixée dans Configuration",
+  'reasonDetail.aim_not_level':
+    "La direction peut être fausse : le moniteur n'était pas de niveau, cette balle n'a donc pas pu fixer la ligne de visée",
+  'reasonDetail.aim_no_ball':
+    "La direction peut être fausse : la caméra n'a pas pu confirmer la balle à l'adresse, elle n'a donc pas pu fixer la ligne de visée",
 };

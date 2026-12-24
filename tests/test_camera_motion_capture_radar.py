@@ -13,6 +13,7 @@ import numpy as np
 import pytest
 
 from openflight.iwr6843 import Calibration
+from openflight.measure_reasons import without_reasons
 
 SCRIPT = (
     Path(__file__).resolve().parents[1] / "scripts" / "hardware-test" / "camera_motion_capture.py"
@@ -451,7 +452,9 @@ def test_a_posted_shot_says_how_long_ago_it_was_hit(monkeypatch):
 
     worker.post(SimpleNamespace(sequence=1, trigger_timestamp=1000.0), payload, "7-iron", {}, 0.0)
 
-    assert posted == [{"ball_speed_mph": 101.4, "swing_age_s": 7.5}]
+    assert [without_reasons(sent) for sent in posted] == [
+        {"ball_speed_mph": 101.4, "swing_age_s": 7.5}
+    ]
 
 
 @pytest.mark.parametrize(
@@ -847,12 +850,14 @@ def test_closing_says_offline_before_stopping():
 class FakeStatus:
     def __init__(self):
         self.calls = []
+        self.reasons = []
 
     def measuring(self):
         self.calls.append("measuring")
 
-    def ready(self, result=None):
+    def ready(self, result=None, reason=None):
         self.calls.append(("ready", result))
+        self.reasons.append(reason)
 
     def learn_wait(self, dump_s, after_s=None):
         self.calls.append(("learn", dump_s))
@@ -924,6 +929,11 @@ def test_a_swing_with_no_ball_ends_the_wait_saying_so(tmp_path, monkeypatch):
     worker.handle(capture_for_handle())
 
     assert worker.kiosk_status.calls[-1] == ("ready", "no_ball")
+    # and why: no radar read a ball and the camera saw none leave
+    assert worker.kiosk_status.reasons[-1] == "no_ball_nothing"
+    logged = json.loads((tmp_path / "radar.jsonl").read_text())
+    assert logged["status_reason_code"] == "no_ball_nothing"
+    assert logged["status_reason"].startswith("No shot:")
 
 
 def test_a_failed_dump_still_frees_the_screen(tmp_path, monkeypatch):
@@ -937,6 +947,7 @@ def test_a_failed_dump_still_frees_the_screen(tmp_path, monkeypatch):
 
     # A failed dump's duration says nothing about the next wait.
     assert worker.kiosk_status.calls == [("ready", "failed")]
+    assert worker.kiosk_status.reasons == ["failed_capture"]
 
 
 def test_a_crash_while_measuring_still_frees_the_screen(tmp_path, monkeypatch):
@@ -1029,7 +1040,9 @@ def handled_payload(tmp_path, monkeypatch, geometry, launch):
     posted = []
     worker.args.post_to = "http://kiosk/api/shots/measured"
     monkeypatch.setattr(worker, "measure_launch", lambda *a, **k: launch)
-    monkeypatch.setattr(recorder, "post_shot", lambda url, payload: posted.append(payload) or "ok")
+    monkeypatch.setattr(
+        recorder, "post_shot", lambda url, payload: posted.append(without_reasons(payload)) or "ok"
+    )
     worker.handle(capture_for_handle())
     return posted[0]
 
@@ -1055,7 +1068,9 @@ def test_the_midpoint_method_needs_no_zero_from_the_kiosk(tmp_path, monkeypatch)
     worker.args.post_to = "http://kiosk/api/shots/measured"
     worker.args.horizontal_method = "midpoint"
     monkeypatch.setattr(worker, "measure_launch", lambda *a, **k: lcmf(horizontal=-2.3))
-    monkeypatch.setattr(recorder, "post_shot", lambda url, payload: posted.append(payload) or "ok")
+    monkeypatch.setattr(
+        recorder, "post_shot", lambda url, payload: posted.append(without_reasons(payload)) or "ok"
+    )
 
     worker.handle(capture_for_handle())
 
@@ -1161,7 +1176,9 @@ def posted_with_clip(
     posted = []
     monkeypatch.setattr(recorder, "CAMERA_CONFIRM_WAIT_S", 0.0)
     monkeypatch.setattr(worker, "measure_launch", lambda *a, **k: None)
-    monkeypatch.setattr(recorder, "post_shot", lambda url, payload: posted.append(payload) or "ok")
+    monkeypatch.setattr(
+        recorder, "post_shot", lambda url, payload: posted.append(without_reasons(payload)) or "ok"
+    )
     worker.handle(capture_for_handle())
     return posted, json.loads((tmp_path / "radar.jsonl").read_text())
 

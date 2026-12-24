@@ -111,6 +111,26 @@ export interface Shot {
   stored?: boolean;
   /** Where a stored shot finished, right of the target line; its flight was not kept. */
   finish_side_yards?: number | null;
+  /** Why the shot is unsure or its ball speed estimated, in a sentence; null when measured. */
+  status_reason?: string | null;
+  /** Its code (`reasonDetail.<code>` translates the sentence). */
+  status_reason_code?: string | null;
+  /** Each value left out or estimated: `launch` covers both angles when both are out,
+   * `direction` the sideways alone. */
+  missing?: ShotReason[] | null;
+  /** Each value shown that should be read with care. */
+  doubtful?: ShotReason[] | null;
+}
+
+/** What a reason can name (openflight.measure_reasons.FIELDS). */
+export type ReasonField = 'ball_speed' | 'club_speed' | 'launch' | 'direction' | 'carry';
+
+/** A value and why: `text` is a few words for under the number (`reason.<code>` translates
+ * it). */
+export interface ShotReason {
+  field: ReasonField;
+  code: string;
+  text: string;
 }
 
 export interface SessionStats {

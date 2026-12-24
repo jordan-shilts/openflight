@@ -5896,7 +5896,9 @@ class TestFlightTrajectoryPayload:
     def test_putter_shot_that_launches_flies_like_any_other(self, monkeypatch):
         """Open-Birdie flies a 2 degree or faster-than-40 shot, so OpenFlight does too."""
         monkeypatch.setattr(server_module, "ballistics_enabled", True)
-        shot = self._driver_shot(club=ClubType.PUTTER, ball_speed_mph=45.0, launch_angle_vertical=6.0)
+        shot = self._driver_shot(
+            club=ClubType.PUTTER, ball_speed_mph=45.0, launch_angle_vertical=6.0
+        )
 
         server_module._finalize_shot_detected(shot, emit_event="shot")
 
@@ -6039,6 +6041,13 @@ class TestShutdownPowerOff:
         monkeypatch.setattr(server_module, "shutdown_cleanup_started", False)
         monkeypatch.setattr(server_module, "shutdown_requested", None)
         monkeypatch.setattr(server_module, "power_off_accepted", threading.Event())
+
+        def machine_goes_down():
+            # an accepted power-off: systemd stops this process while it waits
+            calls.append("halt")
+            raise SystemExit(0)
+
+        monkeypatch.setattr(server_module, "_wait_for_power_off", machine_goes_down)
         started = []
         monkeypatch.setattr(
             server_module.threading,
@@ -6087,10 +6096,11 @@ class TestShutdownPowerOff:
 
         monkeypatch.setattr(server_module, "_swing_in_progress", swing)
         monkeypatch.setattr(server_module.time, "sleep", lambda _s: None)
-        server_module._power_off_after_delay(0)
+        with pytest.raises(SystemExit):
+            server_module._power_off_after_delay(0)
         # before the fix the recorder got its stop mid-swing
         assert pi.calls[:4] == ["swing measuring", "swing measuring", "swing ready", "recorder"]
-        assert pi.calls[-1] == "poweroff"
+        assert pi.calls[-2:] == ["poweroff", "halt"]
 
     def test_the_sigterm_of_an_accepted_power_off_ends_the_server(self, pi, monkeypatch):
         """The hardware is already stopped by then: ignored, systemd would wait out its
@@ -6103,8 +6113,10 @@ class TestShutdownPowerOff:
             return first
 
         monkeypatch.setattr(server_module, "_cleanup_hardware_for_shutdown", cleanup)
-        server_module._power_off_after_delay(0)
-        assert pi.calls[-1] == "poweroff"
+        # systemd's signal comes while the power-off waits to go down
+        with pytest.raises(SystemExit):
+            server_module._power_off_after_delay(0)
+        assert pi.calls[-2:] == ["poweroff", "halt"]
 
         server_module._exit_on_sigterm()
         assert pi.calls[-1] == "exit 0"
@@ -6174,26 +6186,81 @@ class TestShutdownPowerOff:
         assert pi.started == [server_module._power_off_after_delay]
 
     def test_shutdown_power_off_order(self, pi):
-        server_module._power_off_after_delay(delay_s=0)
-        assert pi.calls == ["recorder", "hardware", "sync", "poweroff"]
+        with pytest.raises(SystemExit):
+            server_module._power_off_after_delay(delay_s=0)
+        assert pi.calls == ["recorder", "hardware", "sync", "poweroff", "halt"]
 
     def test_shutdown_refused_poweroff_exits_so_systemd_restarts_the_app(self, pi, monkeypatch):
         monkeypatch.setattr(
             server_module.system_power, "power_off", lambda: pi.calls.append("poweroff") or False
         )
+        monkeypatch.setattr(server_module, "shutdown_requested", "system")
         server_module._power_off_after_delay(delay_s=0)
         # the app restarts by itself; the recorder it stopped is started again
         assert pi.calls == ["recorder", "hardware", "sync", "poweroff", "recorder start", "exit 1"]
+        assert server_module.shutdown_requested is None
 
     def test_shutdown_recorder_failure_still_powers_off(self, pi, monkeypatch):
         monkeypatch.setattr(server_module.system_power, "stop_recorder", lambda: False)
-        server_module._power_off_after_delay(delay_s=0)
-        assert pi.calls == ["hardware", "sync", "poweroff"]
+        with pytest.raises(SystemExit):
+            server_module._power_off_after_delay(delay_s=0)
+        assert pi.calls == ["hardware", "sync", "poweroff", "halt"]
 
     def test_duplicate_shutdown_power_off_does_nothing(self, pi, monkeypatch):
         monkeypatch.setattr(server_module, "shutdown_cleanup_started", True)
+        monkeypatch.setattr(server_module, "shutdown_requested", "system")
         server_module._power_off_after_delay(delay_s=0)
         assert pi.calls == []
+        # a later tap is answered afresh, not "already"
+        assert server_module.shutdown_requested is None
+
+    def test_cleanup_started_elsewhere_starts_the_recorder_again(self, pi, monkeypatch):
+        monkeypatch.setattr(
+            server_module,
+            "_cleanup_hardware_for_shutdown",
+            lambda: pi.calls.append("hardware taken") or False,
+        )
+        monkeypatch.setattr(server_module, "shutdown_requested", "system")
+        server_module._power_off_after_delay(delay_s=0)
+        # no power-off, so the recorder it stopped runs again; the other
+        # cleanup owns this server's exit
+        assert pi.calls == ["recorder", "hardware taken", "recorder start"]
+        assert server_module.shutdown_requested is None
+
+    def test_a_failing_power_off_starts_the_recorder_again(self, pi, monkeypatch):
+        def broken():
+            pi.calls.append("poweroff")
+            raise RuntimeError("sudo vanished")
+
+        monkeypatch.setattr(server_module.system_power, "power_off", broken)
+        monkeypatch.setattr(server_module, "shutdown_requested", "system")
+        server_module._power_off_after_delay(delay_s=0)
+        assert pi.calls == ["recorder", "hardware", "sync", "poweroff", "recorder start", "exit 1"]
+        assert server_module.shutdown_requested is None
+
+    def test_a_power_off_that_never_happens_recovers(self, pi, monkeypatch):
+        waited = []
+        monkeypatch.setattr(server_module, "_wait_for_power_off", lambda: waited.append("waited"))
+        monkeypatch.setattr(server_module, "shutdown_requested", "system")
+        server_module._power_off_after_delay(delay_s=0)
+        assert waited == ["waited"]
+        assert pi.calls == ["recorder", "hardware", "sync", "poweroff", "recorder start", "exit 1"]
+        assert server_module.shutdown_requested is None
+
+    def test_the_power_off_wait_is_about_twenty_seconds(self, monkeypatch):
+        slept = []
+        monkeypatch.setattr(server_module.time, "sleep", slept.append)
+        server_module._wait_for_power_off()
+        assert slept == [server_module.POWER_OFF_GRACE_S]
+        assert 15.0 <= server_module.POWER_OFF_GRACE_S <= 30.0
+
+    def test_a_recorder_that_was_off_is_not_started(self, pi, monkeypatch):
+        monkeypatch.setattr(server_module.system_power, "recorder_running", lambda: False)
+        monkeypatch.setattr(
+            server_module.system_power, "power_off", lambda: pi.calls.append("poweroff") or False
+        )
+        server_module._power_off_after_delay(delay_s=0)
+        assert pi.calls == ["recorder", "hardware", "sync", "poweroff", "exit 1"]
 
     def test_shutdown_refused_while_a_swing_is_measured(self, pi):
         pi.status.report("measuring", expected_s=7.0)
@@ -6282,6 +6349,26 @@ class TestSocketShutdownOrigin:
         events = [e["name"] for e in client.get_received()]
         assert "shutdown_error" in events
         assert started == []
+
+    def test_a_refused_shutdown_is_told_only_to_the_screen_that_asked(self, started, monkeypatch):
+        monkeypatch.setattr(server_module.system_power, "shutdown_mode", lambda: "app")
+        asking = self._client("http://localhost:8080")
+        other = self._client("http://localhost:8080")
+        asking.get_received()
+        other.get_received()
+        asking.emit("shutdown", {"target": "system"})
+        assert "shutdown_error" in [e["name"] for e in asking.get_received()]
+        assert "shutdown_error" not in [e["name"] for e in other.get_received()]
+        assert started == []
+
+    def test_a_foreign_page_is_told_only_itself(self, started):
+        foreign = self._client("http://evil.example")
+        other = self._client("http://localhost:8080")
+        foreign.get_received()
+        other.get_received()
+        foreign.emit("shutdown", {"target": "system"})
+        assert "shutdown_error" in [e["name"] for e in foreign.get_received()]
+        assert "shutdown_error" not in [e["name"] for e in other.get_received()]
 
     def test_kiosk_without_target_only_closes_the_app(self, started):
         client = self._client("http://localhost:8080")

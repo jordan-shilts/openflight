@@ -31,6 +31,7 @@ speed when its ball speed agrees with the TI's (openflight/ops243_club_speed.py)
 from __future__ import annotations
 
 import argparse
+import functools
 import io
 import json
 import math
@@ -55,6 +56,7 @@ sys.path.insert(0, str(REPO_ROOT / "src"))
 
 import numpy as np  # noqa: E402
 
+from openflight import measure_reasons  # noqa: E402
 from openflight.camera import (  # noqa: E402
     lens as camera_lens,
     setup_checks,
@@ -110,6 +112,7 @@ from openflight.clock_sync import RecorderClockNotes  # noqa: E402
 from openflight.clubs.physics import get_club_physics  # noqa: E402
 from openflight.durable import sync_soon, wait_for_sync  # noqa: E402
 from openflight.ops243_club_speed import (  # noqa: E402
+    FOLDED_TI_SHARE,
     ball_tolerance_mph,
     club_type_of,
     physical_smash,
@@ -611,11 +614,12 @@ FOLLOWED_MIN_HITS = 8
 FOLLOWED_MIN_SHARE = 0.6
 UNSURE_MIN_MPH = 15.0
 UNSURE_MIN_TRACK_POINTS = 25
-# An estimated strike speed (the OPS's club times the club's smash) is not
-# posted as a measurement when the OPS read a ball this much under it: on
-# 2026-12-19 all four estimates sat 30-50% over the OPS's ball (17:24:42, a
-# "7-iron" at 123.3 estimated: TI 65, OPS 74, 178 yd posted for ~70).
-ESTIMATE_OPS_UNDER = 0.8
+# An estimated strike speed (the OPS's club times the club's smash) is posted
+# as "estimated" only when the OPS heard no ball, or heard one within
+# ``ball_tolerance_mph`` of the estimate: on 2026-12-19 all four estimates sat
+# 30-50% over the OPS's ball (17:24:42, a "7-iron" at 123.3 estimated: TI 65,
+# OPS 74, 178 yd posted for ~70), and an estimate even 15% over a measured
+# ball would in effect boost it.
 # A TI line that ends this close to the Net cap was cut there (net_limit.LIMIT_TOUCH_M).
 TI_CAPPED_M = 0.15
 # Launch keys a strike carries over from the TI's held reading of the same ball
@@ -625,6 +629,15 @@ TI_LAUNCH_KEYS = (
     "vertical_single_channel",
     "vertical_component_std_deg",
 )
+
+
+def estimate_code(basis: str) -> str:
+    """The ``measure_reasons`` code for ``estimated_ball_mph``'s basis."""
+    if basis.startswith("the speed radar's club"):
+        return "estimated_from_club"
+    if basis.startswith("median of the last"):
+        return "estimated_from_history"
+    return "estimated_typical"
 
 
 def phantom_reason(record: dict) -> str | None:
@@ -1746,6 +1759,8 @@ AFTER_READOUT_S = 0.5
 REARM_WAIT_S = 2.0
 # Which notice wins when two swings' results meet in one Ready.
 RESULT_RANK = {None: 0, "shot": 1, "no_ball": 2, "failed": 3, "missed": 4}
+# What a report says about the swing it ends.
+RESULT_KEYS = ("result", "reason", "result_reason")
 
 
 def dump_seconds_from_config(path: Path) -> float | None:
@@ -1879,8 +1894,20 @@ class KioskStatus(threading.Thread):
         Sent once the speed radar has re-armed too. While the TI is already
         reading out a newer swing the screen stays on that wait, and the
         result goes out with the next Ready (a missed swing is never dropped).
+
+        ``reason`` says why there was no shot: a ``measure_reasons`` code goes
+        out as ``result_reason``, any other text (a missed swing's, for the
+        session log) as ``reason``. A miss always carries its code too.
         """
-        self._reports.put({"state": "ready", "result": result, "reason": reason})
+        report = {"state": "ready", "result": result}
+        if result not in (None, "shot"):
+            if reason in measure_reasons.STATUS_REASONS:
+                report["result_reason"] = reason
+            elif reason is not None:
+                report["reason"] = reason
+            if result == "missed":
+                report.setdefault("result_reason", measure_reasons.MISSED_CODE)
+        self._reports.put(report)
 
     def rearmed(self, completed_timestamp: float | None = None, *, pending: bool = False) -> None:
         """The TI's readout is over: Ready once the camera and the speed radar
@@ -1908,7 +1935,8 @@ class KioskStatus(threading.Thread):
         ):
             report = {**report, "_shot_first": True}
         if RESULT_RANK.get(held.get("result"), 0) > RESULT_RANK.get(report.get("result"), 0):
-            return {**report, "result": held["result"], "reason": held.get("reason")}
+            # Each result keeps its own reasons (None is not sent).
+            return {**report, **{key: held.get(key) for key in RESULT_KEYS}}
         return report
 
     def measuring(self) -> None:
@@ -2068,10 +2096,6 @@ def _ti_ball_mph(measurement) -> float | None:
     )
 
 
-# A TI ball this fraction of an OPS dump's folding speed or faster says the OPS's
-# low-rate read can be a folded one (``RadarWorker.ops_ball_heard``).
-FOLDED_TI_FRACTION = 0.9
-
 # An OPS speed read at a low rate (10 ksps: everything over ~70 mph folds to a
 # slower speed) stands only when the camera's own timing of the ball
 # (``camera_speed_check``) is within this fraction of it. A follow test cannot
@@ -2177,17 +2201,41 @@ class RadarWorker(threading.Thread):
         if notice is not None:
             record["net_notice"] = notice
 
+    # What RadarWatchdog reads: the swing being measured and since when
+    # (monotonic), how many swings were read, and why the thread ended.
+    busy_since: float | None = None
+    busy_sequence: int | None = None
+    handled = 0
+    failure: str | None = None
+
     def run(self) -> None:
-        while not self.stop_event.is_set():
-            capture = self.monitor.capture_for_shot(None, timeout_s=0.5)
-            if capture is None:
-                continue
-            try:
-                self.handle(capture)
-            except Exception:  # pylint: disable=broad-exception-caught
-                # One swing lost; this thread must live, or every later one is too.
-                print(f"RADAR #{capture.sequence}: this swing failed, on to the next")
-                traceback.print_exc()
+        try:
+            while not self.stop_event.is_set():
+                try:
+                    capture = self.monitor.capture_for_shot(None, timeout_s=0.5)
+                except Exception:  # pylint: disable=broad-exception-caught
+                    # The swings wait in the monitor's queue; try again shortly.
+                    print("RADAR: reading the next swing failed, trying again")
+                    traceback.print_exc()
+                    self.stop_event.wait(0.5)
+                    continue
+                if capture is None:
+                    continue
+                self.busy_sequence = capture.sequence
+                self.busy_since = time.monotonic()
+                try:
+                    self.handle(capture)
+                except Exception:  # pylint: disable=broad-exception-caught
+                    # One swing lost; this thread must live, or every later one is too.
+                    print(f"RADAR #{capture.sequence}: this swing failed, on to the next")
+                    traceback.print_exc()
+                finally:
+                    self.busy_since = self.busy_sequence = None
+                    self.handled += 1
+        except BaseException as error:
+            # Whatever ended the thread, the watchdog says it on the screen.
+            self.failure = repr(error)
+            raise
 
     def decode(self, raw: bytes):
         """The capture decoded once, shared by the ball track and the launch analysis.
@@ -2334,7 +2382,11 @@ class RadarWorker(threading.Thread):
         if speed is None:
             return None
         speed = round(speed, 1)
-        record["unsure_hit"] = {"ball_speed_mph": speed, "basis": basis}
+        record["unsure_hit"] = {
+            "ball_speed_mph": speed,
+            "basis": basis,
+            "code": "unsure_speed_unconfirmed",
+        }
         print(f"RADAR #{capture.sequence}: hit kept, speed unsure: {speed:.1f} mph ({basis})")
         payload = {"ball_speed_mph": speed, "ball_speed_source": "unsure"}
         camera_launch = getattr(self, "camera_launch", None)
@@ -2634,7 +2686,11 @@ class RadarWorker(threading.Thread):
             f" {ops_ball:.1f} mph disagree, neither a strike off a {pick.club_mph:.1f} mph"
             f" club: hit kept, speed unsure: {speed:.1f} mph"
         )
-        record["unsure_hit"] = {"ball_speed_mph": speed, "basis": basis}
+        record["unsure_hit"] = {
+            "ball_speed_mph": speed,
+            "basis": basis,
+            "code": "unsure_radars_disagree",
+        }
         out = dict(payload) if speed == ti_ball else {"ball_speed_mph": speed}
         out["ball_speed_source"] = "unsure"
         return out
@@ -2775,6 +2831,7 @@ class RadarWorker(threading.Thread):
                     case_roll_deg=case_roll_deg,
                 )
             return payload
+        code = None  # why the speed is an estimate or unsure (``measure_reasons``)
         if evidence.ball_mph is not None:
             speed, source, basis = evidence.ball_mph, "ops243", "the speed radar's ball"
         elif chip:
@@ -2788,9 +2845,12 @@ class RadarWorker(threading.Thread):
         else:
             speed, basis = self.estimated_ball_mph(club, evidence.fastest_clear_mph)
             source = "estimated"
+            code = estimate_code(basis)
             doubted = self.doubt_estimate(capture, measurement, speed, evidence, club)
             if doubted is not None:
+                check["estimate_mph"] = round(speed, 1)  # kept in the log only
                 speed, source, basis = doubted
+                code = "unsure_estimate_contradicted" if source == "unsure" else None
             # The clip check and a full swing on the OPS are not enough for an
             # estimate: a dark club stopping over the ball after a full practice
             # swing passes both. Unless the camera followed a ball at it, it is unsure.
@@ -2812,9 +2872,16 @@ class RadarWorker(threading.Thread):
             ):
                 source = "unsure"
                 basis += "; the camera did not follow a ball"
-                record["unsure_hit"] = {"ball_speed_mph": round(speed, 1), "basis": basis}
+                code = "unsure_estimate_not_followed"
+                record["unsure_hit"] = {
+                    "ball_speed_mph": round(speed, 1),
+                    "basis": basis,
+                    "code": code,
+                }
         speed = round(speed, 1)
         check.update({"ball_speed_mph": speed, "ball_speed_source": source, "basis": basis})
+        if code is not None:
+            check["code"] = code
         print(
             f"RADAR #{capture.sequence}: strike kept, the camera saw the ball leave and the"
             f" speed radar saw the swing: ball {speed:.1f} mph ({basis})"
@@ -2866,6 +2933,7 @@ class RadarWorker(threading.Thread):
             record["unsure_hit"] = {
                 "ball_speed_mph": out.get("ball_speed_mph"),
                 "basis": "the clip check saw no resting ball",
+                "code": "unsure_no_resting_ball",
             }
             print(
                 f"RADAR #{capture.sequence}: shot kept as unsure, the clip check saw no"
@@ -2886,7 +2954,11 @@ class RadarWorker(threading.Thread):
         if speed is None:
             return None
         speed = round(speed, 1)
-        record["unsure_hit"] = {"ball_speed_mph": speed, "basis": basis}
+        record["unsure_hit"] = {
+            "ball_speed_mph": speed,
+            "basis": basis,
+            "code": "unsure_strike_unclear",
+        }
         print(f"RADAR #{capture.sequence}: hit kept, speed unsure: {speed:.1f} mph ({basis})")
         out = {"ball_speed_mph": speed, "ball_speed_source": "unsure"}
         camera_launch = getattr(self, "camera_launch", None)
@@ -2917,7 +2989,7 @@ class RadarWorker(threading.Thread):
                 evidence = None
         if evidence is not None:
             fold = getattr(evidence, "folds_above_mph", None)
-            if fold is None or ti_ball is None or ti_ball < FOLDED_TI_FRACTION * fold:
+            if fold is None or ti_ball is None or ti_ball < FOLDED_TI_SHARE * fold:
                 for speed in (
                     getattr(evidence, "ball_mph", None),
                     getattr(evidence, "chip_ball_mph", None),
@@ -2997,7 +3069,7 @@ class RadarWorker(threading.Thread):
         else:
             return None
         speed = round(speed, 1)
-        record["unsure_hit"] = {"ball_speed_mph": speed, "basis": basis}
+        record["unsure_hit"] = {"ball_speed_mph": speed, "basis": basis, "code": "unsure_low_rate"}
         print(
             f"RADAR #{capture.sequence}: strike kept, speed unsure: {speed:.1f} mph ({basis};"
             " the speed radar read the swing at a low rate)"
@@ -3021,23 +3093,24 @@ class RadarWorker(threading.Thread):
     def doubt_estimate(
         self, capture, measurement, estimate_mph: float, evidence, club: str | None
     ) -> tuple[float, str, str] | None:
-        """A better speed than the estimate, or "unsure", when the OPS read a ball
-        well under it; None leaves the estimate.
+        """A better speed than the estimate, or "unsure" at the OPS's ball, when the
+        OPS read a ball outside ``ball_tolerance_mph`` of it; None leaves the estimate.
 
         The estimate is the OPS's fastest clear line times the club's smash, and
         that line can be the ball itself or a club the ball never matched (Dec 19
         17:24:42: 123.3 mph estimated off a 92.1 mph line; OPS ball 73.9, TI 65).
         A TI line of this swing whose speed is a strike's off that club (it was
         not credible enough to post on its own) goes up instead; with none, the
-        shot goes up as "unsure" (kept, never sent to a simulator). Today's #19
-        (OPS ball 75.3 under a 112 mph club, TI 154) shows the OPS can be wrong
-        the other way, so the OPS's ball itself is never posted here.
+        shot goes up as "unsure" (kept, never sent to a simulator) at the OPS's
+        measured ball, never at the invented estimate. Today's #19 (OPS ball 75.3
+        under a 112 mph club, TI 154) shows the OPS can be wrong the other way, so
+        the OPS's ball is only ever shown as unsure here, never sent.
         """
         ops = getattr(self, "ops_club_speed", None)
         near = getattr(ops, "near", None)
         heard = near(capture.trigger_timestamp) if near is not None else None
         ops_ball = getattr(heard, "ball_speed_mph", None)
-        if ops_ball is None or ops_ball >= ESTIMATE_OPS_UNDER * estimate_mph:
+        if ops_ball is None or abs(ops_ball - estimate_mph) <= ball_tolerance_mph(ops_ball):
             return None
         swing_club = evidence.fastest_clear_mph
         track = getattr(measurement, "track", None)
@@ -3058,11 +3131,13 @@ class RadarWorker(threading.Thread):
                     f" speed radar's ball, {ops_ball:.1f} mph, was under the {estimate_mph:.1f}"
                     " mph estimate)",
                 )
+        # unsure, shown at the ball the OPS measured: the estimate is invented
+        # and stays in the log (the basis) only
         return (
-            estimate_mph,
+            ops_ball,
             "unsure",
-            f"estimate {estimate_mph:.1f} mph unconfirmed: the speed radar read a"
-            f" {ops_ball:.1f} mph ball",
+            f"the speed radar's ball; estimate {estimate_mph:.1f} mph unconfirmed: the"
+            f" speed radar read a {ops_ball:.1f} mph ball",
         )
 
     @staticmethod
@@ -3201,7 +3276,16 @@ class RadarWorker(threading.Thread):
         return typical, f"typical {club or 'unknown club'} speed"
 
     def post(self, capture, payload: dict, club: str | None, record: dict, shown_s: float) -> str:
-        """Send one shot to the kiosk, log it and learn from it; returns "shot"."""
+        """Send one shot to the kiosk, log it and learn from it; returns "shot".
+
+        Why the shot is unsure or estimated, and why any value is missing, go
+        along with it and into its record (``measure_reasons``); added in place,
+        so whoever holds the payload sees them."""
+        reasons = measure_reasons.explain_shot(
+            record, payload, speed_radar=getattr(self, "ops_club_speed", None) is not None
+        )
+        payload.update(reasons)
+        record.update(reasons)
         if self.args.post_to:
             # The readout took seconds: the kiosk files the shot under the club and
             # player in play when the ball was hit, not the ones picked since.
@@ -3235,7 +3319,10 @@ class RadarWorker(threading.Thread):
             if self.kiosk_status is not None:
                 if capture.valid:
                     self.kiosk_status.learn_wait(capture.dump_duration_s)
-                reason = self.missed_reason_last if result == "missed" else None
+                # A miss in its own words, any other wait's end by its code.
+                reason = getattr(self, "last_reason", None)
+                if result == "missed":
+                    reason = self.missed_reason_last
                 if reason is None:
                     self.kiosk_status.ready(result)
                 else:
@@ -3322,6 +3409,7 @@ class RadarWorker(threading.Thread):
         from openflight.iwr6843.shot import process_dump
 
         result = "failed"
+        self.last_reason = None
         stages = self.Stages(capture)
         club = self.club_for(capture)
         camera_launch = getattr(self, "camera_launch", None)
@@ -3530,6 +3618,10 @@ class RadarWorker(threading.Thread):
         check = getattr(clip, "check", None)
         if check is not None:
             record["clip_check"] = check
+        no_shot = measure_reasons.explain_no_shot(record, result, clip_verdict=clip_verdict(check))
+        if no_shot is not None:
+            record.update(measure_reasons.status_fields(no_shot))
+            self.last_reason = no_shot
         with self.results_path.open("a", encoding="utf-8") as handle:
             handle.write(json.dumps(record, default=str) + "\n")
         sync_soon(self.results_path)
@@ -4309,6 +4401,135 @@ def supervise_radar(
 OPS_RETRY_S = 10.0
 
 
+class RadarWatchdog:
+    """Keeps a RadarWorker reading the TI's swings, and says so when it stops.
+
+    On 2026-12-19 an error in one swing ended the radar thread; the camera
+    went on arming and the TI on dumping, so nine more triggers were saved with
+    no radar result and the screen never said. The worker now survives a
+    failing swing, but a thread can still end (an error outside a swing, or
+    anything that is not an Exception) or hang inside one swing. ``check``,
+    called from the recorder's loop, finds both: it shows a notice on the
+    kiosk, prints why, and starts a fresh worker. The finished dumps wait in
+    the monitor's queue, so the new worker reads every swing behind the lost
+    one; a stuck worker is told to stop and leaves once its swing returns.
+    """
+
+    # A swing's measuring takes about 2 s, 10 s at the very most (camera and
+    # OPS waits included); a minute means it will not return.
+    STUCK_S = 60.0
+    # A worker that dies at once is not restarted more often than this.
+    RESTART_GAP_S = 5.0
+
+    def __init__(
+        self,
+        make_worker: Callable[[], RadarWorker],
+        kiosk_status: KioskStatus | None = None,
+        *,
+        stuck_s: float = STUCK_S,
+        restart_gap_s: float = RESTART_GAP_S,
+        clock: Callable[[], float] = time.monotonic,
+    ):
+        self.make_worker = make_worker
+        self.kiosk_status = kiosk_status
+        self.stuck_s = stuck_s
+        self.restart_gap_s = restart_gap_s
+        self.clock = clock
+        self.worker: RadarWorker | None = None
+        self.notice: str | None = None
+        self.restarts = 0
+        self.stopping = False
+        self._last_restart: float | None = None
+        self._handled_at_restart = 0
+
+    def start(self) -> RadarWorker:
+        self.worker = self._new_worker()
+        return self.worker
+
+    def _new_worker(self) -> RadarWorker:
+        worker = self.make_worker()
+        if self.kiosk_status is not None:
+            # the worker points the kiosk at its own Net notice; ours comes first
+            self.kiosk_status.radar_notice = self.radar_notice
+        worker.start()
+        return worker
+
+    def radar_notice(self) -> str | None:
+        """The kiosk's radar notice: ours while the radar side is in trouble,
+        else the worker's own (the Net check's)."""
+        if self.notice is not None:
+            return self.notice
+        return getattr(self.worker, "net_notice", None)
+
+    def _show(self, notice: str | None) -> None:
+        if notice == self.notice:
+            return
+        self.notice = notice
+        if self.kiosk_status is not None:
+            self.kiosk_status.refresh()
+
+    def check(self) -> None:
+        """Restart the worker when it ended or is stuck; clear the notice once
+        the new one has read a swing."""
+        worker = self.worker
+        if worker is None or self.stopping or worker.stop_event.is_set():
+            return
+        now = self.clock()
+        stuck = worker.is_alive()
+        if stuck:
+            busy_since = getattr(worker, "busy_since", None)
+            if busy_since is None or now - busy_since < self.stuck_s:
+                if self.notice is not None and worker.handled > self._handled_at_restart:
+                    self._show(None)
+                return
+            sequence = worker.busy_sequence
+            print(
+                f"RADAR #{sequence}: stuck for {now - busy_since:.0f} s; a fresh radar "
+                "worker reads the swings behind it"
+            )
+            notice = (
+                f"The radar side was stuck on swing #{sequence} and was restarted; "
+                "later swings are read again"
+            )
+        else:
+            if self._last_restart is not None and now - self._last_restart < self.restart_gap_s:
+                return
+            why = getattr(worker, "failure", None)
+            print(
+                "RADAR: the radar side stopped"
+                + (f" ({why})" if why else "")
+                + "; restarting it so later swings are read"
+            )
+            notice = "The radar side stopped and was restarted; swings are read again"
+        worker.stop_event.set()  # a stuck one leaves once its swing returns
+        self._last_restart = now
+        self.restarts += 1
+        try:
+            self.worker = self._new_worker()
+        except Exception as error:  # pylint: disable=broad-exception-caught
+            print(f"RADAR: the radar side could not restart: {error!r}")
+            traceback.print_exc()
+            # the dead one stays, so the next check tries again after the gap
+            worker.stop_event.clear()
+            self._show("The radar side stopped; swings are not being measured")
+            return
+        self._handled_at_restart = 0
+        self._show(notice)
+        if stuck and self.kiosk_status is not None:
+            # The stuck swing never says how it ended, and its Ready may already
+            # have promised a result: say here that it gave none.
+            self.kiosk_status.ready("failed", "failed_stuck")
+
+    def stop(self, timeout: float = 2.0) -> None:
+        self.stopping = True
+        worker = self.worker
+        if worker is None:
+            return
+        worker.stop_event.set()
+        if worker.is_alive():
+            worker.join(timeout=timeout)
+
+
 def start_ops243(args: argparse.Namespace, session_dir: Path):
     """Start the OPS243 club-speed worker. It connects in the background; a
     missing or silent radar prints one warning, shows on the kiosk and is tried
@@ -4383,7 +4604,7 @@ def main(argv: list[str] | None = None) -> int:
         trigger = BallLeavesTrigger(motion_settings)
     else:
         trigger = MotionTrigger(motion_settings)
-    radar_monitor = radar_worker = ball_sizes = ops_club_speed = preview = None
+    radar_monitor = radar_watchdog = ball_sizes = ops_club_speed = preview = None
     camera_launch = case_pitch = None
     worker_holder: dict[str, TriggerWorker] = {}
     ti_supervisor = None
@@ -4425,16 +4646,20 @@ def main(argv: list[str] | None = None) -> int:
                 )
             )
         case_pitch = CasePitch(args.pitch_axis) if args.pitch_axis else None
-        radar_worker = RadarWorker(
-            radar_monitor,
-            calibration,
-            args=args,
-            outdir=session_dir,
-            ball_sizes=ball_sizes,
-            case_pitch=case_pitch,
-            kiosk_status=kiosk_status,
-            camera_launch=camera_launch,
-            ops_club_speed=ops_club_speed,
+        radar_watchdog = RadarWatchdog(
+            functools.partial(
+                RadarWorker,
+                radar_monitor,
+                calibration,
+                args=args,
+                outdir=session_dir,
+                ball_sizes=ball_sizes,
+                case_pitch=case_pitch,
+                kiosk_status=kiosk_status,
+                camera_launch=camera_launch,
+                ops_club_speed=ops_club_speed,
+            ),
+            kiosk_status,
         )
         geometry = "no --tee-m: ball speed only" if args.tee_m is None else f"tee {args.tee_m} m"
         if ti_supervisor is None:
@@ -4474,8 +4699,8 @@ def main(argv: list[str] | None = None) -> int:
         # Ready waits for the camera's cooldown too, not only the radars.
         kiosk_status.camera_armed = lambda: worker.camera_armed
 
-    if radar_worker is not None:
-        radar_worker.start()
+    if radar_watchdog is not None:
+        radar_watchdog.start()
     runtime.start()
     if ti_supervisor is not None:
         # After the camera, so swings record while the TI is brought up.
@@ -4512,6 +4737,9 @@ def main(argv: list[str] | None = None) -> int:
                 break
             if args.duration and time.monotonic() - started >= args.duration:
                 break
+            if radar_watchdog is not None:
+                # a radar thread that ended or hangs is shown and replaced
+                radar_watchdog.check()
             capture = runtime.capture_for_shot(None, timeout_s=0.5)
             if capture is None:
                 continue
@@ -4544,9 +4772,8 @@ def main(argv: list[str] | None = None) -> int:
         if preview is not None:
             preview.close()
         runtime.stop()
-        if radar_worker is not None:
-            radar_worker.stop_event.set()
-            radar_worker.join(timeout=2.0)
+        if radar_watchdog is not None:
+            radar_watchdog.stop(timeout=2.0)
         if radar_monitor is not None:
             radar_monitor.stop()
         if ti_supervisor is not None and ti_supervisor.is_alive():

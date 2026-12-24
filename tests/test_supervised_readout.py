@@ -382,7 +382,7 @@ def test_the_recorder_puts_the_readout_queue_in_front_of_the_supervised_ti(tmp_p
             assert made["worker"].on_trigger(time.time()) is True
             wait_for(sent, 3)
             made["wired"] = (
-                type(made["worker"].radar).__name__,
+                type(made["monitor"]).__name__,
                 status.radar_busy(),
                 status.camera_armed(),
             )
@@ -395,12 +395,12 @@ def test_the_recorder_puts_the_readout_queue_in_front_of_the_supervised_ti(tmp_p
 
         def run(self):
             """Measures nothing here: this is about the wiring."""
+            self.stop_event.wait(30.0)
 
     class Worker(recorder.TriggerWorker):
         def __init__(self, *args, **kwargs):
             super().__init__(*args, **kwargs)
             made["worker"] = self
-            self.radar = made["monitor"]
 
     def kiosk_status(url, **kwargs):
         made["status"] = status_class(url, opener=opener, **kwargs)

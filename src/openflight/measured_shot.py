@@ -20,6 +20,7 @@ import math
 from dataclasses import dataclass
 from types import SimpleNamespace
 
+from .measure_reasons import clean_reasons
 from .rig_setup import CAMERA_AIM_STATUSES
 from .selection_history import MAX_SWING_AGE_S
 
@@ -192,6 +193,9 @@ class MeasuredSwing:
     ball_speed_source: str = "radar"
     # How long before this post the ball was hit; 0 from a recorder that doesn't say.
     swing_age_s: float = 0.0
+    # Why the shot is unsure or estimated and why values are missing
+    # (``measure_reasons.clean_reasons``): known codes only, texts from the table.
+    reasons: dict | None = None
 
 
 def parse_measured_shot(payload: object) -> MeasuredSwing:
@@ -223,6 +227,7 @@ def parse_measured_shot(payload: object) -> MeasuredSwing:
         club_speed_source=club_speed_source,
         ball_speed_source=ball_speed_source,
         swing_age_s=_swing_age(payload),
+        reasons=clean_reasons(payload) or None,
     )
 
 
@@ -311,9 +316,7 @@ def _camera_launch(payload: dict) -> dict | None:
         camera, "aim_confidence", CAMERA_AIM_CONFIDENCES, label="camera_launch.aim_confidence"
     )
     for key in ("aim_source", "method"):
-        diagnostics[key] = _text(
-            camera, key, CAMERA_WORD_MAX_CHARS, label=f"camera_launch.{key}"
-        )
+        diagnostics[key] = _text(camera, key, CAMERA_WORD_MAX_CHARS, label=f"camera_launch.{key}")
     for key in ("hits", "frames"):
         diagnostics[key] = _count(camera, key, FIT_COUNT, label=f"camera_launch.{key}")
     diagnostics["t0_ms"] = _number(camera, "t0_ms", FIT_T0_MS, label="camera_launch.t0_ms")

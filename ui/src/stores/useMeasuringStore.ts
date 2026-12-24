@@ -38,6 +38,9 @@ export interface MeasuringStatusMessage {
   reason?: string;
   /** Ready before the last swing's result: the wait's outcome is still to come. */
   pending?: boolean;
+  /** Why the wait gave no shot (a `reason.<code>` i18n key's code), and its English text. */
+  result_reason?: string;
+  result_reason_text?: string;
   /** Sent as false while the OPS243 speed radar does not answer. */
   speed_radar_ok?: boolean;
   /** A setup problem the recorder found on its own (e.g. Setup's Net cuts the TI ball line). */

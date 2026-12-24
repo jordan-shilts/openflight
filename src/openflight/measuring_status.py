@@ -21,6 +21,8 @@ import threading
 import time
 from typing import Callable
 
+from .measure_reasons import STATUS_REASONS
+
 OFFLINE = "offline"
 READY = "ready"
 MEASURING = "measuring"
@@ -37,7 +39,8 @@ STATES = (OFFLINE, READY, MEASURING, NO_RADAR)
 TI_RADAR_STATES = ("ok", "restarting", "needs_reset", "starting")
 # What the last wait ended with; sent once, alongside the "ready" that follows it.
 # "missed": a swing came while the radars were still reading out the one
-# before, and nothing could measure it; the recorder says why (``reason``).
+# before, and nothing could measure it; the recorder says why in its own words
+# (``reason``) besides the ``result_reason`` code any wait without a shot has.
 MISSED = "missed"
 RESULTS = ("shot", "no_ball", "failed", MISSED)
 MAX_REASON_CHARS = 200
@@ -93,6 +96,11 @@ def parse_report(payload) -> dict:
         report[flag] = value
     if report.get("pending") and result is not None:
         raise ValueError("pending means the result is still to come")
+    # Why the wait gave no shot (a ``measure_reasons`` code). An unknown code is
+    # dropped, not refused: a newer recorder must not lose its ready report.
+    result_reason = payload.get("result_reason")
+    if result not in (None, "shot") and result_reason in STATUS_REASONS:
+        report["result_reason"] = result_reason
     speed_radar_ok = payload.get("speed_radar_ok")
     if speed_radar_ok is not None:
         if not isinstance(speed_radar_ok, bool):
@@ -159,6 +167,7 @@ class MeasuringStatus:
         reason: str | None = None,
         pending: bool = False,
         speed_radar_ready: bool = True,
+        result_reason: str | None = None,
     ) -> dict:
         """Record what the recorder said; tell the screen only when it is news.
 
@@ -191,6 +200,9 @@ class MeasuringStatus:
             payload["result"] = result
             if reason:
                 payload["reason"] = reason
+            if result_reason in STATUS_REASONS:
+                payload["result_reason"] = result_reason
+                payload["result_reason_text"] = STATUS_REASONS[result_reason][0]
         if changed:
             self._on_change(payload)
         return payload

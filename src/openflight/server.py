@@ -58,6 +58,7 @@ from .durable import wait_for_sync
 from .history import CloudCopy, load_history
 from .launch_monitor import SPIN_CONFIDENCE_HIGH, SPIN_CONFIDENCE_RELIABLE, Shot, summarize_shots
 from .local_origin import is_local_request
+from .measure_reasons import fill_shot_reasons
 from .measured_shot import ClubDelivery, parse_measured_shot
 from .measuring_status import (
     MEASURING,
@@ -291,6 +292,8 @@ power_off_accepted = threading.Event()
 shutdown_requested: Optional[str] = None
 # How long a power-off waits for a swing that started after the tap.
 SWING_FINISH_WAIT_S = 15.0
+# How long an accepted power-off may take before it counts as not happening.
+POWER_OFF_GRACE_S = 20.0
 # One active hardware job plus two waiting shots is enough for normal golf
 # cadence without allowing a stuck peripheral to consume memory indefinitely.
 _SHOT_ENRICHMENT_QUEUE_CAPACITY = 2
@@ -629,35 +632,70 @@ def _power_off_after_delay(delay_s: float = 0.5) -> None:
     """Turn the whole monitor off: recorder, this server's hardware, sync, poweroff.
 
     The recorder goes first so its last clip and ``radar.jsonl`` line are on
-    the card before anything else stops. If systemd refuses the power-off the
-    hardware is already stopped, so exit non-zero: the openflight unit's
-    ``Restart=on-failure`` brings the app back instead of leaving a dead screen.
+    the card before anything else stops. A power-off that does not happen
+    (cleanup already started elsewhere, systemd refuses it, it fails, or the
+    machine is still up POWER_OFF_GRACE_S after systemd accepted it) never
+    leaves the monitor dead: the recorder it stopped is started again and
+    the Shut down latch is cleared. Once this server's hardware is stopped it
+    exits non-zero, and the openflight unit's ``Restart=on-failure`` brings
+    the app back instead of leaving a dead screen.
     """
     time.sleep(delay_s)
     with shutdown_lock:
-        if shutdown_cleanup_started:
-            logger.info("[SERVER] Shutdown cleanup already started")
-            return
+        cleanup_started = shutdown_cleanup_started
+    if cleanup_started:
+        logger.info("[SERVER] Shutdown cleanup already started; not powering off")
+        _recover_from_power_off(recorder_was_running=False, hardware_stopped=False)
+        return
     logger.info("[SERVER] Turning the monitor off")
-    # A swing may have started between the tap and now: let its clip and
-    # radar line be written before the recorder gets its stop.
-    deadline = time.monotonic() + SWING_FINISH_WAIT_S
-    while _swing_in_progress() and time.monotonic() < deadline:
-        time.sleep(0.2)
-    recorder_was_running = system_power.recorder_running()
-    _run_shutdown_step("swing recorder stop", _stop_swing_recorder)
-    if not _cleanup_hardware_for_shutdown():
-        return
-    _run_shutdown_step("disk sync", os.sync)
-    if system_power.power_off():
-        logger.info("[SERVER] Power-off accepted; systemd stops the rest")
-        power_off_accepted.set()
-        return
-    logger.error("[SERVER] systemctl poweroff was refused; exiting so the app restarts")
+    recorder_was_running = False
+    hardware_stopped = False
+    try:
+        # A swing may have started between the tap and now: let its clip and
+        # radar line be written before the recorder gets its stop.
+        deadline = time.monotonic() + SWING_FINISH_WAIT_S
+        while _swing_in_progress() and time.monotonic() < deadline:
+            time.sleep(0.2)
+        recorder_was_running = system_power.recorder_running()
+        _run_shutdown_step("swing recorder stop", _stop_swing_recorder)
+        if not _cleanup_hardware_for_shutdown():
+            logger.warning("[SERVER] Shutdown cleanup already started elsewhere; not powering off")
+            _recover_from_power_off(recorder_was_running, hardware_stopped=False)
+            return
+        hardware_stopped = True
+        _run_shutdown_step("disk sync", os.sync)
+        if system_power.power_off():
+            logger.info("[SERVER] Power-off accepted; systemd stops the rest")
+            # Its SIGTERM may end this process now (_exit_on_sigterm).
+            power_off_accepted.set()
+            _wait_for_power_off()
+            logger.error(
+                "[SERVER] Still running %.0f s after the power-off was accepted",
+                POWER_OFF_GRACE_S,
+            )
+        else:
+            logger.error("[SERVER] systemctl poweroff was refused")
+    except Exception:  # pylint: disable=broad-except
+        logger.exception("[SERVER] Power-off failed")
+    _recover_from_power_off(recorder_was_running, hardware_stopped=hardware_stopped)
+
+
+def _wait_for_power_off() -> None:
+    """Wait for systemd to stop this process; returning means it did not."""
+    time.sleep(POWER_OFF_GRACE_S)
+
+
+def _recover_from_power_off(recorder_was_running: bool, *, hardware_stopped: bool) -> None:
+    """A power-off that did not happen: recorder back on, latch cleared, app restarted."""
+    global shutdown_requested  # pylint: disable=global-statement
     if recorder_was_running and not system_power.start_recorder():
         # systemd restarts this app, but nothing restarts the recorder it stopped
         logger.error("[SERVER] Could not start the swing recorder again")
-    os._exit(1)
+    with shutdown_lock:
+        shutdown_requested = None
+    if hardware_stopped:
+        logger.error("[SERVER] The monitor did not power off; exiting so the app restarts")
+        os._exit(1)
 
 
 def _swing_in_progress() -> bool:
@@ -2688,6 +2726,7 @@ def post_measured_shot():
         ball_speed_source=swing.ball_speed_source,
         camera_launch=swing.camera_launch,
         radar_launch=swing.radar_launch,
+        **(swing.reasons or {}),
     )
     if swing.launch.radar is not None:
         _apply_radar_launch(shot, swing.launch.radar)
@@ -3735,7 +3774,7 @@ def handle_shutdown(data=None):
     logger.info("[SERVER] Shutdown requested from UI (WebSocket, target=%s)", target or "app")
     body, status = _begin_shutdown(target)
     if status != 200:
-        socketio.emit("shutdown_error", body)
+        socketio.emit("shutdown_error", body, to=request.sid)
         return
     socketio.emit("shutdown_ack", {"message": "Shutting down...", **body})
 
@@ -3763,7 +3802,14 @@ def _forward_shot_to_simulators(shot: Shot) -> None:
     if shot.ball_speed_source == "unsure":
         # A wrong speed would count as a stroke in the round; the golfer hits again.
         logger.info("[sim] shot #%s not sent: its speed is unsure", shot.shot_number)
-        socketio.emit("sim_shot_dropped", {"reason": "ball speed unsure"})
+        socketio.emit(
+            "sim_shot_dropped",
+            {
+                "reason": "ball speed unsure",
+                "status_reason_code": shot.status_reason_code,
+                "status_reason": shot.status_reason,
+            },
+        )
         return
     try:
         resolved = resolve_shot(shot, sim_player_state)
@@ -5240,6 +5286,8 @@ def _finalize_shot_detected(
             spin_for_carry,
             "" if shot.spin_rpm and shot.spin_rpm > 0 else " avg",
         )
+    if shot.mode == MEASURED_SHOT_MODE:
+        fill_shot_reasons(shot)
     if shot.spin_rejection_reason:
         logger.info(
             "[SERVER] Spin unavailable: %s (snr=%s, candidate=%s rpm)",

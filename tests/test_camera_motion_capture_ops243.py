@@ -18,6 +18,7 @@ import pytest
 from openflight.iwr6843 import Calibration
 from openflight.measured_shot import parse_measured_shot
 from openflight.ops243_club_speed import ClubSpeedVerdict, OPS243ClubSpeed, OPSCapture
+from openflight.measure_reasons import without_reasons
 
 SCRIPT = (
     Path(__file__).resolve().parents[1] / "scripts" / "hardware-test" / "camera_motion_capture.py"
@@ -187,7 +188,9 @@ def radar_worker(tmp_path, monkeypatch, ops, *, shot=None):
         shot_module, "process_dump", lambda raw, calibration, **kw: shot or measurement()
     )
     monkeypatch.setattr(lcmf_module, "estimate_lcmf_v1", lambda *a, **k: None)
-    monkeypatch.setattr(recorder, "post_shot", lambda url, payload: posted.append(payload) or "ok")
+    monkeypatch.setattr(
+        recorder, "post_shot", lambda url, payload: posted.append(without_reasons(payload)) or "ok"
+    )
     return worker, posted
 
 
