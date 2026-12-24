@@ -1,0 +1,4 @@
+# /etc/sudoers.d/010-openflight-clock   (root:root, mode 0440; check with: sudo visudo -cf <file>)
+# The kiosk (user OPENFLIGHT_USER) may set the clock only through the checking wrapper, without a password.
+# install.sh puts the kiosk's user in place of OPENFLIGHT_USER.
+OPENFLIGHT_USER ALL=(root) NOPASSWD: /usr/local/sbin/openflight-set-clock

@@ -115,6 +115,7 @@ export const es: Messages = {
   'live.tiRadarDetail': 'Este golpe usó un ángulo de salida estimado. {reason}',
   'live.dismiss': 'Cerrar',
   'live.dismissAlert': 'Cerrar alerta del radar TI',
+  'live.clockSet': 'Hora ajustada desde {device}',
   'live.switchProfile': 'Cambiar de perfil',
   'live.showFlight': 'Vuelo',
   'live.showData': 'Datos',

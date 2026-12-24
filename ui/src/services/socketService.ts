@@ -5,6 +5,8 @@ import { useCameraStore, type CameraCaptureSettings } from '../stores/useCameraS
 import { useRigSetupStore, type RigSetupSnapshot } from '../stores/useRigSetupStore';
 import { useMeasuringStore, type MeasuringStatusMessage } from '../stores/useMeasuringStore';
 import { useDebugStore } from '../stores/useDebugStore';
+import { useClockStore, type ClockSetMessage } from '../stores/useClockStore';
+import { clientTimeMessage } from '../utils/clientTime';
 import {
   type Shot,
   type SessionState,
@@ -55,6 +57,13 @@ class SocketService {
       this.socket?.emit('get_radar_config');
       this.socket?.emit('get_camera_capture_settings');
       this.socket?.emit('get_profiles');
+      // The Pi has no clock battery: offer this device's time (it is used only
+      // when the Pi has no internet time and is more than 2 minutes off).
+      this.socket?.emit('client_time', clientTimeMessage());
+    });
+
+    this.socket.on('clock_set', (data: ClockSetMessage) => {
+      useClockStore.getState().ingest(data);
     });
 
     this.socket.on('disconnect', () => {

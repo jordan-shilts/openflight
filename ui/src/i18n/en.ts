@@ -113,6 +113,7 @@ export const en = {
   'live.tiRadarDetail': 'This shot used an estimated launch angle. {reason}',
   'live.dismiss': 'Dismiss',
   'live.dismissAlert': 'Dismiss TI radar alert',
+  'live.clockSet': 'Clock set from {device}',
   'live.switchProfile': 'Switch profile',
   'live.showFlight': 'Flight',
   'live.showData': 'Data',

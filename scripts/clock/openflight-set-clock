@@ -1,0 +1,26 @@
+#!/bin/sh
+# /usr/local/sbin/openflight-set-clock EPOCH_SECONDS[.FRACTION]   (root:root, mode 0755)
+#
+# The only thing the kiosk may do as root for the clock (sudoers: 010-openflight-clock):
+# set the time to one epoch, when NTP has not synced this boot, and never to before
+# the clock systemd-timesyncd saved (a moment this Pi has already lived through).
+# The kiosk's own checks (openflight.clock_sync.decide_client_time) come first; these are the floor.
+set -eu
+PATH=/usr/sbin:/usr/bin:/sbin:/bin
+epoch=${1:-}
+case "$epoch" in
+  ''|*[!0-9.]*|*.*.*|.*) echo "usage: openflight-set-clock EPOCH_SECONDS" >&2; exit 2 ;;
+esac
+[ $# -eq 1 ] || { echo "usage: openflight-set-clock EPOCH_SECONDS" >&2; exit 2; }
+if [ "$(timedatectl show -p NTPSynchronized --value 2>/dev/null)" = yes ]; then
+  echo "NTP has synced this boot; not changing the clock" >&2; exit 3
+fi
+whole=${epoch%.*}
+saved=$(stat -c %Y /var/lib/systemd/timesync/clock 2>/dev/null || echo 0)
+if [ "$whole" -lt "$saved" ]; then
+  echo "refusing $whole: before the saved clock ($saved)" >&2; exit 4
+fi
+date -s "@$epoch" >/dev/null
+# Keep the good time across a power cut: timesyncd restores this file's mtime at boot.
+touch /var/lib/systemd/timesync/clock 2>/dev/null || true
+logger -t openflight-set-clock "clock set to @$epoch by ${SUDO_USER:-?}"

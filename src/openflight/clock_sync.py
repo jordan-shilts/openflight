@@ -1,0 +1,655 @@
+"""The right time for a Pi with no RTC battery, from the Mac or any browser.
+
+A Pi 5 without its RTC cell boots with the time systemd-timesyncd last saved
+(``/var/lib/systemd/timesync/clock``), which after a power-off can be days
+old. On home Wi-Fi NTP fixes it within seconds; on the Pi's own hotspot there
+is no internet, so the kiosk and recorder would name their sessions with the
+stale date. This module:
+
+* takes the time from a client (the Mac's watcher, or the kiosk page in any
+  phone or laptop browser sends ``Date.now()`` when it connects) and sets the
+  system clock when the Pi has no NTP sync and is more than 2 minutes off
+  (:func:`decide_client_time`, :class:`ClockService`). A client's time is
+  untrusted: it must not be earlier than a moment the Pi is known to have
+  passed (:func:`floor_time`), nor implausibly far after it, and it is never
+  applied while a swing is being captured or processed (it waits for idle).
+* notices any jump of the wall clock against the monotonic clock, whoever
+  made it (a client, the Mac over ssh, NTP) (:class:`ClockGuard`), so the
+  session that was named before the jump can be re-dated
+  (``SessionLogger.restamp``) and the screen can say "Clock set from <device>".
+
+The system clock is set through ``sudo -n /usr/local/sbin/openflight-set-clock``
+(see ``scripts/clock/``), a root-owned wrapper that only takes an epoch and
+refuses when NTP is synced or the time is before the saved clock.
+
+CLI (for files written before this existed; prints what it would do unless
+``--write``)::
+
+    python -m openflight.clock_sync restamp-log LOG --offset S [--before ISO] [--write]
+    python -m openflight.clock_sync restamp-recorder DIR --offset S [--before ISO] [--write]
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import logging
+import math
+import os
+import shutil
+import subprocess
+import sys
+import threading
+import time
+from dataclasses import dataclass
+from datetime import datetime, timedelta
+from pathlib import Path
+from typing import Callable, Iterable, Optional
+
+logger = logging.getLogger(__name__)
+
+MIN_OFFSET_S = 120.0  # closer than this is left alone
+JUMP_THRESHOLD_S = 5.0  # wall minus monotonic moving by more than this is a jump
+POLL_S = 1.0
+IDLE_AFTER_S = 15.0  # no swing activity for this long counts as idle
+# An untrusted client may move the clock at most this far past the floor. A Pi
+# left unplugged longer than this needs NTP or the Mac's ssh fallback.
+MAX_AHEAD_OF_FLOOR_S = 120 * 86400.0
+# After one client correction in a boot, another only counts if it is this far off,
+# so two devices with different (both plausible) clocks cannot flap the time.
+RECORRECT_MIN_OFFSET_S = 3600.0
+NOTICE_KEEP_S = 60.0  # a client connecting this soon after a jump still hears about it
+SET_CLOCK = "/usr/local/sbin/openflight-set-clock"
+TIMESYNC_CLOCK = Path("/var/lib/systemd/timesync/clock")
+TIMESYNC_SYNCED = Path("/run/systemd/timesync/synchronized")
+SOURCE_HINT = Path.home() / ".local" / "state" / "openflight" / "clock-source.json"
+BACKUP_SUFFIX = ".before-clock-fix"
+# ISO text fields and epoch-number fields of a log entry that carry a wall time.
+TEXT_TIME_KEYS = ("ts", "timestamp", "start_time", "end_time")
+EPOCH_TIME_KEYS = ("impact_timestamp", "impact_timestamp_kld7", "trigger_timestamp")
+
+
+# --- deciding -----------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class Decision:
+    action: str  # "apply", "defer", "ignore" or "reject"
+    reason: str
+    offset_s: Optional[float] = None
+
+    def to_dict(self) -> dict:
+        out = {"action": self.action, "reason": self.reason}
+        if self.offset_s is not None:
+            out["offset_s"] = round(self.offset_s, 3)
+        return out
+
+
+def decide_client_time(
+    client_epoch_s,
+    *,
+    now_s: float,
+    ntp_synced: bool,
+    floor_s: float,
+    busy: bool,
+    corrected_already: bool = False,
+    min_offset_s: float = MIN_OFFSET_S,
+    max_ahead_s: float = MAX_AHEAD_OF_FLOOR_S,
+) -> Decision:
+    """Whether to set the Pi's clock to a client's time, now, later or never."""
+    if (
+        isinstance(client_epoch_s, bool)
+        or not isinstance(client_epoch_s, (int, float))
+        or not math.isfinite(client_epoch_s)
+        or client_epoch_s <= 0
+    ):
+        return Decision("reject", "not a time")
+    if ntp_synced:
+        return Decision("ignore", "the Pi has internet time")
+    offset = float(client_epoch_s) - now_s
+    if abs(offset) <= min_offset_s:
+        return Decision("ignore", "the Pi's clock is close enough", offset)
+    if corrected_already and abs(offset) <= RECORRECT_MIN_OFFSET_S:
+        return Decision("ignore", "the clock was already set this boot", offset)
+    if client_epoch_s < floor_s:
+        return Decision("reject", "earlier than a time the Pi has already seen", offset)
+    # Far-ahead is measured from the later of the floor and the Pi's own clock
+    # (restored from the saved clock at boot), so a missing floor file cannot
+    # turn every time down.
+    if client_epoch_s > max(floor_s, now_s) + max_ahead_s:
+        return Decision("reject", "too far after the Pi's last known time", offset)
+    if busy:
+        return Decision("defer", "waiting until no swing is being measured", offset)
+    return Decision("apply", "the Pi's clock is off", offset)
+
+
+def floor_time(paths: Iterable[Path], *, clock_file: Path = TIMESYNC_CLOCK) -> float:
+    """The latest moment the Pi is known to have reached: saved clock and newest files.
+
+    ``paths`` are directories (their entries' mtimes count, one level deep) or files.
+    """
+    newest = 0.0
+    for path in [clock_file, *paths]:
+        try:
+            if path.is_dir():
+                with os.scandir(path) as entries:
+                    for entry in entries:
+                        try:
+                            newest = max(newest, entry.stat(follow_symlinks=False).st_mtime)
+                        except OSError:
+                            continue
+            newest = max(newest, path.stat().st_mtime)
+        except OSError:
+            continue
+    return newest
+
+
+def ntp_synced() -> bool:
+    """Whether systemd-timesyncd has synchronized the clock (this boot)."""
+    if TIMESYNC_SYNCED.exists():
+        return True
+    try:
+        out = subprocess.run(
+            ["timedatectl", "show", "-p", "NTPSynchronized", "--value"],
+            capture_output=True,
+            text=True,
+            timeout=3,
+            check=False,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return False
+    return out.stdout.strip() == "yes"
+
+
+def boot_id() -> str:
+    try:
+        return Path("/proc/sys/kernel/random/boot_id").read_text().strip()
+    except OSError:
+        return ""
+
+
+def set_system_time(epoch_s: float) -> None:
+    """Set the clock through the narrow sudo wrapper; raises RuntimeError on failure."""
+    try:
+        out = subprocess.run(
+            ["sudo", "-n", SET_CLOCK, f"{epoch_s:.3f}"],
+            capture_output=True,
+            text=True,
+            timeout=10,
+            check=False,
+        )
+    except (OSError, subprocess.SubprocessError) as error:
+        raise RuntimeError(str(error)) from error
+    if out.returncode != 0:
+        raise RuntimeError((out.stderr or out.stdout).strip() or f"exit {out.returncode}")
+
+
+def read_source_hint(path: Path = SOURCE_HINT, *, max_age_s: float = 30.0) -> Optional[str]:
+    """The device the Mac's ssh fallback names just before it sets the clock itself.
+
+    The hint carries the uptime it was written at (the same clock as
+    ``time.monotonic``), because wall times around a jump mean nothing.
+    """
+    try:
+        hint = json.loads(path.read_text())
+        written = float(hint["uptime"])
+        source = str(hint["source"])[:60]
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+    return source if 0 <= time.monotonic() - written <= max_age_s else None
+
+
+# --- noticing jumps -------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class Jump:
+    """The wall clock moved by ``offset_s`` against the monotonic clock."""
+
+    offset_s: float
+    mono: float  # monotonic time it was noticed at
+    delta_before: float  # wall minus monotonic before the jump
+    delta_after: float  # and after
+
+    def before(self, wall_s: float, mono_s: float) -> bool:
+        """Whether a wall time stamped at ``mono_s`` was read before the jump."""
+        return abs(wall_s - (mono_s + self.delta_before)) < abs(wall_s - (mono_s + self.delta_after))
+
+
+class ClockGuard:
+    """Watches wall minus monotonic; one call to :meth:`check` per poll."""
+
+    def __init__(
+        self,
+        *,
+        threshold_s: float = JUMP_THRESHOLD_S,
+        wall: Callable[[], float] = time.time,
+        mono: Callable[[], float] = time.monotonic,
+    ):
+        self.threshold_s = threshold_s
+        self._wall = wall
+        self._mono = mono
+        self._delta: Optional[float] = None
+
+    def check(self) -> Optional[Jump]:
+        mono = self._mono()
+        delta = self._wall() - mono
+        previous, self._delta = self._delta, delta  # slow NTP slewing is absorbed poll by poll
+        if previous is None or abs(delta - previous) <= self.threshold_s:
+            return None
+        return Jump(offset_s=delta - previous, mono=mono, delta_before=previous, delta_after=delta)
+
+
+class ClockService:
+    """Client times in, clock set when it is safe, and one notice per jump out."""
+
+    def __init__(
+        self,
+        *,
+        is_busy: Callable[[], bool],
+        on_jump: Callable[[Jump, str], None],
+        floor_paths: Iterable[Path] = (),
+        set_time: Callable[[float], None] = set_system_time,
+        synced: Callable[[], bool] = ntp_synced,
+        wall: Callable[[], float] = time.time,
+        mono: Callable[[], float] = time.monotonic,
+        guard: Optional[ClockGuard] = None,
+        clock_file: Path = TIMESYNC_CLOCK,
+        source_hint: Path = SOURCE_HINT,
+    ):
+        self._is_busy = is_busy
+        self._on_jump = on_jump
+        self._floor_paths = [Path(p) for p in floor_paths]
+        self._set_time = set_time
+        self._synced = synced
+        self._wall = wall
+        self._mono = mono
+        self.guard = guard or ClockGuard(wall=wall, mono=mono)
+        self._clock_file = clock_file
+        self._source_hint = source_hint
+        self._lock = threading.Lock()
+        self._pending: Optional[tuple[float, float, str]] = None  # client epoch, mono, source
+        self._expect: Optional[tuple[str, float]] = None  # source we just applied, mono
+        self._corrected = False
+        self.notice: Optional[dict] = None
+        self._notice_mono: Optional[float] = None
+        self._stop = threading.Event()
+        self._thread: Optional[threading.Thread] = None
+
+    def floor(self) -> float:
+        return floor_time(self._floor_paths, clock_file=self._clock_file)
+
+    def offer(self, client_epoch_s, source: str) -> Decision:
+        """A client's time; applied now, kept until idle, or turned down."""
+        source = (str(source or "a browser").strip() or "a browser")[:60]
+        with self._lock:
+            decision = decide_client_time(
+                client_epoch_s,
+                now_s=self._wall(),
+                ntp_synced=self._synced(),
+                floor_s=self.floor(),
+                busy=self._is_busy(),
+                corrected_already=self._corrected,
+            )
+            if decision.action == "defer":
+                self._pending = (float(client_epoch_s), self._mono(), source)
+            elif decision.action == "apply":
+                decision = self._apply(float(client_epoch_s), source, decision)
+        if decision.action not in ("ignore",):
+            logger.info("[CLOCK] %s from %s: %s", decision.action, source, decision.reason)
+        return decision
+
+    def _apply(self, epoch_s: float, source: str, decision: Decision) -> Decision:
+        self._pending = None
+        self._expect = (source, self._mono())
+        try:
+            self._set_time(epoch_s)
+        except RuntimeError as error:
+            self._expect = None
+            logger.warning("[CLOCK] Could not set the clock from %s: %s", source, error)
+            return Decision("reject", f"could not set the clock: {error}", decision.offset_s)
+        self._corrected = True
+        return decision
+
+    def tick(self) -> Optional[Jump]:
+        """One poll: notice a jump, and apply a waiting client time once idle."""
+        jump = self.guard.check()
+        if jump is not None:
+            self._handle_jump(jump)
+        with self._lock:
+            pending = self._pending
+            if pending is not None and not self._is_busy():
+                self._pending = None  # offer() keeps it again if it must still wait
+            else:
+                pending = None
+        if pending is not None:
+            epoch, received, source = pending
+            # The client's time has moved on since it was sent, as has ours.
+            self.offer(epoch + (self._mono() - received), source)
+        return jump
+
+    def _handle_jump(self, jump: Jump) -> None:
+        with self._lock:
+            expected, self._expect = self._expect, None
+        if expected is not None and jump.mono - expected[1] < 30.0:
+            source = expected[0]
+        else:
+            source = read_source_hint(self._source_hint) or (
+                "the internet (NTP)" if self._synced() else "another device"
+            )
+        logger.info("[CLOCK] The clock moved %+.1f s (set from %s)", jump.offset_s, source)
+        self.notice = {"source": source, "offset_s": round(jump.offset_s, 1)}
+        self._notice_mono = self._mono()
+        try:
+            self._on_jump(jump, source)
+        except Exception:  # pylint: disable=broad-exception-caught
+            logger.exception("[CLOCK] Re-dating after the clock moved failed")
+
+    def recent_notice(self) -> Optional[dict]:
+        if self.notice is None or self._notice_mono is None:
+            return None
+        return self.notice if self._mono() - self._notice_mono <= NOTICE_KEEP_S else None
+
+    def status(self) -> dict:
+        with self._lock:
+            pending = self._pending is not None
+        return {
+            "epoch": self._wall(),
+            "ntp_synced": self._synced(),
+            "boot_id": boot_id(),
+            "pending": pending,
+        }
+
+    def start(self, poll_s: float = POLL_S) -> None:
+        def run():
+            while not self._stop.wait(poll_s):
+                try:
+                    self.tick()
+                except Exception:  # pylint: disable=broad-exception-caught
+                    logger.exception("[CLOCK] Clock check failed")
+
+        self._thread = threading.Thread(target=run, name="clock-guard", daemon=True)
+        self._thread.start()
+
+    def stop(self) -> None:
+        self._stop.set()
+
+
+# --- re-dating entries ------------------------------------------------------------
+
+
+def _shift_text(text: str, offset_s: float) -> str:
+    return (datetime.fromisoformat(text) + timedelta(seconds=offset_s)).isoformat()
+
+
+def shift_entry(entry: dict, offset_s: float) -> dict:
+    """The entry with its wall times moved by ``offset_s``; originals kept as ``<key>_uncorrected``."""
+    out = dict(entry)
+    for key in TEXT_TIME_KEYS:
+        value = entry.get(key)
+        if isinstance(value, str):
+            try:
+                out[key] = _shift_text(value, offset_s)
+            except ValueError:
+                continue
+            out.setdefault(f"{key}_uncorrected", value)
+    for key in EPOCH_TIME_KEYS:
+        value = entry.get(key)
+        if isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value):
+            out[key] = value + offset_s
+            out.setdefault(f"{key}_uncorrected", value)
+    return out
+
+
+def entry_before_jump(entry: dict, jump: Jump) -> bool:
+    """Whether a log entry was written before the jump (by its ``mono``, else its ``ts``)."""
+    try:
+        wall = datetime.fromisoformat(entry["ts"]).timestamp()
+    except (KeyError, TypeError, ValueError):
+        return False
+    if "ts_uncorrected" in entry:
+        return False  # already re-dated
+    mono = entry.get("mono")
+    if isinstance(mono, (int, float)) and not isinstance(mono, bool):
+        return jump.before(wall, float(mono))
+    return wall_before_jump(wall, jump)
+
+
+def wall_before_jump(wall_s: float, jump: Jump) -> bool:
+    """For a time with no monotonic stamp: only a forward jump can be told apart.
+
+    Times read before it are at most the old clock at the jump; times after
+    are at least the new one, so the midpoint separates them.
+    """
+    cut = jump.mono + (jump.delta_before + jump.delta_after) / 2.0
+    return jump.offset_s > 0 and wall_s < cut
+
+
+def session_id_for(start_iso: str) -> str:
+    return datetime.fromisoformat(start_iso).strftime("%Y%m%d_%H%M%S")
+
+
+def jump_before(wall_iso: str, offset_s: float) -> Jump:
+    """A forward jump of ``offset_s`` that happened at local time ``wall_iso`` (old timeline)."""
+    wall = datetime.fromisoformat(wall_iso).timestamp()
+    return Jump(offset_s=offset_s, mono=0.0, delta_before=wall, delta_after=wall + offset_s)
+
+
+def restamp_lines(lines: list[str], jump: Jump) -> tuple[list[str], list[dict]]:
+    """Re-dated JSONL lines and the entries that changed."""
+    fixed, corrected = [], []
+    for line in lines:
+        try:
+            entry = json.loads(line)
+        except json.JSONDecodeError:
+            fixed.append(line)  # a line cut short by a power cut stays as it was
+            continue
+        if not isinstance(entry, dict) or not entry_before_jump(entry, jump):
+            fixed.append(line)
+            continue
+        entry = shift_entry(entry, jump.offset_s)
+        if entry.get("type") == "session_start" and isinstance(entry.get("start_time"), str):
+            entry.setdefault("session_id_uncorrected", entry.get("session_id"))
+            entry["session_id"] = session_id_for(entry["start_time"])
+        corrected.append(entry)
+        fixed.append(json.dumps(entry))
+    return fixed, corrected
+
+
+def free_path(path: Path) -> Path:
+    """``path``, or ``path`` with ``_2``, ``_3``... before the suffixes when it exists."""
+    if not path.exists():
+        return path
+    name = path.name
+    stem, dot, rest = name.partition(".")
+    for n in range(2, 100):
+        candidate = path.with_name(f"{stem}_{n}{dot}{rest}")
+        if not candidate.exists():
+            return candidate
+    raise FileExistsError(path)
+
+
+def write_atomic(path: Path, text: str) -> None:
+    tmp = path.with_name(path.name + ".tmp")
+    with open(tmp, "w", encoding="utf-8") as handle:
+        handle.write(text)
+        handle.flush()
+        os.fsync(handle.fileno())
+    os.replace(tmp, path)
+
+
+def restamp_session_file(path: Path, jump: Jump, *, write: bool) -> dict:
+    """Re-date a closed kiosk session log: new name, shifted times, original kept beside it."""
+    path = Path(path)
+    lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
+    fixed, corrected = restamp_lines(lines, jump)
+    start = next((e for e in corrected if e.get("type") == "session_start"), None)
+    new_path = path
+    if start is not None:
+        old_id = start.get("session_id_uncorrected") or ""
+        if old_id and old_id in path.name:
+            new_path = free_path(path.with_name(path.name.replace(old_id, start["session_id"], 1)))
+    plan = {
+        "file": str(path),
+        "new_file": str(new_path),
+        "backup": str(path.with_name(path.name + BACKUP_SUFFIX)),
+        "entries_shifted": len(corrected),
+        "shots_shifted": sum(e.get("type") == "shot_detected" for e in corrected),
+        "offset_s": jump.offset_s,
+    }
+    if write and corrected:
+        backup = Path(plan["backup"])
+        if backup.exists():
+            raise FileExistsError(f"{backup} exists: this file was re-dated before")
+        shutil.copy2(path, backup)
+        note = {
+            "ts": datetime.now().isoformat(),
+            "type": "clock_jump",
+            "offset_s": jump.offset_s,
+            "source": "restamp-log",
+            "entries_shifted": len(corrected),
+            "renamed_from": path.name,
+        }
+        write_atomic(new_path, "\n".join(fixed + [json.dumps(note)]) + "\n")
+        if new_path != path:
+            path.unlink()
+    return plan
+
+
+def restamp_recorder_dir(path: Path, jump: Jump, *, write: bool) -> dict:
+    """Re-date a recorder session folder that is not in use: its name and radar.jsonl.
+
+    Clip folders inside keep their names (radar.jsonl points at them); the
+    folder gets a ``clock.jsonl`` note naming what it was called.
+    """
+    path = Path(path)
+    try:
+        started = datetime.strptime(path.name[:15], "%Y%m%d_%H%M%S")
+    except ValueError as error:
+        raise ValueError(f"{path.name} is not a recorder session folder") from error
+    named_before = wall_before_jump(started.timestamp(), jump)
+    new_name = (started + timedelta(seconds=jump.offset_s)).strftime("%Y%m%d_%H%M%S") + path.name[15:]
+    new_path = free_path(path.with_name(new_name)) if named_before else path
+    radar = path / "radar.jsonl"
+    shifted = 0
+    fixed: list[str] = []
+    if radar.exists():
+        for line in radar.read_text(encoding="utf-8", errors="replace").splitlines():
+            try:
+                entry = json.loads(line)
+                stamp = float(entry["trigger_timestamp"])
+            except (json.JSONDecodeError, KeyError, TypeError, ValueError):
+                fixed.append(line)
+                continue
+            if "trigger_timestamp_uncorrected" not in entry and wall_before_jump(stamp, jump):
+                entry = shift_entry(entry, jump.offset_s)
+                shifted += 1
+                fixed.append(json.dumps(entry))
+            else:
+                fixed.append(line)
+    plan = {"dir": str(path), "new_dir": str(new_path), "swings_shifted": shifted, "offset_s": jump.offset_s}
+    if write and (shifted or new_path != path):
+        if shifted:
+            shutil.copy2(radar, radar.with_name(radar.name + BACKUP_SUFFIX))
+            write_atomic(radar, "\n".join(fixed) + "\n")
+        with open(path / "clock.jsonl", "a", encoding="utf-8") as handle:
+            handle.write(
+                json.dumps({"renamed_from": path.name, "offset_s": jump.offset_s, "swings_shifted": shifted})
+                + "\n"
+            )
+        if new_path != path:
+            os.rename(path, new_path)
+    return plan
+
+
+class RecorderClockNotes:
+    """The swing recorder's side: note jumps in its session folder, re-date it at exit.
+
+    The recorder's parts (clip saver, TI and OPS loggers) hold paths inside
+    the folder while it runs, so the folder is only renamed once they have
+    stopped (:meth:`finish`). Until then ``clock.jsonl`` in the folder says
+    what happened, for anyone reading it meanwhile.
+    """
+
+    def __init__(self, session_dir: Path, *, poll_s: float = POLL_S, guard: Optional[ClockGuard] = None):
+        self.session_dir = Path(session_dir)
+        self.guard = guard or ClockGuard()
+        self.jumps: list[Jump] = []
+        self._poll_s = poll_s
+        self._stop = threading.Event()
+        self._thread: Optional[threading.Thread] = None
+
+    def check(self) -> Optional[Jump]:
+        jump = self.guard.check()
+        if jump is None:
+            return None
+        self.jumps.append(jump)
+        note = {
+            "noticed_at": datetime.now().isoformat(),
+            "offset_s": round(jump.offset_s, 3),
+            "mono": round(jump.mono, 3),
+            "source": read_source_hint() or ("the internet (NTP)" if ntp_synced() else "another device"),
+        }
+        try:
+            with open(self.session_dir / "clock.jsonl", "a", encoding="utf-8") as handle:
+                handle.write(json.dumps(note) + "\n")
+        except OSError:
+            logger.warning("[CLOCK] Could not note the clock jump in %s", self.session_dir)
+        print(f"[CLOCK] The clock moved {jump.offset_s:+.0f} s; {self.session_dir.name} is re-dated at exit")
+        return jump
+
+    def start(self) -> "RecorderClockNotes":
+        def run():
+            while not self._stop.wait(self._poll_s):
+                self.check()
+
+        self._thread = threading.Thread(target=run, name="clock-notes", daemon=True)
+        self._thread.start()
+        return self
+
+    def finish(self) -> Optional[dict]:
+        """Stop watching; re-date the folder if it was named before a jump. Call after the parts stop."""
+        self._stop.set()
+        if not self.jumps:
+            return None
+        first = self.jumps[0]
+        total = sum(j.offset_s for j in self.jumps)
+        jump = Jump(offset_s=total, mono=first.mono, delta_before=first.delta_before,
+                    delta_after=first.delta_before + total)
+        try:
+            plan = restamp_recorder_dir(self.session_dir, jump, write=True)
+        except (OSError, ValueError) as error:
+            logger.warning("[CLOCK] Could not re-date %s: %s", self.session_dir, error)
+            return None
+        print(f"[CLOCK] {plan['dir']} -> {plan['new_dir']} ({plan['swings_shifted']} swing(s) re-dated)")
+        return plan
+
+
+def main(argv: Optional[list[str]] = None) -> int:
+    parser = argparse.ArgumentParser(prog="python -m openflight.clock_sync")
+    sub = parser.add_subparsers(dest="command", required=True)
+    for name in ("restamp-log", "restamp-recorder"):
+        cmd = sub.add_parser(name)
+        cmd.add_argument("path", type=Path)
+        cmd.add_argument("--offset", type=float, required=True, help="seconds the clock was behind")
+        cmd.add_argument(
+            "--before",
+            help="local time (old clock) the jump happened at; entries before it move. "
+            "Default: the newest entry/swing written before a gap of more than --offset/2",
+        )
+        cmd.add_argument("--write", action="store_true", help="change the files (default: only print)")
+    args = parser.parse_args(argv)
+    if args.before is None:
+        parser.error("--before is required (the old-clock time the clock was set at)")
+    jump = jump_before(args.before, args.offset)
+    if args.command == "restamp-log":
+        plan = restamp_session_file(args.path, jump, write=args.write)
+    else:
+        plan = restamp_recorder_dir(args.path, jump, write=args.write)
+    plan["written"] = bool(args.write)
+    print(json.dumps(plan, indent=1))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

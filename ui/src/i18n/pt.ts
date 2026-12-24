@@ -115,6 +115,7 @@ export const pt: Messages = {
   'live.tiRadarDetail': 'Esta tacada usou um ângulo de saída estimado. {reason}',
   'live.dismiss': 'Fechar',
   'live.dismissAlert': 'Fechar alerta do radar TI',
+  'live.clockSet': 'Relógio acertado a partir de {device}',
   'live.switchProfile': 'Trocar de perfil',
   'live.showFlight': 'Voo',
   'live.showData': 'Dados',

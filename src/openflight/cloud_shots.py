@@ -169,13 +169,15 @@ def session_row(entry: dict, device_id: str) -> dict:
 
 def shot_row(entry: dict, session_id: str, device_id: str) -> dict:
     shot_at = entry.get("timestamp") or entry.get("ts")
+    # A shot re-dated after a clock jump keeps the id it was first sent with.
+    first_at = entry.get("timestamp_uncorrected") or entry.get("ts_uncorrected") or shot_at
     number = entry.get("shot_number")
     carry = _number(entry.get("carry_spin_adjusted"))
     if carry is None:
         carry = _number(entry.get("estimated_carry_yards"))
     data = {key: value for key, value in entry.items() if key not in HEAVY_KEYS}
     return {
-        "id": str(uuid.uuid5(NAMESPACE, f"shot:{session_id}:{number}:{shot_at}")),
+        "id": str(uuid.uuid5(NAMESPACE, f"shot:{session_id}:{number}:{first_at}")),
         "session_id": session_id,
         "device_id": device_id,
         "shot_number": number if isinstance(number, int) and not isinstance(number, bool) else None,
@@ -217,8 +219,12 @@ def post_rows(
     rows: list[dict],
     *,
     opener: Callable = urllib.request.urlopen,
+    merge: bool = False,
 ) -> None:
-    """Insert rows, ignoring ones already there (ids are stable)."""
+    """Insert rows, ignoring ones already there (ids are stable).
+
+    ``merge`` overwrites rows already there instead: re-dated rows after a clock jump.
+    """
     request = urllib.request.Request(
         f"{config.url}/rest/v1/{table}?on_conflict=id",
         data=json.dumps(rows, allow_nan=False).encode("utf-8"),
@@ -226,7 +232,11 @@ def post_rows(
             "apikey": config.key,
             TOKEN_HEADER: config.device_token,
             "Content-Type": "application/json",
-            "Prefer": "resolution=ignore-duplicates,return=minimal",
+            "Prefer": (
+                "resolution=merge-duplicates,return=minimal"
+                if merge
+                else "resolution=ignore-duplicates,return=minimal"
+            ),
         },
         method="POST",
     )
@@ -267,6 +277,24 @@ class Outbox:
                 handle.flush()
                 os.fsync(handle.fileno())
 
+    def revise(self, table: str, row: dict) -> None:
+        """A corrected row: replaces a waiting one with its id, else waits as an update."""
+        with self._lock:
+            items = self._read()
+            for item in items:
+                if item["table"] == table and item["row"]["id"] == row["id"]:
+                    item["row"] = row
+                    break
+            else:
+                items.append({"table": table, "row": row, "upsert": True})
+            self.path.parent.mkdir(parents=True, exist_ok=True)
+            tmp = self.path.with_suffix(".tmp")
+            with tmp.open("w", encoding="utf-8") as handle:
+                handle.write("".join(json.dumps(item, allow_nan=False) + "\n" for item in items))
+                handle.flush()
+                os.fsync(handle.fileno())
+            os.replace(tmp, self.path)
+
     def pending(self) -> list[dict]:
         with self._lock:
             return self._read()
@@ -288,11 +316,18 @@ class Outbox:
 
     def remove(self, sent: Iterable[dict], rejected: Iterable[dict] = ()) -> None:
         """Drop rows Supabase took (or refused, which go to the rejected file)."""
-        done = {(item["table"], item["row"]["id"]) for item in sent}
+        done = {(item["table"], item["row"]["id"]): item["row"] for item in sent}
         refused = list(rejected)
-        done |= {(item["table"], item["row"]["id"]) for item in refused}
+        done.update({(item["table"], item["row"]["id"]): item["row"] for item in refused})
         with self._lock:
-            keep = [item for item in self._read() if (item["table"], item["row"]["id"]) not in done]
+            keep = []
+            for item in self._read():
+                key = (item["table"], item["row"]["id"])
+                if key not in done:
+                    keep.append(item)
+                elif item["row"] != done[key]:
+                    # Re-dated (revise) while the old version was on its way: send it as an update.
+                    keep.append({**item, "upsert": True})
             if refused:
                 with self.rejected_path.open("a", encoding="utf-8") as handle:
                     for item in refused:
@@ -347,6 +382,9 @@ class CloudShots(threading.Thread):
         if kind == "session_start":
             self.begin_session(entry)
             return
+        if kind == "clock_jump":
+            self.restamp(entry.get("corrected") or [])
+            return
         if kind != "shot_detected" or (is_simulated(entry) and not self.include_simulated):
             return
         if self._session_row is None:
@@ -364,23 +402,54 @@ class CloudShots(threading.Thread):
         self._session_id = self._session_row["id"]
         self._session_sent = False
 
+    def restamp(self, corrected: list[dict]) -> None:
+        """Rows for entries the session log re-dated after a clock jump."""
+        for entry in corrected:
+            kind = entry.get("type")
+            if kind == "session_start":
+                row = session_row(entry, self.config.device_id)
+                if row["id"] != self._session_id:
+                    continue
+                self._session_row = row
+                if self._session_sent:
+                    self.outbox.revise(SESSIONS, row)
+            elif kind == "shot_detected" and self._session_id is not None:
+                if is_simulated(entry) and not self.include_simulated:
+                    continue
+                self.outbox.revise(SHOTS, shot_row(entry, self._session_id, self.config.device_id))
+        self._wake.set()
+
     def flush(self) -> int:
         """Send what is waiting; return how many rows are still waiting."""
         pending = self.outbox.pending()
         # Sessions first: a shot's session must exist before the shot.
         for table in (SESSIONS, SHOTS):
-            items = [item for item in pending if item["table"] == table]
-            for start in range(0, len(items), BATCH):
-                batch = items[start : start + BATCH]
-                try:
-                    self.post(self.config, table, [item["row"] for item in batch])
-                except Refused as error:
-                    self._split(table, batch, error)
-                    continue
-                self.outbox.remove(batch)
-                self.sent += len(batch)
+            for merge in (False, True):
+                items = [
+                    item
+                    for item in pending
+                    if item["table"] == table and bool(item.get("upsert")) == merge
+                ]
+                for start in range(0, len(items), BATCH):
+                    batch = items[start : start + BATCH]
+                    self._send(table, batch, merge)
         self.last_error = None
         return len(self.outbox.pending())
+
+    def _post(self, table: str, rows: list[dict], merge: bool) -> None:
+        if merge:
+            self.post(self.config, table, rows, merge=True)
+        else:
+            self.post(self.config, table, rows)
+
+    def _send(self, table: str, batch: list[dict], merge: bool) -> None:
+        try:
+            self._post(table, [item["row"] for item in batch], merge)
+        except Refused as error:
+            self._split(table, batch, error)
+            return
+        self.outbox.remove(batch)
+        self.sent += len(batch)
 
     def _split(self, table: str, batch: list[dict], error: Refused) -> None:
         """Find the refused rows one by one, so one bad row never blocks the rest."""
@@ -390,7 +459,7 @@ class CloudShots(threading.Thread):
             return
         for item in batch:
             try:
-                self.post(self.config, table, [item["row"]])
+                self._post(table, [item["row"]], bool(item.get("upsert")))
             except Refused as single:
                 self._split(table, [item], single)
                 continue

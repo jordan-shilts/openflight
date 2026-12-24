@@ -56,6 +56,7 @@ sys.path.insert(0, str(REPO_ROOT / "src"))
 import numpy as np  # noqa: E402
 
 from openflight.camera import lens as camera_lens  # noqa: E402
+from openflight.clock_sync import RecorderClockNotes  # noqa: E402
 from openflight.camera.aim import (  # noqa: E402
     FULL_SWING_MIN_MPH,
     AimReading,
@@ -4033,6 +4034,8 @@ def main(argv: list[str] | None = None) -> int:
     # Named after the wait, so a session folder holds what was recorded.
     session_dir = args.outdir / time.strftime("%Y%m%d_%H%M%S")
     session_dir.mkdir(parents=True, exist_ok=True)
+    # No RTC battery: the Mac or a phone may set the clock after this name was taken.
+    clock_notes = RecorderClockNotes(session_dir).start()
     settings = CameraCaptureSettings(
         width=args.width,
         height=args.height,
@@ -4220,6 +4223,7 @@ def main(argv: list[str] | None = None) -> int:
         if kiosk_status is not None:
             kiosk_status.close()
         wait_for_sync(5.0)
+        clock_notes.finish()
     print(f"{saved} clip(s), {worker.triggers} trigger(s), {worker.dropped} frame(s) dropped")
     return 0
 

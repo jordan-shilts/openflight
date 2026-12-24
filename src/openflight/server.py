@@ -16,7 +16,7 @@ import threading
 import time
 from collections import deque
 from dataclasses import asdict, dataclass, fields, replace
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Callable, List, Optional
 
@@ -55,8 +55,10 @@ from .launch_monitor import SPIN_CONFIDENCE_HIGH, SPIN_CONFIDENCE_RELIABLE, Shot
 from .measured_shot import ClubDelivery, parse_measured_shot
 from . import system_power
 from .local_origin import is_local_request
+from . import clock_sync as pi_clock
 from .measuring_status import (
     MEASURING,
+    MEASURING as MEASURING_SWING,
     NO_RADAR as MEASURING_NO_RADAR,
     OFFLINE,
     READY,
@@ -2328,6 +2330,95 @@ def _on_measuring_status_change(payload: dict) -> None:
 
 measuring_status = MeasuringStatus(_on_measuring_status_change)
 
+# --- clock (no RTC battery: the Mac or a browser gives the time) -------------
+
+clock_service: Optional[pi_clock.ClockService] = None
+_swing_activity_mono = -1e9
+
+
+def _mark_swing_activity() -> None:
+    """A swing is being captured, measured or posted: no clock changes for a while."""
+    global _swing_activity_mono  # pylint: disable=global-statement
+    _swing_activity_mono = time.monotonic()
+
+
+def _clock_busy() -> bool:
+    """Whether a swing may be in flight, so its OPS/TI/camera stamps must not straddle a jump."""
+    if measuring_status.snapshot().get("state") == MEASURING_SWING:
+        return True
+    return time.monotonic() - _swing_activity_mono < pi_clock.IDLE_AFTER_S
+
+
+def _on_clock_jump(jump: pi_clock.Jump, source: str) -> None:
+    """Re-date the session named before the jump and tell every screen once."""
+    corrected_shots = {}
+    session_log = get_session_logger()
+    if session_log is not None:
+        entry = session_log.restamp(jump, source)
+        for item in (entry or {}).get("corrected", []):
+            if item.get("type") == "shot_detected" and item.get("shot_number") is not None:
+                corrected_shots[item["shot_number"]] = item
+    if monitor is not None and corrected_shots:
+        for shot in getattr(monitor, "_shots", []):
+            if shot.shot_number in corrected_shots and isinstance(shot.timestamp, datetime):
+                shot.timestamp = shot.timestamp + timedelta(seconds=jump.offset_s)
+        socketio.emit("session_state", _session_state_payload())
+    socketio.emit("clock_set", {"source": source, "offset_s": round(jump.offset_s, 1)})
+
+
+def start_clock_service(log_dir: Optional[Path]) -> pi_clock.ClockService:
+    global clock_service  # pylint: disable=global-statement
+    base = Path(log_dir) if log_dir else Path.home() / "openflight_sessions"
+    clock_service = pi_clock.ClockService(
+        is_busy=_clock_busy,
+        on_jump=_on_clock_jump,
+        floor_paths=[base, base / "camera_motion"],
+    )
+    clock_service.start()
+    return clock_service
+
+
+def _client_time_reply(payload) -> tuple[dict, int]:
+    if clock_service is None:
+        return {"action": "ignore", "reason": "clock service off"}, 503
+    if not isinstance(payload, dict):
+        return {"action": "reject", "reason": "send a JSON object"}, 400
+    epoch_ms = payload.get("epoch_ms")
+    epoch_s = epoch_ms / 1000.0 if isinstance(epoch_ms, (int, float)) and not isinstance(epoch_ms, bool) else None
+    decision = clock_service.offer(epoch_s, str(payload.get("device") or "a browser"))
+    return decision.to_dict(), 400 if decision.reason == "not a time" else 200
+
+
+@app.route("/api/clock", methods=["GET", "POST"])
+def api_clock():
+    """GET: the Pi's clock (``?text=1``: "epoch ntp_synced boot_id"). POST: a client's time.
+
+    POST {"epoch_ms": Date.now(), "device": "iPhone"}; the answer says whether it
+    was applied, will be once no swing is being measured, or why not.
+    """
+    if request.method == "POST":
+        reply, code = _client_time_reply(request.get_json(silent=True))
+        return jsonify(reply), code
+    status = (
+        clock_service.status()
+        if clock_service is not None
+        else {"epoch": time.time(), "ntp_synced": pi_clock.ntp_synced(), "boot_id": pi_clock.boot_id()}
+    )
+    if request.args.get("text"):
+        return (
+            f"{status['epoch']:.3f} {'yes' if status['ntp_synced'] else 'no'} {status['boot_id'] or '-'}\n",
+            200,
+            {"Content-Type": "text/plain"},
+        )
+    return jsonify(status)
+
+
+@socketio.on("client_time")
+def handle_client_time(data):
+    """The kiosk page's Date.now(), sent from every browser as it connects."""
+    reply, _code = _client_time_reply(data)
+    socketio.emit("client_time_result", reply, to=request.sid)
+
 
 @app.route("/api/shots/measuring", methods=["POST"])
 def post_measuring_status():
@@ -2344,6 +2435,8 @@ def post_measuring_status():
     except ValueError as error:
         return jsonify({"error": str(error)}), 400
     state = report.pop("state")
+    if state == MEASURING_SWING or report.get("result") is not None:
+        _mark_swing_activity()
     return jsonify(measuring_status.report(state, **report))
 
 
@@ -2369,6 +2462,7 @@ def post_measured_shot():
         swing = parse_measured_shot(request.get_json(silent=True))
     except ValueError as error:
         return jsonify({"error": str(error)}), 400
+    _mark_swing_activity()
 
     shot = Shot(
         ball_speed_mph=swing.ball_speed_mph,
@@ -2957,6 +3051,9 @@ def handle_connect():
         socketio.emit("power_status", power_monitor.status.to_dict())
     socketio.emit("club_changed", {"club": active_club.value})
     _emit_measuring_status(measuring_status.snapshot())
+    notice = clock_service.recent_notice() if clock_service is not None else None
+    if notice is not None:
+        socketio.emit("clock_set", notice, to=request.sid)
     if monitor:
         socketio.emit("session_state", _session_state_payload(include_runtime_meta=True))
         socketio.emit("trigger_status", _get_trigger_status())
@@ -3358,6 +3455,7 @@ def handle_shutdown(data=None):
 
 def on_shot_processing(state: str) -> None:
     """Forward the rolling-buffer processing lifecycle to the UI."""
+    _mark_swing_activity()
     socketio.emit("shot_processing", {"state": state})
     try:
         _publish_phone_event(build_shot_processing_event(state))
@@ -6756,6 +6854,7 @@ def main():
     if not args.no_logging:
         log_dir = Path(args.log_dir) if args.log_dir else None
         init_session_logger(log_dir=log_dir, location=args.session_location, enabled=True)
+        start_clock_service(log_dir)
         # Every measured shot also goes to the player's Supabase, when one is
         # linked (~/.config/openflight/supabase.json); offline it waits on disk.
         from .cloud_shots import start_from_config  # pylint: disable=import-outside-toplevel
@@ -6766,6 +6865,7 @@ def main():
         print(f"Session logging enabled (location: {args.session_location})")
     else:
         init_session_logger(enabled=False)
+        start_clock_service(Path(args.log_dir) if args.log_dir else None)
         print("Session logging DISABLED")
 
     if ballistics_enabled:

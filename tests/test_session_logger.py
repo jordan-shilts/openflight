@@ -229,7 +229,7 @@ class TestLogShot:
         lines = logger.session_path.read_text().strip().split("\n")
         entry = json.loads(lines[-1])
 
-        assert set(entry) == set(shot.to_dict()) | {"ts", "type", "shot_number"}
+        assert set(entry) == set(shot.to_dict()) | {"ts", "type", "shot_number", "mono"}
         assert entry["type"] == "shot_detected"
         assert entry["spin_rpm"] is None
         assert entry["spin_snr"] == 2.96

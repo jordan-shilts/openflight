@@ -16,6 +16,7 @@ import { SimShotBadges } from './components/SimShotBadges';
 import { ShotProcessingArea } from './components/ShotProcessingArea';
 import { ShutdownDialog, type ShutdownState } from './components/ShutdownDialog';
 import { CameraReplayDialog } from './components/CameraReplayDialog';
+import { ClockNotice } from './components/ClockNotice';
 import {
   CameraPanel,
   SetupPanel,
@@ -320,6 +321,7 @@ function AppContent() {
   return (
     <div className={`panel-app ${isLaunchDaddyMode ? 'app--launch-daddy' : ''} ${isExploding ? 'app--exploding' : ''}`}>
       <LaunchDaddyOverlay />
+      <ClockNotice />
 
       {iwr6843Alert && (
         <div className="iwr-alert" role="alert">
