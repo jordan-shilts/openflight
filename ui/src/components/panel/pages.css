@@ -282,8 +282,8 @@
 .drill-banner--choices strong {
   font-family: var(--font-number);
   font-weight: 700;
-  font-size: 2.4rem;
-  line-height: 0.95;
+  font-size: 1.9rem;
+  line-height: 1;
 }
 
 .panel-app .drill-banner--choices button {
@@ -386,7 +386,7 @@
 
 @media (max-height: 440px) {
   .drill-banner--choices strong {
-    font-size: 2rem;
+    font-size: 1.6rem;
   }
 }
 

@@ -39,9 +39,14 @@ function overflowing(page: Page): Promise<string[]> {
     const found = new Set<string>();
     /** The box that cuts this off, if any. */
     const cutOffBy = (box: DOMRect, from: HTMLElement): HTMLElement | null => {
+      let isFixed = false;
       for (let parent: HTMLElement | null = from; parent; parent = parent.parentElement) {
         const isBody = parent === document.body;
-        if (!isBody && getComputedStyle(parent).overflow === 'visible') continue;
+        const { overflow, position } = getComputedStyle(parent);
+        // Only the window cuts off a dialog laid over it, wherever its button is.
+        const escapes = isFixed;
+        isFixed ||= position === 'fixed';
+        if (!isBody && (escapes || overflow === 'visible')) continue;
         const edge = isBody
           ? { top: 0, left: 0, right: window.innerWidth, bottom: window.innerHeight }
           : parent.getBoundingClientRect();
@@ -106,6 +111,28 @@ async function openSetupStep(page: Page, name: string) {
   await expect(page.locator('.step-tile[aria-current]')).toContainText(name);
 }
 
+/** Six finished target games, without hitting sixty balls. */
+async function openPlayedGames(page: Page) {
+  const balls = Array.from({ length: 10 }, (_, index) => ({
+    target_yards: 100 + index * 15,
+    carry_yards: 103 + index * 14,
+    side_yards: index === 4 ? null : index - 5,
+    points: 100 - index * 7,
+    club: 'pw',
+    shot_number: index,
+  }));
+  const records = Array.from({ length: 6 }, (_, index) => ({
+    id: `game-${index}`,
+    profile_id: 'any',
+    kind: 'target_game',
+    data: { balls: balls.map((ball) => ({ ...ball, points: ball.points - index })), min_yards: 100, max_yards: 235 },
+    saved_at: '2026-12-24T10:00:00+00:00',
+  }));
+  await page.route('**/api/practice/**', (route) => route.fulfill({ json: { records } }));
+  await openView(page, 'Practice');
+  await page.getByRole('button', { name: /^Random targets/ }).click();
+}
+
 const SCREENS: Record<string, (page: Page) => Promise<void>> = {
   Shot: async () => {},
   Data: openDataView,
@@ -129,6 +156,26 @@ const SCREENS: Record<string, (page: Page) => Promise<void>> = {
   'Proving run': async (page) => {
     await openView(page, 'Practice');
     await page.getByRole('button', { name: /^Proving run/ }).click();
+  },
+  'Swing speed training, explained': async (page) => {
+    await openView(page, 'Practice');
+    await page.getByRole('button', { name: 'About Swing speed training' }).click();
+    await expect(page.getByRole('dialog')).toBeVisible();
+  },
+  'Random targets, the scoring': async (page) => {
+    await openView(page, 'Practice');
+    await page.getByRole('button', { name: /^Random targets/ }).click();
+    await page.getByRole('button', { name: 'About Random targets' }).click();
+    await expect(page.getByRole('dialog')).toBeVisible();
+  },
+  'Random targets, the last game': async (page) => {
+    await openPlayedGames(page);
+    await expect(page.locator('.targets__facts')).toBeVisible();
+  },
+  'Random targets, best games': async (page) => {
+    await openPlayedGames(page);
+    await page.getByRole('button', { name: 'Best games' }).click();
+    await expect(page.locator('.targets__game').first()).toBeVisible();
   },
   Bag: (page) => openView(page, 'Bag'),
   'Bag, what counted': async (page) => {

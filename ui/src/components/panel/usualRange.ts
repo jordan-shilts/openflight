@@ -1,3 +1,4 @@
+import { AVERAGE_BALL_SPEEDS } from '../../data/clubs';
 import type { HistoryRow } from '../../services/shotHistory';
 import type { Shot } from '../../types/shot';
 import {
@@ -45,6 +46,14 @@ export function usualRange(values: number[]): UsualRange | null {
   return values.length >= MIN_USUAL_SHOTS
     ? { low: quantile(values, 0.1), high: quantile(values, 0.9), median: quantile(values, 0.5) }
     : null;
+}
+
+/** Slower than this share of an average full swing is a chip or a pitch. */
+const FULL_SWING_SHARE = 2 / 3;
+
+/** Whether the club was swung for distance; a club without an average is always taken to be. */
+export function isFullSwing(club: string | null, ballSpeedMph: number | null): boolean {
+  return ballSpeedMph !== null && ballSpeedMph >= (AVERAGE_BALL_SPEEDS[club ?? ''] ?? 0) * FULL_SWING_SHARE;
 }
 
 /** Why a shot says nothing about how far the player hits a club. */

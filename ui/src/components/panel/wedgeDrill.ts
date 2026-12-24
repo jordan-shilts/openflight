@@ -1,11 +1,11 @@
 import type { Shot } from '../../types/shot';
-import { getClubName } from '../../data/clubs';
+import { getClubLabel, getClubName } from '../../data/clubs';
 import { t } from '../../i18n';
 import { usePracticeStore } from '../../stores/usePracticeStore';
 import { useUnitPreferenceStore } from '../../stores/useUnitPreferenceStore';
 import { againText, runDrill, whenFinal } from './practiceDrill';
 import { readLanding, type BallProblem } from './practiceShot';
-import { distanceText, problemText, squareName } from './practiceText';
+import { distanceText, problemText, squareName, SWING_LABELS } from './practiceText';
 import { FILL_BALLS, removalsForShot, squareBalls, squareSummary, type Square } from './wedgeChart';
 
 /** A shot deleted from the session leaves the wedge chart too. */
@@ -114,6 +114,9 @@ export function startWedgeDrill({ profileId, square, onEnd }: WedgeDrillOptions)
     }
   };
 
+  // The club set huge, as a target is: both say what to hit, read from the ball.
+  const toHit = () => ({ number: getClubLabel(square.club), headline: t(SWING_LABELS[square.swing]), large: true });
+
   const drill = runDrill(profileId, (waitingFor) => {
     const done = ballsDone();
     const finished = done >= FILL_BALLS;
@@ -124,15 +127,17 @@ export function startWedgeDrill({ profileId, square, onEnd }: WedgeDrillOptions)
         if (waitingFor !== null) {
           return {
             caption: t('practice.waiting', { name: waitingFor }),
-            headline: squareName(square),
+            ...toHit(),
             action: t('practice.stop'),
           };
         }
-        const again = finished ? null : againText(problem, done + 1);
+        if (finished) {
+          return { caption: squareName(square), headline: t('wedge.saved'), action: t('wedge.openChart') };
+        }
         return {
-          caption: again === null ? squareName(square) : `${squareName(square)}. ${again}`,
-          headline: finished ? t('wedge.saved') : t('practice.ballOf', { ball: done + 1, total: FILL_BALLS }),
-          action: t(finished ? 'wedge.openChart' : 'practice.stop'),
+          caption: againText(problem, done + 1) ?? t('practice.ballOf', { ball: done + 1, total: FILL_BALLS }),
+          ...toHit(),
+          action: t('practice.stop'),
         };
       },
       sentence,

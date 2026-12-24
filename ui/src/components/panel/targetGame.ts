@@ -2,6 +2,7 @@ import type { PracticeRecord } from '../../services/practiceRecords';
 import { convertDistanceFromYards, type UnitSystem } from '../../utils/units';
 import type { Landing } from './practiceShot';
 import { median, type PooledShot } from './shotPool';
+import { isFullSwing } from './usualRange';
 
 export const GAME_BALLS = 10;
 /** Targets are round numbers in the player's own unit. */
@@ -90,6 +91,19 @@ export function scoreBall(
   };
 }
 
+/**
+ * Where a ball sits on the target of the scoring: 1 is the edge, where the
+ * points run out. Long is up, right is right; a wider miss stops at the edge.
+ */
+export function spotOnFace(ball: Pick<TargetBall, 'target_yards' | 'carry_yards' | 'side_yards'>): {
+  x: number;
+  y: number;
+} {
+  const edge = (ball.target_yards * 100) / POINTS_LOST_PER_SHARE;
+  const scale = 1 / Math.max(edge, missYards(ball));
+  return { x: (ball.side_yards ?? 0) * scale, y: (ball.target_yards - ball.carry_yards) * scale };
+}
+
 export const totalPoints = (balls: TargetBall[]) => balls.reduce((sum, ball) => sum + ball.points, 0);
 
 export interface ClubCarry {
@@ -97,11 +111,12 @@ export interface ClubCarry {
   carry: number;
 }
 
-/** The middle carry of every club with enough trusted shots, shortest first. */
+/** The middle carry of every club with enough trusted full swings, shortest first; a chip is no usual carry. */
 export function clubCarries(pool: PooledShot[]): ClubCarry[] {
   const carries = new Map<string, number[]>();
   for (const shot of pool) {
-    if (shot.carry !== null) carries.set(shot.club, [...(carries.get(shot.club) ?? []), shot.carry]);
+    if (shot.carry === null || !isFullSwing(shot.club, shot.ball_speed)) continue;
+    carries.set(shot.club, [...(carries.get(shot.club) ?? []), shot.carry]);
   }
   return [...carries]
     .flatMap(([club, values]) => {
@@ -109,6 +124,24 @@ export function clubCarries(pool: PooledShot[]): ClubCarry[] {
       return carry === null || values.length < MIN_CLUB_SHOTS ? [] : [{ club, carry }];
     })
     .sort((a, b) => a.carry - b.carry);
+}
+
+/** Flags the player's own full swings can reach; the usual ones while too few clubs are known. */
+export function defaultRange(carries: ClubCarry[], unitSystem: UnitSystem): TargetRange {
+  if (carries.length < 2) return DEFAULT_RANGE;
+  const inLimits = (yards: number, low: number, high: number) => Math.min(high, Math.max(low, yards));
+  const round = (yards: number) => toYards(roundTarget(yards, unitSystem), unitSystem);
+  const min = inLimits(round(carries[0].carry), TARGET_LIMITS.min, TARGET_LIMITS.max - MIN_SPREAD);
+  return { min, max: inLimits(round(carries[carries.length - 1].carry), min + MIN_SPREAD, TARGET_LIMITS.max) };
+}
+
+/** Whether flags can come out where none of the player's clubs usually goes. */
+export function isOutsideReach(range: TargetRange, carries: ClubCarry[]): boolean {
+  if (carries.length < 2) return false;
+  return (
+    range.min < carries[0].carry * (1 - SUGGESTION_REACH) ||
+    range.max > carries[carries.length - 1].carry * (1 + SUGGESTION_REACH)
+  );
 }
 
 /** The club whose usual carry is nearest, with that carry; null when none comes close. */
@@ -134,7 +167,13 @@ export interface GameSummary {
   averageMiss: number;
   /** Balls scored on distance alone, so the average miss leaves out their side. */
   withoutDirection: number;
+  /** Null for a game saved without them. */
+  range: TargetRange | null;
+  /** Null until the monitor has saved it. */
+  savedAt: string | null;
 }
+
+export const bestTotal = (games: GameSummary[]) => Math.max(...games.map((game) => game.total));
 
 /** The player's saved games, oldest first; a record of another shape is left out. */
 export function savedGames(records: PracticeRecord[]): GameSummary[] {
@@ -142,6 +181,7 @@ export function savedGames(records: PracticeRecord[]): GameSummary[] {
     const balls = record.data.balls;
     if (record.kind !== 'target_game' || !Array.isArray(balls) || balls.length === 0) return [];
     const played = balls as TargetBall[];
+    const { min_yards: min, max_yards: max } = record.data;
     return [
       {
         balls: played,
@@ -151,6 +191,8 @@ export function savedGames(records: PracticeRecord[]): GameSummary[] {
         ),
         averageMiss: played.reduce((sum, ball) => sum + missYards(ball), 0) / played.length,
         withoutDirection: played.filter((ball) => ball.side_yards === null).length,
+        range: typeof min === 'number' && typeof max === 'number' ? { min, max } : null,
+        savedAt: record.saved_at ?? null,
       },
     ];
   });
@@ -170,13 +212,13 @@ function isUsableRange(range: Partial<TargetRange> | null): range is TargetRange
   );
 }
 
-/** The range last chosen on this device. */
-export function readRange(): TargetRange {
+/** The range last chosen on this device, or null. */
+export function readRange(): TargetRange | null {
   try {
     const stored = JSON.parse(window.localStorage.getItem(RANGE_KEY) ?? 'null') as Partial<TargetRange> | null;
-    return isUsableRange(stored) ? { min: stored.min, max: stored.max } : DEFAULT_RANGE;
+    return isUsableRange(stored) ? { min: stored.min, max: stored.max } : null;
   } catch {
-    return DEFAULT_RANGE;
+    return null;
   }
 }
 

@@ -1,4 +1,5 @@
 import { useEffect, useMemo } from 'react';
+import type { PracticeRecord } from '../../services/practiceRecords';
 import type { HistoryRow } from '../../services/shotHistory';
 import type { Shot } from '../../types/shot';
 import { filterShotsByProfile } from '../../types/shot';
@@ -8,12 +9,15 @@ import { useDrillStore, type Drill } from '../../stores/useDrillStore';
 import { usePracticePageStore } from '../../stores/usePracticePageStore';
 import { usePracticeStore } from '../../stores/usePracticeStore';
 import { DrillBanner } from './DrillBanner';
+import { InfoButton } from './InfoButton';
 import { PanelAction } from './PanelAction';
 import { PanelHeader } from './PanelHeader';
 import { PRACTICE_CARDS } from './practiceCards';
 import { PROVING_DRILL } from './provingDrill';
 import { fullSwingPool } from './shotPool';
 import './PracticePanel.css';
+
+const NO_RECORDS: PracticeRecord[] = [];
 
 interface PracticePanelProps {
   profileId: string;
@@ -68,6 +72,9 @@ export function PracticePanel({
     [profileName, shots, profileId, history, records]
   );
 
+  // Another player's records are left out until this player's are in.
+  const ownRecords = loadedProfileId === profileId ? records : NO_RECORDS;
+
   // The proving run's own page already shows where the run stands.
   const shownOnPage = drill?.kind === PROVING_DRILL && page === PROVING_DRILL;
 
@@ -106,7 +113,7 @@ export function PracticePanel({
               key={profileId}
               onBack={() => openPage(null)}
               profileId={profileId}
-              records={loadedProfileId === profileId ? records : []}
+              records={ownRecords}
               waiting={unsaved.filter((record) => record.profile_id === profileId).length}
               refused={refused.filter((record) => record.profile_id === profileId).length}
               loadFailed={loadFailed}
@@ -121,24 +128,25 @@ export function PracticePanel({
         ) : (
           <>
             <div className="practice__cards">
-              {PRACTICE_CARDS.map(({ id, title, detail, Art }) => (
+              {PRACTICE_CARDS.map(({ id, title, progress, Art }) => (
                 <button key={id} type="button" className="practice__card" onClick={() => openPage(id)}>
                   <span className="page__title">{t(title)}</span>
-                  <span className="page__note">{t(detail)}</span>
-                  <Art />
+                  <Art records={ownRecords} />
+                  <span className="practice__progress">{progress(ownRecords) ?? t('practice.notStarted')}</span>
                 </button>
               ))}
             </div>
             <div className="practice__speed">
-              <div>
-                <strong>{t('practice.swingSpeed')}</strong>
-                <p className="page__note">{t(swingSpeedMode ? 'practice.swingSpeedOn' : 'practice.swingSpeedOff')}</p>
-              </div>
+              <strong>{t('practice.swingSpeed')}</strong>
+              <span>{t(swingSpeedMode ? 'practice.on' : 'practice.off')}</span>
               {swingSpeedMode ? (
                 <button type="button" className="page__button" onClick={onShowLive}>
                   {t('practice.openLive')}
                 </button>
               ) : null}
+              <InfoButton title={t('practice.swingSpeed')}>
+                {t(swingSpeedMode ? 'practice.swingSpeedOn' : 'practice.swingSpeedOff')}
+              </InfoButton>
             </div>
           </>
         )}
