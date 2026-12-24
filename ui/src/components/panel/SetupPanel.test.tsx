@@ -54,7 +54,7 @@ describe('SetupPanelView', () => {
   });
 
   it('offers Auto only on the course', () => {
-    expect(render(snapshot())).not.toContain('setup-panel__auto');
+    expect(render(snapshot())).not.toContain('>Auto<');
 
     const html = render(snapshot({ active: 'course' }));
     expect(html).toContain('setup-panel__auto setup-panel__auto--on');
@@ -101,8 +101,10 @@ describe('SetupPanelView', () => {
     const on = render(snapshot());
     const off = render(snapshot({ active: 'course' }));
 
-    expect(on.match(/role="group" aria-label="Net"/g)).toHaveLength(2);
-    expect(off.match(/role="group" aria-label="Net"/g)).toHaveLength(1);
+    expect(on).toContain('role="group" aria-label="Net"');
+    expect(on).toMatch(/aria-label="Net" aria-pressed="true">On</);
+    expect(off).not.toContain('role="group" aria-label="Net"');
+    expect(off).toMatch(/aria-label="Net" aria-pressed="false">Off</);
   });
 
   it('asks for the tape measure only before the simulator is measured', () => {

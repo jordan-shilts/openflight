@@ -3,23 +3,35 @@ import { describe, expect, it } from 'vitest';
 import { MorePanel } from './MorePanel';
 import { MAIN_VIEWS, MORE_VIEWS, TROUBLE_VIEWS, tabFor } from './views';
 
-const render = (shotCount = 0, debugRecording = false) =>
+const render = (shotCount = 0, debugRecording = false, troubleOpen = false) =>
   renderToString(
     <MorePanel
-      profileName="Morgan"
+      troubleOpen={troubleOpen}
       shotCount={shotCount}
       debugRecording={debugRecording}
       onOpen={() => {}}
-      onOpenMenu={() => {}}
+      onOpenPhoneLink={() => {}}
     />
   );
 
+const titles = (html: string) => [...html.matchAll(/page__title">([^<]+)/g)].map(([, title]) => title);
+
 describe('More', () => {
-  it('starts with what is set up before a session, and tucks fault finding away', () => {
-    const html = render();
-    const titles = ['Setup', 'Profiles', 'Shots', 'Stats', 'Club', 'Troubleshooting', 'Units and language'];
-    expect([...html.matchAll(/page__title">([^<]+)/g)].map(([, title]) => title)).toEqual(titles);
-    expect(html.match(/more__card/g)).toHaveLength(MORE_VIEWS.length + 2);
+  it('has every other screen as a card', () => {
+    expect(titles(render())).toEqual([
+      'Setup',
+      'Settings',
+      'Profiles',
+      'Shots',
+      'Stats',
+      'Club',
+      'Phone',
+      'Troubleshooting',
+    ]);
+  });
+
+  it('keeps the camera and the readings one step further, with a way back', () => {
+    expect(titles(render(0, false, true))).toEqual(['Camera', 'Debug', 'Back']);
   });
 
   it('shows the shot count and a running recording', () => {

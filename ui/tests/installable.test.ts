@@ -45,7 +45,7 @@ describe('web app manifest', () => {
 
   it('takes its colours from the dark theme, so the splash matches the app', () => {
     expect(manifest.background_color).toBe(darkToken('--color-bg'));
-    expect(manifest.theme_color).toBe(darkToken('--color-surface'));
+    expect(manifest.theme_color).toBe(darkToken('--color-bg'));
   });
 
   it('lists a 192, a 512 and a maskable 512 icon', () => {
@@ -82,7 +82,7 @@ describe('index.html head', () => {
   });
 
   it('tints the browser chrome like the header', () => {
-    expect(metaContent('theme-color')).toBe(darkToken('--color-surface'));
+    expect(metaContent('theme-color')).toBe(darkToken('--color-bg'));
   });
 
   it('does not register a service worker, which plain HTTP cannot run', () => {
@@ -105,13 +105,12 @@ describe('safe-area insets', () => {
     expect(panelCss).toMatch(
       /\.picker-overlay,\n\.profile-name-modal \{\n {2}padding-bottom: env\(safe-area-inset-bottom, 0px\);/
     );
-    expect(panelCss).toMatch(/\.menu-sheet \{[^}]*margin-bottom: env\(safe-area-inset-bottom, 0px\);/);
   });
 
   it('keeps the status bar strip dark in both themes, where iOS draws white text', () => {
     const css = read('src/index.css');
 
-    expect(css).toMatch(/\[data-theme='dark'\] \{[^}]*--color-status-bar: var\(--color-surface\);/);
+    expect(css).toMatch(/\[data-theme='dark'\] \{[^}]*--color-status-bar: var\(--color-bg\);/);
     expect(css).toMatch(/\[data-theme='light'\] \{[^}]*--color-status-bar: var\(--color-text\);/);
   });
 });

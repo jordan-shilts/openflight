@@ -88,7 +88,8 @@ describe('all shots', () => {
     const text = (element: React.ReactElement) => renderToString(element).replace(/<!-- -->/g, '');
 
     const list = text(<ShotsPanel {...player} shots={shots} onDeleteShot={() => {}} />);
-    expect(list.match(/class="shots-panel__row"/g)).toHaveLength(SAVED);
+    expect(list).toContain(`${SAVED} recorded`);
+    expect(list).toContain('Page 1 of 2');
     expect(text(<SessionPanel {...player} shots={shots} practiceRecords={[]} onDeleteShot={() => {}} />)).toContain(
       `All shots <small>${SAVED}</small>`
     );
@@ -114,7 +115,7 @@ describe('all shots', () => {
   it('marks a shot whose numbers are in doubt, and averages none of them', () => {
     const mine = filterShotsByProfile(shots, 'morgan');
     const list = renderToString(
-      <ShotsPanel profileId="morgan" profileName="Morgan" shots={shots} onDeleteShot={() => {}} />
+      <ShotsPanel profileId="morgan" profileName="Morgan" shots={mine.slice(0, 6)} onDeleteShot={() => {}} />
     ).replace(/<!-- -->/g, '');
     expect(list).toContain('7-iron · unsure');
     expect(list).toContain('7-iron · launch not read');

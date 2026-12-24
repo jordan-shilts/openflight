@@ -69,6 +69,8 @@ interface ProvingRunViewProps extends Pick<
   'profileId' | 'records' | 'waiting' | 'refused' | 'loadFailed' | 'unitSystem' | 'blocked' | 'onShowShot'
 > {
   loaded: boolean;
+  /** Open on this list; for tests, which cannot tap. */
+  initialView?: ProvingView | null;
   list?: ProvingList;
 }
 
@@ -101,6 +103,7 @@ export function ProvingRunView({
   unitSystem,
   blocked,
   list = provingList,
+  initialView = null,
   onShowShot,
 }: ProvingRunViewProps) {
   const { t, locale } = useI18n();
@@ -110,7 +113,7 @@ export function ProvingRunView({
   const settling = rows.isSettling();
   const runs = useMemo(() => readRuns(records), [records]);
   const run = currentRun(runs, list);
-  const [picked, setPicked] = useState<ProvingView | null>(null);
+  const [picked, setPicked] = useState<ProvingView | null>(initialView);
   const past = runs.filter((entry) => entry !== run).reverse();
   const finished = run !== null && isFinished(run);
   const inPlay = run && ballInPlay(run);

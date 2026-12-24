@@ -1,13 +1,9 @@
-import { readFileSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
 import { renderToString } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import type { ReactNode } from 'react';
 import type { Profile } from '../../types/profile';
 import type { Shot } from '../../types/shot';
 import { StatsPanel, type StatsView } from './StatsPanel';
-
-const css = readFileSync(fileURLToPath(new URL('./panel.css', import.meta.url)), 'utf8');
 
 function text(html: string): string {
   return html.replace(/<!-- -->/g, '');
@@ -83,6 +79,9 @@ function header(html: string): string {
   return html.match(/<header class="panel-header">[\s\S]*?<\/header>/)?.[0] ?? '';
 }
 
+/** The club tile that is picked, in words. */
+const pressed = (html: string) => html.match(/class="club-tile" aria-pressed="true" aria-label="([^"]+)"/)?.[1];
+
 describe('StatsPanel', () => {
   it('shows an empty state before any shots', () => {
     const html = render([]);
@@ -129,7 +128,7 @@ describe('StatsPanel', () => {
       makeShot({ club: 'putter', ball_speed_mph: 6, carry_spin_adjusted: 0, roll_distance_ft: roll, timestamp });
     const html = render([makeShot({ timestamp: 'a' }), putt(10, 'b'), putt(21, 'c')], 'putter');
 
-    expect(html).toContain('PUTTER (2)');
+    expect(html).toContain('aria-label="Putter, 2"');
     expect(html).toContain('stats-panel__grid--of-6');
     expect(html).toContain('>Avg roll<');
     expect(html).not.toContain('>Avg carry<');
@@ -155,28 +154,12 @@ describe('StatsPanel', () => {
     }
   });
 
-  it('offers an All chip plus one per club, with counts', () => {
+  it('offers an All tile plus one per club, with counts', () => {
     const html = render([makeShot(), makeShot({ club: '7-iron', timestamp: 'b' })]);
 
     expect(html).toContain('All (2)');
-    expect(html).toContain('DRIVER (1)');
-    expect(html).toContain('7-IRON (1)');
-  });
-
-  it('puts club filters above the metric tiles, not in the header', () => {
-    // Extra clubs used to live in panel-header__actions and clip the title.
-    const html = render([
-      makeShot(),
-      makeShot({ club: '3-wood', timestamp: 'b' }),
-      makeShot({ club: '5-iron', timestamp: 'c' }),
-      makeShot({ club: 'pw', timestamp: 'd' }),
-    ]);
-    const header = html.match(/<header class="panel-header">[\s\S]*?<\/header>/)?.[0] ?? '';
-
-    expect(header).not.toContain('Filter by club');
-    expect(html).toContain('stats-panel__chips');
-    expect(html.indexOf('stats-panel__chips')).toBeLessThan(html.indexOf('stats-panel__grid'));
-    expect(html).toContain('PW (1)');
+    expect(html).toContain('aria-label="Driver, 1"');
+    expect(html).toContain('aria-label="7 Iron, 1"');
   });
 
   it('places Clear session in the header', () => {
@@ -192,34 +175,20 @@ describe('StatsPanel', () => {
     expect(header).toContain('Clear session');
   });
 
-  it('keeps All fixed while the club chips scroll', () => {
-    const html = render([
-      makeShot(),
-      makeShot({ club: '3-wood', timestamp: 'b' }),
-      makeShot({ club: 'pw', timestamp: 'c' }),
-    ]);
-    const scroller = html.match(/stats-panel__chip-scroll[\s\S]*?<\/div>/)?.[0] ?? '';
-
-    expect(html.indexOf('All (3)')).toBeLessThan(html.indexOf('stats-panel__chip-scroll'));
-    expect(scroller).not.toContain('All (');
-    expect(scroller).toContain('DRIVER (1)');
-    expect(scroller).toContain('PW (1)');
-  });
-
   it('preselects the active club when it has shots', () => {
     const html = render([makeShot(), makeShot({ club: '7-iron', timestamp: 'b' })], '7-iron');
-    const activeChip = html.match(/<button[^>]*panel-chip--active[^>]*>([^<]*)</)?.[1];
+    const activeTile = pressed(html);
 
-    expect(activeChip).toBe('7-IRON (1)');
+    expect(activeTile).toBe('7 Iron, 1');
     // Stats reflect the filter, not the whole session.
     expect(html).toContain('metric-card__value">1<');
   });
 
   it('falls back to All when the active club has no shots yet', () => {
     const html = render([makeShot()], 'sw');
-    const activeChip = html.match(/<button[^>]*panel-chip--active[^>]*>([^<]*)</)?.[1];
+    const activeTile = pressed(html);
 
-    expect(activeChip).toBe('All (1)');
+    expect(activeTile).toBe('All (1)');
   });
 
   it('computes averages and club chips from the current profile only', () => {
@@ -229,8 +198,8 @@ describe('StatsPanel', () => {
     ]);
 
     expect(html).toContain('All (1)');
-    expect(html).toContain('DRIVER (1)');
-    expect(html).not.toContain('7-IRON');
+    expect(html).toContain('aria-label="Driver, 1"');
+    expect(html).not.toContain('7 Iron');
     expect(html).toContain('metric-card__value">1<');
     expect(html).toContain('metric-card__value">90.0<');
     expect(html).not.toContain('metric-card__value">150.0<');
@@ -244,12 +213,6 @@ describe('StatsPanel', () => {
     expect(html).not.toContain('stats-panel__grid');
     expect(html).not.toContain('All (0)');
     expect(html).not.toContain('Filter by club');
-  });
-
-  it('paints chips and tiles on the same surface', () => {
-    // Light theme made this look like a cream chip gutter over a white spreadsheet.
-    expect(css).toMatch(/\.stats-panel \{[^}]*background: var\(--color-surface\)/);
-    expect(css).not.toMatch(/\.stats-panel__grid \.metric-card--label-above \{[^}]*align-content: center/);
   });
 
   describe('leaderboard', () => {
@@ -326,7 +289,7 @@ describe('StatsPanel', () => {
       const james = leaderboardRow(html, 'James');
       const alex = leaderboardRow(html, 'Alex');
 
-      expect(html).toMatch(/panel-chip--active[^>]*>DRIVER \(3\)</);
+      expect(pressed(html)).toBe('Driver, 3');
       expect(james).toMatch(/stats-leaderboard__num">2<\/td>/);
       expect(james).toContain('>145.0<');
       expect(james).toContain('>150.0<');
@@ -340,7 +303,7 @@ describe('StatsPanel', () => {
       const html = renderLeaderboard([groupShots[0], groupShots[4]], '7-iron');
 
       expect(html).toContain('All (2)');
-      expect(html).toMatch(/panel-chip--active[^>]*>7-IRON \(1\)</);
+      expect(pressed(html)).toBe('7 Iron, 1');
       expect(leaderboardRow(html, 'Alex')).toContain('>128.0<');
       expect(leaderboardRow(html, 'James')).toMatch(/stats-leaderboard__num">0<\/td>/);
     });
@@ -375,18 +338,20 @@ describe('StatsPanel', () => {
       expect(leaderboardRow(html, 'James')).toMatch(/stats-leaderboard__num">1<\/td>/);
     });
 
+    it('turns pages when the roster is longer than the screen', () => {
+      const many = Array.from({ length: 12 }, (_, index) => profile(`p${index}`, `Player ${index}`));
+      const html = renderLeaderboard(groupShots, 'driver', [SOLO[0], ...many]);
+
+      expect(html.match(/<tr class="stats-leaderboard__row/g)).toHaveLength(6);
+      expect(html).toContain('Page 1 of 3');
+    });
+
     it('shows the empty state when nobody has a ball shot yet', () => {
       const html = renderLeaderboard([]);
 
       expect(html).toContain('No shots yet');
       expect(html).not.toContain('stats-leaderboard__table');
       expect(header(html)).toContain('>Just me<');
-    });
-
-    it('drag-scrolls a long roster under a pinned header row', () => {
-      expect(css).toMatch(/\.stats-leaderboard \{[^}]*overflow-y: auto/);
-      expect(css).toMatch(/\.stats-leaderboard \{[^}]*touch-action: none/);
-      expect(css).toMatch(/\.stats-leaderboard__table thead th \{[^}]*position: sticky/);
     });
   });
 });

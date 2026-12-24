@@ -38,17 +38,18 @@ describe('BagPanel', () => {
     const html = render([...rows('7-iron', 150), ...rows('8-iron', 138), ...rows('pw', 110)]);
     expect(html.match(/class="bag__band"/g)).toHaveLength(3);
     expect(html).toContain('Widest gap: 28 yds between 8 Iron and Pitching Wedge.');
-    expect(html.match(/class="bag__hole"/g)).toHaveLength(1);
   });
 
   it('describes the most hit club: middle, spread, side and count', () => {
     const html = render([...rows('7-iron', 150), ...rows('8-iron', 140, 7)]);
     expect(html).toContain('<h2 class="page__title">8 Iron</h2>');
-    expect(html).toContain('<dd>140 yds</dd>');
+    expect(html).toContain('<strong class="page__number">140</strong> yds');
     expect(html).toContain('<dd>140 to 140 yds</dd>');
     expect(html).toContain('<dd>5 yds right</dd>');
-    expect(html).toContain('Shots counted: 7.');
     expect(html).toContain('12 shots saved, all counted.');
+    expect(render([...rows('7-iron', 150), ...rows('8-iron', 140, 7)], { initialSheet: true })).toContain(
+      'Shots counted: 7.'
+    );
   });
 
   it('makes no claim from two shots', () => {
@@ -71,7 +72,9 @@ describe('BagPanel', () => {
     const none = render(rows('7-iron', 150, 5, { launch_h_deg: null }));
     expect(none).toContain('the direction of these shots was not read');
     expect(none).not.toContain('class="dispersion"');
-    const some = render([...rows('7-iron', 150), ...rows('7-iron', 151, 2, { launch_h_deg: null })]);
+    const some = render([...rows('7-iron', 150), ...rows('7-iron', 151, 2, { launch_h_deg: null })], {
+      initialSheet: true,
+    });
     expect(some).toContain('Direction was read on 5 of them');
   });
 
@@ -82,22 +85,27 @@ describe('BagPanel', () => {
       kind: 'wedge_ball',
       data: { shot_timestamp: 'x', shot_number: 600, ball_speed_mph: 100 },
     };
-    const html = render(rows('lw', 60, 6), { practiceRecords: [record] });
+    const html = render(rows('lw', 60, 6), { practiceRecords: [record], initialSheet: true });
     expect(html).toContain('Shots counted: 5.');
     expect(html).toContain('Left out: wedge chart part swings (1).');
   });
 
   it('counts shots without a known club instead of dropping them silently', () => {
-    expect(render([...rows('7-iron', 150), ...rows('unknown', 100, 2)])).toContain('Left out: no bag club (2).');
+    expect(render([...rows('7-iron', 150), ...rows('unknown', 100, 2)], { initialSheet: true })).toContain(
+      'Left out: no bag club (2).'
+    );
   });
 
   it('says how many of a club’s shots are left out, and why', () => {
-    const html = render([
-      ...rows('7-iron', 150),
-      ...rows('7-iron', 149, 3, { launch_source: 'estimated' }),
-      ...rows('7-iron', 148, 1, { ball_speed_source: 'unsure' }),
-      ...rows('8-iron', 140, 2, { launch_v_deg: null }),
-    ]);
+    const html = render(
+      [
+        ...rows('7-iron', 150),
+        ...rows('7-iron', 149, 3, { launch_source: 'estimated' }),
+        ...rows('7-iron', 148, 1, { ball_speed_source: 'unsure' }),
+        ...rows('8-iron', 140, 2, { launch_v_deg: null }),
+      ],
+      { initialSheet: true }
+    );
     expect(html).toContain('Shots counted: 5. Left out: launch not read (3), unsure (1).');
     // A club with nothing to count still shows that it was hit.
     expect(html).toContain('0 of 5 shots so far, 2 left out');
@@ -105,10 +113,10 @@ describe('BagPanel', () => {
   });
 
   it('uses the ball speeds of shots whose launch was not read, and calls their carry estimated', () => {
-    const html = render([
-      ...rows('driver', 250, 6, { launch_source: 'estimated', ball_speed_mph: 160 }),
-      ...rows('driver', 260, 1),
-    ]);
+    const html = render(
+      [...rows('driver', 250, 6, { launch_source: 'estimated', ball_speed_mph: 160 }), ...rows('driver', 260, 1)],
+      { initialSheet: true }
+    );
     expect(html).toContain('About 250 yds, estimated (7 shots)');
     expect(html).toContain('<dt>Median ball speed</dt><dd>160 mph</dd>');
     expect(html).not.toContain('class="bag__band"');
@@ -119,7 +127,9 @@ describe('BagPanel', () => {
       ...rows('7-iron', 150, 4, { profile_name: 'Taylor' }),
       ...rows('7-iron', 1, 1, { profile_name: null }),
     ];
-    expect(render([...rows('7-iron', 150), ...others])).toContain('Saved under other players: Taylor 4, no name 1.');
+    expect(render([...rows('7-iron', 150), ...others], { initialSheet: true })).toContain(
+      'Saved under other players: Taylor 4, no name 1.'
+    );
     expect(render(others)).toContain('Saved under other players: Taylor 4, no name 1.');
   });
 

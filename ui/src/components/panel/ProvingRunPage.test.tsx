@@ -66,11 +66,11 @@ describe('ProvingRunPage', () => {
     const kept = recorder();
     kept.save(shotEvent(kept.run(), shown(1, { club: '7-iron', ball_speed_source: 'unsure' })));
     kept.save(shotEvent(kept.run(), shown(2)));
-    const html = render(kept.records);
-    expect(html).toContain('Still to mark');
+    expect(render(kept.records)).toContain('0 of 2 right, 2 to mark');
+    const html = render(kept.records, { initialView: 'toMark' });
+    expect(html).toContain('Still to mark <small>2</small>');
     expect(html).toContain('Shot 1, 7 Iron, 140 mph (unsure)');
     expect(html).toContain('Shot 2, Driver, 140 mph<');
-    expect(html).toContain('0 of 2 right, 2 to mark');
   });
 
   it('gives an honest result when every ball was right', () => {
@@ -97,7 +97,7 @@ describe('ProvingRunPage', () => {
   it('names what failed in a step without a swing, and asks for no shot reason', () => {
     const kept = recorder(CHECK_LIST);
     kept.save(markEvent(kept.run(), ballInPlay(kept.run())!, 'wrong'));
-    const html = render(kept.records, { list: CHECK_LIST });
+    const html = render(kept.records, { list: CHECK_LIST, initialView: 'wentWrong' });
     const wrong = html.slice(html.indexOf('What went wrong'));
     expect(wrong).toContain('1. Reload the screen');
     expect(wrong).toContain('It is all there');
@@ -114,7 +114,7 @@ describe('ProvingRunPage', () => {
   });
 
   it('shows a run of an older list as past and starts a new one', () => {
-    const html = render(finished(['missed']).records, { list: { ...LIST, version: 'v2' } });
+    const html = render(finished(['missed']).records, { list: { ...LIST, version: 'v2' }, initialView: 'past' });
     expect(html).toContain('>Start<');
     expect(html).toContain('Earlier runs');
     expect(html).toContain('0 of 3 right');

@@ -81,7 +81,7 @@
   --color-border-soft: rgba(242, 241, 236, 0.2);
   --color-border-emphasis: var(--color-accent);
   --color-scrim: rgba(6, 7, 8, 0.6);
-  --color-status-bar: var(--color-nav);
+  --color-status-bar: var(--color-bg);
   --color-nav: #081a20;
   --color-picture: #123a45;
   --color-hatch: #0e2830;

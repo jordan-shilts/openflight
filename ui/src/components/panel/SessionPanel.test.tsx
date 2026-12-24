@@ -64,17 +64,18 @@ const five = (club: string, overrides: Partial<Shot> = {}) =>
   Array.from({ length: 5 }, (_, index) => shot(`${club}-${index}`, { club, ...overrides }));
 
 describe('SessionPanel', () => {
-  it('lists only this player’s balls, newest first, for the most hit club', () => {
+  it('lists only this player’s balls, newest first, and pictures the most hit club', () => {
     const html = render([
       shot('a'),
       shot('b', { club: 'pw' }),
       shot('c'),
       shot('d', { profile_id: 'taylor', profile_name: 'Taylor' }),
     ]);
-    expect(html).toContain('Balls today: 3');
-    const numbers = [...html.matchAll(/session__number">(\d+)</g)].map((match) => match[1]);
-    expect(numbers).toEqual(['3', '1']);
-    expect(html).toMatch(/aria-pressed="true" aria-label="7 Iron, 2"/);
+    expect(html).toContain('Today <small>3</small>');
+    const numbers = [...html.matchAll(/aria-label="Ball (\d+), /g)].map((match) => match[1]);
+    expect(numbers).toEqual(['3', '2', '1']);
+    expect(html).toContain('<h2 class="page__title">7 Iron</h2>');
+    expect(html).toMatch(/picture-facts__main"><strong class="page__number">2</);
   });
 
   it('keeps an unsure ball in the list, labelled, without a carry or a place in the pattern', () => {
@@ -181,14 +182,13 @@ describe('SessionPanel', () => {
       stored({ shot_number: 1, ball_speed_mph: 104.02 }),
     ];
     const html = render([shot('a')], null, [], history);
-    expect(html).toContain('Balls today: 3');
-    expect(html).toMatch(/aria-label="7 Iron, 2"/);
-    expect(html.match(/class="session__shot"/g)).toHaveLength(2);
+    expect(html).toContain('Today <small>3</small>');
+    expect(html.match(/class="session__shot"/g)).toHaveLength(3);
     expect(html.match(/class="dispersion__shot/g)).toHaveLength(2);
     // Everything saved is one tap away, those of other days included.
     expect(html).toContain('All shots <small>5</small>');
     // Right after the restart nothing is on screen yet.
-    expect(render([], null, [], history.slice(0, 2))).toContain('Balls today: 2');
+    expect(render([], null, [], history.slice(0, 2))).toContain('Today <small>2</small>');
   });
 
   it('shows every saved ball on a day without any, and cannot delete those', () => {
@@ -205,7 +205,7 @@ describe('SessionPanel', () => {
       launch_source: 'camera',
     } as HistoryRow;
     const html = render([], old.shot_at, [], [old]);
-    expect(html).toContain('Balls saved: 1');
+    expect(html).toContain('All shots <small>1</small>');
     expect(html).toContain('Today <small>0</small>');
     expect(html).toContain('2 yds right');
     expect(html).toContain('role="dialog"');
