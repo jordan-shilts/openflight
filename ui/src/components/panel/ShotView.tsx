@@ -157,7 +157,8 @@ export function ShotView({
   const showFlight = !unsure && !isPuttShot(shot);
   const canReplay = showFlight && (shot.trajectory?.points.length ?? 0) >= 2;
   // From above, a flight nobody read the direction of would be a straight line that says nothing.
-  const canTurn = canReplay && (hasMeasuredStartLine(shot) || shot.spin_axis_deg !== null);
+  // A drill's question may be about the height, and it leaves the picture too low to look down on.
+  const canTurn = canReplay && !drillStatus?.choices && (hasMeasuredStartLine(shot) || shot.spin_axis_deg !== null);
   const above = fromAbove && canTurn;
 
   if (!hero) {

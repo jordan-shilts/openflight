@@ -332,6 +332,8 @@ describe('ShotView', () => {
     expect(html.indexOf('drill-banner--choices')).toBeLessThan(html.indexOf('shot-view__scene'));
     expect(html.match(/class="drill-banner /g)).toHaveLength(1);
     expect(render(makeShot(), { drill, big: true }).split('shot-view__room"')[1]).toContain('Right');
+    // Its question may be about the height, which the view from above does not show.
+    expect(plain(render(makeShot(), { drill, above: true }))).toMatch(/Apex \d+ ft/);
   });
 
   it('trusts a camera direction whose height had to be estimated', () => {
