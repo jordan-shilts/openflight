@@ -64,3 +64,16 @@ test('sends a screen without a voice to the phone or Mac, with a sound to try', 
   await expect(page.getByRole('group', { name: 'Speak shots here' })).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Test sound' })).toBeVisible();
 });
+
+for (const [name, width, height] of [
+  ['on a phone', 390, 844],
+  ['on the smallest kiosk', 800, 400],
+] as const) {
+  test(`keeps the sound switch and its test button in sight ${name}`, async ({ page }) => {
+    await page.setViewportSize({ width, height });
+    await giveVoice(page, 1);
+    await openSound(page);
+    await expect(page.getByRole('group', { name: 'Speak shots here' })).toBeInViewport({ ratio: 1 });
+    await expect(page.getByRole('button', { name: 'Test sound' })).toBeInViewport({ ratio: 1 });
+  });
+}

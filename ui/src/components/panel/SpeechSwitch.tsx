@@ -20,7 +20,7 @@ export function SpeechSwitch() {
     if (choice === 'on') testSound();
   };
   return (
-    <section className="menu-sheet__section">
+    <section className="menu-sheet__section menu-sheet__section--speech">
       <span className="menu-sheet__section-title">{t('speech.title')}</span>
       {canSpeak ? (
         <SegmentedControl
@@ -33,7 +33,7 @@ export function SpeechSwitch() {
           onChange={change}
         />
       ) : null}
-      <button type="button" className="menu-sheet__phone-link menu-sheet__sound" onClick={testSound}>
+      <button type="button" className="menu-sheet__sound" onClick={testSound}>
         {t('speech.testButton')}
       </button>
       <span className="page__note">{t(canSpeak ? 'speech.note' : 'speech.noVoice')}</span>
