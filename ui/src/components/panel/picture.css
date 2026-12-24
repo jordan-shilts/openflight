@@ -331,6 +331,23 @@
 
 /* An upright phone puts the halves below each other and may scroll. */
 @media (orientation: portrait) {
+  .panel-header {
+    background: var(--color-bg);
+  }
+
+  .panel-header__title {
+    font-size: 1.1rem;
+    letter-spacing: 0;
+    text-transform: none;
+  }
+
+  .panel-header__subtitle,
+  .panel-header__club {
+    font-size: 0.8125rem;
+    letter-spacing: 0;
+    text-transform: none;
+  }
+
   .picture-page {
     display: block;
     overflow-y: auto;

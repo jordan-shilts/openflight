@@ -414,9 +414,22 @@
     bottom: auto;
   }
 
+  /* A kiosk's range runs up behind the header, so the pill clears the buttons there. */
+  @media (orientation: landscape) {
+    .panel-app__main:has(.shot-view) .simulate-bubble {
+      top: calc(anchor(top) + var(--gap) + var(--tile) + var(--gap-in));
+    }
+  }
+
   /* With a drill up there too, it steps down below it. */
   .panel-app__main:has(.drill-banner) .simulate-bubble {
     top: calc(anchor(top) + 5rem);
+  }
+
+  @media (orientation: landscape) {
+    .panel-app__main:has(.drill-banner) .simulate-bubble {
+      top: calc(anchor(top) + var(--gap) + 2 * var(--tile) + 2 * var(--gap-in));
+    }
   }
 
   /* Unless the drill has its own row above the range. */

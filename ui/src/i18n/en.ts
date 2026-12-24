@@ -692,7 +692,7 @@ export const en = {
   'proving.unfinished': 'Not finished',
   'proving.listVersion': 'List {version}',
   'proving.rules':
-    'Unsure shots count as shown and are saved as unsure. Simulated shots and other players’ shots never count.',
+    'Unsure shots count, saved as unsure. Simulated shots and other players’ shots do not.',
 } as const;
 
 export type MessageKey = keyof typeof en;

@@ -167,7 +167,7 @@ export function ProvingRunView({
       return (
         <>
           <small>{t('proving.count', { count: list.steps.reduce((sum, step) => sum + step.count, 0) })}</small>
-          <strong>{t('proving.intro')}</strong>
+          <strong className="proving__intro">{t('proving.intro')}</strong>
           <p>{t('proving.introDetail')}</p>
           <div className="page__row">
             <button

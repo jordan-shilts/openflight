@@ -691,5 +691,5 @@ export const pt: Messages = {
   'proving.unfinished': 'Incompleta',
   'proving.listVersion': 'Lista {version}',
   'proving.rules':
-    'Tacadas incertas contam como mostradas e são salvas como incertas. Tacadas simuladas e de outros jogadores nunca contam.',
+    'Tacadas incertas contam, salvas como incertas. As simuladas e as de outros não.',
 };

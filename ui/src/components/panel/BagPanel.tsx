@@ -17,6 +17,7 @@ import { PanelHeader } from './PanelHeader';
 import { Sheet } from './Sheet';
 import { landings, sortShots } from './shotPool';
 import { sideText } from './shotReadout';
+import { useShortScreen } from './usePages';
 import { MIN_USUAL_SHOTS } from './usualRange';
 import './BagPanel.css';
 
@@ -186,6 +187,7 @@ export function BagPanel({
 }: BagPanelProps) {
   const { t } = useI18n();
   const { unitSystem } = useUnitPreference();
+  const short = useShortScreen();
   const [lastOnly, setLastOnly] = useState(false);
   const [pickedClub, setPickedClub] = useState<string | null>(null);
   const [sheetOpen, setSheetOpen] = useState(initialSheet);
@@ -332,8 +334,8 @@ export function BagPanel({
             selected={selected.club}
             onSelect={setPickedClub}
             ariaLabel={t('nav.bag')}
-            columns={3}
-            maxRows={5}
+            columns={short ? 4 : 3}
+            maxRows={short ? 4 : 5}
           />
           <button type="button" className="page__button bag__tally" onClick={() => setSheetOpen(true)}>
             {tallyLine(tally, t)}

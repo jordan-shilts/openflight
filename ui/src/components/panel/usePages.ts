@@ -1,4 +1,4 @@
-import { useLayoutEffect, useState, type RefObject } from 'react';
+import { useLayoutEffect, useState, useSyncExternalStore, type RefObject } from 'react';
 
 export interface Pages<T> {
   shown: T[];
@@ -22,6 +22,24 @@ export function usePages<T>(items: T[], perPage: number, startAt = 0): Pages<T> 
 
 /** An upright phone's page grows with its list, so its height says nothing. */
 const UPRIGHT = '(orientation: portrait)';
+
+/** An 800x400 kiosk. Matches the shortest-screen rules in picture.css. */
+const SHORT = '(max-height: 440px) and (orientation: landscape)';
+
+function onShortChange(changed: () => void): () => void {
+  const query = window.matchMedia(SHORT);
+  query.addEventListener('change', changed);
+  return () => query.removeEventListener('change', changed);
+}
+
+/** On the shortest kiosk five rows of tiles are too low for a finger, so tiles go wider instead. */
+export function useShortScreen(): boolean {
+  return useSyncExternalStore(
+    onShortChange,
+    () => window.matchMedia(SHORT).matches,
+    () => false
+  );
+}
 
 /** What a finger needs, whatever the text size. */
 const MIN_ROW_PX = 44;

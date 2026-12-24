@@ -700,5 +700,5 @@ export const fr: Messages = {
   'proving.unfinished': 'Inachevée',
   'proving.listVersion': 'Liste {version}',
   'proving.rules':
-    'Les coups incertains comptent comme affichés et sont notés incertains. Les coups simulés et ceux des autres joueurs ne comptent jamais.',
+    'Les coups incertains comptent, notés incertains. Les coups simulés ou d’autres joueurs non.',
 };

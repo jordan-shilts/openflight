@@ -52,6 +52,7 @@
   gap: 0.4rem;
   min-height: 0;
   padding: var(--gap);
+  container-type: size;
   border-radius: var(--tile-radius);
   background: var(--page-turf);
   color: var(--page-ball);
@@ -68,9 +69,14 @@
   line-height: 1.1;
 }
 
+/* A whole sentence, and only read up close. */
+.proving__card .proving__intro {
+  font-size: clamp(1rem, 9cqh, 1.25rem);
+}
+
 .proving__card p {
   margin: 0;
-  font-size: 0.875rem;
+  font-size: clamp(0.72rem, 6cqh, 0.875rem);
   line-height: 1.35;
 }
 
@@ -216,6 +222,11 @@
 @media (max-width: 640px) and (orientation: portrait) {
   .proving__columns {
     grid-template-columns: minmax(0, 1fr);
+  }
+
+  .proving__card {
+    flex: none;
+    container-type: normal;
   }
 
   .paged-list {

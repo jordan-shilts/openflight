@@ -695,5 +695,5 @@ export const es: Messages = {
   'proving.unfinished': 'Sin terminar',
   'proving.listVersion': 'Lista {version}',
   'proving.rules':
-    'Los golpes dudosos cuentan como mostrados y se guardan como dudosos. Los simulados y los de otros jugadores nunca cuentan.',
+    'Los golpes dudosos cuentan, guardados como dudosos. Los simulados y los de otros no.',
 };

@@ -113,13 +113,14 @@
 /* The shortest kiosk (800x400) needs the height for the numbers. */
 @media (max-height: 420px) {
   .measuring-banner {
-    min-height: 2.35rem;
+    min-height: 2.1rem;
     padding-block: 0;
   }
 
   .measuring-banner__label,
   .measuring-banner__notice {
-    font-size: 2.2rem;
+    font-size: 2rem;
+    line-height: 0.9;
   }
 
   .measuring-banner__notice--not_shown {

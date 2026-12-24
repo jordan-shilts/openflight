@@ -573,6 +573,21 @@
   gap: 0.35rem;
 }
 
+/* 800-wide kiosks: the caption line gets what the air between the lines took. */
+@media (max-height: 520px) and (orientation: landscape) {
+  .live-panel__grid .metric-card {
+    padding: 0.25rem 0.5rem;
+  }
+
+  .live-panel__grid .metric-card--label-above {
+    gap: 0.1rem;
+  }
+
+  .live-panel__grid .metric-card--label-above .metric-card__meta {
+    gap: 0.1rem;
+  }
+}
+
 .live-panel__grid .metric-card__label,
 .live-panel__grid .metric-card__meta,
 .live-panel__grid .metric-card__subtext {
@@ -582,12 +597,18 @@
 
 .live-panel__grid .metric-card__subtext {
   display: block;
-  font-size: clamp(0.6875rem, 1.2vw, 0.75rem);
   line-height: 1.15;
-  letter-spacing: 0.06em;
   white-space: normal;
   overflow-wrap: anywhere;
   text-wrap: balance;
+}
+
+/* Capitals made "experimental" wider than its tile. */
+.live-panel__grid .metric-card__subtext,
+.live-panel__grid .metric-card__confidence-label {
+  font-size: clamp(0.6875rem, 1.2vw, 0.75rem);
+  letter-spacing: 0.02em;
+  text-transform: none;
 }
 
 .live-panel__grid .metric-card__confidence {
@@ -1681,14 +1702,23 @@
     grid-template-rows: 1.4fr repeat(2, 1fr);
   }
 
-  /* Room for the Flight toggle without truncating the profile and club. */
+  /* Room for the Flight toggle without truncating the club; the lit tab below already says Live. */
   .panel-header:has(.live-view-toggle) .panel-header__identity {
     gap: 6px;
   }
 
-  .panel-header__actions .live-view-toggle {
+  .panel-header:has(.live-view-toggle) .panel-header__title,
+  .panel-header:has(.live-view-toggle) .panel-header__status + .panel-header__divider {
+    display: none;
+  }
+
+  .panel-header__club {
+    flex-shrink: 0;
+  }
+
+  .panel-app .panel-header__actions .live-view-toggle {
     justify-content: center;
-    width: 2.25rem;
+    width: var(--tile);
     padding: 0;
   }
 
