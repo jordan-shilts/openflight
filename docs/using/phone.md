@@ -95,7 +95,6 @@ Every screen fits a phone held upright. **More** holds Setup, Settings, Players,
 Shots, Stats and Club, with Camera and Debug under **Troubleshooting**. The power button at the bottom right shuts OpenFlight down after asking, as does **Shut down** in **Settings**.
 
 ![Live's Shot screen on a phone held upright](images/shot-screen-phone.png){ width="320" }
-![Live's Flight view on a phone held upright](images/phone-flight-view.png){ width="320" }
 
 ## Let it say the result
 

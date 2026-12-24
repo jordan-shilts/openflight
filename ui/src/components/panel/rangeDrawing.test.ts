@@ -1,9 +1,18 @@
 import { describe, expect, it } from 'vitest';
 import type { ShotTrajectory } from '../../types/shot';
-import { project, sceneView, toRangePoints, yardageStep } from './rangeDrawing';
+import {
+  drawFlight,
+  liftToScale,
+  project,
+  rangeView,
+  smoothFlight,
+  toRangePoints,
+  type FlightDrawing,
+} from './rangeDrawing';
 
-const KIOSK = { width: 1024, height: 380, rem: 24 };
+const KIOSK = { width: 1024, height: 528, rem: 24 };
 const PHONE = { width: 390, height: 500, rem: 18 };
+const SCREENS = [KIOSK, { width: 800, height: 351, rem: 18.7 }, { width: 800, height: 430, rem: 18.7 }, PHONE];
 
 function flight(carry: number, apexFt: number, side = 0): ShotTrajectory {
   return {
@@ -24,40 +33,135 @@ describe('range scene', () => {
     expect(toRangePoints(flight(150, 90, -6))[1]).toEqual({ distance: 82.5, height: 30, lateral: -3, time: 2 });
   });
 
-  it('puts right of the target line on the right, higher up and further away toward the horizon', () => {
-    const view = sceneView(KIOSK, 150);
+  it('puts the ball at the foot of the picture, clear of the numbers, whatever the screen', () => {
+    for (const size of SCREENS) {
+      const view = rangeView(size);
+      const ball = project(view, 0, 0, 0);
+      expect(ball.x).toBeGreaterThan(size.width * (view.portrait ? 0.1 : 0.42));
+      expect(ball.x).toBeLessThan(size.width * 0.6);
+      expect(ball.y).toBeGreaterThan(view.horizon);
+      expect(ball.y).toBeLessThan(size.height);
+      expect(project(rangeView(size, 10), 0, 0, 0)).toEqual({
+        x: expect.closeTo(ball.x, 6),
+        y: expect.closeTo(ball.y, 6),
+      });
+    }
+  });
+
+  it('runs away to the right: farther is higher and farther right, and so is a miss to that side', () => {
+    const view = rangeView(KIOSK);
     const near = project(view, 50, 0, 0);
     const far = project(view, 150, 0, 0);
-    expect(near.x).toBe(view.centerX);
     expect(far.y).toBeLessThan(near.y);
     expect(far.y).toBeGreaterThan(view.horizon);
-    expect(project(view, 150, 0, 10).x).toBeGreaterThan(view.centerX);
-    expect(project(view, 150, 0, -10).x).toBeLessThan(view.centerX);
+    expect(far.x).toBeGreaterThan(near.x);
+    expect(project(view, 150, 0, 10).x).toBeGreaterThan(far.x);
+    expect(project(view, 150, 0, -10).x).toBeLessThan(far.x);
     expect(project(view, 150, 20, 0).y).toBeLessThan(far.y);
   });
 
   it.each([
-    ['a chip', 8, 6],
-    ['a flop', 12, 45],
-    ['a wedge', 90, 85],
-    ['a 7 iron', 145, 90],
-    ['a drive', 260, 95],
-  ])('keeps all of %s in the picture on every screen', (_name, carry, apexFt) => {
-    for (const size of [KIOSK, PHONE, { width: 800, height: 215, rem: 18.7 }]) {
-      const points = toRangePoints(flight(carry, apexFt));
-      const view = sceneView(size, carry, points);
-      for (const point of points) {
+    ['a chip', 8, 6, 0],
+    ['a flop', 12, 45, 0],
+    ['a wedge', 90, 85, 4],
+    ['a 7 iron', 145, 90, -8],
+    ['a sliced drive', 250, 95, 40],
+    ['a towering one', 140, 175, 0],
+  ])('keeps all of %s in the picture on every kiosk screen', (_name, carry, apexFt, side) => {
+    for (const size of SCREENS.filter((screen) => screen !== PHONE)) {
+      const view = rangeView(size, carry);
+      for (const point of liftToScale(toRangePoints(flight(carry, apexFt, side)), view, apexFt)) {
         const at = project(view, point.distance, point.height, point.lateral);
         expect(at.y).toBeGreaterThan(0);
         expect(at.y).toBeLessThan(size.height);
+        expect(at.x).toBeLessThan(size.width);
       }
     }
   });
 
-  it('zooms in for a chip, and has a picture for a shot with no carry', () => {
-    expect(sceneView(KIOSK, 10).scale).toBeLessThan(sceneView(KIOSK, 150).scale);
-    expect(sceneView(KIOSK, 0).scale).toBe(1);
-    expect(yardageStep(0.3)).toBe(20);
-    expect(yardageStep(1.5)).toBe(50);
+  /** How far a flight's top stands over the ground under it, in pixels. */
+  const climb = (size: (typeof SCREENS)[number], carry: number, apexFt: number) => {
+    const view = rangeView(size, carry);
+    const points = liftToScale(toRangePoints(flight(carry, apexFt)), view, apexFt);
+    return Math.max(
+      ...points.map(
+        ({ distance, height, lateral }) =>
+          project(view, distance, 0, lateral).y - project(view, distance, height, lateral).y
+      )
+    );
+  };
+
+  it('draws twice the height twice as high, however far the shot went', () => {
+    for (const size of SCREENS) {
+      expect(climb(size, 130, 120)).toBeCloseTo(2 * climb(size, 130, 60), 3);
+      expect(climb(size, 250, 90)).toBeCloseTo(climb(size, 90, 90), 3);
+    }
+  });
+
+  it('leaves the landing spot where it was', () => {
+    const points = toRangePoints(flight(150, 90, -6));
+    expect(liftToScale(points, rangeView(KIOSK), 90).at(-1)).toEqual(points.at(-1));
+  });
+
+  it('steps in for a chip only', () => {
+    expect(rangeView(KIOSK, 12).scale).toBeLessThan(1);
+    expect(rangeView(KIOSK, 40)).toEqual(rangeView(KIOSK, 250));
+    expect(rangeView(KIOSK)).toEqual(rangeView(KIOSK, 250));
+  });
+
+  it('smooths a short flight without moving its ends or its clock', () => {
+    const points = toRangePoints(flight(12, 9, 1));
+    const smooth = smoothFlight(points);
+    expect(smooth.length).toBeGreaterThan(50);
+    expect(smooth[0]).toEqual(points[0]);
+    expect(smooth.at(-1)).toEqual(points.at(-1));
+    expect(smooth.every((point, index) => index === 0 || point.time > smooth[index - 1].time)).toBe(true);
+    expect(smoothFlight([])).toEqual([]);
+  });
+});
+
+describe('the flight on the range', () => {
+  /** A canvas that only remembers what was asked of it. */
+  const recorder = () => {
+    const calls: Array<[string, unknown[]]> = [];
+    const stops: string[] = [];
+    const gradient = { addColorStop: (_at: number, color: string) => stops.push(color) };
+    const ctx = new Proxy({} as Record<string, unknown>, {
+      get: (kept, name: string) =>
+        kept[name] ??
+        ((...args: unknown[]) => {
+          calls.push([name, args]);
+          return gradient;
+        }),
+      set: (kept, name: string, value) => {
+        kept[name] = value;
+        return true;
+      },
+    }) as unknown as CanvasRenderingContext2D;
+    return { ctx, calls, stops };
+  };
+  const draw = (changes: Partial<FlightDrawing> = {}) => {
+    const { ctx, calls, stops } = recorder();
+    const flown = smoothFlight(toRangePoints(flight(145, 84)));
+    drawFlight(ctx, rangeView(KIOSK), { flown, settled: 0, broken: false, earlier: [], opacity: 1, ...changes });
+    return { names: calls.map(([name]) => name), stops };
+  };
+  const strengths = (stops: string[]) =>
+    stops.filter((color) => color.startsWith('rgba(255,115,82')).map((color) => Number(/([\d.]+)\)$/.exec(color)![1]));
+
+  it('fades the line from the ball back to the tee, and quiets it once it lands without losing it', () => {
+    const [tail, middle, head] = strengths(draw().stops);
+    const [restTail, , restHead] = strengths(draw({ settled: 1 }).stops);
+    expect(tail).toBeLessThan(middle);
+    expect(middle).toBeLessThan(head);
+    expect(restHead).toBeLessThan(head);
+    expect(restTail).toBeGreaterThan(tail);
+    expect(restTail).toBeGreaterThan(0.2);
+  });
+
+  it('breaks the line of a guess, and draws none before there is a flight', () => {
+    expect(draw({ broken: true }).names).toContain('setLineDash');
+    expect(draw().names.filter((name) => name === 'stroke')).toHaveLength(0);
+    expect(strengths(draw({ flown: [] }).stops)).toEqual([]);
   });
 });

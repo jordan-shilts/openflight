@@ -422,6 +422,8 @@ html[data-phone] .panel-app .phone-pill--club {
 }
 
 html[data-phone] .live-view-toggle {
+  position: relative;
+  z-index: 1;
   flex: none;
   grid-auto-columns: minmax(0, 1fr);
   margin: var(--gap-in) var(--gap);
@@ -503,11 +505,11 @@ html[data-phone='upright'] .shot-view .shot-view__hero {
 }
 
 html[data-phone='upright'] .shot-view__big .shot-view__digits {
-  font-size: clamp(6rem, min(40cqh, 50cqw), 14rem);
+  font-size: clamp(4.5rem, min(22cqh, 34cqw), 9rem);
 }
 
 html[data-phone='upright'] .shot-view__big .shot-view__digits--long {
-  font-size: clamp(5rem, min(38cqh, 36cqw), 10rem);
+  font-size: clamp(4rem, min(20cqh, 28cqw), 7.5rem);
 }
 
 html[data-phone='upright'] .shot-view__caption {
@@ -521,21 +523,14 @@ html[data-phone='upright'] .shot-view .shot-view__sentence {
   font-size: 0.9444rem;
 }
 
-html[data-phone='upright'] .shot-view .shot-view__replay {
-  left: var(--gap);
-  bottom: var(--gap);
-  min-height: 2.4444rem;
-  font-size: 0.8333rem;
-}
-
 /* A small phone, or a notice above: number, words and replay still each have their place. */
-@container (max-height: 17rem) {
+@container (max-height: 27rem) {
   html[data-phone='upright'] .shot-view .shot-view__hero {
-    padding-top: 3.5rem;
+    padding-top: 3.2rem;
   }
 
   html[data-phone='upright'] .shot-view__big .shot-view__digits {
-    font-size: 4.6rem;
+    font-size: 4rem;
   }
 
   html[data-phone='upright'] .shot-view .shot-view__caption {
@@ -547,10 +542,6 @@ html[data-phone='upright'] .shot-view .shot-view__replay {
     margin-top: 0.3rem;
     padding-block: 0.25em;
     font-size: 0.8333rem;
-  }
-
-  html[data-phone='upright'] .shot-view .shot-view__replay {
-    bottom: 0.3rem;
   }
 }
 
@@ -567,6 +558,15 @@ html[data-phone='upright'] .shot-view .shot-view__stat {
 
 html[data-phone='upright'] .shot-view .shot-view__stat:nth-child(n + 4) {
   grid-column: span 3;
+}
+
+html[data-phone='upright'] .shot-view__usual {
+  left: 0.7rem;
+  right: 0.7rem;
+}
+
+html[data-phone='upright'] .shot-view__stat:is(:nth-child(1), :nth-child(4)) .shot-view__usual {
+  left: var(--gap);
 }
 
 html[data-phone='upright'] .shot-view .shot-view__stat:is(:nth-child(1), :nth-child(4)) {
@@ -632,38 +632,13 @@ html[data-phone='upright'] .live-panel__grid .metric-card__unit {
   font-size: 0.8333rem;
 }
 
-/* Flight: the side view takes what the numbers leave. */
-html[data-phone='upright'] .live-panel__body--flight {
-  overflow: hidden;
-  border: 0;
+/* The sky runs up behind the names, in both themes. */
+html[data-phone='upright'] .panel--on-range > .panel-header {
+  background: none;
 }
 
-html[data-phone='upright'] .flight-view__chart {
-  flex: 1 1 0;
-  aspect-ratio: auto;
-}
-
-html[data-phone='upright'] .flight-view__readout {
-  flex: none;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-}
-
-html[data-phone='upright'] .flight-view__readout .metric-card {
-  align-items: start;
-  justify-items: start;
-  justify-content: start;
-  padding: 0.5rem var(--gap);
-  background: var(--color-bg);
-}
-
-html[data-phone='upright'] .flight-view__readout .metric-card__value {
-  font-family: var(--font-number);
-  font-weight: 800;
-}
-
-html[data-phone='upright'] .flight-view__readout .metric-card__value-row {
-  font-size: 2.1rem;
-  line-height: 0.95;
+html[data-phone] .panel:has(> .live-panel__body) .panel-header__dot--connected {
+  background: #4ade80;
 }
 
 /* ---- tabs ---- */
@@ -1387,6 +1362,10 @@ html[data-phone='sideways'] .panel-footer {
   padding: 0;
 }
 
+html[data-phone='sideways'] .panel-app:has(.live-panel__body) .panel-footer {
+  background: #111a15;
+}
+
 html[data-phone='sideways'] .panel-footer__tabs {
   display: flex;
   flex-direction: column;
@@ -1431,28 +1410,6 @@ html[data-phone='sideways'] .panel > .live-panel__body {
 
 html[data-phone='sideways'] .panel > .live-panel__body--shot {
   grid-area: 1 / 1 / 4 / 1;
-}
-
-html[data-phone='sideways'] .shot-view .shot-view__hero {
-  padding: 2.6rem 0 0 var(--gap);
-}
-
-html[data-phone='sideways'] .shot-view__big .shot-view__digits {
-  font-size: clamp(4rem, 44cqh, 9rem);
-}
-
-html[data-phone='sideways'] .shot-view .shot-view__sentence {
-  margin-top: 0.25rem;
-  font-size: 0.8889rem;
-}
-
-html[data-phone='sideways'] .shot-view .shot-view__stat {
-  min-height: 3.6rem;
-  padding: 0.35rem 0.7rem 0.7rem;
-}
-
-html[data-phone='sideways'] .shot-view__value .shot-view__digits {
-  font-size: 1.7rem;
 }
 
 /* ---- Session and Bag: the picture stays, the list moves ---- */
@@ -1596,6 +1553,11 @@ html[data-phone='sideways'] .live-panel__grid .metric-card__unit {
 
 /* A small phone: the switch keeps its pictures, and a name goes under its number. */
 @media (max-width: 700px) {
+  html[data-phone='sideways'] .live-panel__grid .metric-card :is(.metric-card__label, .metric-card__meta) {
+    font-size: 0.6111rem;
+    letter-spacing: 0;
+  }
+
   html[data-phone='sideways'] .panel-footer {
     width: 3.9rem;
   }
@@ -1610,10 +1572,6 @@ html[data-phone='sideways'] .live-panel__grid .metric-card__unit {
 
   html[data-phone='sideways'] .panel-app .live-view-toggle .page__button {
     width: 3.2rem;
-  }
-
-  html[data-phone='sideways'] .shot-view__value .shot-view__digits {
-    font-size: 1.4rem;
   }
 
   html[data-phone='sideways'] .targets__limit .stepper {

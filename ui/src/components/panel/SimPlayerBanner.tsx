@@ -34,9 +34,10 @@ export function SimPlayerBannerView({ hint, profileName, onAdd }: SimPlayerBanne
         <button
           type="button"
           className="page__button page__button--primary sim-player__add"
+          aria-label={t('simPlayer.addLabel', { sim: hint.name })}
           onClick={() => onAdd(hint.name)}
         >
-          {t('simPlayer.add', { sim: hint.name })}
+          {t('simPlayer.add')}
         </button>
       ) : null}
     </div>
