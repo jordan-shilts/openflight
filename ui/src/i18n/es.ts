@@ -89,10 +89,17 @@ export const es: Messages = {
   'setup.courseDetail': 'La cámara encuentra cada bola',
   'setup.monitor': 'Monitor',
   'setup.target': 'Objetivo',
-  'setup.radar': 'Radar',
   'setup.ballDistance': 'Distancia a la bola',
   'setup.net': 'Red',
   'setup.radarHeight': 'Altura del radar',
+  'setup.height': 'Altura',
+  'setup.netDistance': 'Distancia a la red',
+  'setup.undo': 'Deshacer',
+  'setup.checkNet': 'Revisa la red',
+  'setup.netTooClose': 'Red muy cerca. Mídela desde el monitor',
+  'setup.measureBall': 'Del monitor a la bola',
+  'setup.measureNet': 'Del monitor a la red',
+  'setup.measureHeight': 'Del suelo al radar',
   'setup.auto': 'Auto',
   'setup.on': 'Sí',
   'setup.off': 'No',
@@ -125,6 +132,8 @@ export const es: Messages = {
     'Izquierda y derecha se ven desde detrás del monitor, mirando al objetivo. Si el anillo no está sobre tu bola, guíate por la bola.',
   'setup.infoBallLine':
     'Con la línea por la bola, recto va de la cámara a través de la bola. Sin ella, es la línea recta que fijas con tus golpes.',
+  'setup.infoRoom':
+    'Toca el monitor, la bola o la red y arrástrala, o usa menos y más. Las dos distancias empiezan en el monitor. Las distancias están a escala.',
   'setup.infoDistances':
     'La cámara aprende la escala de la distancia medida en Simulador. En el campo, Auto mide la distancia en cada swing; más o menos la fija a mano.',
   'setup.infoStraight':

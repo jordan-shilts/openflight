@@ -87,10 +87,17 @@ export const en = {
   'setup.courseDetail': 'The camera finds each ball',
   'setup.monitor': 'Monitor',
   'setup.target': 'Target',
-  'setup.radar': 'Radar',
   'setup.ballDistance': 'Ball distance',
   'setup.net': 'Net',
   'setup.radarHeight': 'Radar height',
+  'setup.height': 'Height',
+  'setup.netDistance': 'Net distance',
+  'setup.undo': 'Undo',
+  'setup.checkNet': 'Check the net',
+  'setup.netTooClose': 'Net too close. Measure it from the monitor',
+  'setup.measureBall': 'From the monitor to the ball',
+  'setup.measureNet': 'From the monitor to the net',
+  'setup.measureHeight': 'From the floor to the radar',
   'setup.auto': 'Auto',
   'setup.on': 'On',
   'setup.off': 'Off',
@@ -123,6 +130,8 @@ export const en = {
     'Left and right are as seen from behind the monitor, facing the target. If the ring is not on your ball, go by the ball itself.',
   'setup.infoBallLine':
     'With the line through the ball on, straight runs from the camera through the ball. With it off, it is the straight line you set from your shots.',
+  'setup.infoRoom':
+    'Tap the monitor, the ball or the net, then drag it or use minus and plus. Both distances start at the monitor. The distances are drawn to scale.',
   'setup.infoDistances':
     'The camera learns its scale from the taped simulator distance. On the course, Auto then measures the ball distance on every swing; plus or minus sets it by hand.',
   'setup.infoStraight':

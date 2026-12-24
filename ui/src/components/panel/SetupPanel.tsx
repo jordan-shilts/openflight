@@ -6,8 +6,20 @@ import { useUnitPreference } from '../../state/useUnitPreference';
 import { useRigSetupStore, type RigSetupSnapshot, type StraightResult } from '../../stores/useRigSetupStore';
 import { formatRigDistance, type UnitSystem } from '../../utils/units';
 import { LiveAimStep } from './AimStep';
-import { DistancesStep, LevelStep, PlaceStep, SetupRoom, StraightStep } from './SetupSteps';
-import { firstStepNeeding, overviewKey, setIsNext, SETUP_STEPS, setupSteps, type SetupStepId } from './setupSteps';
+import { DistancesStep } from './DistancesStep';
+import { InfoButton } from './InfoButton';
+import { netTooClose, type RoomPart } from './roomLayout';
+import { RoomPicture } from './RoomPicture';
+import { LevelStep, PlaceStep, StraightStep } from './SetupSteps';
+import {
+  firstStepNeeding,
+  overviewKey,
+  roomOf,
+  setIsNext,
+  SETUP_STEPS,
+  setupSteps,
+  type SetupStepId,
+} from './setupSteps';
 import { StepTile } from './StepTile';
 import './SetupPanel.css';
 
@@ -90,7 +102,9 @@ function SetupFlow({
 }: SetupPanelViewProps & { snapshot: RigSetupSnapshot }) {
   const { t } = useI18n();
   const [chosen, setChosen] = useState<SetupStepId | 'overview' | null>(open ?? null);
-  const steps = setupSteps(snapshot, aim, (metres) => formatRigDistance(metres, unitSystem), t);
+  const [part, setPart] = useState<RoomPart>(netTooClose(roomOf(snapshot)) ? 'net' : 'ball');
+  const format = (metres: number) => formatRigDistance(metres, unitSystem);
+  const steps = setupSteps(snapshot, aim, format, t);
 
   // Chosen once, on the recorder's first answer: a step must not turn into
   // another under the player's hands when it comes good.
@@ -104,21 +118,35 @@ function SetupFlow({
 
   if (shown === 'overview') {
     return (
-      <div className="panel setup">
-        <div className="picture-page">
-          <section className="picture-page__picture picture-page__picture--drawing" aria-label={t('nav.setup')}>
-            <h1 className="picture-page__title">{t(overviewKey(steps, aim))}</h1>
-            <SetupRoom snapshot={snapshot} unitSystem={unitSystem} />
-            {error ? (
-              <p className="setup-step__detail setup-step__detail--error" role="alert">
-                {error}
-              </p>
-            ) : null}
-          </section>
-          <nav className="picture-page__side setup__overview" aria-label={t('nav.setup')}>
-            {tiles}
-          </nav>
-        </div>
+      <div className="panel setup setup--steps">
+        <nav className="setup__tiles setup__overview" aria-label={t('nav.setup')}>
+          {tiles}
+        </nav>
+        <section className="setup__room" aria-label={t('nav.setup')}>
+          <RoomPicture
+            room={roomOf(snapshot)}
+            course={snapshot.active === 'course'}
+            format={format}
+            selected={null}
+            onSelect={(tapped) => {
+              setPart(tapped);
+              setChosen('distances');
+            }}
+          >
+            <div className="room__head">
+              {error ? (
+                <p className="room__text tone--bad" role="alert">
+                  {error}
+                </p>
+              ) : (
+                <h1 className="room__text">{t(overviewKey(steps, aim))}</h1>
+              )}
+              <InfoButton title={t('setup.distances')}>
+                <p>{t('setup.infoRoom')}</p>
+              </InfoButton>
+            </div>
+          </RoomPicture>
+        </section>
       </div>
     );
   }
@@ -158,7 +186,7 @@ function SetupFlow({
       {shown === 'place' ? <PlaceStep {...shared} /> : null}
       {shown === 'level' ? <LevelStep {...shared} /> : null}
       {shown === 'aim' ? <LiveAimStep {...chrome} aim={aim} onNewLine={() => setChosen('straight')} /> : null}
-      {shown === 'distances' ? <DistancesStep {...shared} /> : null}
+      {shown === 'distances' ? <DistancesStep {...shared} part={part} onPart={setPart} /> : null}
       {shown === 'straight' ? (
         <StraightStep {...shared} result={straightResult} onSet={onSetStraight} onClear={onClearStraight} />
       ) : null}
