@@ -368,3 +368,132 @@ def test_the_recorder_unit_restores_the_port_around_every_run():
     assert "RuntimeDirectoryPreserve=yes" in text
     assert "ExecStartPre=+" in text and "ExecStopPost=+" in text
     assert os.access(RESTORE, os.R_OK)
+
+
+# --- 3 and 4. a swing without the TI -------------------------------------------
+
+
+class RigCamera:
+    """Notes the rig and case tilt each camera fit was made with."""
+
+    def __init__(self, *, followed=True):
+        self.applied = []
+        self.fit = SimpleNamespace(
+            accepted=followed, vla_deg=14.0, hits=10, moving_frames=12, method="standard", status="ok"
+        )
+
+    def apply(self, capture, measurement, launch, payload, rig, record, **kw):
+        self.applied.append({"rig": rig, **kw})
+        return dict(payload)
+
+    def follow_ball(self, capture, speed_mph, record, **rig):
+        return self.fit
+
+    def log_club(self, capture, record):
+        pass
+
+
+RIG = {"tee_range_m": 2.6, "radar_height_m": 0.31, "ball_height_m": 0.02, "tilt_offset_deg": 0.0}
+
+
+def ti_offline_capture():
+    return SimpleNamespace(
+        sequence=4,
+        trigger_timestamp=1795149156.926,
+        dump_duration_s=0.0,
+        path=None,
+        valid=False,
+        raw=None,
+        error="TI radar not started",
+    )
+
+
+def _worker(tmp_path, monkeypatch, ops, camera, *, left):
+    from tests.test_camera_motion_capture_strikes import worker_for
+
+    worker, posted = worker_for(tmp_path, monkeypatch, ops, camera_left=left, camera=camera)
+    worker.read_case_tilt = lambda: (3.25, -0.5)
+    worker.swing_geometry = lambda capture, pitch=None: dict(RIG, pitch_seen=pitch)
+    return worker, posted
+
+
+def test_a_shot_without_the_ti_uses_setups_distances_and_the_case_tilt(tmp_path, monkeypatch):
+    from tests.test_camera_motion_capture_strikes import FULL_SWING_WITH_BALL, FakeSwingOps
+
+    camera = RigCamera()
+    worker, posted = _worker(
+        tmp_path, monkeypatch, FakeSwingOps(FULL_SWING_WITH_BALL), camera, left=True
+    )
+
+    assert worker.measure(ti_offline_capture()) == "shot"
+    # before the fix: rig None, no tilt: angles off with no mark on them
+    assert camera.applied[0]["rig"]["tee_range_m"] == 2.6
+    assert camera.applied[0]["rig"]["pitch_seen"] == 3.25
+    assert camera.applied[0]["case_pitch_deg"] == 3.25
+    assert camera.applied[0]["case_roll_deg"] == -0.5
+    record = json.loads((tmp_path / "radar.jsonl").read_text())
+    assert record["rig"]["tee_range_m"] == 2.6 and record["case_pitch_deg"] == 3.25
+
+
+class NearOps:
+    """An OPS that read a ball (``near``) but saw no full swing."""
+
+    enabled = True
+
+    def __init__(self, ball_mph):
+        self.heard = SimpleNamespace(ball_speed_mph=ball_mph)
+        self.evidence = SwingEvidence(fast_readings=0, fastest_clear_mph=None, ball_mph=None)
+
+    def near(self, _timestamp):
+        return self.heard
+
+    def evidence_for(self, _timestamp, *, wait_s=1.0):
+        return self.evidence
+
+    def verdict_for(self, *_a, **_k):
+        return ClubSpeedVerdict(None, "no TI ball")
+
+    def trigger(self, _t):
+        return True
+
+
+def test_a_hit_without_the_ti_that_the_clip_check_missed_is_kept_as_unsure(
+    tmp_path, monkeypatch
+):
+    camera = RigCamera()
+    worker, posted = _worker(tmp_path, monkeypatch, NearOps(61.4), camera, left=False)
+
+    assert worker.measure(ti_offline_capture()) == "shot"
+    # before the fix: camera_strike alone said no, and the hit was dropped
+    assert posted[0]["ball_speed_source"] == "unsure"
+    assert posted[0]["ball_speed_mph"] == 61.4
+    assert camera.applied[0]["rig"]["tee_range_m"] == 2.6
+
+
+def test_a_trigger_without_the_ti_and_no_hit_still_posts_nothing(tmp_path, monkeypatch):
+    """Guard: a waggle the camera did not follow is still no shot."""
+    camera = RigCamera(followed=False)
+    worker, posted = _worker(tmp_path, monkeypatch, NearOps(61.4), camera, left=False)
+
+    assert worker.measure(ti_offline_capture()) == "failed"
+    assert posted == []
+
+
+def test_without_the_ti_a_watched_spot_no_ball_left_still_overrules_the_camera(
+    tmp_path, monkeypatch
+):
+    """Guard. Branch HEAD's strike_check: the ball's own spot watched, no ball left it.
+    The no-TI path takes the same decision as any other swing: nothing posted."""
+    from tests.test_camera_motion_capture_ops243 import recorder
+
+    if not hasattr(recorder.RadarWorker, "spot_watched"):
+        pytest.skip("strike_check is not on this base (2068017)")
+    camera = RigCamera()
+    worker, posted = _worker(tmp_path, monkeypatch, NearOps(29.6), camera, left=False)
+    worker.ball_sizes = SimpleNamespace(
+        left_near=lambda _t: False,
+        clip_near=lambda _t: SimpleNamespace(check={"watched": True}),
+    )
+
+    assert worker.measure(ti_offline_capture()) == "failed"
+    assert posted == []

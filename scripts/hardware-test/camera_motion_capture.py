@@ -2467,6 +2467,17 @@ class RadarWorker(threading.Thread):
                     )
                 self.kiosk_status.ready(result)
 
+    def strike_without_ti(self, capture, club: str | None, record: dict, **rig) -> dict | None:
+        """The strike decision for a swing with no TI reading (its dump failed,
+        the TI was not up yet, or its analysis failed): the same as a swing the
+        TI found no ball in, ``camera_strike`` and then ``unsure_hit``, so a real
+        hit the clip check missed is kept (as "unsure") and never dropped.
+        """
+        payload = self.camera_strike(capture, None, None, club, record, **rig)
+        if payload is None:
+            payload = self.unsure_hit(capture, None, club, record, **rig)
+        return payload
+
     def measure(self, capture) -> str:
         """Print and log one capture's result: "shot", "no_ball" or "failed"."""
         from openflight.iwr6843.shot import process_dump  # pylint: disable=import-outside-toplevel
@@ -2486,7 +2497,21 @@ class RadarWorker(threading.Thread):
         if not capture.valid:
             print(f"RADAR #{capture.sequence}: capture failed: {capture.error}")
             record["error"] = capture.error
-            payload = self.camera_strike(capture, None, None, club, record)
+            # Setup's distances and the case tilt hold without the TI: the
+            # camera's launch angles rest on them as on any other shot.
+            case_pitch, case_roll = self.read_case_tilt()
+            geometry = self.swing_geometry(capture, case_pitch)
+            record["rig"] = geometry
+            record["case_pitch_deg"] = None if case_pitch is None else round(case_pitch, 3)
+            record["case_roll_deg"] = None if case_roll is None else round(case_roll, 3)
+            payload = self.strike_without_ti(
+                capture,
+                club,
+                record,
+                geometry=geometry,
+                case_pitch_deg=case_pitch,
+                case_roll_deg=case_roll,
+            )
             if payload is not None:
                 result = self.post(capture, payload, club, record, stages.total())
         else:
@@ -2526,10 +2551,8 @@ class RadarWorker(threading.Thread):
                 print(f"RADAR #{capture.sequence}: analysis failed: {error}")
                 record["error"] = f"analysis: {error}"
                 stages.lap("ball")
-                payload = self.camera_strike(
+                payload = self.strike_without_ti(
                     capture,
-                    None,
-                    None,
                     club,
                     record,
                     geometry=geometry,
