@@ -25,6 +25,34 @@
   gap: var(--space-md);
 }
 
+/* Two codes side by side, far enough apart that a camera takes in one at a time. */
+.phone-link__codes {
+  display: flex;
+  justify-content: center;
+  gap: 12cqw;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  text-align: center;
+}
+
+.phone-link__codes li {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-sm);
+}
+
+.phone-link__codes .qr-code {
+  width: min(36cqw, 100cqh - 7rem);
+}
+
+.phone-link__step {
+  margin: 0;
+  font-weight: 700;
+  font-size: 1.125rem;
+}
+
 .phone-link__steps {
   margin: 0;
   padding-left: 1.4em;

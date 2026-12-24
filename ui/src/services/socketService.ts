@@ -6,6 +6,8 @@ import { useCameraStore, type CameraCaptureSettings } from '../stores/useCameraS
 import { useRigSetupStore, type RigSetupSnapshot } from '../stores/useRigSetupStore';
 import { useMeasuringStore, type MeasuringStatusMessage } from '../stores/useMeasuringStore';
 import { useDebugStore } from '../stores/useDebugStore';
+import { useClockStore, type ClockSetMessage } from '../stores/useClockStore';
+import { clientTimeMessage } from '../utils/clientTime';
 import {
   type Shot,
   type SessionState,
@@ -16,10 +18,12 @@ import {
 import type { DebugReading, RadarConfig, DebugShotLog, SimProblem, SimShotInfo, SimStatus } from '../types/socket';
 import type { PowerStatus } from '../types/power';
 import type { StorageStatus } from '../types/storage';
+import { isMonitorsOwnScreen } from '../utils/ownScreen';
 import { getServerOrigin } from '../utils/serverOrigin';
 import { handleShotMessage, handleShotUpdate, type ShotMessage, type ShotUpdateMessage } from './handleShotMessage';
 import { ingestSessionClub } from './sessionClubSync';
 import { remainingShotsAfterClear } from './sessionClear';
+import { catchUp, onWake } from './wakeUp';
 import { useProfileStore } from '../stores/useProfileStore';
 import type { ProfilesSnapshot } from '../types/profile';
 
@@ -29,6 +33,7 @@ class SocketService {
   private socket: Socket | null = null;
   private sessionClearedListeners = new Set<() => void>();
   private shotDeletedListeners = new Set<() => void>();
+  private stopWaking: (() => void) | null = null;
 
   connect() {
     if (this.socket) return;
@@ -38,9 +43,14 @@ class SocketService {
     });
 
     this.setupListeners();
+    const { socket } = this;
+    // The monitor's own screen never sleeps away from its server.
+    if (!isMonitorsOwnScreen()) this.stopWaking = onWake(() => catchUp(socket));
   }
 
   disconnect() {
+    this.stopWaking?.();
+    this.stopWaking = null;
     if (this.socket) {
       this.socket.close();
       this.socket = null;
@@ -58,6 +68,13 @@ class SocketService {
       this.socket?.emit('get_radar_config');
       this.socket?.emit('get_camera_capture_settings');
       this.socket?.emit('get_profiles');
+      // The Pi has no clock battery: offer this device's time (it is used only
+      // when the Pi has no internet time and is more than 2 minutes off).
+      this.socket?.emit('client_time', clientTimeMessage());
+    });
+
+    this.socket.on('clock_set', (data: ClockSetMessage) => {
+      useClockStore.getState().ingest(data);
     });
 
     this.socket.on('disconnect', () => {
@@ -216,6 +233,19 @@ class SocketService {
     );
   }
 
+  /**
+   * Ask the monitor to do something; false when it was not sent. socket.io
+   * would hold a tap made on an unconnected phone and carry it out whenever the
+   * phone is back, which may be in the middle of somebody's round. The
+   * monitor's own screen only loses its server for a restart, so there it waits.
+   */
+  private send(event: string, payload?: object): boolean {
+    if (!this.socket || (!this.socket.connected && !isMonitorsOwnScreen())) return false;
+    if (payload === undefined) this.socket.emit(event);
+    else this.socket.emit(event, payload);
+    return true;
+  }
+
   // Emitters
   onSessionCleared(listener: () => void) {
     this.sessionClearedListeners.add(listener);
@@ -233,48 +263,47 @@ class SocketService {
   }
 
   clearSession(profileId: string) {
-    this.socket?.emit('clear_session', { profile_id: profileId });
+    this.send('clear_session', { profile_id: profileId });
   }
 
   setActiveProfile(profileId: string) {
-    this.socket?.emit('set_active_profile', { profile_id: profileId });
+    this.send('set_active_profile', { profile_id: profileId });
   }
 
   addProfile(name: string) {
-    this.socket?.emit('add_profile', { name });
+    this.send('add_profile', { name });
   }
 
   renameProfile(profileId: string, name: string) {
-    this.socket?.emit('rename_profile', { profile_id: profileId, name });
+    this.send('rename_profile', { profile_id: profileId, name });
   }
 
   removeProfile(profileId: string) {
-    this.socket?.emit('remove_profile', { profile_id: profileId });
+    this.send('remove_profile', { profile_id: profileId });
   }
 
   uploadCloud() {
-    useSystemStore.getState().setCloudUploadStatus('running', 'Uploading...');
-    this.socket?.emit('upload_cloud');
+    if (this.send('upload_cloud')) useSystemStore.getState().setCloudUploadStatus('running', 'Uploading...');
   }
 
-  setClub(club: string) {
-    this.socket?.emit('set_club', { club });
+  setClub(club: string): boolean {
+    return this.send('set_club', { club });
   }
 
-  setTrainingImplement(implement: string) {
-    this.socket?.emit('set_training_implement', { implement });
+  setTrainingImplement(implement: string): boolean {
+    return this.send('set_training_implement', { implement });
   }
 
   simulateShot() {
-    this.socket?.emit('simulate_shot');
+    this.send('simulate_shot');
   }
 
-  deleteShot(timestamp: string) {
-    this.socket?.emit('delete_shot', { timestamp });
+  deleteShot(timestamp: string): boolean {
+    return this.send('delete_shot', { timestamp });
   }
 
   toggleDebug() {
-    this.socket?.emit('toggle_debug');
+    this.send('toggle_debug');
   }
 
   reinitializeRadar(): Promise<{ ok: boolean; message: string }> {
@@ -296,11 +325,11 @@ class SocketService {
   }
 
   setRadarConfig(config: Partial<RadarConfig>) {
-    this.socket?.emit('set_radar_config', config);
+    this.send('set_radar_config', config);
   }
 
   setCameraCaptureSettings(settings: Partial<CameraCaptureSettings>) {
-    this.socket?.emit('set_camera_capture_settings', settings);
+    this.send('set_camera_capture_settings', settings);
   }
 }
 

@@ -194,3 +194,56 @@ def test_a_fainter_change_touching_the_ball_does_not_hide_it():
     assert ball.x == pytest.approx(416.0, abs=1.0)
     assert ball.y == pytest.approx(242.0, abs=1.5)
     assert ball.diameter_px == pytest.approx(15.0, abs=1.0)
+
+
+def teed_clip(*, tee=True, cy=224.0, seed=3):
+    """A ball on a low tee: ball, tee and the tee's lit top leave as one tall blob."""
+    rng = np.random.default_rng(seed)
+    scene = np.full((HEIGHT, WIDTH), 30.0, dtype=np.float32)
+    coverage = disc_mask(12.5, cx=300.0, cy=cy)
+    teed = scene * (1.0 - coverage) + 170.0 * coverage
+    if tee:
+        top = int(cy + 5)
+        teed[top : top + 14, 299:302] = 170.0  # the tee under the ball (3 px), gone with it
+    frames = []
+    for index in range(FRAMES):
+        frame = (teed if index <= TRIGGER else scene).copy()
+        frames.append(frame + rng.normal(0.0, 2.0, frame.shape))
+    return np.clip(np.rint(frames), 0, 255).astype(np.uint8)
+
+
+def test_a_ball_on_a_low_tee_is_seen_leaving():
+    """2026-12-23 seq 21, 22, 36, 63: the driver's teed ball and its tee made one
+    tall blob, the clip check saw no ball leave and four real drives were lost."""
+    ball = measure_ball_before_impact(teed_clip(), trigger_frame_index=TRIGGER)
+
+    assert ball is not None
+    assert ball.x == pytest.approx(300.0, abs=1.5)
+    assert ball.y == pytest.approx(224.0, abs=2.0)
+    assert ball.diameter_px == pytest.approx(12.5, abs=1.0)
+
+
+def test_a_teed_blob_far_from_where_balls_rest_is_not_opened_into_a_ball():
+    frames = teed_clip(cy=120.0)  # high in the frame: an arm or a shaft, never a resting ball
+
+    assert measure_ball_before_impact(frames, trigger_frame_index=TRIGGER) is None
+
+
+def test_the_search_that_found_the_ball_is_named():
+    assert measure_ball_before_impact(clip(15.0), trigger_frame_index=TRIGGER).found_by == (
+        "candidates"
+    )
+    assert measure_ball_before_impact(teed_clip(), trigger_frame_index=TRIGGER).found_by == "opened"
+
+
+def test_the_opened_search_follows_the_resting_balls_row():
+    """2026-12-19's ball sat at row ~248 (0.62 of the frame), below the fixed
+    band: six wedge strikes from the mat went unseen. With the resting ball's
+    row known, the band is taken around it."""
+    frames = teed_clip(cy=250.0)
+
+    assert measure_ball_before_impact(frames, trigger_frame_index=TRIGGER) is None
+    ball = measure_ball_before_impact(frames, trigger_frame_index=TRIGGER, rest_row=250.0)
+    assert ball is not None and ball.found_by == "opened"
+    assert ball.y == pytest.approx(250.0, abs=2.0)
+    assert measure_ball_before_impact(frames, trigger_frame_index=TRIGGER, rest_row=180.0) is None

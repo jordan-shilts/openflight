@@ -9,6 +9,15 @@ import { useShotStore } from './useShotStore';
 export type MeasuringState = 'offline' | 'ready' | 'measuring' | 'no_radar';
 
 /**
+ * The TI radar's start while the recorder already records camera + speed-radar
+ * swings without it: `restarting` while it re-sends the config or power-cycles
+ * the TI, `needs_reset` once only the RESET button is left, `starting` from the
+ * moment it answers again while its config goes out (RESET must not be pressed
+ * again then: it would wipe the config being sent).
+ */
+export type TiRadarState = 'ok' | 'restarting' | 'needs_reset' | 'starting';
+
+/**
  * What the recorder says when a wait gave no shot. `missed`: a swing came while
  * the radars were still reading out the one before, and nothing could measure it.
  */
@@ -29,8 +38,15 @@ export interface MeasuringStatusMessage {
   reason?: string;
   /** Ready before the last swing's result: the wait's outcome is still to come. */
   pending?: boolean;
+  /** Why the wait gave no shot (a `reason.<code>` i18n key's code), and its English text. */
+  result_reason?: string;
+  result_reason_text?: string;
   /** Sent as false while the OPS243 speed radar does not answer. */
   speed_radar_ok?: boolean;
+  /** A setup problem the recorder found on its own (e.g. Setup's Net cuts the TI ball line). */
+  radar_notice?: string | null;
+  /** Sent while the TI radar is not capturing yet; absent means ok. */
+  ti_radar?: TiRadarState;
   /** Sent as false on Ready while the OPS243 has not re-armed after the last swing. */
   speed_radar_ready?: boolean;
 }
@@ -53,8 +69,14 @@ interface MeasuringStoreState {
   shotIsOld: boolean;
   /** The speed radar does not answer: hits can be missed until it does. */
   speedRadarOff: boolean;
+  /** The recorder's setup notice, shown under Ready until it is fixed. */
+  radarNotice: string | null;
+  /** The TI radar is still being brought up; swings record without it. */
+  tiRadar: TiRadarState;
   /** Ready, but the speed radar has not re-armed: a swing now gets no club speed. */
   speedRadarArming: boolean;
+  /** Ready came before the last swing's result, which is still being measured. */
+  resultPending: boolean;
   ingest: (message: MeasuringStatusMessage) => void;
   /** A shot reached this screen. */
   shotArrived: () => void;
@@ -118,6 +140,9 @@ export const useMeasuringStore = create<MeasuringStoreState>((set, get) => {
     shotIsOld: false,
     speedRadarOff: false,
     speedRadarArming: false,
+    resultPending: false,
+    radarNotice: null,
+    tiRadar: 'ok',
     ingest: (message) => {
       const previous = get().state;
       if (message.state === 'offline') {
@@ -130,6 +155,8 @@ export const useMeasuringStore = create<MeasuringStoreState>((set, get) => {
         recorderSeen: true,
         speedRadarOff: message.speed_radar_ok === false,
         speedRadarArming: message.state === 'ready' && message.speed_radar_ready === false,
+        radarNotice: message.radar_notice ?? null,
+        tiRadar: message.ti_radar ?? 'ok',
       });
       if (message.state === 'measuring') {
         clearGraceTimer();
@@ -140,6 +167,7 @@ export const useMeasuringStore = create<MeasuringStoreState>((set, get) => {
         if (previous !== 'measuring') startWait(previous);
         set((current) => ({
           state: 'measuring',
+          resultPending: false,
           expectedS: message.expected_s ?? null,
           elapsedS: message.elapsed_s ?? 0,
           waitId: current.waitId + 1,
@@ -158,6 +186,7 @@ export const useMeasuringStore = create<MeasuringStoreState>((set, get) => {
       }
       waitCutOff = false;
       resultDue = message.pending === true;
+      set({ resultPending: resultDue });
     },
     shotArrived: () => {
       clearGraceTimer();
@@ -180,6 +209,9 @@ export const useMeasuringStore = create<MeasuringStoreState>((set, get) => {
         notice: null,
         speedRadarOff: false,
         speedRadarArming: false,
+        resultPending: false,
+        radarNotice: null,
+        tiRadar: 'ok',
       });
     },
   };

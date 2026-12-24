@@ -110,10 +110,25 @@ describe('SetupPanelView', () => {
     const on = render(snapshot());
     const off = render(snapshot({ active: 'course' }));
 
-    expect(on).toContain('role="group" aria-label="Net"');
-    expect(on).toMatch(/aria-label="Net" aria-pressed="true">On</);
-    expect(off).not.toContain('role="group" aria-label="Net"');
-    expect(off).toMatch(/aria-label="Net" aria-pressed="false">Off</);
+    expect(on).toContain('aria-label="Net distance: 15 ft 1 in"');
+    expect(off).toContain('aria-label="Net distance: Off"');
+  });
+
+  it('draws the net from the monitor and says what is left from ball to net', () => {
+    // 15 ft 1 in from the monitor less 4 ft 7 in to the ball.
+    expect(render(snapshot())).toContain('10 ft 6 in');
+  });
+
+  it('does not tick a net too close to the ball to be hit into, and opens on it', () => {
+    const base = snapshot();
+    const close = snapshot({
+      setups: { ...base.setups, simulator: { ...base.setups.simulator, net_distance_m: 2 } },
+    });
+    const html = render(close);
+    expect(html).toContain('Check the net');
+    expect(html).toContain('Net too close. Measure it from the monitor');
+    expect(html).toMatch(/aria-label="Net" aria-pressed="true"[^>]*>On</);
+    expect(html).toContain('role="group" aria-label="Net distance"');
   });
 
   it('asks for the tape measure only before the simulator is measured', () => {

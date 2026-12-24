@@ -1,0 +1,53 @@
+#!/bin/sh
+# Switch the TI radar's USB port back on if the swing recorder left it off.
+#
+# The recorder (src/openflight/iwr6843/supervisor.py, UsbPortPower) writes one
+# line to its state file just before it disables a port, and removes the file
+# once the port is on again. If it is killed in between (SIGKILL, a crash, a
+# power-off mid-cycle), the line stays. The unit runs this as root before each
+# start and after each stop (ExecStartPre=+, ExecStopPost=+ in
+# openflight-swing-recorder.service.d/usb-restore.conf).
+#
+# The state file is writable by the recorder's user, so only a port "disable"
+# file under /sys/bus/usb/devices is ever written, and only with 0 (port on).
+# uhubctl lines are switched on with "uhubctl -l HUB -p PORT -a on".
+#
+# usage: openflight-usb-restore STATE_FILE [ROOT]   (ROOT: tests only)
+set -u
+state="${1:-/run/openflight-recorder/ti-usb-port-off}"
+root="${2:-}"
+[ -f "$state" ] || exit 0
+read -r kind a b < "$state" || true
+case "$kind" in
+  sysfs)
+    if printf '%s\n' "$a" | grep -Eq '^/sys/bus/usb/devices/[0-9]+(-[0-9]+(\.[0-9]+)*)?(-0)?:1\.0/(usb[0-9]+|[0-9]+-[0-9]+(\.[0-9]+)*)-port[0-9]+/disable$'; then
+      if [ -e "$root$a" ] && echo 0 > "$root$a"; then
+        echo "openflight-usb-restore: switched $a back on"
+        rm -f "$state"
+      else
+        echo "openflight-usb-restore: could not switch $a on: replug the TI's USB" >&2
+      fi
+    else
+      echo "openflight-usb-restore: ignored a malformed $state" >&2
+      rm -f "$state"
+    fi
+    ;;
+  uhubctl)
+    if printf '%s %s\n' "$a" "$b" | grep -Eq '^[0-9]+(-[0-9]+(\.[0-9]+)*)? [0-9]+$'; then
+      if uhubctl -l "$a" -p "$b" -a on >/dev/null; then
+        echo "openflight-usb-restore: uhubctl switched hub $a port $b back on"
+        rm -f "$state"
+      else
+        echo "openflight-usb-restore: uhubctl could not switch hub $a port $b on" >&2
+      fi
+    else
+      echo "openflight-usb-restore: ignored a malformed $state" >&2
+      rm -f "$state"
+    fi
+    ;;
+  *)
+    echo "openflight-usb-restore: ignored a malformed $state" >&2
+    rm -f "$state"
+    ;;
+esac
+exit 0

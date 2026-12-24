@@ -14,7 +14,7 @@ from typing import Callable
 
 from openflight.durable import sync_soon
 from openflight.gpio_factory import ensure_lgpio_pin_factory
-from openflight.iwr6843.driver import IWR6843Radar
+from openflight.iwr6843.driver import PORT_GONE_ERRORS, IWR6843Radar
 from openflight.iwr6843.dump import HEADER, parse_header, payload_nbytes
 from openflight.measuring_status import MEASURING, OFFLINE, READY
 
@@ -52,11 +52,30 @@ class IWR6843Capture:
     path: Path | None
     error: str | None = None
     temperature_report: dict[str, int] | None = None
+    # ``time.monotonic()`` at the edge. The wall stamp above is taken once, at
+    # the edge, and only labels the swing; every wait and age is timed on this.
+    trigger_monotonic: float | None = None
 
     @property
     def valid(self) -> bool:
         """Whether a complete dump was captured."""
         return self.raw is not None and self.error is None
+
+
+# Edges closer than this on the monotonic clock are one strike ringing.
+DEBOUNCE_S = 0.1
+# Wall minus monotonic moving by more than this between two edges: the clock
+# was stepped (a client time, NTP).
+CLOCK_STEP_S = 1.0
+
+# Failed dumps in a row before the monitor asks the TI whether it lost its setup.
+FAILED_DUMPS_TO_CHECK = 2
+# While a started TI is lost (silent mid-session, the kiosk asking for RESET),
+# how often the capture thread asks it ``stats``: a RESET is then found and the
+# config sent within about a second, not at the next swing.
+LOST_PROBE_S = 0.25
+# While the TI's port itself is gone (its USB dropped), how often it is looked for.
+REOPEN_EVERY_S = 2.0
 
 
 class IWR6843CaptureMonitor:
@@ -102,12 +121,26 @@ class IWR6843CaptureMonitor:
         self._capture_active = False
         self._sequence = 0
         self._last_edge_timestamp = 0.0
-        self._events: queue.Queue[float | None] = queue.Queue(maxsize=1)
+        self._last_edge_monotonic: float | None = None
+        self._last_wall_minus_mono: float | None = None
+        # (wall stamp, monotonic) per accepted edge; a bare float is read as a
+        # wall stamp taken now.
+        self._events: queue.Queue = queue.Queue(maxsize=1)
         self._captures: deque[IWR6843Capture] = deque()
         self._condition = threading.Condition()
         self._worker: threading.Thread | None = None
         self._trigger_observers = list(trigger_observers or [])
         self._status_callback = status_callback
+        # Dumps that failed in a row, and whether the TI then stopped answering.
+        self.failed_in_a_row = 0
+        self.lost = False
+        # True while the whole config goes out again after a RESET (kiosk:
+        # "Radar starting, don't press RESET again").
+        self.configuring = False
+        self.reconfigured = 0
+        self.lost_probe_s = LOST_PROBE_S
+        self.reopen_every_s = REOPEN_EVERY_S
+        self._next_reopen = 0.0  # time.monotonic()
 
     def _report_status(self, state: str) -> None:
         """Pass a readiness change to ``status_callback``; errors never break capture."""
@@ -214,22 +247,32 @@ class IWR6843CaptureMonitor:
         """Queue a GPIO edge without doing serial work in the callback."""
         if not self._running or not self._armed:
             return False
+        edge_monotonic = time.monotonic()
         edge_timestamp = time.time() if timestamp is None else float(timestamp)
         with self._condition:
+            self._note_clock_step(edge_timestamp - edge_monotonic)
             # Reject acoustic ringing and any second edge while the seven-second
             # UART dump is in flight. The OPS side makes the same shot wait.
             # Re-check running/armed under the lock: stop() may have won the race.
+            # An echo is close on the monotonic clock and on the edges' own
+            # stamps; on wall time alone a clock stepped back would refuse
+            # every strike until it caught up.
             if (
                 not self._running
                 or not self._armed
                 or self._capture_active
                 or not self._events.empty()
-                or edge_timestamp - self._last_edge_timestamp < 0.1
+                or (
+                    self._last_edge_monotonic is not None
+                    and edge_monotonic - self._last_edge_monotonic < DEBOUNCE_S
+                    and 0.0 <= edge_timestamp - self._last_edge_timestamp < DEBOUNCE_S
+                )
             ):
                 logger.debug("[IWR6843] Ignoring duplicate/busy trigger edge")
                 return False
             self._last_edge_timestamp = edge_timestamp
-            self._events.put_nowait(edge_timestamp)
+            self._last_edge_monotonic = edge_monotonic
+            self._events.put_nowait((edge_timestamp, edge_monotonic))
             self._report_status(MEASURING)
             self._condition.notify_all()
         for observer in self._trigger_observers:
@@ -238,6 +281,18 @@ class IWR6843CaptureMonitor:
             except Exception:  # pylint: disable=broad-exception-caught
                 logger.warning("[IWR6843] Trigger observer failed", exc_info=True)
         return True
+
+    def _note_clock_step(self, wall_minus_mono: float) -> None:
+        """Forget the last edge's wall stamp once the wall clock was stepped."""
+        previous, self._last_wall_minus_mono = self._last_wall_minus_mono, wall_minus_mono
+        if previous is not None and abs(wall_minus_mono - previous) > CLOCK_STEP_S:
+            self.clock_moved()
+
+    def clock_moved(self) -> None:
+        """The wall clock was stepped: the last edge's wall stamp means nothing now."""
+        logger.info("[IWR6843] The clock moved: last edge forgotten")
+        self._last_edge_timestamp = 0.0
+        self._last_edge_monotonic = None
 
     def _validate_dump(self, raw: bytes) -> dict:
         if len(raw) < HEADER.size:
@@ -254,18 +309,31 @@ class IWR6843CaptureMonitor:
 
     def _capture_loop(self) -> None:
         while self._running:
-            edge_timestamp = self._events.get()
+            if self.lost:
+                try:
+                    edge_timestamp = self._events.get(timeout=self.lost_probe_s)
+                except queue.Empty:
+                    # Same thread as the dumps, so this never talks over one.
+                    self._check_after_failed_dumps()
+                    continue
+            else:
+                edge_timestamp = self._events.get()
             if edge_timestamp is None or not self._running:
                 break
+            if isinstance(edge_timestamp, tuple):
+                edge_timestamp, edge_monotonic = edge_timestamp
+            else:
+                edge_monotonic = time.monotonic()
             with self._condition:
                 self._capture_active = True
                 self._sequence += 1
                 sequence = self._sequence
-            start = time.time()
+            start = time.monotonic()
             raw = None
             path = None
             error = None
             metadata = None
+            port_gone = False
             try:
                 logger.info(
                     "[IWR6843] Trigger #%d: dumping firmware-frozen L3 ring",
@@ -279,14 +347,30 @@ class IWR6843CaptureMonitor:
                     sync_soon(path)
             except Exception as exc:  # pylint: disable=broad-exception-caught
                 error = str(exc)
+                # from the readout itself, not from saving it (a full card)
+                port_gone = raw is None and isinstance(exc, PORT_GONE_ERRORS)
                 raw = None
                 logger.warning("[IWR6843] Capture #%d failed: %s", sequence, exc, exc_info=True)
-            completed = time.time()
+            if error is None:
+                self.failed_in_a_row = 0
+                self.lost = False
+            else:
+                self.failed_in_a_row += 1
+                if port_gone:
+                    # This swing's result goes out first; the port is looked
+                    # for once the loop is idle.
+                    self._mark_lost()
+                elif self.failed_in_a_row >= FAILED_DUMPS_TO_CHECK:
+                    self._check_after_failed_dumps()
+            completed = time.monotonic()
             capture = IWR6843Capture(
                 sequence=sequence,
                 trigger_timestamp=edge_timestamp,
-                completed_timestamp=completed,
+                # carried from the edge's stamp, so a step mid-dump never
+                # splits one swing's times
+                completed_timestamp=edge_timestamp + (completed - edge_monotonic),
                 dump_duration_s=completed - start,
+                trigger_monotonic=edge_monotonic,
                 raw=raw,
                 path=path,
                 error=error,
@@ -307,6 +391,70 @@ class IWR6843CaptureMonitor:
                 capture.dump_duration_s,
             )
 
+    def _mark_lost(self) -> None:
+        if not self.lost:
+            logger.warning("[IWR6843] TI stopped answering mid-session")
+        self.lost = True
+
+    def _reopen_port(self) -> bool:
+        """The TI's USB dropped: open its port again if it is back. Tried every
+        ``reopen_every_s`` at most; the caller then sends the config."""
+        now = time.monotonic()
+        if not self._running or now < self._next_reopen:
+            return False
+        try:
+            reopened = self.radar.reopen()
+        except Exception as error:  # pylint: disable=broad-exception-caught
+            logger.warning("[IWR6843] Reopening the TI's port failed: %s", error)
+            reopened = False
+        self._next_reopen = time.monotonic() + self.reopen_every_s
+        if reopened:
+            logger.warning("[IWR6843] TI's port is back on %s", self.port)
+        return reopened
+
+    def _check_after_failed_dumps(self) -> None:
+        """Dumps keep failing mid-session: was the TI reset, or is it gone?
+
+        A RESET (or a brown-out) while recording wipes the TI's setup: it then
+        answers ``stats`` with ``active=0``, and the whole config is sent again
+        (sensorStop, flushCfg, the profile, sensorStart), never a reset or a
+        power cycle. A TI that does not answer at all is ``lost``: the kiosk
+        asks for RESET, and the next failed swing after the press finds
+        ``active=0`` and configures it. A TI whose USB dropped and came back
+        answers only on a new handle, so its port is opened again
+        (``_reopen_port``) and the config sent.
+        """
+        try:
+            health = self.radar.stats()
+        except PORT_GONE_ERRORS:
+            self._mark_lost()
+            if not self._reopen_port():
+                return
+            health = "active=0"  # power may have dropped with the USB: configure it
+        except Exception:  # pylint: disable=broad-exception-caught
+            health = ""
+        if "active=1" in health:
+            if self.lost:
+                logger.warning("[IWR6843] TI answers again and is running")
+            self.lost = False  # running: a bad dump, not a lost setup
+            return
+        if "active=0" not in health:
+            self._mark_lost()
+            return
+        self.configuring = True
+        try:
+            self.radar.send_config(str(self.config_path))
+        except Exception:  # pylint: disable=broad-exception-caught
+            logger.warning("[IWR6843] TI was reset; sending the config again failed", exc_info=True)
+            self.lost = True
+            return
+        finally:
+            self.configuring = False
+        self.reconfigured += 1
+        self.failed_in_a_row = 0
+        self.lost = False
+        logger.warning("[IWR6843] TI had lost its setup (RESET or USB?); full config sent again")
+
     def capture_for_shot(
         self,
         impact_timestamp: float | None,
@@ -314,7 +462,9 @@ class IWR6843CaptureMonitor:
         timeout_s: float = 12.0,
     ) -> IWR6843Capture | None:
         """Consume the capture nearest an OPS impact timestamp."""
-        deadline = time.monotonic() + timeout_s
+        called_monotonic = time.monotonic()
+        called_wall = time.time()
+        deadline = called_monotonic + timeout_s
         with self._condition:
             while True:
                 if impact_timestamp is None and self._captures:
@@ -349,10 +499,12 @@ class IWR6843CaptureMonitor:
                     ) <= self.match_tolerance_s and (
                         self._capture_active or not self._events.empty()
                     )
-                    if (
-                        time.time() > impact_timestamp + self.match_tolerance_s
-                        and not matching_capture_active
-                    ):
+                    # how old the impact is, read once against the wall clock
+                    # and then timed on the monotonic one
+                    impact_age_s = (called_wall - impact_timestamp) + (
+                        time.monotonic() - called_monotonic
+                    )
+                    if impact_age_s > self.match_tolerance_s and not matching_capture_active:
                         return None
 
                 remaining = deadline - time.monotonic()

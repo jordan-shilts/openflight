@@ -67,6 +67,18 @@ class Tilt:
         return -1.296, 3.21
 
 
+class Level:
+    """A tilt sensor on a level, still case."""
+
+    def read_tilt(self):
+        return 0.0, 0.0
+
+
+def real_ball(monkeypatch):
+    """The stubbed spot passes the ball checks (setup_checks; tested there)."""
+    monkeypatch.setattr(recorder.setup_checks, "ball_problems", lambda *_a, **_k: [])
+
+
 class Clock:
     def __init__(self):
         self.now = 100.0
@@ -129,7 +141,8 @@ def post_json(url):
 # --- GET /aim ---------------------------------------------------------------------------------
 
 
-def test_aim_reports_the_turn_and_the_level_live(tmp_path, scene, geometry):
+def test_aim_reports_the_turn_and_the_level_live(tmp_path, scene, geometry, monkeypatch):
+    real_ball(monkeypatch)
     camera = Camera(scene, shift=-22)  # the monitor turned ~2.4 deg right since the line was set
     aim, check = make_check(tmp_path, camera, tilt=Tilt(), geometry=geometry)
     aim.set_straight(frame_from(scene, 0), 1.66, "clubs")
@@ -211,10 +224,11 @@ def test_a_reading_is_reused_for_a_second(tmp_path, scene):
     assert first["age_s"] == 0.0
 
 
-def test_no_frames_are_read_while_a_swing_is_being_captured(tmp_path, scene):
+def test_no_frames_are_read_while_a_swing_is_being_captured(tmp_path, scene, monkeypatch):
+    real_ball(monkeypatch)
     camera = Camera(scene)
     clock = Clock()
-    aim, check = make_check(tmp_path, camera, clock=clock)
+    aim, check = make_check(tmp_path, camera, clock=clock, tilt=Level())
     aim.set_straight(frame_from(scene, 0), 0.0, "clubs")
     check.report()
     frames = camera.count
@@ -269,9 +283,10 @@ def test_set_straight_needs_three_full_swings(tmp_path, scene):
     assert CameraAim.load(tmp_path / "aim.json").target_yaw_deg is None
 
 
-def test_set_straight_uses_the_swings_and_the_scene_now(tmp_path, scene):
+def test_set_straight_uses_the_swings_and_the_scene_now(tmp_path, scene, monkeypatch):
+    real_ball(monkeypatch)
     camera = Camera(scene, shift=-50)
-    aim, check = make_check(tmp_path, camera)
+    aim, check = make_check(tmp_path, camera, tilt=Level())
     for hla in (2.4, 2.5, 2.7):
         aim.remember_swing(hla, 95.0, AimReading(status="unset"))
     check.report()  # a cached reading is dropped once the line changes
@@ -409,10 +424,12 @@ def test_the_idle_balls_bearing_reaches_the_report(tmp_path, scene, monkeypatch)
     check = recorder.AimCheck(
         aim,
         camera,
+        case_pitch=Level(),
         clock=Clock(),
         still_timeout_s=1.0,
         geometry=lambda: CameraGeometry(focal_px=544.0, ball_distance_m=1.549),
     )
+    real_ball(monkeypatch)
     hints = []
 
     def found(image, hint=None):

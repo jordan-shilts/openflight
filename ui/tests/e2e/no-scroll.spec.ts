@@ -295,7 +295,7 @@ const SCREENS: Record<string, (page: Page) => Promise<void>> = {
   Settings: (page) => openView(page, 'Settings'),
   'Shutdown dialog': async (page) => {
     await page.locator('.panel-footer__power').click();
-    await expect(page.getByRole('dialog', { name: 'Shut down OpenFlight?' })).toBeVisible();
+    await expect(page.getByRole('dialog', { name: 'Close OpenFlight?' })).toBeVisible();
   },
 };
 

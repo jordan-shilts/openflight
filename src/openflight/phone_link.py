@@ -11,6 +11,8 @@ import socket
 import struct
 import sys
 
+from .hotspot import Hotspot
+
 WILDCARD_HOSTS = frozenset({"", "0.0.0.0", "::"})
 DEFAULT_HTTP_PORT = 80
 
@@ -116,18 +118,27 @@ def _url(host: str, port: int) -> str:
     return f"http://{host}" if port == DEFAULT_HTTP_PORT else f"http://{host}:{port}"
 
 
-def phone_link(bind_host: str | None, port: int | None) -> dict:
+def phone_link(bind_host: str | None, port: int | None, hotspot: Hotspot | None = None) -> dict:
     """What ``GET /api/phone-link`` returns.
 
     ``urls`` lists IPv4 addresses first because ``.local`` names do not resolve
     on every network. ``available`` is False, and ``urls`` empty, when the Pi
     has no address a phone could reach.
+
+    Pass ``hotspot`` only when answering this device's own screen. While the Pi
+    is on it, ``wifi`` says how to join, and its address comes first.
     """
     if port is None:
         return {"available": False, "port": None, "urls": []}
     addresses = lan_addresses(bind_host)
+    on_hotspot = hotspot is not None and hotspot.address in addresses
+    if on_hotspot:
+        addresses.sort(key=lambda address: address != hotspot.address)
     urls = [{"kind": "ipv4", "host": host, "url": _url(host, port)} for host in addresses]
     hostname = mdns_hostname() if addresses and _is_wildcard(bind_host) else None
     if hostname is not None:
         urls.append({"kind": "mdns", "host": hostname, "url": _url(hostname, port)})
-    return {"available": bool(urls), "port": port, "urls": urls}
+    link = {"available": bool(urls), "port": port, "urls": urls}
+    if on_hotspot:
+        link["wifi"] = {"ssid": hotspot.ssid, "password": hotspot.password}
+    return link
