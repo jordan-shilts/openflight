@@ -71,6 +71,7 @@ from scipy.optimize import least_squares
 
 from openflight.camera.flight_search import Screen, best_cell
 from openflight.camera.lens import Lens
+from openflight.camera.shaft_line import follows_the_shaft
 from openflight.camera.spot_track import follow_spots
 
 BALL_DIAMETER_M = 0.04267
@@ -1216,11 +1217,48 @@ def finish_launch(
     (``_finish_launch``); when it is not accepted and the clip was also prepared
     around the ball's departure (``PreparedClip.shifted``), the search there.
     Impact times stay from the clip's own trigger."""
-    launch = _finish_launch(prepared, ball_speed_mps, geometry)
+    launch = _unless_the_shaft(prepared, ball_speed_mps, geometry)
     if launch.accepted or prepared.shifted is None:
         return launch
-    shifted = _finish_launch(prepared.shifted, ball_speed_mps, geometry)
+    shifted = _unless_the_shaft(prepared.shifted, ball_speed_mps, geometry)
     return _from_own_trigger(prepared, shifted) if shifted.accepted else launch
+
+
+def _unless_the_shaft(
+    prepared: PreparedClip, speed_mps: float, geometry: CameraGeometry
+) -> CameraLaunch:
+    """``_finish_launch``, refused ("follows_the_shaft") when the flight the wider second
+    search found runs up the club's shaft (``shaft_line``). That search takes weaker
+    evidence. The standard one is left alone: it has never followed a shaft, and a ball it
+    read right can fly in front of one (2026-12-11 #24). So is a chip's own: its
+    club is slow and stays behind the ball."""
+    launch = _finish_launch(prepared, speed_mps, geometry)
+    if not launch.accepted or launch.method not in ("recovery", "recovery_faded"):
+        return launch
+    flight = (
+        math.radians(launch.hla_axis_deg),
+        math.radians(launch.vla_deg),
+        launch.impact_ms / 1000.0,
+    )
+    if not follows_the_shaft(
+        prepared.frames,
+        prepared.timestamps_ns,
+        prepared.trigger_index,
+        prepared.ball,
+        _camera_for(prepared, geometry),
+        speed_mps,
+        flight,
+    ):
+        return launch
+    return CameraLaunch(
+        accepted=False,
+        status="follows_the_shaft",
+        ball_u=launch.ball_u,
+        ball_v=launch.ball_v,
+        pitch_deg=launch.pitch_deg,
+        ball_lateral_m=launch.ball_lateral_m,
+        method=launch.method,
+    )
 
 
 def follow_unread_launch(

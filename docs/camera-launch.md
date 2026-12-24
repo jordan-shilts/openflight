@@ -95,7 +95,11 @@ Each swing prints one `CAMERA #n:` line in
   `ball_not_seen` (fewer than 7 frames saw the ball), `ball_stayed` (the tee
   spot never went dark: the clip missed the strike), `frames_dropped`,
   `edge_of_search` (impact outside -6..+10 ms of the trigger, or a start line
-  beyond +-25 deg / launch beyond -4..50 deg), `no_resting_ball`.
+  beyond +-25 deg / launch beyond -4..50 deg), `no_resting_ball`,
+  `follows_the_shaft` (a bright straight line runs through the flight's own point in
+  more than 2 frames: it is the club following through, not the ball). Only the wider
+  second search is refused so: the standard one needs stronger evidence, and a ball it
+  reads can fly in front of the shaft.
 
 When the camera misses but the radar read a sideways, the radar's reading is
 carried into the target frame by its offset from the camera, learned over the
@@ -116,6 +120,9 @@ one flight at the radar's speed. `method` is then `spots`.
   a speed or a radar angle, or teaches the aim or the radar's offset.
 - It is refused when the radar read the other angle more than 6 deg from the spots',
   when the spots' own speed is not known to 40%, or when they are wider than a ball.
+  A ball lit hard in a dark room blooms: up to 1.35 widths is let through over 7 or
+  more frames, when the spots' own speed is within 12% of the radar's.
+- It is refused when its path runs up the club's shaft, as above.
 - `camera_spots` in the swing's record has its reading, how far the radar stood from
   it, and the time it took.
 - Still unread: a ball hit down into the mat that bounces (its path does not start

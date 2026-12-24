@@ -33,6 +33,8 @@ import numpy as np
 from scipy import ndimage
 from scipy.optimize import least_squares
 
+from openflight.camera.shaft_line import follows_the_shaft
+
 GRAVITY_MPS2 = 9.81
 QUIET_FRAMES = 12
 END_FRAMES = 6
@@ -92,8 +94,15 @@ class TrackLimits:
     speed_tolerance: float = 0.25
     # Known no better than this, that would let a tee (~0.15) through: refused.
     max_speed_sigma: float = 0.4
-    # The typical width of its spots over a ball's: a clubhead's is ~2.5.
+    # The typical width of its spots over a ball's: a clubhead's is ~2.5, and a ball
+    # slower than the radar's looks wide too, being nearer than thought.
     max_width_ratio: float = 1.2
+    # A ball lit hard against a dark room blooms (1.23 and 1.31 on two shots of
+    # 2026-12-24): this wide only over many frames that give the radar's speed.
+    max_bloom_ratio: float = 1.35
+    bloom_min_frames: int = 7
+    bloom_speed_tolerance: float = 0.12
+    bloom_max_speed_sigma: float = 0.1
     # Another acceptable flight this different and nearly as good is a tie.
     rival_deg: float = 1.5
     rival_merit: float = 9.0
@@ -398,7 +407,8 @@ def _judge(track: SpotTrack, speed_mps: float, limits: TrackLimits) -> str:
         return "edge_of_search"
     if track.vla_deg < 0:  # a ball on the ground cannot launch down
         return "into_the_ground"
-    if track.width_ratio > limits.max_width_ratio:
+    wide = track.hits >= limits.bloom_min_frames
+    if track.width_ratio > (limits.max_bloom_ratio if wide else limits.max_width_ratio):
         return "too_wide"
     if not track.vla_deg < highest_launch_deg(speed_mps) - 0.1:
         return "edge_of_search"
@@ -466,6 +476,13 @@ def follow_spots(  # pylint: disable=too-many-arguments,too-many-locals
                 continue  # the same flight, a spot more or less
             ratio, sigma = _own_speed(camera, spots, index, params[row], speed_mps)
             track = replace(track, speed_ratio=ratio, speed_sigma=sigma)
+            blooms = track.width_ratio > limits.max_width_ratio
+            if blooms and not (
+                sigma <= limits.bloom_max_speed_sigma
+                and abs(ratio - 1.0) <= limits.bloom_speed_tolerance
+            ):
+                closest = closest or replace(track, status="too_wide")
+                continue
             if sigma > limits.max_speed_sigma:
                 # It may be the ball: neither passed over for a worse flight that
                 # happens to have a speed, nor ignored beside one as good.
@@ -474,6 +491,10 @@ def follow_spots(  # pylint: disable=too-many-arguments,too-many-locals
                 return replace(track, status="speed_unknown")
             elif abs(ratio - 1.0) > max(limits.speed_tolerance, 2.0 * sigma):
                 status = "other_speed"
+        if status == "ok" and follows_the_shaft(
+            frames, timestamps_ns, trigger_index, ball, camera, speed_mps, tuple(params[row])
+        ):
+            status = "follows_the_shaft"
         track = replace(track, status=status, accepted=status == "ok")
         if closest is None:
             closest = track

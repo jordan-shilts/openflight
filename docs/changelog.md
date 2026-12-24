@@ -8,6 +8,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Fixed
+- **A direction is no longer read off the club's shaft.** In the round of 2026-12-24
+  three of 38 measured directions were 14 to 24 degrees off: the lamp shone off the
+  shaft following through, and the flight ran up it. When the standard search fails, a
+  flight with a straight line through its own point is now refused
+  (`camera/shaft_line.py`), and the ball is looked for as a lone spot instead. Two of the three now read the ball, and the third stays
+  blank. Four of that round's shots that had no direction are read as well: a ball lit
+  hard against a dark room looks up to a third wider than it is.
 - **Clean hits no longer go missing because the picture is grainy.** The camera starts
   a recording only when the hitting area was still just before. On 2026-12-24 the
   picture's own grain came to 0.12-0.24% of that area, and 0.24% was the limit, so some
