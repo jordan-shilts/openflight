@@ -58,6 +58,7 @@ from .history import CloudCopy, load_history
 from .launch_monitor import SPIN_CONFIDENCE_HIGH, SPIN_CONFIDENCE_RELIABLE, Shot, summarize_shots
 from .measured_shot import ClubDelivery, parse_measured_shot
 from .measuring_status import (
+    MISSED as MEASURING_MISSED,
     NO_RADAR as MEASURING_NO_RADAR,
     OFFLINE,
     READY,
@@ -2363,8 +2364,9 @@ measuring_status = MeasuringStatus(_on_measuring_status_change)
 def post_measuring_status():
     """Hear from the swing recorder whether it is ready or reading the radar.
 
-    A radar dump takes about seven seconds and a swing made meanwhile is not
-    measured, so the kiosk shows the wait. Same callers as measured shots.
+    A radar dump takes a few seconds and a swing made meanwhile gets no TI
+    reading, so the kiosk shows the wait; one nothing could measure comes as
+    result "missed" and goes in the session log. Same callers as measured shots.
     """
     refused = _measured_source_error()
     if refused is not None:
@@ -2374,6 +2376,13 @@ def post_measuring_status():
     except ValueError as error:
         return jsonify({"error": str(error)}), 400
     state = report.pop("state")
+    if report.get("result") == MEASURING_MISSED:
+        # A swing nothing could measure: on the screen for a moment, and in the
+        # session log for good.
+        logger.warning("Swing missed: %s", report.get("reason") or "no reason given")
+        session_log = get_session_logger()
+        if session_log is not None:
+            session_log.log_swing_missed(report.get("reason"))
     return jsonify(measuring_status.report(state, **report))
 
 

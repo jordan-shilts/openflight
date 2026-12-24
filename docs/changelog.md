@@ -21,6 +21,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   "Guest", or a name nobody here has, keeps the last real player, and a
   simulator never adds a profile. Live says who shots are saved as, and offers
   to add a real player it does not know.
+- **A swing made while the radar reads out the last one is measured, or named.** The camera and the speed radar measure it; when nothing can, the row says "Swing missed" and the session log keeps why. Ready now comes as soon as the camera, the TI radar and the speed radar can all take a swing (about 2.7 s after a hit, down from 4.3 s typical and up to 7.8 s), with "Speed radar not ready" when the speed radar is late. The speed radar's re-arm time is logged in `ops243_rearm.jsonl`.
 - **Hear the result.** Turn on "Speak shots here" under More, on the phone, the
   Mac or any screen with a voice, and it says each shot ("152, 4 left"), why a
   swing gave none, and sounds a tone when the next one can go. "Test sound"
