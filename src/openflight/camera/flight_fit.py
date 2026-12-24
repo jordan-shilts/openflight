@@ -61,13 +61,15 @@ from __future__ import annotations
 
 import json
 import math
-from dataclasses import asdict, dataclass, replace
+import threading
+from dataclasses import asdict, dataclass, field, replace
 from pathlib import Path
 
 import numpy as np
 from scipy import ndimage
 from scipy.optimize import least_squares
 
+from openflight.camera.flight_search import Screen, best_cell
 from openflight.camera.lens import Lens
 
 BALL_DIAMETER_M = 0.04267
@@ -373,6 +375,9 @@ class PreparedClip:
     # accepted; ``trigger_shift_frames`` after this clip's trigger
     shifted: PreparedClip | None = None
     trigger_shift_frames: int = 0
+    # the blob maps made for this clip so far; copies made with ``replace``
+    # share them (same frames, same background)
+    blob_maps: BlobMaps | None = field(default=None, repr=False)
 
 
 class CameraModel:
@@ -748,20 +753,6 @@ def _grid(low: float, high: float, step: float) -> np.ndarray:
     return np.arange(low, high + step / 2, step)
 
 
-def _score_grid(score, grids: tuple[np.ndarray, np.ndarray, np.ndarray]) -> np.ndarray:
-    """``score`` over every combination of the grids, one first-axis value at a time.
-
-    The same values as scoring the whole grid at once, about twice as fast on
-    a Pi 5: the full grid's temporaries run to millions of elements, a slice's
-    stay in the CPU caches (threads were slower still; numpy holds the GIL
-    between operations).
-    """
-    mesh = np.meshgrid(*grids, indexing="ij")
-    return np.concatenate(
-        [score(*(axis[i : i + 1] for axis in mesh)) for i in range(len(grids[0]))], axis=0
-    )
-
-
 @dataclass(frozen=True)
 class FlightSearch:
     """Where ``fit_flight`` looks: angle and impact ranges, grid steps, and
@@ -812,7 +803,8 @@ def fit_flight(  # pylint: disable=too-many-arguments
 ) -> tuple[tuple[float, float, float], float, bool]:
     """Best (hla, vla, impact) in radians/seconds, its score, and whether it
     sits on the edge of the coarse search. ``origin`` is the (row, col) of the
-    maps' top-left pixel in the full frame."""
+    maps' top-left pixel in the full frame. Every grid cell is judged by
+    ``score``; ``flight_search`` only skips cells that cannot be the best."""
     frame_idx = np.arange(len(times_s))
     row0, col0 = origin
 
@@ -833,11 +825,19 @@ def fit_flight(  # pylint: disable=too-many-arguments
     vla_grid = np.radians(_grid(*search.vla_range_deg, search.coarse_step_deg))
     impact_grid = _grid(*search.impact_range_s, search.coarse_step_s)
     grids = (hla_grid, vla_grid, impact_grid)
-    values = _score_grid(score, grids)
-    best_index = np.unravel_index(int(np.argmax(values)), values.shape)
+    screen = Screen(
+        maps,
+        times_s,
+        camera,
+        speed_mps,
+        origin=origin,
+        gravity_mps2=GRAVITY_MPS2 if search.gravity else 0.0,
+        min_travel_m=MIN_TRAVEL_M,
+        sample_clip=SAMPLE_CLIP,
+    )
+    best_index, best_score = best_cell(screen, score, grids)
     on_edge = any(i in (0, len(g) - 1) for i, g in zip(best_index, grids))
     best = tuple(float(g[i]) for i, g in zip(best_index, grids))
-    best_score = float(values.max())
     for step_deg, step_s in search.refine_steps:
         offsets = np.arange(-REFINE_SPAN, REFINE_SPAN + 1)
         grids = (
@@ -845,11 +845,10 @@ def fit_flight(  # pylint: disable=too-many-arguments
             best[1] + np.radians(offsets * step_deg),
             best[2] + offsets * step_s,
         )
-        values = _score_grid(score, grids)
-        index = np.unravel_index(int(np.argmax(values)), values.shape)
-        if float(values[index]) >= best_score:
+        index, value = best_cell(screen, score, grids)
+        if value >= best_score:
             best = tuple(float(g[i]) for i, g in zip(index, grids))
-            best_score = float(values[index])
+            best_score = value
     return best, best_score, on_edge
 
 
@@ -867,22 +866,49 @@ def _flight_window(
     )
 
 
-def _hit_inputs(frames, indices, background, window) -> tuple[float, np.ndarray]:
-    """The noise threshold a hit must clear, and the "fresh" blob maps: each
-    flight frame minus the frame ``FRESH_GAP_FRAMES`` before it."""
-    r0, r1, c0, c1 = window
-    quiet = blob_map(frames[1, r0:r1, c0:c1].astype(np.float32) - background[r0:r1, c0:c1])
-    threshold = HIT_NOISE_K * max(float(np.std(quiet)), HIT_NOISE_FLOOR)
-    fresh_maps = np.stack(
-        [
-            blob_map(
-                frames[i, r0:r1, c0:c1].astype(np.float32)
-                - frames[i - FRESH_GAP_FRAMES, r0:r1, c0:c1]
-            )
-            for i in indices
-        ]
-    )
-    return threshold, fresh_maps
+class BlobMaps:
+    """One clip's blob maps, each made once.
+
+    A swing can be searched several times (at each radar's speed, slow,
+    standard and recovery searches), and each search used to make its maps
+    again, half of a search's time. Kept by window and frame. The lock is held
+    while a map is made, so a search that needs one being made ahead
+    (``warm_launch``) waits for it instead of making it twice.
+    """
+
+    def __init__(self, frames: np.ndarray, background: np.ndarray):
+        self._frames = frames
+        self._background = background
+        self._made: dict[tuple, np.ndarray] = {}
+        self._lock = threading.Lock()
+
+    def _get(self, kind: str, window: tuple[int, int, int, int], index: int) -> np.ndarray:
+        key = (kind, window, index)
+        with self._lock:
+            made = self._made.get(key)
+            if made is None:
+                r0, r1, c0, c1 = window
+                before = (
+                    self._background[r0:r1, c0:c1]
+                    if kind == "moved"
+                    else self._frames[index - FRESH_GAP_FRAMES, r0:r1, c0:c1]
+                )
+                made = blob_map(self._frames[index, r0:r1, c0:c1].astype(np.float32) - before)
+                self._made[key] = made
+            return made
+
+    def moved(self, window, indices) -> np.ndarray:
+        """Each frame minus the background."""
+        return np.stack([self._get("moved", window, int(i)) for i in indices])
+
+    def fresh(self, window, indices) -> np.ndarray:
+        """Each frame minus the one ``FRESH_GAP_FRAMES`` before it."""
+        return np.stack([self._get("fresh", window, int(i)) for i in indices])
+
+    def hit_threshold(self, window) -> float:
+        """The noise threshold a hit must clear."""
+        quiet = self._get("moved", window, 1)
+        return HIT_NOISE_K * max(float(np.std(quiet)), HIT_NOISE_FLOOR)
 
 
 @dataclass(frozen=True, eq=False)
@@ -904,18 +930,15 @@ def _flight_frames(
     frames, stamps, trigger = prepared.frames, prepared.timestamps_ns, prepared.trigger_index
     first = trigger - before_trigger
     last = _window_end(stamps, trigger, window_s, len(frames))
-    r0, r1, c0, c1 = prepared.window
-    background = prepared.background
     indices = np.arange(first, last + 1)
-    maps = np.stack(
-        [
-            blob_map(frames[i, r0:r1, c0:c1].astype(np.float32) - background[r0:r1, c0:c1])
-            for i in indices
-        ]
-    )
-    _threshold, fresh_maps = _hit_inputs(frames, indices, background, prepared.window)
+    blobs = prepared.blob_maps or BlobMaps(frames, prepared.background)
     times = (stamps[indices].astype(np.int64) - int(stamps[trigger])) / 1e9
-    return FlightFrames(indices=indices, times_s=times, maps=maps, fresh_maps=fresh_maps)
+    return FlightFrames(
+        indices=indices,
+        times_s=times,
+        maps=blobs.moved(prepared.window, indices),
+        fresh_maps=blobs.fresh(prepared.window, indices),
+    )
 
 
 def _standard_frames(prepared: PreparedClip) -> FlightFrames:
@@ -1070,28 +1093,34 @@ def _prepare_launch(  # pylint: disable=too-many-arguments
         return PreparedClip(**clip, status="no_resting_ball", quiet_mean=quiet_mean)
     _count, height, width = frames.shape
     window = _flight_window(ball, width, height, focal_px)
-    r0, r1, c0, c1 = window
     indices = np.arange(first, last + 1)
-    maps = np.stack(
-        [
-            blob_map(frames[i, r0:r1, c0:c1].astype(np.float32) - background[r0:r1, c0:c1])
-            for i in indices
-        ]
-    )
-    threshold, fresh_maps = _hit_inputs(frames, indices, background, window)
+    blobs = BlobMaps(frames, background)
     return PreparedClip(
         **clip,
         quiet_mean=quiet_mean,
         ball=ball,
         window=window,
         times_s=(timestamps_ns[indices].astype(np.int64) - int(timestamps_ns[trigger_index])) / 1e9,
-        maps=maps,
-        fresh_maps=fresh_maps,
-        hit_threshold=threshold,
+        maps=blobs.moved(window, indices),
+        fresh_maps=blobs.fresh(window, indices),
+        hit_threshold=blobs.hit_threshold(window),
         frames_dropped=_frame_gap(timestamps_ns, first, last),
         ball_left=_ball_left(frames, quiet_mean, ball, last),
         background=background,
+        blob_maps=blobs,
     )
+
+
+def warm_launch(prepared: PreparedClip) -> None:
+    """Make the blob maps the slow and recovery searches would need, ahead of
+    the ball speed. Changes no result: a search makes what is missing."""
+    for clip in (prepared, prepared.shifted):
+        if clip is None or clip.status is not None or clip.frames_dropped:
+            continue
+        _flight_frames(clip, SLOW_FLIGHT_WINDOW_S)
+        recovery = _recovery_clip(clip)
+        if recovery is not None:
+            _recovery_frames(recovery)
 
 
 def _check_prepared(prepared: PreparedClip, geometry: CameraGeometry) -> str | None:
@@ -1243,14 +1272,9 @@ def find_departed_ball(prepared: PreparedClip) -> RestingBall | None:
     return find_resting_ball(quiet, hint=(float(x + c0), float(y + r0)))
 
 
-def _recover_launch(
-    prepared: PreparedClip, geometry: CameraGeometry, speed_mps: float
-) -> CameraLaunch | None:
-    """The wider, earlier search (see RECOVERY_*); None unless it is accepted.
-
-    Only an accepted reading replaces the standard one, so a clip that stays
-    unread keeps the standard status the phantom checks rely on.
-    """
+def _recovery_clip(prepared: PreparedClip) -> PreparedClip | None:
+    """The clip as the recovery search reads it: the whole width above the
+    ball, and the ball that left; None when there is nothing to recover."""
     first = prepared.trigger_index - RECOVERY_FRAMES_BEFORE_TRIGGER
     if prepared.frames_dropped or first < QUIET_FRAMES:
         return None
@@ -1262,10 +1286,27 @@ def _recover_launch(
         prepared = replace(prepared, ball=ball, ball_left=True)
     _count, height, width = prepared.frames.shape
     bottom = min(int(prepared.ball.v + 3 * REST_PATCH_HALF_PX), height)
-    prepared = replace(prepared, window=(0, bottom, 0, width))
-    flight = _flight_frames(
-        prepared, FLIGHT_WINDOW_S, before_trigger=RECOVERY_FRAMES_BEFORE_TRIGGER
-    )
+    return replace(prepared, window=(0, bottom, 0, width))
+
+
+def _recovery_frames(prepared: PreparedClip) -> FlightFrames:
+    return _flight_frames(prepared, FLIGHT_WINDOW_S, before_trigger=RECOVERY_FRAMES_BEFORE_TRIGGER)
+
+
+def _recover_launch(
+    prepared: PreparedClip, geometry: CameraGeometry, speed_mps: float
+) -> CameraLaunch | None:
+    """The wider, earlier search (see RECOVERY_*); None unless it is accepted.
+
+    Only an accepted reading replaces the standard one, so a clip that stays
+    unread keeps the standard status the phantom checks rely on.
+    """
+    prepared = _recovery_clip(prepared)
+    if prepared is None:
+        return None
+    _count, _height, width = prepared.frames.shape
+    bottom = prepared.window[1]
+    flight = _recovery_frames(prepared)
     camera = _camera_for(prepared, geometry)
     cap = RECOVERY_CAP_THRESHOLDS * prepared.hit_threshold
     scored = np.minimum(np.minimum(flight.maps, flight.fresh_maps), cap)
