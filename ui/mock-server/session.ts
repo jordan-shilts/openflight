@@ -55,9 +55,7 @@ export function computeSessionStats(shots: Shot[]): SessionStats {
 export class MockSession {
   shots: Shot[] = [];
   club = 'driver';
-  profiles: Profile[] = [
-    { id: 'mock-profile-1', name: 'Profile 1', created_at: '2026-01-01T00:00:00Z', settings: {} },
-  ];
+  profiles: Profile[] = [{ id: 'mock-profile-1', name: 'Profile 1', created_at: '2026-01-01T00:00:00Z', settings: {} }];
   activeProfileId = 'mock-profile-1';
   private nextProfileNumber = 2;
   trainingImplement = 'driver';
@@ -85,7 +83,9 @@ export class MockSession {
   }
 
   addProfile(rawName: unknown): void {
-    const name = String(rawName ?? '').trim().slice(0, 40);
+    const name = String(rawName ?? '')
+      .trim()
+      .slice(0, 40);
     if (!name || this.profiles.length >= 12) return;
     const profile: Profile = {
       id: `mock-profile-${this.nextProfileNumber++}`,
@@ -98,7 +98,9 @@ export class MockSession {
   }
 
   renameProfile(profileId: unknown, rawName: unknown): void {
-    const name = String(rawName ?? '').trim().slice(0, 40);
+    const name = String(rawName ?? '')
+      .trim()
+      .slice(0, 40);
     const profile = this.profiles.find((entry) => entry.id === profileId);
     if (!name || !profile) return;
     profile.name = name;

@@ -9,6 +9,7 @@ const inputs = (overrides: Partial<CheckInputs> = {}): CheckInputs => ({
   recorder: 'ready',
   speedRadarOff: false,
   speedRadarArming: false,
+  tiRadar: 'ok',
   aim: 'set',
   storage: null,
   sims: [],
@@ -39,6 +40,10 @@ describe('system checks', () => {
   it('says what to do about each radar', () => {
     const words = (overrides: Partial<CheckInputs>) => systemChecks(inputs(overrides)).map((check) => check.words);
     expect(words({ recorder: 'no_radar' })).toContain('checks.pressReset');
+    expect(words({ tiRadar: 'needs_reset' })).toContain('checks.pressReset');
+    expect(tones({ tiRadar: 'needs_reset' })).toMatchObject({ 'checks.radar': 'fault' });
+    expect(tones({ tiRadar: 'starting' })).toMatchObject({ 'checks.radar': 'waiting' });
+    expect(tones({ tiRadar: 'restarting' })).toMatchObject({ 'checks.radar': 'waiting' });
     expect(words({ speedRadarOff: true })).toContain('checks.unplug');
     expect(tones({ speedRadarArming: true })).toMatchObject({ 'checks.speedRadar': 'waiting' });
   });

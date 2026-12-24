@@ -7,10 +7,37 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- **Somebody moving by the monitor no longer shows as a shot.** On 2026-12-24 a
+  person walking past came up as an "unsure" 33.7 mph shot, and a hand over the
+  mat as 99.0 mph. One radar had read each, and any single reading was shown when
+  the camera could not tell whether a ball left. Now a reading needs backing: the
+  ball seen leaving, both radars on the same ball, or the camera following the
+  ball off its spot. Without it no shot is shown, saved or counted, and what the
+  radar read stays in the recorder's `radar.jsonl` (`unconfirmed_reading`). A clip
+  the camera could not watch, or too dark to show a ball, still shows the reading
+  as unsure.
+
 ### Changed
 - **The Bag page is simpler.** Each club is one number, with a "~" when it is
   estimated. The gaps, and what was counted, moved behind the "i". The bands are
   on the phone only. See [Bag and Session](using/bag-session.md#bag).
+- **Session is one scrolling list, with a way back to all clubs.** On the
+  touchscreen, drag the shots up and down instead of turning pages. **Clubs** and
+  **Shots** are always in sight, a tapped club opens its shots, and
+  **‹ All clubs** goes back. Notes on what was measured moved behind the "i".
+- **The Picture is simpler, and shows how the ball curved.** On the monitor the
+  numbers stand in one even stack without the lines of text, a small slider beside
+  each shows your average and usual range with a dot for this shot, and the flight
+  rests as one solid line. On the grass a dashed line shows where the ball started
+  out, with the curve away from it in yellow, for shots whose club path was read. See
+  [The Shot screen](using/shot-screen.md).
+- **The top bar is one line and names the player and the club.** Both stand on their
+  own buttons, whatever the monitor is doing, and a warning stays inside the bar. The
+  game is mentioned only when none is connected.
+- **An unsure hit looks like any other, only faint, with one Unsure tag.** On the
+  monitor's Picture the reasons open with a tap.
+- **Troubleshooting says when the angle radar waits for RESET**, not that all is well.
 - **Every phone screen is redrawn, upright and sideways.** Live fills the phone
   with the flight, the carry and five numbers, and the row that says when the
   monitor is ready is always in sight. Shots and balls are one long list to
@@ -31,10 +58,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   only them, plus the club in play. When the bag's only fairway wood is not a
   3-wood, a "W3" from the simulator is taken as that one; stored shots do not
   change. A player without a bag sees every club they hit and picks from all
-  clubs. The bag is saved with the player (`set_profile_bag`), and only the touchscreen and your own phone can
-  change it. See [Each player's own clubs](using/bag-session.md#each-players-own-clubs).
-- **Session has a way back to all clubs.** With one club picked on the
-  touchscreen, **‹ All clubs** above the list shows every ball again.
+  clubs. The bag is saved with the player (`set_profile_bag`), and only the
+  touchscreen and your own phone can change it. See [Each player's own clubs](using/bag-session.md#each-players-own-clubs).
 - **Your past shots anywhere, on a private website.** The monitor can send its
   shot history to a site of your own that shows Session, Bag, Shots, Stats and
   Club with the monitor off, and opens with no signal. It is read-only, behind

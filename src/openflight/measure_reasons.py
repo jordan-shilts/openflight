@@ -469,7 +469,11 @@ def explain_no_shot(record: dict, result: str, *, clip_verdict: str | None = Non
     status = camera.get("status") if isinstance(camera, dict) else None
     if clip_verdict == "stayed" or status == "ball_stayed":
         return "no_ball_stayed"
-    if record.get("camera") == "no ball left" or record.get("held_back"):
+    if (
+        record.get("camera") == "no ball left"
+        or record.get("held_back")
+        or record.get("unconfirmed_reading")
+    ):
         return "no_ball_not_seen_leaving"
     if record.get("ball_found"):
         return "no_ball_weak_reading"

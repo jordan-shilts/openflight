@@ -34,7 +34,7 @@ describe('bag rows', () => {
 
   it('gives a band from the 10th to the 90th percentile, and none for four shots', () => {
     const [enough, few] = bagRows([...five('7-iron', 150, 10), ...five('8-iron', 140).slice(1)]);
-    expect(enough.carry).toEqual({ low: 134, high: 166, median: 150 });
+    expect(enough.carry).toEqual({ low: 134, high: 166, median: 150, average: 150 });
     expect(few).toMatchObject({ count: 4, carry: null, side: null });
   });
 

@@ -594,3 +594,35 @@ def test_a_struck_ball_with_its_clubhead_passing_still_counts():
 
     assert check.left and check.verdict == "left"
     assert not check.covered
+
+
+@pytest.mark.parametrize(("light", "watched"), [(1.0, True), (0.6, True), (0.25, False), (0.0, False)])
+def test_a_picture_too_dark_to_show_a_ball_gives_the_camera_no_word(light, watched):
+    """Real strikes of 2026-12-23 at a quarter of the light: no ball is seen in any,
+    and most chips are read by one radar only. "Nothing left" must not hide those."""
+    lit = scene_clip(ball_leaves=True, spots=[(520.0, 60.0, 70.0, 200.0)])  # the lamp's glare
+    frames = (lit * light).astype(np.uint8)
+    frames[TRIGGER + 1 :] = frames[TRIGGER + 1 + 10]
+    # the ball is under something the whole clip: no spot to watch
+    frames[:, 210:260, 270:330] = int(40 * light)
+
+    check = check_strike(frames, TRIGGER)
+
+    assert check.verdict == "unknown"
+    assert check.watched is watched
+    assert ("too dark" in check.note) is not watched
+
+
+def test_a_covered_ball_in_a_picture_too_dark_is_not_the_camera_s_word(monkeypatch):
+    """At a third of the light the check took five of 28 real strikes for a ball
+    covered by a foot."""
+    from openflight.camera import strike_check
+
+    monkeypatch.setattr(strike_check, "covered_by", lambda *_a: "something covered it")
+    lit = scene_clip(ball_leaves=True, spots=[(520.0, 60.0, 70.0, 200.0)])
+
+    bright = check_strike(lit, TRIGGER)
+    dark = check_strike((lit * 0.3).astype(np.uint8), TRIGGER)
+
+    assert (bright.verdict, bright.covered, bright.watched) == ("unknown", True, True)
+    assert (dark.verdict, dark.covered, dark.watched) == ("unknown", True, False)

@@ -34,9 +34,9 @@ describe('MeasuringBannerView', () => {
   });
 
   it('still tells a miss while the speed radar is silent', () => {
-    const html = render({ speedRadarOff: true, notice: 'no_ball', game: 'Mac' });
+    const html = render({ speedRadarOff: true, notice: 'no_ball', noGame: true });
 
-    expect(html).toContain('Game: Mac');
+    expect(html).toContain('No game connected');
 
     expect(html).toContain('Ready');
     expect(html).toContain('No ball seen');
@@ -70,12 +70,12 @@ describe('MeasuringBannerView', () => {
   });
 
   it('shows both radars when both are down: the speed radar is not hidden by the TI', () => {
-    const html = render({ tiRadar: 'needs_reset', speedRadarOff: true, game: 'Mac' });
+    const html = render({ tiRadar: 'needs_reset', speedRadarOff: true, noGame: true });
 
     expect(html).toContain('Press RESET on the TI radar');
     expect(html).toContain('Speed radar not answering');
     expect(html).toContain('Unplug the monitor for 10 seconds');
-    expect(html.match(/Game: Mac/g)).toHaveLength(1);
+    expect(html.match(/No game connected/g)).toHaveLength(1);
   });
 
   it('tells a missed swing while the TI radar is down, and that the speed radar re-arms', () => {
@@ -147,28 +147,13 @@ describe('MeasuringBannerView', () => {
     expect(render({ state: 'measuring', tiRadar: 'needs_reset' })).not.toContain('Press RESET');
   });
 
-  it('says which game is getting the shots', () => {
-    const html = render({ game: 'Mac' });
-
-    expect(html).toContain('measuring-banner__game');
-    expect(html).toContain('Game: Mac');
-    expect(html).not.toContain('measuring-banner__game--none');
-  });
-
   it('says so when a game is set up but none is connected', () => {
-    const html = render({ game: '' });
-
-    expect(html).toContain('measuring-banner__game--none');
-    expect(html).toContain('No game connected');
+    expect(render({ noGame: true })).toContain('No game connected');
+    expect(render({ state: 'measuring', expectedS: 7.3, noGame: true })).toContain('No game connected');
   });
 
-  it('says nothing of games when none is set up', () => {
-    expect(render({ game: null })).not.toContain('measuring-banner__game');
+  it('says nothing of games while one is connected or none is set up', () => {
     expect(render()).not.toContain('measuring-banner__game');
-  });
-
-  it('keeps the game in view while measuring', () => {
-    expect(render({ state: 'measuring', expectedS: 7.3, game: 'Mac + Pi' })).toContain('Game: Mac + Pi');
   });
 
   it('says Ready and nothing more', () => {

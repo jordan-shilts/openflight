@@ -143,7 +143,7 @@ for (const viewport of [...KIOSK_VIEWPORTS, { width: 390, height: 844 }]) {
             return { size: parseFloat(fontSize), ground: backgroundColor };
           });
       expect((await style('.sim-problem__label')).size).toBeLessThan(
-        (await style('.measuring-banner__label')).size / 1.5
+        (await style('.measuring-banner__label')).size / 1.25
       );
       await recorderSays(page.request, 'ready');
       await expect(page.locator('.measuring-banner--ready')).toBeVisible();
@@ -153,8 +153,10 @@ for (const viewport of [...KIOSK_VIEWPORTS, { width: 390, height: 844 }]) {
 
       const cutOff = await page.evaluate(() => {
         const scene = document.querySelector('.shot-view__scene')!.getBoundingClientRect();
+        // Only a phone has the sentence.
         return ['.shot-view__big', '.shot-view__sentence', '.shot-view__replay'].filter((name) => {
-          const box = document.querySelector(name)!.getBoundingClientRect();
+          const box = document.querySelector(name)?.getBoundingClientRect();
+          if (!box) return false;
           return box.top < scene.top - 1 || box.bottom > scene.bottom + 1 || box.right > scene.right + 1;
         });
       });

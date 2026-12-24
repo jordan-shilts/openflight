@@ -46,7 +46,11 @@ for (const viewport of [...KIOSK_VIEWPORTS, PHONE_PORTRAIT]) {
 
       await expect(page.locator('.shot-view__big')).toContainText('yds carry');
       await expect(page.locator('.shot-view__stat')).toHaveCount(5);
-      await expect(page.locator('.shot-view__usual')).toHaveCount(4);
+      // A slider for the carry and each number under it but direction and spin; a phone has bars, and a sentence for the carry.
+      const phone = viewport === PHONE_PORTRAIT;
+      await expect(page.locator('.shot-view__average')).toHaveCount(phone ? 0 : 4);
+      await expect(page.locator('.shot-view__usual')).toHaveCount(phone ? 4 : 0);
+      await expect(page.locator('.shot-view__sentence')).toHaveCount(phone ? 1 : 0);
 
       // The widest number the screen can show is a wedge's spin, in any spot.
       await page.locator('.shot-view__stat', { hasText: 'Spin' }).click();
@@ -64,11 +68,18 @@ for (const viewport of [...KIOSK_VIEWPORTS, PHONE_PORTRAIT]) {
           if (tooWide(stat)) found.push(`${stat.textContent} does not fit`);
         }
         const scene = document.querySelector('.shot-view__scene')!.getBoundingClientRect();
-        for (const name of ['.shot-view__big', '.shot-view__sentence', '.shot-view__replay']) {
+        for (const name of ['.shot-view__big', '.shot-view__replay']) {
           const box = document.querySelector(name)!.getBoundingClientRect();
           if (box.top < scene.top - 1 || box.bottom > scene.bottom + 1 || box.right > scene.right + 1) {
             found.push(`${name} leaves the scene`);
           }
+        }
+        const strip = document.querySelector('.shot-view__strip')!.getBoundingClientRect();
+        for (const slider of document.querySelectorAll('.shot-view__stat .shot-view__average')) {
+          const box = slider.getBoundingClientRect();
+          const unit = slider.parentElement!.querySelector('.shot-view__unit')?.getBoundingClientRect();
+          if (box.width < 40 || box.right > strip.right + 1) found.push('a slider leaves its column');
+          if (unit && unit.right > box.left) found.push('a slider runs into its number');
         }
         if (tooWide(document.documentElement)) found.push('the page scrolls sideways');
         return found;
@@ -147,6 +158,76 @@ test.describe('shot screen', () => {
     await gotoApp(page);
 
     await expect(page.locator('.shot-view__stat')).toHaveCount(5);
-    await expect(page.locator('.shot-view__usual')).toHaveCount(0);
+    await expect(page.locator('.shot-view__average')).toHaveCount(0);
   });
+});
+
+test.describe('the top bar and the reasons', () => {
+  for (const viewport of KIOSK_VIEWPORTS) {
+    test(`keep one line and explain on a tap at ${viewport.width}×${viewport.height}`, async ({ page }) => {
+      await page.setViewportSize(viewport);
+      await withControlSocket(async (socket) => {
+        await resetSession(socket);
+        await setClub(socket, '7-iron');
+        await simulateShot(socket);
+      });
+      await openLive(page);
+      const measuring = (state: object) =>
+        page.evaluate(async (next) => {
+          const path = '/src/stores/useMeasuringStore.ts';
+          (await import(/* @vite-ignore */ path)).useMeasuringStore.setState({ recorderSeen: true, ...next });
+        }, state);
+      const line = (selector: string) =>
+        page.locator(selector).evaluate((element) => {
+          const { top, bottom } = element.getBoundingClientRect();
+          return [Math.round(top), Math.round(bottom)];
+        });
+      const club = page.getByRole('button', { name: 'Change club: 7 Iron' });
+      for (const state of [
+        { state: 'ready' },
+        { state: 'measuring', expectedS: 60 },
+        { state: 'ready', tiRadar: 'needs_reset', notice: 'no_ball' },
+      ]) {
+        await measuring(state);
+        await expect(club).toContainText('7 Iron');
+        const buttons = await line('.live-view-toggle');
+        expect(await line('.panel-header__actions > .panel-action--primary')).toEqual(buttons);
+        expect(await line('.measuring-banner')).toEqual(buttons);
+      }
+      const spilled = await page.locator('.measuring-banner').evaluate((row) => {
+        const box = row.getBoundingClientRect();
+        return [...row.children].filter((child) => {
+          const { top, right, bottom } = child.getBoundingClientRect();
+          return top < box.top - 1 || bottom > box.bottom + 1 || right > box.right;
+        }).length;
+      });
+      expect(spilled).toBe(0);
+
+      await page.evaluate(async () => {
+        const path = '/src/stores/useShotStore.ts';
+        const { useShotStore } = await import(/* @vite-ignore */ path);
+        const { shots } = useShotStore.getState();
+        useShotStore.setState({
+          shots: [
+            {
+              ...shots.at(-1),
+              // Not a simulated shot, which has no reasons to give.
+              mode: 'rolling-buffer',
+              angle_source: 'camera',
+              launch_angle_vertical_source: 'camera',
+              ball_speed_source: 'unsure',
+              club_speed_mph: null,
+            },
+          ],
+        });
+      });
+      await expect(page.locator('.shot-view__unsure')).toBeVisible();
+      await expect(page.locator('.shot-view__why, .shot-view__reason')).toHaveCount(0);
+      await page.locator('.shot-view__stat', { hasText: 'Club speed' }).click();
+      await expect(page.locator('.shot-view__why')).toHaveCount(1);
+      await page.locator('.shot-view__big').click();
+      await expect(page.locator('.shot-view__reason')).toContainText('not sent to the game');
+      await expect(page.locator('.shot-view__reason')).toBeInViewport({ ratio: 1 });
+    });
+  }
 });

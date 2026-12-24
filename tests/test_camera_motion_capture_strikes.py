@@ -816,14 +816,15 @@ def test_a_chip_whose_spot_the_check_could_not_read_posts_when_the_camera_follow
     assert posted[0]["ball_speed_source"] == "ops243"
 
 
-def test_a_chip_the_check_could_not_read_and_nothing_followed_is_kept_as_unsure(
+def test_a_chip_with_a_ball_shaped_change_on_its_doubted_spot_is_kept_as_unsure(
     tmp_path, monkeypatch
 ):
-    """"Unknown" never drops a swing a radar had a ball on: it goes up unsure."""
+    """The check doubts how the spot went dark, but the departure search saw a ball
+    go from that very spot: more than one radar's word, so it still shows."""
     worker, posted = worker_for(
         tmp_path, monkeypatch, FakeSwingOps(SOFT_CHIP), shot=measurement(found=False)
     )
-    worker.ball_sizes = sizes_with("unknown", unclear=SLOW_CHIP_UNCLEAR)
+    worker.ball_sizes = sizes_with("unknown", unclear=SLOW_CHIP_UNCLEAR, found=[301.0, 236.0, 12.0])
 
     assert measure(worker, monkeypatch, shot=measurement(found=False)) == "shot"
     assert posted == [{"ball_speed_mph": 21.0, "ball_speed_source": "unsure"}]
@@ -866,19 +867,21 @@ def test_a_slow_low_chip_both_radars_read_posts_though_its_spot_cleared_slowly(
     assert posted[0].get("ball_speed_source", "radar") == "radar"
 
 
-def test_a_ti_ball_the_check_could_not_read_and_nothing_saw_leave_is_unsure(
+def test_a_ti_ball_the_check_could_not_read_and_nothing_saw_leave_shows_nothing(
     tmp_path, monkeypatch
 ):
     """Dec 19 clip 48, a ball sliding off its tee (TI 66.8 mph low, OPS 90 mph): the
     spot went dark too late to read and the departure search saw nothing leave.
-    The older rule holds the TI's ball back; nothing followed it; it is unsure."""
+    The TI's ball is held back, nothing followed it and the speed radar read another
+    ball: no shot, its reading kept in the record."""
     shot = measurement(corrected=66.8, quality="low")
     worker, posted = worker_for(tmp_path, monkeypatch, FakeSwingOps(NO_SWING), shot=shot)
     worker.ball_sizes = sizes_with("unknown", unclear=[[318, 237, "not gone by the window's end"]])
 
-    assert measure(worker, monkeypatch, shot=shot) == "shot"
-    assert posted == [{"ball_speed_mph": 66.8, "ball_speed_source": "unsure"}]
+    assert measure(worker, monkeypatch, shot=shot) == "no_ball"
+    assert posted == []
     assert logged(tmp_path)["camera"] == "no ball left"
+    assert logged(tmp_path)["unconfirmed_reading"] == {"ti_ball_mph": 66.8}
 
 
 def test_a_ti_ball_is_held_back_only_when_the_resting_ball_stayed(tmp_path, monkeypatch):
@@ -894,32 +897,144 @@ def test_a_ti_ball_is_held_back_only_when_the_resting_ball_stayed(tmp_path, monk
         assert bool(posted) is kept, verdict
 
 
-def test_a_ti_ball_with_no_resting_ball_in_the_clip_goes_up_unsure(tmp_path, monkeypatch):
-    """Review: "couldn't tell" overruled both radars. With no resting ball seen
-    (a hidden or dim ball, a moved monitor, a damaged clip; or no ball at all, as
-    with the hands and phone of 2026-12-19 15:28) the TI's ball is neither dropped
-    nor sent to the simulator: it is kept as unsure."""
+def test_one_radars_ball_with_no_ball_seen_in_the_clip_shows_nothing(tmp_path, monkeypatch):
+    """2026-12-06 #32: a confident 146.6 mph TI line with nobody hitting. No ball at
+    rest, none seen leaving and no word from the speed radar: no shot."""
     shot = measurement(corrected=104.0)
     worker, posted = worker_for(tmp_path, monkeypatch, FakeSwingOps(NO_SWING), shot=shot)
     worker.ball_sizes = sizes_with("unknown")
 
-    assert measure(worker, monkeypatch, shot=shot) == "shot"
-    assert posted == [{"ball_speed_mph": 104.0, "ball_speed_source": "unsure"}]
-    assert "could not tell" in logged(tmp_path)["unsure_hit"]["basis"]
+    assert measure(worker, monkeypatch, shot=shot) == "no_ball"
+    assert posted == []
+    assert logged(tmp_path)["unconfirmed_reading"] == {"ti_ball_mph": 104.0}
+    assert logged(tmp_path)["status_reason_code"] == "no_ball_not_seen_leaving"
 
 
-def test_a_ti_ball_with_no_resting_ball_but_a_change_seen_leaving_is_still_unsure(
-    tmp_path, monkeypatch
+@pytest.mark.parametrize("unclear", [None, [[320, 240, "not gone by the window's end"]]])
+def test_somebody_moving_by_the_monitor_shows_no_shot(tmp_path, monkeypatch, unclear):
+    """2026-12-24: movement past the monitor, no ball and no swing. The TI read no
+    ball, the speed radar heard a slow "chip", the camera could not tell: it came up
+    as an unsure 34 mph shot."""
+    moving = SwingEvidence(
+        fast_readings=0, fastest_clear_mph=None, ball_mph=None, chip_ball_mph=31.0
+    )
+    shot = measurement(found=False)
+    worker, posted = worker_for(tmp_path, monkeypatch, FakeSwingOps(moving), shot=shot)
+    worker.ball_sizes = sizes_with("unknown", unclear=unclear)
+
+    assert measure(worker, monkeypatch, shot=shot) == "no_ball"
+    assert posted == []
+    record = logged(tmp_path)
+    assert "unsure_hit" not in record
+    assert record["unconfirmed_reading"] == {"ops_ball_mph": 31.0}
+    assert record["status_reason_code"] == "no_ball_not_seen_leaving"
+
+
+def test_a_followed_chip_with_no_ball_at_rest_shows_nothing(tmp_path, monkeypatch):
+    """2026-12-19 15:28 #10: a hand and a phone at the lens; the camera "followed" it
+    at the speed radar's 29.6 mph. With no ball at rest that proves nothing."""
+    shot = measurement(found=False)
+    camera = FollowingCamera(method="slow")
+    worker, posted = worker_for(
+        tmp_path, monkeypatch, FakeSwingOps(SOFT_CHIP), shot=shot, camera=camera
+    )
+    worker.ball_sizes = sizes_with("unknown")
+
+    assert measure(worker, monkeypatch, shot=shot) == "no_ball"
+    assert posted == []
+    assert logged(tmp_path)["unconfirmed_reading"]["held_shot_mph"] == 21.0
+
+
+@pytest.mark.parametrize(("ops_ball", "result"), [(103.0, "shot"), (60.0, "no_ball")])
+def test_both_radars_on_one_ball_still_show_though_the_camera_saw_none(
+    tmp_path, monkeypatch, ops_ball, result
 ):
-    """The departure search's change alone is no proof with no resting ball (it
-    took a hand at the lens on 2026-12-19 15:28): posted, but unsure."""
+    """A hidden or dim ball, or a moved monitor: two radars on one ball is a strike."""
+    shot = measurement(corrected=104.0, low=True, quality="low")
+    shot.track.rms_bins = 0.31
+    both = SwingEvidence(fast_readings=0, fastest_clear_mph=None, ball_mph=ops_ball)
+    worker, posted = worker_for(tmp_path, monkeypatch, FakeSwingOps(both), shot=shot)
+    worker.ball_sizes = sizes_with("unknown")
+
+    assert measure(worker, monkeypatch, shot=shot) == result
+    assert [p["ball_speed_source"] for p in posted] == (["unsure"] if result == "shot" else [])
+
+
+def test_a_clip_the_camera_could_not_watch_still_keeps_one_radars_ball(tmp_path, monkeypatch):
+    """A damaged clip gives the camera no word, so nothing overrules the radar."""
     shot = measurement(corrected=104.0)
     worker, posted = worker_for(tmp_path, monkeypatch, FakeSwingOps(NO_SWING), shot=shot)
-    worker.ball_sizes = sizes_with("unknown", found=[281.5, 372.5, 12.6])
+    worker.ball_sizes = sizes_with("unknown")
+    worker.ball_sizes.clip_near(0.0).check["watched"] = False
 
     assert measure(worker, monkeypatch, shot=shot) == "shot"
     assert posted == [{"ball_speed_mph": 104.0, "ball_speed_source": "unsure"}]
-    assert logged(tmp_path)["unsure_hit"]["basis"] == "the clip check saw no resting ball"
+
+
+def test_a_ball_seen_leaving_that_one_radar_read_still_shows_unsure(tmp_path, monkeypatch):
+    """2026-12-19 18:06 #8, a real 5-wood: only a weak TI line, but the camera saw
+    the ball leave."""
+    shot = measurement(corrected=75.6, low=True, quality="low")
+    shot.track.rms_bins = 0.31
+    worker, posted = worker_for(tmp_path, monkeypatch, FakeSwingOps(NO_SWING), shot=shot)
+    worker.ball_sizes = sizes_with("left", left=True)
+
+    assert measure(worker, monkeypatch, shot=shot) == "shot"
+    assert posted == [{"ball_speed_mph": 75.6, "ball_speed_source": "unsure"}]
+
+
+@pytest.mark.parametrize(("ops_ball", "result"), [(None, "no_ball"), (103.0, "shot")])
+def test_a_change_elsewhere_with_no_resting_ball_needs_both_radars(
+    tmp_path, monkeypatch, ops_ball, result
+):
+    """The departure search's change alone is no proof with no resting ball (it
+    took a hand at the lens on 2026-12-19 15:28): both radars show it, as unsure."""
+    shot = measurement(corrected=104.0)
+    heard = SwingEvidence(fast_readings=0, fastest_clear_mph=None, ball_mph=ops_ball)
+    worker, posted = worker_for(tmp_path, monkeypatch, FakeSwingOps(heard), shot=shot)
+    worker.ball_sizes = sizes_with("unknown", found=[281.5, 372.5, 12.6])
+
+    assert measure(worker, monkeypatch, shot=shot) == result
+    if result == "shot":
+        assert posted == [{"ball_speed_mph": 104.0, "ball_speed_source": "unsure"}]
+        assert logged(tmp_path)["unsure_hit"]["basis"] == "the clip check saw no resting ball"
+    else:
+        assert posted == []
+
+
+def test_a_hand_over_the_mat_beside_a_ball_that_stayed_shows_nothing(tmp_path, monkeypatch):
+    """2026-12-24: a hand moved over the mat. The TI read a confident ball line, the
+    speed radar none; the ball stayed, but a ball-sized change elsewhere made the
+    clip check "unknown", which overrode the hold-back and showed an unsure shot."""
+    shot = measurement(corrected=97.0)
+    worker, posted = worker_for(tmp_path, monkeypatch, FakeSwingOps(NO_SWING), shot=shot)
+    worker.ball_sizes = sizes_with("unknown", found=[560.0, 160.0, 11.0])
+    worker.ball_sizes.clip_near(0.0).check["stayed_at"] = [330, 240]
+
+    assert measure(worker, monkeypatch, shot=shot) == "no_ball"
+    assert posted == []
+
+
+@pytest.mark.parametrize("followed", [False, True])
+def test_a_ti_ball_off_a_doubted_spot_shows_only_when_the_camera_followed_it(
+    tmp_path, monkeypatch, followed
+):
+    """A hand sweeping the resting ball away can fool the TI alone; a ball the
+    camera followed off that spot is a strike."""
+    shot = measurement(corrected=97.0)
+    worker, _posted = worker_for(tmp_path, monkeypatch, FakeSwingOps(NO_SWING), shot=shot)
+    worker.ball_sizes = sizes_with(
+        "unknown", unclear=[[300, 234, "not empty at the end"]], found=[560.0, 160.0, 11.0]
+    )
+    record = {"camera_launch": {"accepted": followed, "hits": 12}}
+    check = worker.ball_sizes.clip_near(0.0).check
+    payload = {"ball_speed_mph": 97.0}
+
+    unwitnessed = worker.strike_unwitnessed(
+        SimpleNamespace(trigger_timestamp=0.0, sequence=3), shot, payload, check, record
+    )
+
+    assert unwitnessed is not followed
 
 
 def test_an_unreadable_clip_with_no_radar_ball_posts_nothing(tmp_path, monkeypatch):
@@ -941,31 +1056,37 @@ def covered_sizes(*, found=None):
     return sizes
 
 
-def test_a_ti_ball_under_a_shoe_over_the_resting_ball_goes_up_unsure(tmp_path, monkeypatch):
+def test_a_ti_ball_under_a_shoe_over_the_resting_ball_shows_nothing(tmp_path, monkeypatch):
     """2026-12-19 16:52 (20261219_164356 #4): people walked at the mat and a shoe
     slid over the resting ball while the TI read 101.7 mph. The clip check now says
-    the ball was covered, not hit: the reading is kept as unsure, never sent."""
+    the ball was covered, not hit, and only one radar read anything: no shot."""
     shot = measurement(corrected=101.7)
     worker, posted = worker_for(tmp_path, monkeypatch, FakeSwingOps(NO_SWING), shot=shot)
     worker.ball_sizes = covered_sizes()
 
-    assert measure(worker, monkeypatch, shot=shot) == "shot"
-    assert posted == [{"ball_speed_mph": 101.7, "ball_speed_source": "unsure"}]
-    assert logged(tmp_path)["unsure_hit"]["code"] == "unsure_ball_covered"
-    assert logged(tmp_path)["status_reason_code"] == "unsure_ball_covered"
+    assert measure(worker, monkeypatch, shot=shot) == "no_ball"
+    assert posted == []
+    assert logged(tmp_path)["unconfirmed_reading"] == {"ti_ball_mph": 101.7}
 
 
-def test_a_covered_ball_with_a_change_seen_elsewhere_is_still_unsure(tmp_path, monkeypatch):
+@pytest.mark.parametrize(("ops_ball", "result"), [(None, "no_ball"), (95.5, "shot")])
+def test_a_covered_ball_with_a_change_elsewhere_needs_both_radars(
+    tmp_path, monkeypatch, ops_ball, result
+):
     """Feet walking past (Dec 19 #7, #8, #12): the departure search took a change
     far from the ball, which alone kept the TI's ball and posted it. A covered spot
-    makes it unsure whatever kept it."""
+    shows only when both radars read one ball, and then as unsure."""
     shot = measurement(corrected=95.0)
-    worker, posted = worker_for(tmp_path, monkeypatch, FakeSwingOps(NO_SWING), shot=shot)
+    heard = SwingEvidence(fast_readings=0, fastest_clear_mph=None, ball_mph=ops_ball)
+    worker, posted = worker_for(tmp_path, monkeypatch, FakeSwingOps(heard), shot=shot)
     worker.ball_sizes = covered_sizes(found=[113.0, 221.0, 9.0])
 
-    assert measure(worker, monkeypatch, shot=shot) == "shot"
-    assert [shot["ball_speed_source"] for shot in posted] == ["unsure"]
-    assert logged(tmp_path)["unsure_hit"]["code"] == "unsure_ball_covered"
+    assert measure(worker, monkeypatch, shot=shot) == result
+    if result == "shot":
+        assert [shot["ball_speed_source"] for shot in posted] == ["unsure"]
+        assert logged(tmp_path)["unsure_hit"]["code"] == "unsure_ball_covered"
+    else:
+        assert posted == []
 
 
 def test_a_covered_ball_with_no_radar_ball_posts_nothing(tmp_path, monkeypatch):

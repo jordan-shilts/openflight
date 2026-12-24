@@ -163,14 +163,16 @@ def test_a_hit_no_second_sensor_backed(tmp_path, monkeypatch, capsys):
 
 
 def test_a_shot_with_no_resting_ball_seen(tmp_path, monkeypatch):
-    strikes.test_a_ti_ball_with_no_resting_ball_but_a_change_seen_leaving_is_still_unsure(
-        tmp_path, monkeypatch
+    strikes.test_a_change_elsewhere_with_no_resting_ball_needs_both_radars(
+        tmp_path, monkeypatch, 103.0, "shot"
     )
     assert record_of(tmp_path)["status_reason_code"] == "unsure_no_resting_ball"
 
 
 def test_a_shot_the_clip_check_could_not_tell(tmp_path, monkeypatch):
-    strikes.test_a_ti_ball_with_no_resting_ball_in_the_clip_goes_up_unsure(tmp_path, monkeypatch)
+    strikes.test_a_clip_the_camera_could_not_watch_still_keeps_one_radars_ball(
+        tmp_path, monkeypatch
+    )
     assert record_of(tmp_path)["status_reason_code"] == "unsure_strike_unclear"
 
 

@@ -29,7 +29,8 @@ for (const viewport of KIOSK_VIEWPORTS) {
         await view.click();
         await expect(view).toHaveAttribute('aria-pressed', 'true');
         await expect(views.locator('[aria-pressed="true"]')).toHaveCount(1);
-        spots.push(await views.boundingBox());
+        const { x, y, width, height } = (await views.boundingBox())!;
+        spots.push([x, y, width, height].map(Math.round));
       }
       for (const spot of spots) expect(spot).toEqual(spots[0]);
     });

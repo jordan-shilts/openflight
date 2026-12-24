@@ -39,17 +39,3 @@ export function simDisplayNames(
     return (count.get(name) ?? 0) > 1 && port ? `${name} :${port}` : name;
   });
 }
-
-/**
- * Where shots are going right now, for one line on the Live screen: the places of
- * the connected simulators ("Mac"), or '' when none is connected. A stand-in (the
- * launch monitor's own game) is fed, and so named, only while no other is connected.
- */
-export function simsReceiving(
-  statuses: { target: string; state: string; peer?: string; place?: string; port?: number; fallback?: boolean }[]
-): string {
-  const names = simDisplayNames(statuses);
-  const connected = statuses.map((s, index) => ({ s, name: names[index] })).filter((x) => x.s.state === 'connected');
-  const main = connected.filter((x) => !x.s.fallback);
-  return (main.length ? main : connected).map((x) => x.name).join(' + ');
-}
