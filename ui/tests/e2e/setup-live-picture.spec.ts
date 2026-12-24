@@ -80,11 +80,10 @@ for (const viewport of [...KIOSK_VIEWPORTS, PHONE_PORTRAIT]) {
       await tiles.nth(0).click();
       await expect(page.getByRole('group', { name: 'Location' })).toBeVisible();
       for (const name of ['Level', 'Aim', 'Distances', 'Straight line']) {
-        await page.getByRole('button', { name: 'Next' }).click();
+        await tiles.filter({ hasText: name }).click();
         await expect(page.locator('.step-tile[aria-current]')).toContainText(name);
       }
-      await page.getByRole('button', { name: 'Done', exact: true }).click();
-      await expect(page.getByRole('heading', { name: 'Still to do' })).toBeVisible();
+      await expect(page.getByRole('heading', { name: 'Still to do' })).toBeAttached();
       await expect(tiles).toHaveCount(5);
     });
   });

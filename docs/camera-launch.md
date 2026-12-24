@@ -97,6 +97,26 @@ When the camera misses but the radar read a sideways, the radar's reading is
 carried into the target frame by its offset from the camera, learned over the
 last 40 shots both measured (8 needed; reset when the radar's zero changes).
 
+## When the searches lose a full shot
+
+The flight search scores every possible flight over the whole clip, and on a drive
+the clubhead is much brighter than the ball. When every search fails on a ball over
+50 mph and the radar has no launch or direction either, `src/openflight/camera/spot_track.py` finds lone ball-sized spots frame by
+frame (bright, or dark once the ball leaves the lamp's light) and joins them into
+one flight at the radar's speed. `method` is then `spots`.
+
+- It needs at least 5 frames, 4 of them clear, within 0.9 px of one flight, and no
+  second flight that fits as well. Otherwise the shot stays unread.
+- It only fills in an angle nothing else read, on a confirmed strike whose speed a
+  radar measured (never an unsure or estimated shot). It never proves a strike, changes
+  a speed or a radar angle, or teaches the aim or the radar's offset.
+- It is refused when the radar read the other angle more than 6 deg from the spots',
+  when the spots' own speed is not known to 40%, or when they are wider than a ball.
+- `camera_spots` in the swing's record has its reading, how far the radar stood from
+  it, and the time it took.
+- Still unread: a ball hit down into the mat that bounces (its path does not start
+  at the tee), and one hidden by the clubhead until it is out of the light.
+
 ## Timing on the Pi
 
 Fitting a clip in one go took ~0.8 s on the Pi 5 (0.14 s on a Mac), all of it

@@ -21,5 +21,7 @@ describe('E2E profile isolation', () => {
       reuseExistingServer: false,
     });
     expect(backend?.env?.[PROFILES_PATH_ENV]).toContain('openflight-e2e-w');
+    // Everything else the server saves goes under its home.
+    expect(backend?.command).toMatch(/ env "HOME=[^"]*openflight-e2e-w[^"]*" openflight-server /);
   });
 });

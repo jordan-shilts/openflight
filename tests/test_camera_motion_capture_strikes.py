@@ -975,3 +975,26 @@ def test_a_covered_ball_with_no_radar_ball_posts_nothing(tmp_path, monkeypatch):
 
     assert measure(worker, monkeypatch, shot=shot) == "no_ball"
     assert posted == []
+
+
+def test_the_posted_shot_carries_what_the_spots_filled(tmp_path, monkeypatch):
+    camera = RecordingCameraLaunch()
+    asked = []
+
+    def fill_unread(_capture, payload, _record):
+        asked.append(payload.get("ball_speed_source"))
+        return dict(payload, launch_angle_horizontal=2.5, launch_angle_horizontal_source="camera")
+
+    camera.fill_unread = fill_unread
+    worker, posted = worker_for(
+        tmp_path,
+        monkeypatch,
+        FakeSwingOps(FULL_SWING_WITH_BALL),
+        shot=measurement(corrected=121.0),
+        camera=camera,
+    )
+
+    assert measure(worker, monkeypatch) == "shot"
+    assert asked == [None]  # once, when it is settled as a radar's shot
+    assert posted[0]["launch_angle_horizontal"] == 2.5
+    assert posted[0]["ball_speed_mph"] == 121.0
