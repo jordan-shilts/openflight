@@ -1,11 +1,11 @@
-import { useMemo, type ReactNode } from 'react';
+import { useMemo, useState, type ReactNode } from 'react';
 import type { Shot } from '../../types/shot';
 import { filterShotsByProfile } from '../../types/shot';
 import { getClubName } from '../../data/clubs';
 import { useI18n } from '../../i18n/useI18n';
 import type { MessageKey } from '../../i18n';
-import { useUnitPreference } from '../../state/useUnitPreference';
-import { formatSpeed, getSpeedUnit } from '../../utils/units';
+import { ClubSpeeds } from './ClubSpeeds';
+import { PanelAction } from './PanelAction';
 import { PanelHeader } from './PanelHeader';
 import { EmptyState } from './EmptyState';
 import { InfoButton } from './InfoButton';
@@ -16,6 +16,7 @@ import { whyMissing } from './whyMissing';
 /** Path, face and attack are a few degrees; draw them larger so they read. */
 export const DIAGRAM_SCALE = 3;
 const MAX_DRAWN_DEG = 35;
+const ANGLE_COUNT = 6;
 
 interface ClubPanelProps {
   shots: Shot[];
@@ -24,6 +25,8 @@ interface ClubPanelProps {
   clubLabel: string;
   /** Pinned header control, e.g. Change club. */
   headerAction?: ReactNode;
+  /** Open on the club angles; for tests, which cannot tap. */
+  initialAngles?: boolean;
 }
 
 interface Reading {
@@ -158,36 +161,6 @@ function SideDiagram({ attack, loft }: { attack: number | null; loft: number | n
   );
 }
 
-type FaceShape = 'wood' | 'putter' | 'iron';
-
-function faceShape(clubId: string): FaceShape {
-  if (clubId === 'putter') return 'putter';
-  if (clubId === 'driver' || clubId.endsWith('-wood')) return 'wood';
-  return 'iron';
-}
-
-/** Looking at the face. No contact mark: impact location isn't measured yet. */
-function FaceDiagram({ clubId }: { clubId: string }) {
-  const shape = faceShape(clubId);
-  const outline =
-    shape === 'wood'
-      ? 'M38,46 C40,24 160,20 168,40 C176,62 168,92 150,96 L52,96 C36,92 34,70 38,46 Z'
-      : shape === 'putter'
-        ? 'M26,52 L174,52 L174,84 L26,84 Z'
-        : 'M34,42 L168,26 C176,26 178,32 176,40 L168,94 L40,96 C32,96 28,90 30,82 Z';
-  const grooves = shape === 'iron' ? [48, 58, 68, 78, 88] : [];
-  return (
-    <svg viewBox="0 0 200 120" className="club-panel__svg">
-      <path d={outline} className="club-panel__outline" />
-      {grooves.map((y) => (
-        <line key={y} x1="48" y1={y} x2="158" y2={y - 6} className="club-panel__groove" />
-      ))}
-      <line x1="100" y1="54" x2="100" y2="84" className="club-panel__guide" />
-      <line x1="84" y1="69" x2="116" y2="69" className="club-panel__guide" />
-    </svg>
-  );
-}
-
 function ClubCard({
   id,
   title,
@@ -225,27 +198,46 @@ function ClubCard({
   );
 }
 
-/** How the numbers and drawings are made, behind the page's "i". */
-export function ClubNotes({ share }: { share: number }) {
+/** What the page's "i" says: how the numbers are made, and why angles are missing. */
+export function ClubNotes({ share, missing }: { share: number; missing: Reading[] }) {
   const { t } = useI18n();
+  const byReason = new Map<string, string[]>();
+  for (const { label, note } of missing) {
+    byReason.set(note ?? '', [...(byReason.get(note ?? '') ?? []), label]);
+  }
   return (
     <>
-      <p>{t('club.legend', { share: Math.round(share * 100) })}</p>
-      <p>{t('club.scale', { scale: DIAGRAM_SCALE })}</p>
+      {[...byReason].map(([why, names]) => (
+        <p key={why}>{t('club.missingAngles', { names: names.join(', '), why })}</p>
+      ))}
+      {missing.length < ANGLE_COUNT ? (
+        <>
+          <p>{t('club.legend', { share: Math.round(share * 100) })}</p>
+          <p>{t('club.scale', { scale: DIAGRAM_SCALE })}</p>
+        </>
+      ) : null}
       <p>{t('club.impactNote')}</p>
     </>
   );
 }
 
 /**
- * Club delivery for the active golfer's latest shot: a top view (face, path,
- * face to path), a side view (attack, dynamic loft, spin loft) and the strike.
- * Every number carries its source, so measured, experimental and calculated
- * values are never confused.
+ * The latest strike: how fast the club and the ball went and what the one made
+ * of the other. A shot with club angles gets a button to them: a top view (face,
+ * path, face to path) and a side view (attack, dynamic loft, spin loft). Every
+ * angle carries its source, so measured, experimental and calculated values are
+ * never confused; without any, the page's "i" says why.
  */
-export function ClubPanel({ shots, profileId, profileName, clubLabel, headerAction }: ClubPanelProps) {
+export function ClubPanel({
+  shots,
+  profileId,
+  profileName,
+  clubLabel,
+  headerAction,
+  initialAngles = false,
+}: ClubPanelProps) {
   const { t } = useI18n();
-  const { unitSystem } = useUnitPreference();
+  const [wantsAngles, setWantsAngles] = useState(initialAngles);
   const profileShots = useMemo(() => filterShotsByProfile(shots, profileId), [shots, profileId]);
   const shot = profileShots[profileShots.length - 1] ?? null;
   const delivery = useMemo(() => (shot ? buildClubDelivery(shot) : null), [shot]);
@@ -259,42 +251,34 @@ export function ClubPanel({ shots, profileId, profileName, clubLabel, headerActi
     );
   }
 
-  const speedUnit = getSpeedUnit(unitSystem);
-  const reading = (
-    id: string,
-    label: string,
-    shown: Pick<Reading, 'value' | 'unit'>,
-    source: DeliverySource,
-    /** What to ask why about: the number itself, or the one it is worked out from. */
-    asked: string,
-    note?: string
-  ): Reading => {
-    const missing = shown.value === NO_VALUE;
-    return {
-      id,
-      label,
-      ...shown,
-      source: missing ? null : source,
-      note: missing ? whyMissing(asked, shot) : [t(SOURCE_KEYS[source]), note].filter(Boolean).join(' · '),
-    };
-  };
   const angle = (
     id: string,
     label: string,
     { value, source, needs, note }: DeliveryAngle,
+    /** What to ask why about, unless the angle names the number it lacked. */
     asked: string,
     words: (value: number | null) => Pick<Reading, 'value' | 'unit'>
-  ) => reading(id, label, words(value), source, needs ?? asked, note);
-  const speed = (id: string, label: string, mph: number | null) =>
-    reading(
-      id,
-      label,
-      mph === null || !Number.isFinite(mph)
-        ? { value: NO_VALUE }
-        : { value: formatSpeed(mph, unitSystem, 1), unit: speedUnit },
-      'measured',
-      id
-    );
+  ): Reading => ({
+    id,
+    label,
+    ...words(value),
+    source: value === null ? null : source,
+    note:
+      value === null ? whyMissing(needs ?? asked, shot) : [t(SOURCE_KEYS[source]), note].filter(Boolean).join(' · '),
+  });
+  const top = [
+    angle('face_angle', t('club.faceAngle'), delivery.faceAngle, 'launch_h', sidedAngle),
+    angle('club_path', t('metric.clubPath'), delivery.clubPath, 'club_path', sidedAngle),
+    angle('face_to_path', t('club.faceToPath'), delivery.faceToPath, 'launch_h', sidedAngle),
+  ];
+  const side = [
+    angle('attack_angle', t('club.attackAngle'), delivery.attackAngle, 'club_aoa', attackAngleText),
+    angle('dynamic_loft', t('club.dynamicLoft'), delivery.dynamicLoft, 'launch_v', plainAngle),
+    angle('spin_loft', t('club.spinLoft'), delivery.spinLoft, 'launch_v', plainAngle),
+  ];
+  const missing = [...top, ...side].filter(({ source }) => source === null);
+  const hasAngles = missing.length < ANGLE_COUNT;
+  const showAngles = hasAngles && wantsAngles;
   const shotNumber = shot.shot_number ?? profileShots.length;
 
   return (
@@ -306,50 +290,35 @@ export function ClubPanel({ shots, profileId, profileName, clubLabel, headerActi
         actions={
           <>
             <InfoButton title={t('nav.club')}>
-              <ClubNotes share={delivery.faceShare} />
+              <ClubNotes share={delivery.faceShare} missing={missing} />
             </InfoButton>
+            {hasAngles ? (
+              <PanelAction variant="secondary" onClick={() => setWantsAngles(!showAngles)}>
+                {t(showAngles ? 'club.speeds' : 'club.angles')}
+              </PanelAction>
+            ) : null}
             {headerAction}
           </>
         }
       />
-      <div className="panel__body club-panel__body">
-        <ClubCard
-          id="top"
-          title={t('club.top')}
-          diagram={<TopDiagram path={delivery.clubPath.value} face={delivery.faceAngle.value} />}
-          readings={[
-            angle('face_angle', t('club.faceAngle'), delivery.faceAngle, 'launch_h', sidedAngle),
-            angle('club_path', t('metric.clubPath'), delivery.clubPath, 'club_path', sidedAngle),
-            angle('face_to_path', t('club.faceToPath'), delivery.faceToPath, 'launch_h', sidedAngle),
-          ]}
-        />
-        <ClubCard
-          id="side"
-          title={t('club.side')}
-          diagram={<SideDiagram attack={delivery.attackAngle.value} loft={delivery.dynamicLoft.value} />}
-          readings={[
-            angle('attack_angle', t('club.attackAngle'), delivery.attackAngle, 'club_aoa', attackAngleText),
-            angle('dynamic_loft', t('club.dynamicLoft'), delivery.dynamicLoft, 'launch_v', plainAngle),
-            angle('spin_loft', t('club.spinLoft'), delivery.spinLoft, 'launch_v', plainAngle),
-          ]}
-        />
-        <ClubCard
-          id="strike"
-          title={t('club.strike')}
-          diagram={<FaceDiagram clubId={delivery.clubId} />}
-          readings={[
-            speed('club_speed', t('metric.clubSpeed'), shot.club_speed_mph),
-            speed('ball_speed', t('metric.ballSpeed'), shot.ball_speed_mph),
-            reading(
-              'smash',
-              t('metric.smash'),
-              { value: shot.smash_factor === null ? NO_VALUE : shot.smash_factor.toFixed(2) },
-              'calculated',
-              'smash'
-            ),
-          ]}
-        />
-      </div>
+      {showAngles ? (
+        <div className="panel__body club-panel__body club-panel__body--angles">
+          <ClubCard
+            id="top"
+            title={t('club.top')}
+            diagram={<TopDiagram path={delivery.clubPath.value} face={delivery.faceAngle.value} />}
+            readings={top}
+          />
+          <ClubCard
+            id="side"
+            title={t('club.side')}
+            diagram={<SideDiagram attack={delivery.attackAngle.value} loft={delivery.dynamicLoft.value} />}
+            readings={side}
+          />
+        </div>
+      ) : (
+        <ClubSpeeds shot={shot} earlier={profileShots.slice(0, -1)} />
+      )}
     </div>
   );
 }

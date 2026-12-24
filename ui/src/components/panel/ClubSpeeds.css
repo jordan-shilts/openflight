@@ -1,0 +1,165 @@
+/* The Club page: three big numbers with their pictures, the last speeds below. */
+.club-speeds__card {
+  gap: 0;
+}
+
+.club-speeds__svg {
+  width: 100%;
+  height: 100%;
+}
+
+.club-speeds__label {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  margin: 0;
+  font-weight: 700;
+  font-size: 0.8333rem;
+  line-height: 1.2;
+}
+
+.club-speeds__label small {
+  color: var(--color-text-muted);
+  font-weight: 600;
+  font-size: 0.75rem;
+}
+
+.club-speeds__value {
+  margin: 0.2rem 0 0.35rem;
+  font-weight: 600;
+  font-size: 0.75rem;
+  white-space: nowrap;
+}
+
+.club-speeds__value .page__number {
+  font-size: 3.4rem;
+}
+
+.club-speeds__detail {
+  margin: 0;
+  color: var(--color-text-muted);
+  font-weight: 600;
+  font-size: 0.7rem;
+  line-height: 1.2;
+}
+
+.club-speeds__detail--why {
+  color: var(--color-warning);
+}
+
+.club-speeds__trail,
+.club-speeds__flight {
+  fill: none;
+  stroke: var(--color-text-muted);
+  stroke-width: 3;
+  stroke-linecap: round;
+  opacity: 0.6;
+}
+
+.club-speeds__flight {
+  stroke: var(--color-accent-block);
+  stroke-dasharray: 2 9;
+  stroke-width: 4;
+  opacity: 1;
+}
+
+.club-speeds__dimple {
+  fill: rgba(20, 20, 15, 0.18);
+}
+
+.club-speeds__dial {
+  fill: none;
+  stroke: var(--color-border);
+  stroke-width: 14;
+}
+
+.club-speeds__dial--clean {
+  stroke: #3fae6c;
+}
+
+.club-speeds__needle {
+  stroke: var(--color-accent-block);
+  stroke-width: 5;
+  stroke-linecap: round;
+}
+
+.club-speeds__hub {
+  fill: var(--color-accent-block);
+}
+
+/* ---- the last speeds ---- */
+.club-speeds__last .club-speeds__label {
+  flex-direction: column;
+  align-self: center;
+  justify-content: center;
+  gap: 0.2rem;
+}
+
+.club-speeds__last {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-rows: minmax(0, 1fr);
+  grid-template-columns: 7rem minmax(0, 1fr);
+  gap: var(--gap);
+  min-height: 0;
+  padding: var(--gap-in) var(--gap);
+  border-radius: var(--tile-radius);
+  background: var(--color-surface);
+}
+
+.club-speeds__bars {
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(10, minmax(0, 1fr));
+  align-items: end;
+  gap: var(--gap-in);
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.club-speeds__bar {
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  height: var(--bar);
+  min-height: 1.4rem;
+  padding-bottom: 0.2rem;
+  border-radius: 0.3rem 0.3rem 0 0;
+  background: color-mix(in srgb, var(--color-text) 20%, var(--color-surface));
+}
+
+.club-speeds__bar .page__number {
+  font-size: 1.1rem;
+}
+
+.club-speeds__bar--latest {
+  background: var(--color-accent-block);
+  color: var(--color-accent-fg);
+}
+
+/* The player's usual, across every bar. */
+.club-speeds__usual {
+  position: absolute;
+  inset: auto 0 var(--bar);
+  border-top: 2px dashed var(--color-text-muted);
+}
+
+@media (max-height: 520px) and (orientation: landscape) {
+  .club-speeds__value .page__number {
+    font-size: 2.6rem;
+  }
+}
+
+@media (max-height: 440px) and (orientation: landscape) {
+  .club-speeds__value .page__number {
+    font-size: 2.2rem;
+  }
+}
+
+@media (max-width: 640px) and (orientation: portrait) {
+  .club-speeds__last {
+    min-height: 10rem;
+  }
+}

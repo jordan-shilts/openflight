@@ -39,7 +39,7 @@
   min-height: 0;
   padding: var(--gap);
   border-radius: var(--tile-radius);
-  background: rgba(11, 32, 39, 0.9);
+  background: rgba(17, 26, 21, 0.9);
   color: #fffdf4;
 }
 
@@ -106,7 +106,7 @@
   padding: var(--gap);
   border: 0;
   border-radius: var(--tile-radius);
-  background: rgba(11, 32, 39, 0.9);
+  background: rgba(17, 26, 21, 0.9);
   color: #fffdf4;
   font-family: inherit;
   text-align: left;

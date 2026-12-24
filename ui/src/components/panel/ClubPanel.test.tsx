@@ -38,9 +38,11 @@ function makeShot(overrides: Partial<Shot> = {}): Shot {
   };
 }
 
-function render(shots: Shot[], profileId = 'jordan'): string {
+function render(shots: Shot[], { profileId = 'jordan', angles = false } = {}): string {
   return text(
-    renderToString(<ClubPanel shots={shots} profileId={profileId} profileName="Jordan" clubLabel="7 Iron" />)
+    renderToString(
+      <ClubPanel shots={shots} profileId={profileId} profileName="Jordan" clubLabel="7 Iron" initialAngles={angles} />
+    )
   );
 }
 
@@ -55,12 +57,73 @@ function reading(html: string, id: string): string {
 }
 
 describe('ClubPanel', () => {
-  it('shows top view, side view and strike for the latest shot, each value with its source', () => {
-    const html = render([makeShot()]);
+  /** What this monitor reads: speeds, and no club angles. */
+  const noAngles = { club_angle_deg: null, club_path_deg: null };
+
+  it('leads with club speed, ball speed and smash', () => {
+    const html = render([makeShot(noAngles)]);
+
+    expect(reading(html, 'club_speed')).toContain('>84.0</strong> mph');
+    expect(reading(html, 'ball_speed')).toContain('>112.0</strong> mph');
+    expect(reading(html, 'smash')).toContain('>1.33</strong> calculated');
+    expect(reading(html, 'smash')).toContain('A clean hit is about 1.34');
+    expect(reading(html, 'club_speed')).toContain('Your usual shows after 5 full shots');
+  });
+
+  it('leaves out club angles nothing read, and says why behind the "i"', () => {
+    const html = render([makeShot(noAngles)], { angles: true });
+
+    expect(html).not.toContain('Face angle');
+    expect(html).not.toContain('>Angles<');
+    expect(html).not.toContain('No sensor for this');
+    expect(html.match(/data-reading=/g)).toHaveLength(3);
+    const missing = ['Face angle', 'Club path'].map((label) => ({
+      id: label,
+      label,
+      value: '—',
+      source: null,
+      note: 'No sensor for this',
+    }));
+    expect(renderToString(<ClubNotes share={0.77} missing={missing} />)).toContain(
+      'Face angle, Club path: No sensor for this'
+    );
+  });
+
+  it('compares with the usual of earlier full swings, and pictures the last ten club speeds', () => {
+    const earlier = Array.from({ length: 12 }, (_, index) =>
+      makeShot({ ...noAngles, shot_number: index, timestamp: `earlier-${index}`, club_speed_mph: 80 })
+    );
+    const other = makeShot({ ...noAngles, club: 'driver', club_speed_mph: 105, timestamp: 'driver' });
+    const html = render([...earlier, other, makeShot(noAngles)]);
+
+    expect(reading(html, 'club_speed')).toContain('4 mph faster than usual');
+    expect(reading(html, 'ball_speed')).toContain('Your usual speed');
+    expect(html).toContain('Club speed, last\u00a010');
+    expect(html).toContain('usual 80 mph');
+    expect(html).not.toContain('>105<');
+    const chip = render([...earlier, makeShot({ ...noAngles, ball_speed_mph: 40, club_speed_mph: 35 })]);
+    expect(reading(chip, 'club_speed')).toContain('Short swing, not compared');
+  });
+
+  it('says why the club speed is missing', () => {
+    const html = render([makeShot({ ...noAngles, club_speed_mph: null, smash_factor: null })]);
+
+    expect(reading(html, 'club_speed')).toContain('—');
+    expect(reading(html, 'club_speed')).toContain('Club not seen');
+    expect(reading(html, 'smash')).toContain('Club not seen');
+    expect(html).toContain('Club speeds show here as you hit');
+  });
+
+  it('offers the angles of a shot that has them', () => {
+    expect(render([makeShot()])).toContain('>Angles<');
+  });
+
+  it('shows top view and side view for the latest shot, each value with its source', () => {
+    const html = render([makeShot()], { angles: true });
 
     expect(html).toContain('Top at impact');
     expect(html).toContain('Side at impact');
-    expect(html).toContain('Strike');
+    expect(html).toContain('>Speeds<');
     expect(reading(html, 'face_angle')).toContain('1.2<');
     expect(reading(html, 'face_angle')).toContain('° right');
     expect(reading(html, 'club_path')).toContain('2.5<');
@@ -73,9 +136,6 @@ describe('ClubPanel', () => {
     expect(reading(html, 'dynamic_loft')).toContain('22.5');
     expect(reading(html, 'dynamic_loft')).not.toContain('+22.5');
     expect(reading(html, 'spin_loft')).toContain('26.5');
-    expect(reading(html, 'club_speed')).toContain('84.0');
-    expect(reading(html, 'club_speed')).toContain('mph');
-    expect(reading(html, 'smash')).toContain('1.33');
   });
 
   it('names the shot and the D-plane share behind the calculated values', () => {
@@ -83,25 +143,28 @@ describe('ClubPanel', () => {
 
     expect(html).toContain('Shot 4 · 7 Iron');
     expect(html).toContain('aria-label="About Club"');
-    const notes = renderToString(<ClubNotes share={faceShare('7-iron')} />);
+    const notes = renderToString(<ClubNotes share={faceShare('7-iron')} missing={[]} />);
     expect(notes).toContain('about 77% of the start line follows the face');
     expect(notes).toContain('drawn 3× larger');
     expect(notes).toContain('Where the ball met the face is not measured yet.');
-    expect(renderToString(<ClubNotes share={faceShare('driver')} />)).toContain('about 85%');
+    expect(renderToString(<ClubNotes share={faceShare('driver')} missing={[]} />)).toContain('about 85%');
   });
 
   it('marks camera-fused delivery experimental', () => {
-    const html = render([
-      makeShot({
-        club_path_deg: null,
-        club_angle_deg: null,
-        experimental_fused_status: 'fused',
-        experimental_fused_club_path_deg: 3.1,
-        experimental_fused_attack_angle_deg: -3.5,
-        experimental_fused_club_path_confidence: 'medium',
-        experimental_fused_attack_angle_confidence: 'medium',
-      }),
-    ]);
+    const html = render(
+      [
+        makeShot({
+          club_path_deg: null,
+          club_angle_deg: null,
+          experimental_fused_status: 'fused',
+          experimental_fused_club_path_deg: 3.1,
+          experimental_fused_attack_angle_deg: -3.5,
+          experimental_fused_club_path_confidence: 'medium',
+          experimental_fused_attack_angle_confidence: 'medium',
+        }),
+      ],
+      { angles: true }
+    );
 
     expect(reading(html, 'club_path')).toContain('Experimental');
     expect(reading(html, 'club_path')).toContain('From the camera');
@@ -109,23 +172,23 @@ describe('ClubPanel', () => {
   });
 
   it('shows a dash and the missing input instead of guessing', () => {
-    const html = render([makeShot({ angle_source: 'estimated', club_speed_mph: null, smash_factor: null })]);
+    const html = render([makeShot({ angle_source: 'estimated' })], { angles: true });
 
     expect(reading(html, 'face_angle')).toContain('—');
     expect(reading(html, 'face_angle')).toContain('Direction not seen');
     expect(reading(html, 'face_angle')).not.toContain('°');
-    expect(reading(html, 'club_speed')).toContain('—');
-    expect(reading(html, 'club_speed')).toContain('Club not seen');
-    expect(reading(html, 'club_speed')).not.toContain('mph');
     expect(reading(html, 'club_path')).toContain('2.5<');
   });
 
   it('follows the active golfer and their latest shot', () => {
-    const html = render([
-      makeShot({ shot_number: 1, club_path_deg: 1.0 }),
-      makeShot({ shot_number: 2, club_path_deg: -2.0, profile_id: 'kid' }),
-      makeShot({ shot_number: 3, club_path_deg: 0.5, timestamp: '2026-11-07T22:05:00Z' }),
-    ]);
+    const html = render(
+      [
+        makeShot({ shot_number: 1, club_path_deg: 1.0 }),
+        makeShot({ shot_number: 2, club_path_deg: -2.0, profile_id: 'kid' }),
+        makeShot({ shot_number: 3, club_path_deg: 0.5, timestamp: '2026-11-07T22:05:00Z' }),
+      ],
+      { angles: true }
+    );
 
     expect(reading(html, 'club_path')).toContain('0.5<');
     expect(html).toContain('Shot 3');

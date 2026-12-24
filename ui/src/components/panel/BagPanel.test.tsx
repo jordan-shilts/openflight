@@ -36,7 +36,7 @@ const render = (history: HistoryRow[], props: Partial<Parameters<typeof BagPanel
 describe('BagPanel', () => {
   it('shows a band and median per club, and the widest gap in words', () => {
     const html = render([...rows('7-iron', 150), ...rows('8-iron', 138), ...rows('pw', 110)]);
-    expect(html.match(/class="bag__band"/g)).toHaveLength(3);
+    expect(html.match(/class="club-tile__band"/g)).toHaveLength(3);
     expect(html).toContain('Widest gap: 8i to PW, 28 yds.');
   });
 
@@ -123,7 +123,7 @@ describe('BagPanel', () => {
     );
     expect(html).toContain('About 250 yds, estimated (7 shots)');
     expect(html).toContain('<dt>Median ball speed</dt><dd>160 mph</dd>');
-    expect(html).not.toContain('class="bag__band"');
+    expect(html).not.toContain('class="club-tile__band"');
   });
 
   it('says where other shots are when they are saved under another player', () => {
