@@ -154,8 +154,13 @@ real strikes saved on 2026-12-23 and 24 all showed (68 sure, 9 unsure) and none 
 other triggers did; one of the sure ones had a wrong speed (73 mph for 95).
 
 Before turning the radar's start on, run `test_ops243_self_trigger.py` (in
-`scripts/hardware-test/`), first alone and then with `--wave 60`. Its top says what each
-part checks.
+`scripts/hardware-test/`): first alone, then with `--quiet` (30 minutes with nobody
+there), then with `--wave 60`. Its top says what each part checks.
+
+Now and then (4 of some 385 saved triggers) the speed radar answers the camera with a
+line or two and no dump. The recorder asks once more after half a second. It uses the
+second dump only when the radar had kept the same moment; otherwise the swing has no
+speed-radar reading. `ops243_rearm.jsonl` keeps the text of such an answer.
 
 `near_misses.jsonl` in the session folder has what the camera held back, and why:
 `held_by` says which rule, `before_pct` how much moved just before and

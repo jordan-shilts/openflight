@@ -542,6 +542,16 @@ class _ScheduledSerial:
         return chunk
 
 
+class _AnsweringSerial(_ScheduledSerial):
+    """A ``_ScheduledSerial`` that takes commands too."""
+
+    def write(self, data):
+        return len(data)
+
+    def flush(self):
+        pass
+
+
 class _StaggeredDrainSerial:
     """Serial stand-in whose active dump pauses longer than the old quiet gap."""
 
@@ -634,7 +644,7 @@ class TestWaitForHardwareTrigger:
 
     def test_no_trigger_returns_empty_after_timeout(self):
         """With no data at all, the wait still times out promptly."""
-        radar = self._radar(_ScheduledSerial([]))
+        radar = self._radar(_AnsweringSerial([]))
         start = time.time()
         response = radar.wait_for_hardware_trigger(timeout=0.3)
         assert response == ""
@@ -687,7 +697,7 @@ class TestWaitForHardwareTrigger:
         parameters = inspect.signature(OPS243Radar.wait_for_hardware_trigger).parameters
         assert "cancel_event" in parameters
 
-        radar = self._radar(_ScheduledSerial([]))
+        radar = self._radar(_AnsweringSerial([]))
         cancel_event = threading.Event()
         cancel_event.set()
         start = time.monotonic()
@@ -949,6 +959,29 @@ class TestInternalSpeedTrigger:
         assert radar.rearm_internal_speed_trigger() is True
         assert radar.serial.writes == [b"PA"]
         assert commands == []
+
+    def test_rearm_waits_for_the_answer_to_pa(self, monkeypatch):
+        """An S! sent before it is lost: 299 of 299 on the bench of 2026-12-24."""
+        answer = (
+            b'{"WindowFunction" : "Generated Hann Window"}\r\n'
+            b'{"windowing_amplitude_correction_factor":2.0157}\r\n'
+        )
+        assert len(answer) == OPS243Radar.PA_ANSWER_BYTES
+        radar = self._radar(_AnsweringSerial([(0.3, answer)]))
+        radar._internal_speed_trigger_config = (25.0, 6, 40, 30)
+        monkeypatch.setattr(radar, "_drain_rearm_serial", lambda: None)
+        began = time.monotonic()
+
+        assert radar.rearm_internal_speed_trigger() is True
+        assert 0.28 <= time.monotonic() - began < OPS243Radar.PA_ANSWER_S
+        assert radar.serial.in_waiting == len(answer)  # a dump may follow: nothing is read
+
+    def test_rearm_does_not_wait_for_ever_for_the_answer_to_pa(self, monkeypatch):
+        radar = self._radar(_AnsweringSerial([]))
+        radar._internal_speed_trigger_config = (25.0, 6, 40, 30)
+        monkeypatch.setattr(radar, "_drain_rearm_serial", lambda: None)
+
+        assert radar.rearm_internal_speed_trigger() is True
 
     def test_rearm_requires_prior_configuration(self):
         """PA only resumes a board that configure_for_internal_speed_trigger set up."""
