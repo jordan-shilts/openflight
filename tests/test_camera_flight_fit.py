@@ -477,6 +477,21 @@ def test_a_brighter_streak_gone_at_the_strike_loses_to_the_ball():
     assert ff.choose_resting_ball(frames, quiet, trig).u == pytest.approx(BALL_UV[0], abs=1.0)
 
 
+def test_a_brighter_round_spot_gone_at_the_strike_loses_to_the_last_balls_place():
+    """A lamp's spot, round and brighter than the ball, covered at impact: with
+    the last swing's ball known, the ball that left there is this swing's."""
+    frames, stamps, trig = make_clip(-3.0, 12.0)
+    frames = _add(frames, 420.0, 226.0, 6.0, 150.0, until=trig)
+    quiet = frames[: ff.QUIET_FRAMES].astype(np.float32).mean(axis=0)
+
+    assert ff.choose_resting_ball(frames, quiet, trig).u == pytest.approx(420.0, abs=2.0)
+    near = ff.choose_resting_ball(frames, quiet, trig, previous=(BALL_UV[0] + 6, BALL_UV[1]))
+    assert near.u == pytest.approx(BALL_UV[0], abs=1.0)
+    # the monitor moved: nothing left near the old spot, so the old rule stands
+    far = ff.choose_resting_ball(frames, quiet, trig, previous=(250.0, 226.0))
+    assert far.u == pytest.approx(420.0, abs=2.0)
+
+
 def test_with_no_ball_gone_the_previous_balls_spot_wins():
     """A waggle (the ball stays): not the brightest spot, the one where the
     last swing's ball rested."""

@@ -676,7 +676,8 @@ def choose_resting_ball(
     """The resting ball of a clip: of the spots that sat still in the quiet
     frames and were gone after impact on their own (see REST_CANDIDATES), the
     one that darkened most, preferring one sized and shaped like a ball whose
-    spot emptied when the strike was (``RestCandidate.ball_like``). A spot that stays (a lamp stand, an empty tee, the
+    spot emptied when the strike was (``RestCandidate.ball_like``), and of
+    those one within REST_PREVIOUS_RADIUS_PX of ``previous``. A spot that stays (a lamp stand, an empty tee, the
     mat's edge) loses to it however bright; a teed ball leaves its tee behind
     but its own spot goes dark.
 
@@ -692,6 +693,15 @@ def choose_resting_ball(
     departed = [c for c in candidates if c.departed]
     if departed:
         ball_like = [c for c in departed if c.ball_like]
+        if previous is not None:
+            # a lamp's spot covered at impact can darken more than the ball: where
+            # the last swing's ball lay, a ball that left is this swing's
+            ball_like = [
+                c
+                for c in ball_like
+                if math.hypot(c.ball.u - previous[0], c.ball.v - previous[1])
+                <= REST_PREVIOUS_RADIUS_PX
+            ] or ball_like
         return max(ball_like or departed, key=lambda c: c.darkening).ball
     if previous is not None:
         near = [
