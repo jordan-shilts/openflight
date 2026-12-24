@@ -1,4 +1,4 @@
-import { CLUBS_BY_TYPE } from '../../data/clubs';
+import { CLUBS_BY_TYPE, getClubLabel, inBagOrder } from '../../data/clubs';
 import { getTrainingImplementsByGroup } from '../../data/trainingImplements';
 
 export interface PickerOption {
@@ -11,8 +11,16 @@ export interface PickerSection {
   options: ReadonlyArray<PickerOption>;
 }
 
-/** Club sections for the picker, in the order `clubs.ts` declares them. */
-export function clubSections(): PickerSection[] {
+/**
+ * The clubs to pick from: the player's own bag on one page, longest first, or
+ * without one every club by type, in the order `clubs.ts` declares them. A club
+ * in play that is not in the bag, picked in the game, stays in sight.
+ */
+export function clubSections(bag: string[] | null = null, inPlay?: string): PickerSection[] {
+  if (bag) {
+    const ids = inBagOrder(new Set(inPlay ? [...bag, inPlay] : bag));
+    return [{ name: 'Bag', options: ids.map((id) => ({ id, label: getClubLabel(id) })) }];
+  }
   return Object.entries(CLUBS_BY_TYPE).map(([name, clubs]) => ({ name, options: clubs }));
 }
 

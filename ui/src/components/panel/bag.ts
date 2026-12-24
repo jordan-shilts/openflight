@@ -3,6 +3,9 @@ import { tallyShots, type Tally } from './bagTally';
 import { summarize, type PooledShot, type PoolSummary, type SortedShot } from './shotPool';
 import { isFullSwing, usualRange, type UsualRange } from './usualRange';
 
+/** Goes before a carry worked out from guessed launches, so it never passes for a measured one. */
+export const ESTIMATED = '~';
+
 /** One full swing club this player has hit. */
 export interface BagRow extends PoolSummary {
   club: string;
@@ -56,14 +59,17 @@ export function withoutChips(shots: SortedShot[]): SortedShot[] {
   );
 }
 
-/** The same rows from every shot hit, so a club whose shots were all left out still shows. */
-export function talliedRows(shots: SortedShot[], lastOnly = false): TalliedRow[] {
+/**
+ * The same rows from every shot hit, so a club whose shots were all left out
+ * still shows. A player's own bag gives one row for each of its clubs, hit or not.
+ */
+export function talliedRows(shots: SortedShot[], lastOnly = false, bag: readonly string[] | null = null): TalliedRow[] {
   const pool = shots.flatMap(({ leftOut, values }) => (values && !leftOut ? [values] : []));
   const rows = new Map(bagRows(pool, lastOnly).map((row) => [row.club, row]));
-  return BAG_CLUB_IDS.flatMap((club) => {
+  return (bag ?? BAG_CLUB_IDS).flatMap((club) => {
     const hits = shots.filter((shot) => shot.club === club);
     const tally = tallyShots(hits);
-    if (tally.hit === 0) {
+    if (tally.hit === 0 && !bag) {
       return [];
     }
     const row = rows.get(club) ?? { club, shots: [], ...summarize([]) };

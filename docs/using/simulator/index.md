@@ -148,7 +148,8 @@ errors the same way regardless of simulator.
 > OpenGolfSim treat the sim as the source of truth for the current club and
 > push it to the launch monitor; neither protocol accepts a club change *from*
 > the launch monitor. OpenFlight applies the sim's club to its shot tagging and
-> carry/spin model. (If a future sim's API supports setting the club from the
+> carry/spin model, except that a 3-wood is taken as the only fairway wood in the player's
+> [bag](../bag-session.md#each-players-own-clubs) when that is another one. (If a future sim's API supports setting the club from the
 > device, the codec is where you'd add an outbound `build_club_change`-style
 > method — no other layer changes.)
 

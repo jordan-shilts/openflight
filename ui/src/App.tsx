@@ -61,7 +61,7 @@ import {
   type PanelView,
 } from './components/panel';
 import { filterShotsByProfile, type Shot } from './types/shot';
-import type { Profile } from './types/profile';
+import { bagOf, type Profile } from './types/profile';
 import { getClubName } from './data/clubs';
 import { getTrainingImplementLabel } from './data/trainingImplements';
 import { unlockAudioCue } from './utils/audioCue';
@@ -120,6 +120,7 @@ function AppContent() {
   );
   const activeProfile = profiles.find((profile) => profile.id === activeProfileId) ?? null;
   const activeProfileName = activeProfile?.name ?? '';
+  const activeBag = bagOf(activeProfile);
   const { heroMetricId, setHeroMetricId } = useHeroMetricStore(
     useShallow((state) => ({ heroMetricId: state.heroMetricId, setHeroMetricId: state.setHeroMetricId }))
   );
@@ -201,11 +202,13 @@ function AppContent() {
   // A deleted shot may already be among the stored ones; read them again so it stops counting.
   useEffect(() => socketService.onShotDeleted(() => void loadShotHistory()), [loadShotHistory]);
 
+  // A changed bag can change which club a stored shot shows under, so that reads them again too.
+  const bagsKey = JSON.stringify(profiles.map(({ id, settings }) => [id, settings.bag]));
   useEffect(() => {
     if (connected) {
       void loadShotHistory();
     }
-  }, [connected, loadShotHistory]);
+  }, [connected, bagsKey, loadShotHistory]);
 
   useEffect(() => {
     if (connected && activeProfileId) {
@@ -633,6 +636,8 @@ function AppContent() {
               shots={shots}
               profileId={activeProfileId}
               profileName={activeProfileName}
+              bag={activeBag}
+              onSaveBag={owner ? (clubs) => socketService.setProfileBag(activeProfileId, clubs) : undefined}
               history={shotHistory}
               historyStatus={shotHistoryStatus}
               practiceRecords={practiceRecords}
@@ -645,6 +650,7 @@ function AppContent() {
               shots={everyShot}
               profileId={activeProfileId}
               profileName={activeProfileName}
+              bag={activeBag}
               practiceRecords={practiceRecords}
               onDeleteShot={handleDeleteShot}
               onReplay={openReplay}
@@ -727,7 +733,7 @@ function AppContent() {
         <PickerOverlay
           title={isSwingSpeedMode ? t('app.selectImplement') : t('app.selectClub')}
           selectedId={isSwingSpeedMode ? selectedTrainingImplement : selectedClub}
-          sections={isSwingSpeedMode ? trainingImplementSections() : clubSections()}
+          sections={isSwingSpeedMode ? trainingImplementSections() : clubSections(activeBag, selectedClub)}
           onSelect={handlePickerSelect}
           onClose={() => setPickerOpen(false)}
           wide={isSwingSpeedMode}

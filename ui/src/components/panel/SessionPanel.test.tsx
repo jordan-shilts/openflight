@@ -47,7 +47,8 @@ const render = (
   shots: Shot[],
   initialSheet: string | null = null,
   practiceRecords: PracticeRecord[] = [],
-  history: HistoryRow[] = []
+  history: HistoryRow[] = [],
+  clubs: { bag?: string[]; initialClubs?: boolean } = {}
 ) =>
   renderToString(
     <SessionPanel
@@ -58,6 +59,7 @@ const render = (
       onDeleteShot={() => {}}
       onReplay={() => {}}
       initialSheet={initialSheet}
+      {...clubs}
     />
   ).replace(/<!-- -->/g, '');
 
@@ -73,11 +75,9 @@ describe('SessionPanel', () => {
     expect(render(chips)).not.toContain('usual carry');
   });
 
-  it('says the usual carry is estimated when too few launches were read, as the Bag does', () => {
+  it('marks the usual carry as estimated when too few launches were read, as the Bag does', () => {
     const guessed = five('7-iron', { angle_source: 'estimated', launch_angle_vertical_source: 'estimated' });
-    expect(render(guessed)).toMatch(
-      /usual carry<\/span><strong class="page__number">145<\/strong> <span>yds estimated</
-    );
+    expect(render(guessed)).toMatch(/usual carry<\/span><strong class="page__number">~145<\/strong> <span>yds</);
     expect(render(five('7-iron'))).toMatch(/usual carry<\/span><strong class="page__number">145<\/strong> <span>yds</);
   });
 
@@ -109,27 +109,25 @@ describe('SessionPanel', () => {
     expect(html).toContain('Speed not confirmed');
     expect(html).toContain('Direction not seen');
     expect(html.match(/class="dispersion__shot/g)).toHaveLength(1);
-    expect(html).toContain('2 of 3 shown');
     // Its side is unknown, its distance is not.
-    expect(html).toContain('Distance only: 1');
     expect(html.match(/<circle class="dispersion__distance"/g)).toHaveLength(1);
     expect(html.match(/<span class="page__number">145/g)).toHaveLength(2);
   });
 
-  it('draws a ball with a guessed launch as an estimated distance, and says so only once all are drawn', () => {
+  it('draws a ball with a guessed launch as an estimated distance, never as a straight one', () => {
     const html = render([
       shot('a'),
       shot('b', { angle_source: 'estimated', launch_angle_vertical_source: 'estimated' }),
     ]);
     expect(html).toContain('dispersion__distance dispersion__distance--estimated');
-    expect(html).toContain('Distance only: 1');
-    expect(html).not.toContain('of 2 shown');
+    expect(html.match(/class="dispersion__shot/g)).toHaveLength(1);
+    expect(html).toContain('aria-label="About Balls without a landing spot"');
   });
 
-  it('says why there is no pattern', () => {
+  it('says when there is no pattern, with the reasons one tap away', () => {
     const html = render([shot('a', { ball_speed_source: 'unsure' })]);
     expect(html).toContain('No landing spots yet');
-    expect(html).toContain('<dt>Speed not confirmed</dt><dd class="page__number">1</dd>');
+    expect(html).toContain('aria-label="About Balls without a landing spot"');
   });
 
   it('opens a ball with its values, a way to delete it, and marks it in the pattern', () => {
@@ -145,6 +143,27 @@ describe('SessionPanel', () => {
     expect(render([shot('a', { launch_angle_vertical_source: 'mock' })], 'a')).toContain('Simulated, not counted');
     const record: PracticeRecord = { id: 'r', profile_id: 'morgan', kind: 'wedge_ball', data: { shot_timestamp: 'a' } };
     expect(render([shot('a')], 'a', [record])).toContain('Wedge chart part swing, not counted');
+  });
+
+  it('shows the clubs of the bag that were hit, each with its usual carry and no other words', () => {
+    const guessed = { angle_source: 'estimated', launch_angle_vertical_source: 'estimated' } as const;
+    const shots = [...five('7-iron'), ...five('pw', guessed), shot('w', { club: '3-wood' })];
+    const tiles = (bag?: string[]) => {
+      const html = render(shots, null, [], [], { bag, initialClubs: true });
+      expect(html).not.toContain('club-tile__track');
+      expect(html).not.toContain('Previous page');
+      return [...html.matchAll(/club-tile__name">([^<]*)<.*?page__number">([^<]*)</g)].map((match) => match.slice(1));
+    };
+    expect(tiles(['driver', '7-iron', 'pw'])).toEqual([
+      ['7i', '145'],
+      ['PW', '~145'],
+    ]);
+    expect(tiles().map(([name]) => name)).toEqual(['3W', '7i', 'PW']);
+    // None of the bag's clubs were hit: better the others than nothing.
+    expect(tiles(['driver'])).toHaveLength(3);
+    // The ball with a club outside the bag is still in the list.
+    const list = render(shots, null, [], [], { bag: ['7-iron'] });
+    expect(list.match(/class="session__shot"/g)).toHaveLength(11);
   });
 
   it('closes the sheet of a ball that is gone', () => {

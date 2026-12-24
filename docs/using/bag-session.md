@@ -6,17 +6,42 @@
 
 **Bag** shows how far the player who is up hits each club, longest club first.
 
-- The band is where eight of ten carries land. The line on it, and the number,
-  are the middle shot.
-- The orange line marks the **widest gap** between two neighbouring clubs.
-  Clubs that carry about the same distance are named too.
-- **Last 10 each** counts only the ten latest shots with each club.
-- **Tap a club** to see where its shots landed from above, and how far left or
-  right the middle shot finishes.
+- **The number** on a club is its middle shot. A **~** in front means it is
+  estimated, because too few launches were read. A dash means there is no
+  distance yet.
+- **Tap a club** to see where its shots landed from above, the distances eight of
+  ten carries land between, and how far left or right the middle shot finishes.
+- **Last 10** counts only the ten latest shots with each club. **All** counts
+  every one.
+- **The "i"** names the widest gap between two neighbouring clubs, and clubs that
+  carry about the same. It also says how many shots count, and why the rest do not.
 
-A club needs five shots before it gets a band or counts towards a gap. Unsure,
-estimated and simulated shots never count. Half and three-quarter wedge chart balls are part swings,
-so they stay out as well, and the page says how many. The putter is not shown.
+On a phone each club also has a band where eight of ten carries land, with a line
+at the middle shot.
+
+A club needs five shots before it gets a distance or counts towards a gap. Unsure
+and simulated shots never count, nor do shots with an estimated speed. Chips,
+pitches and half and three-quarter wedge chart balls are part swings, so they stay
+out as well.
+
+### Each player's own clubs
+
+Tap **Edit**, switch on the clubs the player carries, then tap **Save**. Each
+player has their own bag. The first time, the clubs already hit and the putter
+start switched on. A bag needs at least one club.
+
+- The Bag then shows exactly those clubs, hit or not. Shots with another club are
+  kept, and the "i" counts them as "not in the bag".
+- The club picker on Live offers only those clubs. A club picked in the simulator
+  that is not in the bag is offered too while it is in play.
+- When the bag's only fairway wood is a 5-wood or a 7-wood, a 3-wood is taken as
+  that one, because GSPro can call it "W3". Saved 3-wood shots are shown under it
+  too, but their stored copies do not change.
+- The putter can be in the bag, but putts have no carry.
+
+A player who never set a bag sees every club they have hit, without the putter,
+and picks from all clubs. Only the touchscreen and [your own
+phone](phone.md#friends-phones) can change a bag.
 
 If the stored shots cannot be read, the page says so and shows today's.
 
@@ -33,7 +58,8 @@ how many there are, but they can no longer be opened.
 
 - **Pick a club** with the button under the list. Each club shows its usual
   carry, by the same rules as the Bag and marked "estimated" when too few
-  launches were read, and how many balls were hit with it.
+  launches were read, and how many balls were hit with it. On the touchscreen,
+  **‹ All clubs** above the list goes back to every ball.
 - **Hollow dots** in the strip on the right are balls whose side was not read, at
   the distance they went. Fainter ones are estimates.
 - **Tap a ball** for all its values and how each was obtained: measured,

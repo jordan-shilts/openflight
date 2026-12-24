@@ -22,6 +22,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Union
 
+from .player_bag import BAG_KEY, clean_bag
 from .selection_history import SelectionHistory
 
 logger = logging.getLogger(__name__)
@@ -93,6 +94,11 @@ class Profile:
     name: str
     created_at: str
     settings: Dict[str, Any] = field(default_factory=dict)
+
+    @property
+    def bag(self) -> Optional[List[str]]:
+        """The clubs this player carries, or None when they never said."""
+        return clean_bag(self.settings.get(BAG_KEY))
 
     def to_dict(self) -> dict:
         """Wire/disk representation.
@@ -226,6 +232,20 @@ class ProfileStore:
             if profile is None:
                 return False
             profile.name = cleaned
+        self.save()
+        return True
+
+    def set_bag(self, profile_id: Any, clubs: Any) -> bool:
+        """Change which clubs a player carries. Refused for an unknown id or an empty bag."""
+        bag = clean_bag(clubs)
+        if bag is None:
+            return False
+
+        with self._lock:
+            profile = self._find(profile_id)
+            if profile is None:
+                return False
+            profile.settings = {**profile.settings, BAG_KEY: bag}
         self.save()
         return True
 

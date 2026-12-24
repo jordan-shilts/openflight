@@ -294,6 +294,10 @@ class SocketService {
     this.send('rename_profile', { profile_id: profileId, name });
   }
 
+  setProfileBag(profileId: string, clubs: string[]) {
+    this.send('set_profile_bag', { profile_id: profileId, clubs });
+  }
+
   removeProfile(profileId: string) {
     this.send('remove_profile', { profile_id: profileId });
   }

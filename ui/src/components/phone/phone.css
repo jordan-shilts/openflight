@@ -998,27 +998,25 @@ html[data-phone='upright'] .picture-facts {
   padding: 0.7rem var(--gap);
 }
 
-html[data-phone='upright'] .picture-facts dt {
-  font-size: 0.7222rem;
-}
-
 html[data-phone='upright'] .landing-picture {
   height: 12rem;
 }
 
-html[data-phone] .bag__side .switch-row {
+html[data-phone] .bag__side .segments {
+  flex: 1;
+  grid-auto-columns: minmax(0, 1fr);
   gap: 0;
   border-radius: 999px;
   background: var(--color-surface);
 }
 
-html[data-phone] .panel-app .bag__side .switch-row .page__button {
+html[data-phone] .panel-app .bag__side .segments .page__button {
   height: 2.4444rem;
   min-height: 2.4444rem;
   border-radius: 999px;
 }
 
-html[data-phone] .panel-app .bag__side .switch-row .page__button[aria-pressed='true'] {
+html[data-phone] .panel-app .bag__side .segments .page__button[aria-pressed='true'] {
   background: var(--color-text);
   color: var(--color-bg);
 }
@@ -1068,15 +1066,6 @@ html[data-phone] .bag__side .club-tile__track {
 
 html[data-phone] .bag__side .club-tile small {
   font-size: 0.6667rem;
-}
-
-html[data-phone] .panel-app .bag__tally {
-  height: auto;
-  background: none;
-  color: var(--color-text-muted);
-  text-decoration: underline;
-  text-underline-offset: 0.2em;
-  white-space: normal;
 }
 
 /* ---- Stats ---- */
