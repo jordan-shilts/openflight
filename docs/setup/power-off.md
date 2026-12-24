@@ -8,10 +8,16 @@ from green to red; a clean power-off takes about 5 seconds on the Pi.
 
 It refuses while a swing is still being measured: wait for **Ready**.
 
+Only this monitor's own screen and the phone page (opened from its QR code)
+can turn it off. `POST /api/shutdown` needs `{"target": "system"}` to power
+off (with no target it closes the app only), and it answers 403 to a request
+from any other web page (its `Origin` or `Host` is not this monitor).
+
 ## One-time setup on the Pi
 
 The OpenFlight service runs outside any login session, so the Pi does not let
-it power off on its own. Allow the two commands it needs:
+it power off on its own. Allow the three commands it needs (stop the recorder, start it
+again if a power-off is refused, power off):
 
 ```bash
 cd ~/openflight

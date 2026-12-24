@@ -54,6 +54,7 @@ from .d_plane import estimate_club_delivery
 from .launch_monitor import SPIN_CONFIDENCE_HIGH, SPIN_CONFIDENCE_RELIABLE, Shot, summarize_shots
 from .measured_shot import ClubDelivery, parse_measured_shot
 from . import system_power
+from .local_origin import is_local_request
 from .measuring_status import (
     MEASURING,
     NO_RADAR as MEASURING_NO_RADAR,
@@ -581,6 +582,7 @@ def _power_off_after_delay(delay_s: float = 0.5) -> None:
             logger.info("[SERVER] Shutdown cleanup already started")
             return
     logger.info("[SERVER] Turning the monitor off")
+    recorder_was_running = system_power.recorder_running()
     _run_shutdown_step("swing recorder stop", _stop_swing_recorder)
     if not _cleanup_hardware_for_shutdown():
         return
@@ -589,6 +591,9 @@ def _power_off_after_delay(delay_s: float = 0.5) -> None:
         logger.info("[SERVER] Power-off accepted; systemd stops the rest")
         return
     logger.error("[SERVER] systemctl poweroff was refused; exiting so the app restarts")
+    if recorder_was_running and not system_power.start_recorder():
+        # systemd restarts this app, but nothing restarts the recorder it stopped
+        logger.error("[SERVER] Could not start the swing recorder again")
     os._exit(1)
 
 
@@ -611,7 +616,9 @@ def _begin_shutdown(target: str | None, *, force: bool = False) -> tuple[dict, i
     line are written when the measurement ends.
     """
     mode = system_power.shutdown_mode()
-    target = target or mode
+    # Powering the Pi off needs an explicit "system": an old cached UI (or
+    # any request) without a target only closes the app.
+    target = target or system_power.APP
     if target not in system_power.MODES:
         return {"error": "bad_target", "message": "target must be system or app"}, 400
     if target == system_power.SYSTEM and mode != system_power.SYSTEM:
@@ -1515,11 +1522,18 @@ def api_shutdown():
 
     Optional JSON body: ``{"target": "system" | "app", "force": false}``.
     """
+    if not is_local_request(request.headers.get("Origin"), request.host):
+        logger.warning(
+            "[SERVER] Shutdown refused: foreign origin %r (host %r)",
+            request.headers.get("Origin"),
+            request.host,
+        )
+        return jsonify({"error": "foreign_origin", "message": "Shut down only from this monitor's own screen or phone page"}), 403
     payload = request.get_json(silent=True) or {}
     if not isinstance(payload, dict):
         payload = {}
     target = payload.get("target")
-    logger.info("[SERVER] Shutdown requested via REST API (target=%s)", target or "default")
+    logger.info("[SERVER] Shutdown requested via REST API (target=%s)", target or "app")
     body, status = _begin_shutdown(target, force=payload.get("force") is True)
     if status != 200:
         logger.warning("[SERVER] Shutdown refused: %s", body.get("error"))
@@ -3270,10 +3284,15 @@ def handle_set_radar_config(data):
 
 
 @socketio.on("shutdown")
-def handle_shutdown():
-    """Cleanly shut down the server and all hardware."""
-    logger.info("[SERVER] Shutdown requested from UI (WebSocket)")
-    body, status = _begin_shutdown(None)
+def handle_shutdown(data=None):
+    """Cleanly shut down the server and all hardware (``{"target": "system"}`` powers off)."""
+    if not is_local_request(request.headers.get("Origin"), request.host):
+        logger.warning("[SERVER] Shutdown refused (WebSocket): foreign origin %r", request.headers.get("Origin"))
+        socketio.emit("shutdown_error", {"error": "foreign_origin"}, to=request.sid)
+        return
+    target = data.get("target") if isinstance(data, dict) else None
+    logger.info("[SERVER] Shutdown requested from UI (WebSocket, target=%s)", target or "app")
+    body, status = _begin_shutdown(target)
     if status != 200:
         socketio.emit("shutdown_error", body)
         return

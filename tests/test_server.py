@@ -5948,6 +5948,12 @@ class TestShutdownPowerOff:
         monkeypatch.setattr(
             server_module.system_power, "power_off", lambda: calls.append("poweroff") or True
         )
+        monkeypatch.setattr(server_module.system_power, "recorder_running", lambda: True)
+        monkeypatch.setattr(
+            server_module.system_power,
+            "start_recorder",
+            lambda: calls.append("recorder start") or True,
+        )
         monkeypatch.setattr(server_module.os, "sync", lambda: calls.append("sync"))
         monkeypatch.setattr(server_module.os, "_exit", lambda code: calls.append(f"exit {code}"))
         monkeypatch.setattr(
@@ -5976,10 +5982,64 @@ class TestShutdownPowerOff:
         response = server_module.app.test_client().get("/api/shutdown")
         assert response.get_json() == {"mode": "system", "swing_in_progress": False}
 
-    def test_shutdown_post_powers_off_by_default_on_the_pi(self, pi):
-        response = server_module.app.test_client().post("/api/shutdown")
+    def test_shutdown_post_powers_off_when_asked_on_the_pi(self, pi):
+        response = server_module.app.test_client().post("/api/shutdown", json={"target": "system"})
         assert response.status_code == 200
         assert response.get_json() == {"status": "powering_off", "target": "system"}
+        assert pi.started == [server_module._power_off_after_delay]
+
+    def test_shutdown_without_a_target_only_closes_the_app(self, pi):
+        # an old cached UI (or any stray POST) must not power the Pi off
+        response = server_module.app.test_client().post("/api/shutdown")
+        assert response.status_code == 200
+        assert response.get_json()["target"] == "app"
+        assert pi.started == [server_module._shutdown_process_after_delay]
+
+    @pytest.mark.parametrize(
+        "origin, host",
+        [
+            ("http://evil.example", "localhost:8080"),
+            ("http://evil.example:8080", "evil.example:8080"),  # DNS rebinding
+            ("http://localhost:3000", "192.168.1.50:8080"),  # another computer's localhost page
+            ("null", "localhost:8080"),
+        ],
+    )
+    def test_shutdown_refuses_other_web_pages(self, pi, monkeypatch, origin, host):
+        monkeypatch.setattr(
+            "openflight.local_origin.own_hosts",
+            lambda lan=None: {"localhost", "127.0.0.1", "::1", "192.168.1.50", "openflight.local"},
+        )
+        response = server_module.app.test_client().post(
+            "/api/shutdown",
+            json={"target": "system"},
+            headers={"Origin": origin, "Host": host},
+        )
+        assert response.status_code == 403
+        assert response.get_json()["error"] == "foreign_origin"
+        assert pi.started == []
+
+    @pytest.mark.parametrize(
+        "origin, host",
+        [
+            ("http://localhost:8080", "localhost:8080"),  # the kiosk
+            ("http://192.168.1.50:8080", "192.168.1.50:8080"),  # the phone page
+            ("http://openflight.local:8080", "openflight.local:8080"),
+            ("http://127.0.0.1:5173", "127.0.0.1:5173"),  # Vite dev proxy
+            (None, "localhost:8080"),
+        ],
+    )
+    def test_shutdown_allows_this_monitors_own_pages(self, pi, monkeypatch, origin, host):
+        monkeypatch.setattr(
+            "openflight.local_origin.own_hosts",
+            lambda lan=None: {"localhost", "127.0.0.1", "::1", "192.168.1.50", "openflight.local"},
+        )
+        headers = {"Host": host}
+        if origin:
+            headers["Origin"] = origin
+        response = server_module.app.test_client().post(
+            "/api/shutdown", json={"target": "system"}, headers=headers
+        )
+        assert response.status_code == 200
         assert pi.started == [server_module._power_off_after_delay]
 
     def test_shutdown_power_off_order(self, pi):
@@ -5991,7 +6051,8 @@ class TestShutdownPowerOff:
             server_module.system_power, "power_off", lambda: pi.calls.append("poweroff") or False
         )
         server_module._power_off_after_delay(delay_s=0)
-        assert pi.calls == ["recorder", "hardware", "sync", "poweroff", "exit 1"]
+        # the app restarts by itself; the recorder it stopped is started again
+        assert pi.calls == ["recorder", "hardware", "sync", "poweroff", "recorder start", "exit 1"]
 
     def test_shutdown_recorder_failure_still_powers_off(self, pi, monkeypatch):
         monkeypatch.setattr(server_module.system_power, "stop_recorder", lambda: False)
@@ -6019,7 +6080,7 @@ class TestShutdownPowerOff:
 
     def test_shutdown_without_sudo_rule_says_so_before_stopping_anything(self, pi, monkeypatch):
         monkeypatch.setattr(server_module.system_power, "can_power_off", lambda: False)
-        response = server_module.app.test_client().post("/api/shutdown")
+        response = server_module.app.test_client().post("/api/shutdown", json={"target": "system"})
         assert response.status_code == 503
         assert response.get_json()["error"] == "power_off_not_allowed"
         assert pi.started == [] and pi.calls == []
@@ -6041,3 +6102,45 @@ class TestShutdownPowerOff:
     def test_shutdown_rejects_unknown_target(self, pi):
         response = server_module.app.test_client().post("/api/shutdown", json={"target": "reboot"})
         assert response.status_code == 400
+
+
+class TestSocketShutdownOrigin:
+    """The socket "shutdown" event follows the same rules as POST /api/shutdown."""
+
+    @pytest.fixture
+    def started(self, monkeypatch):
+        started = []
+        monkeypatch.setattr(server_module.system_power, "shutdown_mode", lambda: "system")
+        monkeypatch.setattr(server_module.system_power, "can_power_off", lambda: True)
+        monkeypatch.setattr(
+            server_module.threading,
+            "Thread",
+            lambda target, daemon: SimpleNamespace(start=lambda: started.append(target)),
+        )
+        monkeypatch.setattr(
+            "openflight.local_origin.own_hosts",
+            lambda lan=None: {"localhost", "127.0.0.1", "::1"},
+        )
+        return started
+
+    def _client(self, origin):
+        return server_module.socketio.test_client(
+            server_module.app, headers={"Origin": origin, "Host": "localhost:8080"}
+        )
+
+    def test_foreign_page_cannot_power_off(self, started):
+        client = self._client("http://evil.example")
+        client.emit("shutdown", {"target": "system"})
+        events = [e["name"] for e in client.get_received()]
+        assert "shutdown_error" in events
+        assert started == []
+
+    def test_kiosk_without_target_only_closes_the_app(self, started):
+        client = self._client("http://localhost:8080")
+        client.emit("shutdown")
+        assert started == [server_module._shutdown_process_after_delay]
+
+    def test_kiosk_powers_off_when_asked(self, started):
+        client = self._client("http://localhost:8080")
+        client.emit("shutdown", {"target": "system"})
+        assert started == [server_module._power_off_after_delay]

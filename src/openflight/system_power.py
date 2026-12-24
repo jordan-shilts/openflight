@@ -34,8 +34,9 @@ SUDO = "/usr/bin/sudo"
 SYSTEMCTL = "/usr/bin/systemctl"
 RECORDER_UNIT = "openflight-swing-recorder.service"
 
-# The two commands the sudoers file allows, argument for argument.
+# The commands the sudoers file allows, argument for argument.
 STOP_RECORDER_COMMAND = (SYSTEMCTL, "stop", RECORDER_UNIT)
+START_RECORDER_COMMAND = (SYSTEMCTL, "start", RECORDER_UNIT)
 POWER_OFF_COMMAND = (SYSTEMCTL, "poweroff")
 
 # The recorder's unit gives Ctrl-C 10 s before a hard kill; allow for that.
@@ -118,6 +119,20 @@ def stop_recorder(run: Runner = subprocess.run) -> bool:
             _sudo(STOP_RECORDER_COMMAND),
             capture_output=True,
             timeout=RECORDER_STOP_TIMEOUT_S,
+            check=False,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return False
+    return result.returncode == 0
+
+
+def start_recorder(run: Runner = subprocess.run) -> bool:
+    """Start the recorder again (a refused power-off must not leave it stopped)."""
+    try:
+        result = run(
+            _sudo(START_RECORDER_COMMAND),
+            capture_output=True,
+            timeout=COMMAND_TIMEOUT_S,
             check=False,
         )
     except (OSError, subprocess.SubprocessError):
