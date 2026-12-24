@@ -109,6 +109,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   keeps the rate it was tuned at. It needs the OpenFlight camera driver; without it
   the recorder runs as before. `scripts/hardware-test/camera_fast_mode_check.py`
   says whether a rig runs it steadily. Not yet proven on real swings.
+- **Clips at 460 frames a second are read with the rules tuned at 230.** Such a clip is
+  read as two at the usual rate, and the flight's direction is the mean of both when they
+  agree (`camera/clip_rate.py`). Nothing changes at the usual rate.
 - **The speed radar can start a recording too** (`--ops243-self-trigger`, off until
   its bench test passes, firmware 1.3.2 or later): a second way in for swings the camera
   misses. A practice swing starts one as well, and shows nothing: the camera must see

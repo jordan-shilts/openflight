@@ -105,6 +105,16 @@ When the camera misses but the radar read a sideways, the radar's reading is
 carried into the target frame by its offset from the camera, learned over the
 last 40 shots both measured (8 needed; reset when the radar's zero changes).
 
+## A clip from a faster camera
+
+The clip check, the ball's size and the flight fit count frames, and were tuned at 230 a
+second. A clip at twice that rate is read as two clips at the usual one, taken a half
+step apart (`src/openflight/camera/clip_rate.py`). The clip check reads the one with the
+trigger frame in it. The flight fit reads both: two answers within 3 deg are averaged,
+two further apart are not used (`looks_disagree`), and one alone is used as it is. In
+simulation this halves the direction's error (0.11 to 0.06 deg) and doubles the search's
+time; it does not read a ball that is lit too briefly for the usual rate.
+
 ## When the searches lose a full shot
 
 The flight search scores every possible flight over the whole clip, and on a drive
@@ -167,9 +177,9 @@ at once; threads were slower). The answers are identical to the one-go fit:
 ## Fast mode (off until proven)
 
 `--fps 480 --camera-rows 36,240` reads rows 36 to 275 of the 640x400 picture, which the
-sensor can do at about 460 frames a second, twice today's 230. **Not steady on the
-rig yet, and not for play yet:** the clip check (`strike_check.py`, `ball_size.py`)
-counts frames at 230 a second and must learn the faster rate first.
+sensor can do at about 460 frames a second, twice today's 230. **Not for play yet:** no
+real swing has been recorded in it. The clip check and the flight fit count frames at 230
+a second, so a clip at 460 is read as two at 230 (`clip_rate.py`, above).
 
 - Frames keep their 640x400 shape, with the unread rows black. Pixel positions, the
   lens, the calibration and the aim line stay as they are.
