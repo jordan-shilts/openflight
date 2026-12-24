@@ -1,33 +1,17 @@
 import { useMemo, useRef, type ReactNode } from 'react';
-import type { Shot, ShotTrajectory } from '../../types/shot';
-import { getDisplayCarryYards, hasMeasuredStartLine } from '../../types/shot';
+import type { Shot } from '../../types/shot';
+import { getDisplayCarryYards } from '../../types/shot';
 import { useChartSize, useFlightTime, type ChartSize } from '../../hooks/useFlightPlayback';
 import { useI18n } from '../../i18n/useI18n';
 import type { UnitSystem } from '../../utils/units';
 import { convertHeightFromFeet, formatDistance, getDistanceUnit, getHeightUnit } from '../../utils/units';
-import {
-  apexPoint,
-  areaPoints,
-  axisTicks,
-  flightAxes,
-  flownBy,
-  formatTick,
-  lateralExtent,
-  polylinePoints,
-  projectLateral,
-  projectX,
-  projectY,
-  toFlightPoints,
-  topViewPoints,
-  type ChartFrame,
-} from './flightChart';
+import { apexPoint, flownBy, toFlightPoints, type FlightPoint } from './flightChart';
+import { levelView, pixelsPerFoot, project } from './rangeDrawing';
 import { carryProvenance, isLoose } from './provenance';
-import { sideText } from './shotReadout';
 import './FlightCard.css';
 
 interface FlightCardProps {
   shot: Shot;
-  earlierShots: Shot[];
   /** Play the flight once on mount; otherwise draw it landed. */
   animate: boolean;
   unitSystem: UnitSystem;
@@ -36,404 +20,90 @@ interface FlightCardProps {
 }
 
 /** Used until the first measurement, and for server rendering in tests. */
-const DEFAULT_SIZE: ChartSize = { width: 800, height: 320, rem: 16 };
-/** Tick label size; keep in step with `.flight-chart__tick` in FlightCard.css. */
-const TICK_REM = 0.5625;
+const DEFAULT_SIZE: ChartSize = { width: 1024, height: 400, rem: 24 };
 
-function chartFrame(size: ChartSize): ChartFrame {
-  const tickPx = size.rem * TICK_REM;
-  return {
-    width: size.width,
-    height: size.height,
-    left: tickPx * 3,
-    right: tickPx * 1.5,
-    top: tickPx * 2.2,
-    bottom: tickPx * 2,
-  };
-}
-
-/** Same left and right as the side view, so one distance lines up in both. */
-function topViewFrame(size: ChartSize): ChartFrame {
-  const tickPx = size.rem * TICK_REM;
-  return { ...chartFrame(size), top: tickPx * 0.9, bottom: tickPx * 0.9 };
-}
-
-/** Used until the first measurement, and for server rendering in tests. */
-const DEFAULT_TOP_SIZE: ChartSize = { width: 800, height: 72, rem: 16 };
-
-function FlightChart({
-  trajectory,
-  ghosts,
-  time,
-  unitSystem,
-  carryLabel,
-  ariaLabel,
-  estimatedWord,
-}: {
-  trajectory: ShotTrajectory;
-  ghosts: ShotTrajectory[];
-  /** Seconds of flight drawn so far. */
-  time: number;
-  unitSystem: UnitSystem;
-  carryLabel: string;
-  ariaLabel: string;
-  /** Set when the flight rests on an estimate: the line is dashed and its numbers carry the word. */
-  estimatedWord: string | null;
-}) {
-  const { t } = useI18n();
-  const chartRef = useRef<HTMLDivElement>(null);
-  const size = useChartSize(chartRef, DEFAULT_SIZE);
-
-  const points = useMemo(() => toFlightPoints(trajectory, unitSystem), [trajectory, unitSystem]);
-  const ghostPoints = useMemo(() => ghosts.map((ghost) => toFlightPoints(ghost, unitSystem)), [ghosts, unitSystem]);
-  const axes = useMemo(() => flightAxes([points, ...ghostPoints]), [points, ghostPoints]);
-
-  const tickPx = size.rem * TICK_REM;
-  const frame = useMemo(() => chartFrame(size), [size]);
-  const ghostLines = useMemo(
-    () => ghostPoints.map((ghost) => polylinePoints(ghost, axes, frame)),
-    [ghostPoints, axes, frame]
-  );
-  const ballRadius = size.rem * 0.3;
-  const flown = flownBy(points, time);
-  const ball = flown[flown.length - 1];
-  const apex = apexPoint(points);
-  const landed = time >= trajectory.flight_time_s;
-  const showApex = apex !== null && time >= apex.time;
-  const ground = projectY(0, axes, frame);
-  const plotLeft = frame.left;
-  const plotRight = frame.width - frame.right;
-  const distanceTicks = axisTicks(axes.maxDistance, axes.distanceStep);
-  const allHeights = axisTicks(axes.maxHeight, axes.heightStep);
-  // On a low chart the numbers would run into each other: then the highest is enough.
-  const heightGap = (ground - frame.top) / Math.max(1, allHeights.length - 1);
-  const heightTicks = heightGap < tickPx * 1.3 ? [0, axes.maxHeight] : allHeights;
-  const apexLabelX = apex
-    ? Math.min(plotRight - tickPx * 4, Math.max(plotLeft + tickPx * 4, projectX(apex.distance, axes, frame)))
-    : 0;
-  const landingX = projectX(ball.distance, axes, frame);
-  const landingLabelAfter = landingX < plotLeft + (plotRight - plotLeft) * 0.2;
-
-  return (
-    <div ref={chartRef} className="flight-card__side">
-      <svg className="flight-chart" viewBox={`0 0 ${size.width} ${size.height}`} role="img" aria-label={ariaLabel}>
-        <g className="flight-chart__grid" aria-hidden="true">
-          {distanceTicks.map((tick, index) => {
-            const x = projectX(tick, axes, frame);
-            const last = index === distanceTicks.length - 1;
-            return (
-              <g key={`d${tick}`}>
-                <line className="flight-chart__gridline" x1={x} x2={x} y1={frame.top} y2={ground} />
-                <text
-                  className="flight-chart__tick"
-                  x={x}
-                  y={ground + tickPx * 1.5}
-                  textAnchor={last ? 'end' : index === 0 ? 'start' : 'middle'}
-                >
-                  {last ? `${formatTick(tick)} ${getDistanceUnit(unitSystem)}` : formatTick(tick)}
-                </text>
-              </g>
-            );
-          })}
-          {heightTicks.map((tick) => {
-            const y = projectY(tick, axes, frame);
-            return (
-              <g key={`h${tick}`}>
-                <line
-                  className={tick === 0 ? 'flight-chart__ground' : 'flight-chart__gridline'}
-                  x1={plotLeft}
-                  x2={plotRight}
-                  y1={y}
-                  y2={y}
-                />
-                {tick === 0 ? null : (
-                  <text
-                    className="flight-chart__tick"
-                    x={plotLeft - tickPx * 0.5}
-                    y={y + tickPx * 0.35}
-                    textAnchor="end"
-                  >
-                    {formatTick(tick)}
-                  </text>
-                )}
-              </g>
-            );
-          })}
-          <text
-            className="flight-chart__tick"
-            x={plotLeft - tickPx * 0.5}
-            y={projectY(axes.maxHeight, axes, frame) - tickPx * 1.1}
-            textAnchor="end"
-          >
-            {getHeightUnit(unitSystem)}
-          </text>
-        </g>
-
-        <g className="flight-chart__ghosts" aria-hidden="true">
-          {ghostLines.map((line, index) => (
-            <polyline key={index} className="flight-chart__ghost" points={line} />
-          ))}
-        </g>
-
-        {estimatedWord ? null : <polygon className="flight-chart__area" points={areaPoints(flown, axes, frame)} />}
-        <polyline className={flightClass(estimatedWord)} points={polylinePoints(flown, axes, frame)} />
-
-        {showApex && apex ? (
-          <g className="flight-chart__apex">
-            <circle
-              className="flight-chart__apex-dot"
-              cx={projectX(apex.distance, axes, frame)}
-              cy={projectY(apex.height, axes, frame)}
-              r={ballRadius * 0.6}
-            />
-            <text
-              className="flight-chart__label"
-              x={apexLabelX}
-              y={projectY(apex.height, axes, frame) - tickPx * 1.1}
-              textAnchor="middle"
-            >
-              {withWord(
-                `${t('flight.apex')} ${convertHeightFromFeet(trajectory.apex_ft, unitSystem).toFixed(0)} ${getHeightUnit(unitSystem)}`,
-                estimatedWord
-              )}
-            </text>
-          </g>
-        ) : null}
-
-        <circle className="flight-chart__ball" cx={landingX} cy={projectY(ball.height, axes, frame)} r={ballRadius} />
-        {landed ? (
-          <text
-            className="flight-chart__label flight-chart__landing"
-            x={landingLabelAfter ? landingX + ballRadius * 2 : landingX - ballRadius * 2}
-            y={ground - ballRadius * 2}
-            textAnchor={landingLabelAfter ? 'start' : 'end'}
-          >
-            {withWord(carryLabel, estimatedWord)}
-          </text>
-        ) : null}
-      </svg>
-    </div>
-  );
-}
-
-function flightClass(estimatedWord: string | null): string {
-  return estimatedWord ? 'flight-chart__flight flight-chart__flight--estimated' : 'flight-chart__flight';
-}
+/** A pitch is drawn shorter than a full shot; from here on they all take the whole width, in yards. */
+const FULL_WIDTH_YARDS = 120;
+const SHORTEST_SHARE = 0.3;
 
 function withWord(label: string, word: string | null): string {
   return word ? `${label} ${word}` : label;
 }
 
-function offlineLabel(trajectory: ShotTrajectory, unitSystem: UnitSystem): string {
-  return sideText(trajectory.points[trajectory.points.length - 1][2], unitSystem);
-}
-
-/** Looking down on the flight: the target line along the middle, the ball curving off it. */
-function FlightTopView({
-  trajectory,
-  ghosts,
-  time,
-  unitSystem,
-  estimatedWord,
-}: {
-  trajectory: ShotTrajectory;
-  ghosts: ShotTrajectory[];
-  time: number;
-  unitSystem: UnitSystem;
-  estimatedWord: string | null;
-}) {
+/**
+ * The flight from the side: one line on the sky, its height, how steeply it
+ * landed and how long it hung. The big number and the range beside it say how
+ * far and to which side. Nothing without a flight: an unsure read, a putt or a
+ * shot the server flew nowhere.
+ */
+export function FlightCard({ shot, animate, unitSystem, children }: FlightCardProps) {
   const { t } = useI18n();
   const chartRef = useRef<HTMLDivElement>(null);
-  const size = useChartSize(chartRef, DEFAULT_TOP_SIZE);
-
-  const points = useMemo(() => toFlightPoints(trajectory, unitSystem), [trajectory, unitSystem]);
-  const ghostPoints = useMemo(() => ghosts.map((ghost) => toFlightPoints(ghost, unitSystem)), [ghosts, unitSystem]);
-  const axes = useMemo(() => flightAxes([points, ...ghostPoints]), [points, ghostPoints]);
-  const extent = useMemo(() => lateralExtent([points, ...ghostPoints]), [points, ghostPoints]);
-  const frame = useMemo(() => topViewFrame(size), [size]);
-  const ghostLines = useMemo(
-    () => ghostPoints.map((ghost) => topViewPoints(ghost, axes, extent, frame)),
-    [ghostPoints, axes, extent, frame]
-  );
-
-  const tickPx = size.rem * TICK_REM;
-  const ballRadius = size.rem * 0.3;
-  const flown = flownBy(points, time);
-  const ball = flown[flown.length - 1];
-  const landed = time >= trajectory.flight_time_s;
-  const plotLeft = frame.left;
-  const plotRight = frame.width - frame.right;
-  const targetLine = projectLateral(0, extent, frame);
-  const ballX = projectX(ball.distance, axes, frame);
-  const ballY = projectLateral(ball.lateral, extent, frame);
-  const labelAfter = ballX < plotLeft + (plotRight - plotLeft) * 0.25;
-  // The label sits on the far side of the ball from the target line, clear of
-  // the curve, until the ball is too near the strip's edge for it to fit there.
-  const labelBelow = ballY + ballRadius * 1.6 + tickPx;
-  const labelAbove = ballY - ballRadius * 1.6;
-  const fitsBelow = labelBelow <= frame.height - tickPx * 0.3;
-  const fitsAbove = labelAbove - tickPx >= tickPx * 0.3;
-  const labelY = ball.lateral >= 0 ? (fitsBelow ? labelBelow : labelAbove) : fitsAbove ? labelAbove : labelBelow;
-  const offline = offlineLabel(trajectory, unitSystem);
-  // Too short for a scale: the landing label says the side on its own.
-  const showScale = size.height >= tickPx * 4.5;
-  const extentLabel = `${formatTick(extent)} ${getDistanceUnit(unitSystem)}`;
-
-  return (
-    <div ref={chartRef} className="flight-card__top">
-      <svg
-        className="flight-chart flight-chart--top"
-        viewBox={`0 0 ${size.width} ${size.height}`}
-        role="img"
-        aria-label={t('flight.topLabel', { offline })}
-      >
-        <g className="flight-chart__grid" aria-hidden="true">
-          <line className="flight-chart__target" x1={plotLeft} x2={plotRight} y1={targetLine} y2={targetLine} />
-          {showScale ? (
-            <>
-              <text
-                className="flight-chart__tick"
-                x={plotLeft - tickPx * 0.5}
-                y={projectLateral(-extent, extent, frame) + tickPx * 0.9}
-                textAnchor="end"
-              >
-                {t('flight.leftShort')}
-              </text>
-              <text
-                className="flight-chart__tick"
-                x={plotLeft - tickPx * 0.5}
-                y={projectLateral(extent, extent, frame)}
-                textAnchor="end"
-              >
-                {t('flight.rightShort')}
-              </text>
-              {/* Top-left stays clear: every flight starts on the target line. */}
-              <text
-                className="flight-chart__tick"
-                x={plotLeft + tickPx * 0.6}
-                y={projectLateral(-extent, extent, frame) + tickPx * 0.9}
-                textAnchor="start"
-              >
-                {`± ${extentLabel}`}
-              </text>
-            </>
-          ) : null}
-        </g>
-
-        <g className="flight-chart__ghosts" aria-hidden="true">
-          {ghostLines.map((line, index) => (
-            <polyline key={index} className="flight-chart__ghost flight-chart__ghost--top" points={line} />
-          ))}
-        </g>
-
-        <polyline
-          className={`${flightClass(estimatedWord)} flight-chart__flight--top`}
-          points={topViewPoints(flown, axes, extent, frame)}
-        />
-        <circle className="flight-chart__ball flight-chart__ball--top" cx={ballX} cy={ballY} r={ballRadius} />
-        {landed ? (
-          <text
-            className="flight-chart__label flight-chart__offline"
-            x={labelAfter ? ballX + ballRadius * 2 : ballX - ballRadius * 2}
-            y={labelY}
-            textAnchor={labelAfter ? 'start' : 'end'}
-          >
-            {offline}
-          </text>
-        ) : null}
-      </svg>
-    </div>
-  );
-}
-
-/** Both views play the same flight clock, so the ball is at one place in each. */
-function FlightCharts({
-  trajectory,
-  ghosts,
-  animate,
-  showTopView,
-  unitSystem,
-  carryLabel,
-  ariaLabel,
-  estimatedWord,
-}: {
-  trajectory: ShotTrajectory;
-  ghosts: ShotTrajectory[];
-  animate: boolean;
-  showTopView: boolean;
-  unitSystem: UnitSystem;
-  carryLabel: string;
-  ariaLabel: string;
-  /** Set when the flight rests on an estimate: the line is dashed and its numbers carry the word. */
-  estimatedWord: string | null;
-}) {
-  const time = useFlightTime(trajectory.flight_time_s, animate);
-  return (
-    <>
-      <FlightChart
-        trajectory={trajectory}
-        ghosts={ghosts}
-        time={time}
-        unitSystem={unitSystem}
-        carryLabel={carryLabel}
-        ariaLabel={ariaLabel}
-        estimatedWord={estimatedWord}
-      />
-      {showTopView ? (
-        <FlightTopView
-          trajectory={trajectory}
-          ghosts={ghosts}
-          time={time}
-          unitSystem={unitSystem}
-          estimatedWord={estimatedWord}
-        />
-      ) : null}
-    </>
-  );
-}
-
-/**
- * A top view only says something when the ball's direction was measured: with
- * an estimated start line and no spin axis every shot would be drawn dead straight.
- */
-function hasMeasuredDirection(shot: Shot): boolean {
-  return hasMeasuredStartLine(shot) || shot.spin_axis_deg !== null;
-}
-
-/**
- * The flight from the side and, when the direction was measured, from above,
- * over the earlier flights. It lands at the Carry tile's value. Nothing
- * without a flight: an unsure read, a putt or a shot the server flew nowhere.
- */
-export function FlightCard({ shot, earlierShots, animate, unitSystem, children }: FlightCardProps) {
-  const { t } = useI18n();
-  const ghosts = useMemo(
-    () =>
-      earlierShots.flatMap((earlier) =>
-        earlier.trajectory && carryProvenance(earlier) !== 'unsure' ? [earlier.trajectory] : []
-      ),
-    [earlierShots]
-  );
+  const size = useChartSize(chartRef, DEFAULT_SIZE);
   const trajectory = shot.trajectory && shot.trajectory.points.length >= 2 ? shot.trajectory : null;
+  const time = useFlightTime(trajectory?.flight_time_s ?? 0, animate);
+  const points = useMemo(() => (trajectory ? toFlightPoints(trajectory, 'imperial') : []), [trajectory]);
   const provenance = carryProvenance(shot);
-  if (!trajectory || provenance === 'unsure') return null;
-  const distanceUnit = getDistanceUnit(unitSystem);
-  const heightUnit = getHeightUnit(unitSystem);
-  const carry = formatDistance(getDisplayCarryYards(shot), unitSystem, 0);
-  const apex = convertHeightFromFeet(trajectory.apex_ft, unitSystem).toFixed(0);
+  const apex = apexPoint(points);
+  if (!trajectory || !apex || provenance === 'unsure') return null;
+
   const estimatedWord = isLoose(provenance) ? t(`shot.${provenance}`) : null;
+  const heightUnit = getHeightUnit(unitSystem);
+  const apexHeight = convertHeightFromFeet(trajectory.apex_ft, unitSystem).toFixed(0);
+  const label = t('flight.chartLabel', {
+    carry: formatDistance(getDisplayCarryYards(shot), unitSystem, 0),
+    distanceUnit: getDistanceUnit(unitSystem),
+    apex: apexHeight,
+    heightUnit,
+  });
+
+  // The range behind it is drawn from the same view, so both lines start on one level and climb by one scale.
+  const view = levelView(size);
+  const ground = project(view, 0, 0, 0).y;
+  const perFoot = pixelsPerFoot(view, trajectory.apex_ft);
+  const left = view.portrait ? size.rem : size.width * 0.54;
+  const width = (view.portrait ? size.width * 0.72 : size.width - size.rem) - left;
+  const farthest = Math.max(1, ...points.map((point) => point.distance));
+  const perYard = (width * Math.min(1, Math.max(SHORTEST_SHARE, farthest / FULL_WIDTH_YARDS))) / farthest;
+  const at = (point: FlightPoint) => ({ x: left + point.distance * perYard, y: ground - point.height * perFoot });
+
+  const flown = flownBy(points, time);
+  const ball = at(flown[flown.length - 1]);
+  const top = at(apex);
+  const ballRadius = size.rem * 0.24;
+  // Under a high line there is room for the words; over it stand the buttons.
+  const labelInside = !view.portrait && ground - top.y > size.rem * 2.6;
+
   return (
     <div className="flight-card">
-      <FlightCharts
-        trajectory={trajectory}
-        ghosts={ghosts}
-        animate={animate}
-        showTopView={hasMeasuredDirection(shot)}
-        unitSystem={unitSystem}
-        carryLabel={`${carry} ${distanceUnit}`}
-        ariaLabel={withWord(t('flight.chartLabel', { carry, distanceUnit, apex, heightUnit }), estimatedWord)}
-        estimatedWord={estimatedWord}
-      />
+      <div ref={chartRef} className="flight-card__side">
+        <svg
+          className="flight-chart"
+          viewBox={`0 0 ${size.width} ${size.height}`}
+          role="img"
+          aria-label={withWord(label, estimatedWord)}
+        >
+          <line className="flight-chart__ground" x1={left} x2={left + width} y1={ground} y2={ground} />
+          <polyline
+            className={`flight-chart__flight${estimatedWord ? ' flight-chart__flight--estimated' : ''}`}
+            points={flown.map((point) => `${at(point).x.toFixed(1)},${at(point).y.toFixed(1)}`).join(' ')}
+          />
+          {time >= apex.time ? (
+            <g className="flight-chart__apex">
+              <circle className="flight-chart__ball" cx={top.x} cy={top.y} r={ballRadius * 0.55} />
+              <text
+                className="flight-chart__label"
+                x={top.x}
+                y={labelInside ? top.y + size.rem * 1.1 : top.y - size.rem * 0.55}
+                textAnchor="middle"
+              >
+                {withWord(`${t('flight.apex')} ${apexHeight} ${heightUnit}`, estimatedWord)}
+              </text>
+            </g>
+          ) : null}
+          <circle className="flight-chart__ball" cx={ball.x} cy={ball.y} r={ballRadius} />
+        </svg>
+      </div>
       <div className="flight-card__facts">
         <dl>
           <div>

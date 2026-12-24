@@ -76,9 +76,6 @@ function UsualBar({
   );
 }
 
-/** Where the range's target line stands between the big number and the flight card. */
-const CARD_CENTER = 0.415;
-
 /** Spin's "6,100" needs smaller digits than "145" to fit the same spot. */
 const LONG_NUMBER_CHARS = 5;
 
@@ -186,7 +183,10 @@ export function ShotView({
 
   const replayButton = canReplay ? (
     <button type="button" className="shot-view__replay" onClick={() => setReplays((count) => count + 1)}>
-      {t('shot.replayFlight')}
+      <svg className="shot-view__replay-icon" viewBox="0 0 24 24" aria-hidden="true">
+        <path d="M19 12a7 7 0 1 1-2.2-5.1M19 3.5V8h-4.5" />
+      </svg>
+      <span className="shot-view__replay-label">{t('shot.replayFlight')}</span>
     </button>
   ) : null;
   const banner = drill ? <DrillBanner drill={drill} /> : null;
@@ -208,7 +208,7 @@ export function ShotView({
           unitSystem={unitSystem}
           targetYards={drill?.targetYards}
           old={isOld}
-          center={showCard ? CARD_CENTER : undefined}
+          level={showCard}
         />
         {bannerRow ? null : banner}
         <div className="shot-view__hero">
@@ -227,7 +227,6 @@ export function ShotView({
           <FlightCard
             key={`card-${replays}`}
             shot={shot}
-            earlierShots={sameClub}
             animate={animate || mountedWithoutTrajectory || replays > 0}
             unitSystem={unitSystem}
           >

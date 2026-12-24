@@ -1,0 +1,82 @@
+/*
+ * Live on the range: the picture runs behind the whole screen, tabs included,
+ * so what stands on it is tinted glass or bare text, never a block of its own.
+ * Dusk is the same in both themes, and so are these colors.
+ */
+.panel-app:has(.live-panel__body) {
+  --glass: rgba(255, 250, 235, 0.12);
+  --glass-on: rgba(255, 250, 235, 0.26);
+  --range-ink: #fffdf4;
+  --range-dim: rgba(255, 250, 235, 0.82);
+  --range-accent: #ffd400;
+}
+
+.shot-view__range canvas,
+.empty-range canvas {
+  bottom: auto;
+}
+
+.panel-app:has(.live-panel__body) .panel-footer {
+  position: relative;
+  z-index: 1;
+  border-color: transparent;
+  background: none;
+}
+
+.panel-app:has(.live-panel__body) :is(.panel-footer__tabs .nav__button, .panel-footer__power) {
+  border-color: transparent;
+  color: var(--range-dim);
+}
+
+.panel-app:has(.live-panel__body) .panel-footer__tabs .nav__button--active {
+  background: none;
+  color: var(--range-accent);
+}
+
+.panel-app:has(.live-panel__body) .panel-footer__tabs .nav__badge {
+  background: var(--glass);
+  color: var(--range-ink);
+}
+
+/* On an upright phone the header stands above the picture, and so does a drill's question. */
+@media (orientation: landscape) {
+  .panel-app .panel:has(> .live-panel__body):not(:has(.drill-banner--choices)) :is(.panel-action, .live-view-toggle) {
+    border-color: transparent;
+    background: var(--glass);
+    color: var(--range-ink);
+  }
+
+  .panel-app .panel:has(> .live-panel__body):not(:has(.drill-banner--choices)) .panel-action--primary {
+    color: var(--range-accent);
+  }
+
+  .panel-app .panel:has(> .live-panel__body):not(:has(.drill-banner--choices)) .live-view-toggle .page__button {
+    background: none;
+    color: var(--range-dim);
+  }
+
+  .panel-app
+    .panel:has(> .live-panel__body):not(:has(.drill-banner--choices))
+    .live-view-toggle
+    .page__button[aria-pressed='true'] {
+    background: var(--glass-on);
+    color: var(--range-ink);
+  }
+
+  /* An alert on the sky is the same dark glass in both themes. */
+  .panel:has(> .live-panel__body):not(:has(.drill-banner--choices)) > :is(.sim-problem, .aim-banner, .sim-player) {
+    --color-text: var(--range-ink);
+    --color-danger: #ff9b7d;
+    --color-warning: #fbbf24;
+    background: rgba(11, 24, 19, 0.62);
+  }
+
+  .panel:has(> .live-panel__body) .panel-header__dot--connected {
+    background: #4ade80;
+  }
+
+  /* The green runs out into the sky; what needs acting on keeps its whole row. */
+  .panel:has(> .live-panel__body):not(:has(.drill-banner--choices)) > .measuring-banner--ready {
+    background: linear-gradient(90deg, var(--row-ground) 45%, transparent);
+  }
+}

@@ -16,7 +16,11 @@ export interface SceneView {
   /** Where the target line stands across the scene. */
   centerX: number;
   focal: number;
+  /** Widens sideways yards where the camera stands low, so a miss still shows. */
+  spread: number;
   portrait: boolean;
+  /** How far the grass runs on below the scene, under the numbers and the tabs. */
+  foot: number;
 }
 
 export interface ScreenPoint {
@@ -44,12 +48,19 @@ export function toRangePoints(trajectory: ShotTrajectory): FlightPoint[] {
 export function project(view: SceneView, distance: number, height: number, lateral: number): ScreenPoint {
   const ratio = view.focal / (distance + CAMERA_BACK * view.scale);
   return {
-    x: view.centerX + lateral * ratio,
+    x: view.centerX + lateral * ratio * view.spread,
     y: view.horizon - (height - CAMERA_UP * view.scale) * ratio,
   };
 }
 
-function viewAt(size: { width: number; height: number; rem: number }, scale: number, center?: number): SceneView {
+export interface SceneSize {
+  width: number;
+  height: number;
+  rem: number;
+  foot?: number;
+}
+
+function viewAt(size: SceneSize, scale: number): SceneView {
   // A phone stays one when its range is cut short: nothing else is this narrow in its own type size.
   const portrait = size.width < size.height * 1.4 || size.width < size.rem * 28;
   const horizon = size.height * (portrait ? 0.64 : 0.6);
@@ -59,32 +70,82 @@ function viewAt(size: { width: number; height: number; rem: number }, scale: num
     scale,
     horizon,
     // The big number sits on the left, so the range opens up to its right.
-    centerX: size.width * (portrait ? 0.74 : (center ?? 0.645)),
+    centerX: size.width * (portrait ? 0.74 : 0.645),
     focal: ((ball - horizon) * CAMERA_BACK) / CAMERA_UP,
+    spread: 1,
     portrait,
+    foot: size.foot ?? 0,
   };
 }
 
 /** The camera for a shot: framed by its carry, then backed off until the whole flight is in view. */
-export function sceneView(
-  size: { width: number; height: number; rem: number },
-  carryYards: number,
-  points: FlightPoint[] = [],
-  /** Where the target line stands, as a share of the width; upright phones keep their own. */
-  center?: number
-): SceneView {
+export function sceneView(size: SceneSize, carryYards: number, points: FlightPoint[] = []): SceneView {
   const wanted = Math.min(MAX_CARRY_SCALE, Math.max(MIN_SCALE, (carryYards || REFERENCE_CARRY) / REFERENCE_CARRY));
   let steps = Math.round(wanted / SCALE_STEP);
   const maxSteps = Math.round(MAX_SCALE / SCALE_STEP);
   const top = size.height * TOP_MARGIN;
   const fits = (view: SceneView) =>
     points.every((point) => project(view, point.distance, point.height, point.lateral).y >= top);
-  let view = viewAt(size, steps * SCALE_STEP, center);
+  let view = viewAt(size, steps * SCALE_STEP);
   while (steps < maxSteps && !fits(view)) {
     steps += 1;
-    view = viewAt(size, steps * SCALE_STEP, center);
+    view = viewAt(size, steps * SCALE_STEP);
   }
   return view;
+}
+
+/** Ground under both lines, up from the bottom of the scene; the facts stand in it. Keep in step with FlightCard.css. */
+const LEVEL_GROUND_REM = 2.6;
+/** What the flight may climb to: below the header's buttons, and on an upright phone below the big number. */
+const LEVEL_TOP_REM = 3.6;
+const LEVEL_TOP_PORTRAIT_REM = 9;
+/** As high as nearly any shot goes, in feet: this one just reaches the top. */
+const LEVEL_TOP_FT = 160;
+
+/**
+ * The camera beside the side view: always in the same place and close to the
+ * ground, so that every shot's height is to one scale and starts on one line.
+ */
+export function levelView(size: SceneSize): SceneView {
+  const portrait = viewAt(size, 1).portrait;
+  const ball = size.height - LEVEL_GROUND_REM * size.rem;
+  const rise = size.height * 0.12;
+  return {
+    ...size,
+    scale: 1,
+    horizon: ball - rise,
+    centerX: size.width * (portrait ? 0.82 : 0.415),
+    focal: (rise * CAMERA_BACK) / CAMERA_UP,
+    spread: 2.2,
+    portrait,
+    foot: size.foot ?? 0,
+  };
+}
+
+/** Pixels a foot of height takes, the same for every shot; only one that would leave the picture is drawn smaller. */
+export function pixelsPerFoot(view: SceneView, apexFt: number): number {
+  const room = project(view, 0, 0, 0).y - view.rem * (view.portrait ? LEVEL_TOP_PORTRAIT_REM : LEVEL_TOP_REM);
+  return Math.max(0, room) / Math.max(LEVEL_TOP_FT, apexFt);
+}
+
+/** A flight this far up the range still leaves the ground it flies over. */
+const MIN_LIFT = 0.35;
+
+/**
+ * Raises the flight so that its top stands as high on the screen as the side
+ * view's: apex times the one scale, up from the ball. Where it lands stays put.
+ */
+export function liftToScale(points: FlightPoint[], view: SceneView, apexFt: number): FlightPoint[] {
+  const top = project(view, 0, 0, 0).y - apexFt * pixelsPerFoot(view, apexFt);
+  let lift = Infinity;
+  for (const point of points) {
+    if (point.height <= 0) continue;
+    const ground = project(view, point.distance, 0, 0).y;
+    const climb = ground - project(view, point.distance, point.height, 0).y;
+    lift = Math.min(lift, (ground - top) / climb);
+  }
+  const factor = Number.isFinite(lift) ? Math.max(MIN_LIFT, lift) : 1;
+  return points.map((point) => ({ ...point, height: point.height * factor }));
 }
 
 /** Spacing of the yardage lines, in display units. */
@@ -170,16 +231,16 @@ function drawTurf(ctx: CanvasRenderingContext2D, view: SceneView): void {
   turf.addColorStop(0.3, '#3f7a50');
   turf.addColorStop(1, '#1f4f3b');
   ctx.fillStyle = turf;
-  ctx.fillRect(0, horizon, width, height - horizon);
+  ctx.fillRect(0, horizon, width, height + view.foot - horizon);
 
   // Mowing stripes run to the horizon and carry the perspective.
   ctx.fillStyle = 'rgba(255,245,200,0.07)';
   for (let stripe = -88; stripe < 88; stripe += 22) {
     trace(ctx, [
-      project(view, -12 * scale, 0, stripe * scale),
+      project(view, -22 * scale, 0, stripe * scale),
       project(view, 1500 * scale, 0, stripe * scale),
       project(view, 1500 * scale, 0, (stripe + 11) * scale),
-      project(view, -12 * scale, 0, (stripe + 11) * scale),
+      project(view, -22 * scale, 0, (stripe + 11) * scale),
     ]);
     ctx.fill();
   }
@@ -193,7 +254,7 @@ function drawPine(
   tall: number
 ): void {
   const base = project(view, distance, 0, lateral);
-  const top = project(view, distance, tall, lateral).y;
+  const top = project(view, distance, tall * view.spread, lateral).y;
   const drop = base.y - top;
   const half = drop * 0.3;
   const haze = Math.min(1, distance / (400 * view.scale));
@@ -285,7 +346,17 @@ export function drawBackdrop(
   shade.addColorStop(0, 'rgba(11,32,39,0.72)');
   shade.addColorStop(1, 'rgba(11,32,39,0)');
   ctx.fillStyle = shade;
-  ctx.fillRect(0, 0, view.width, view.height);
+  ctx.fillRect(0, 0, view.width, view.height + view.foot);
+  if (view.foot > 0) {
+    // Dusk settles over the near grass, where the small numbers and the tabs stand.
+    const from = view.height - view.foot * 0.35;
+    const dusk = ctx.createLinearGradient(0, from, 0, view.height + view.foot);
+    dusk.addColorStop(0, 'rgba(11,24,19,0)');
+    dusk.addColorStop(0.3, 'rgba(11,24,19,0.55)');
+    dusk.addColorStop(1, 'rgba(11,24,19,0.9)');
+    ctx.fillStyle = dusk;
+    ctx.fillRect(0, from, view.width, view.height + view.foot - from);
+  }
 }
 
 export interface FlightDrawing {

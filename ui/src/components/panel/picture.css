@@ -521,23 +521,6 @@
     background: #4ade80;
   }
 
-  .panel:has(> .live-panel__body--shot) :is(.panel-action--secondary, .live-view-toggle) {
-    background: rgba(17, 26, 21, 0.8);
-    color: inherit;
-  }
-
-  /* On the picture, so the same in both themes. */
-  .panel:has(> .live-panel__body--shot):not(:has(.drill-banner--choices)) .live-view-toggle .page__button {
-    color: inherit;
-  }
-
-  .panel:has(> .live-panel__body--shot):not(:has(.drill-banner--choices))
-    .live-view-toggle
-    .page__button[aria-pressed='true'] {
-    background: #fffdf4;
-    color: #14140f;
-  }
-
   /* Its row pushes the range down, so the header stands on the page and not on the sky. */
   .panel:has(> .live-panel__body--shot):has(.drill-banner--choices) {
     color: var(--color-text);

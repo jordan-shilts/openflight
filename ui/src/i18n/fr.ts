@@ -326,7 +326,6 @@ export const fr: Messages = {
   'flight.hangTime': 'Temps de vol',
   'flight.puttDetail': 'La balle a roulé {distance} {unit} sur le green',
   'flight.chartLabel': 'Vue latérale du vol : carry {carry} {distanceUnit}, apogée {apex} {heightUnit}',
-  'flight.topLabel': 'Vue de dessus du vol : {offline}',
   'flight.offlineRight': '{distance} {unit} à droite',
   'flight.offlineLeft': '{distance} {unit} à gauche',
   'flight.onLine': 'Sur la ligne de cible',

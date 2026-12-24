@@ -1,13 +1,14 @@
 import { useEffect, useMemo, useRef } from 'react';
 import type { Shot } from '../../types/shot';
 import { getDisplayCarryYards, hasMeasuredStartLine } from '../../types/shot';
-import { useChartSize, useFlightTime, type ChartSize } from '../../hooks/useFlightPlayback';
+import { useFlightTime, type ChartSize } from '../../hooks/useFlightPlayback';
+import { useRangeSize } from './useRangeSize';
 import type { UnitSystem } from '../../utils/units';
 import { formatDistance, getDistanceUnit } from '../../utils/units';
 import { flownBy } from './flightChart';
 import { carryProvenance, isLoose } from './provenance';
 import { paintBackdrop } from './rangeBackdrop';
-import { drawFlight, sceneView, toRangePoints } from './rangeDrawing';
+import { drawFlight, levelView, liftToScale, sceneView, toRangePoints } from './rangeDrawing';
 
 interface RangeSceneProps {
   shot: Shot;
@@ -21,8 +22,8 @@ interface RangeSceneProps {
   targetYards?: number;
   /** A later swing gave no shot (yet): the flight steps back, the range stays. */
   old?: boolean;
-  /** Where the target line stands, as a share of the width. */
-  center?: number;
+  /** The side view stands beside it: both start on one line and share one height scale. */
+  level?: boolean;
 }
 
 /** Used until the first measurement. */
@@ -39,18 +40,25 @@ export function RangeScene({
   unitSystem,
   targetYards,
   old = false,
-  center,
+  level = false,
 }: RangeSceneProps) {
   const holderRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
-  const size = useChartSize(holderRef, DEFAULT_SIZE);
+  const size = useRangeSize(holderRef, DEFAULT_SIZE);
   const trajectory = showFlight && shot.trajectory && shot.trajectory.points.length >= 2 ? shot.trajectory : null;
   const time = useFlightTime(trajectory?.flight_time_s ?? 0, animate);
 
-  const points = useMemo(() => (trajectory ? toRangePoints(trajectory) : []), [trajectory]);
+  const flight = useMemo(() => (trajectory ? toRangePoints(trajectory) : []), [trajectory]);
   const view = useMemo(
-    () => sceneView(size, Math.max(showFlight ? getDisplayCarryYards(shot) : 0, targetYards ?? 0), points, center),
-    [size, shot, showFlight, points, targetYards, center]
+    () =>
+      level
+        ? levelView(size)
+        : sceneView(size, Math.max(showFlight ? getDisplayCarryYards(shot) : 0, targetYards ?? 0), flight),
+    [size, shot, showFlight, flight, targetYards, level]
+  );
+  const points = useMemo(
+    () => (level && trajectory ? liftToScale(flight, view, trajectory.apex_ft) : flight),
+    [flight, view, level, trajectory]
   );
   const earlier = useMemo(
     () =>
@@ -62,10 +70,11 @@ export function RangeScene({
       }),
     [earlierShots]
   );
-  // An estimated carry is named where it has room for the word, not out on the grass.
-  const landingLabel = isLoose(carryProvenance(shot))
-    ? ''
-    : `${formatDistance(getDisplayCarryYards(shot), unitSystem, 0)} ${getDistanceUnit(unitSystem)}`;
+  // An estimated carry is named where it has room for the word, not out on the grass; beside the side view it would only repeat the big number.
+  const landingLabel =
+    level || isLoose(carryProvenance(shot))
+      ? ''
+      : `${formatDistance(getDisplayCarryYards(shot), unitSystem, 0)} ${getDistanceUnit(unitSystem)}`;
   const directionKnown = hasMeasuredStartLine(shot);
 
   useEffect(() => {
@@ -74,7 +83,7 @@ export function RangeScene({
     if (!canvas || !ctx) {
       return;
     }
-    paintBackdrop(canvas, ctx, view, unitSystem, center === undefined || view.portrait);
+    paintBackdrop(canvas, ctx, view, unitSystem, !level);
     drawFlight(ctx, view, {
       flown: points.length > 0 ? flownBy(points, time) : [],
       landed: trajectory !== null && time >= trajectory.flight_time_s,
@@ -84,11 +93,11 @@ export function RangeScene({
       targetYards,
       opacity: old ? OLD_SHOT_OPACITY : 1,
     });
-  }, [old, targetYards, view, points, time, trajectory, directionKnown, earlier, landingLabel, unitSystem, center]);
+  }, [old, targetYards, view, points, time, trajectory, directionKnown, earlier, landingLabel, unitSystem, level]);
 
   return (
     <div ref={holderRef} className="shot-view__range" aria-hidden="true">
-      <canvas ref={canvasRef} />
+      <canvas ref={canvasRef} style={{ height: view.height + view.foot }} />
     </div>
   );
 }

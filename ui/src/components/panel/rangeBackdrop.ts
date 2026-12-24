@@ -12,9 +12,11 @@ function backdrop(view: SceneView, ratio: number, unitSystem: UnitSystem, labels
   const key = [
     view.width,
     view.height,
+    view.foot,
     view.rem,
     view.scale,
     view.centerX,
+    view.horizon,
     ratio,
     unitSystem,
     labels,
@@ -23,7 +25,7 @@ function backdrop(view: SceneView, ratio: number, unitSystem: UnitSystem, labels
   if (cachedBackdrop?.key !== key) {
     const canvas = document.createElement('canvas');
     canvas.width = Math.round(view.width * ratio);
-    canvas.height = Math.round(view.height * ratio);
+    canvas.height = Math.round((view.height + view.foot) * ratio);
     const ctx = canvas.getContext('2d');
     if (ctx) {
       ctx.scale(ratio, ratio);
@@ -45,7 +47,7 @@ export function paintBackdrop(
 ) {
   const ratio = Math.min(MAX_PIXEL_RATIO, window.devicePixelRatio || 1);
   const width = Math.round(view.width * ratio);
-  const height = Math.round(view.height * ratio);
+  const height = Math.round((view.height + view.foot) * ratio);
   if (canvas.width !== width || canvas.height !== height) {
     canvas.width = width;
     canvas.height = height;

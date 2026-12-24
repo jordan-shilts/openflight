@@ -17,7 +17,6 @@
   min-height: 0;
   display: flex;
   flex-direction: column;
-  background: var(--shot-ground);
   color: var(--shot-ink);
 }
 
@@ -39,7 +38,6 @@
   position: relative;
   flex: 1;
   min-height: 0;
-  overflow: hidden;
   container-type: size;
 }
 
@@ -135,7 +133,20 @@
 }
 
 .shot-view .shot-view__replay {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
   background: rgba(17, 26, 21, 0.72);
+}
+
+.shot-view__replay-icon {
+  width: 1.1rem;
+  height: 1.1rem;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
 }
 
 /* A drill in progress: top right, where the sky is. */
@@ -150,9 +161,8 @@
   display: grid;
   /* A number that was not read keeps its box, with the reason in it. */
   grid-template-columns: repeat(5, minmax(0, 1fr));
-  gap: 1px;
-  background: rgba(255, 250, 235, 0.16);
-  border-top: 1px solid rgba(255, 250, 235, 0.16);
+  /* Over the grass, which runs on below the scene. */
+  position: relative;
 }
 
 .shot-view .shot-view__stat {
@@ -162,7 +172,6 @@
   min-width: 0;
   min-height: 4rem;
   padding: 0.4rem 0.6rem 0.75rem;
-  background: var(--shot-ground);
 }
 
 .shot-view__label {
@@ -243,7 +252,6 @@
   margin-left: -0.125rem;
   border-radius: 999px;
   background: var(--shot-mark);
-  box-shadow: 0 0 0 2px var(--shot-ground);
 }
 
 .shot-view__sr {

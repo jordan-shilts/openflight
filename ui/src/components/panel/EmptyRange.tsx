@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef } from 'react';
-import { useChartSize } from '../../hooks/useFlightPlayback';
+import { useRangeSize } from './useRangeSize';
 import { useUnitPreference } from '../../state/useUnitPreference';
 import { paintBackdrop } from './rangeBackdrop';
 import { sceneView } from './rangeDrawing';
@@ -12,7 +12,7 @@ export function EmptyRange({ labels = false }: { labels?: boolean }) {
   const holderRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const { unitSystem } = useUnitPreference();
-  const size = useChartSize(holderRef, DEFAULT_SIZE);
+  const size = useRangeSize(holderRef, DEFAULT_SIZE);
   const view = useMemo(() => sceneView(size, 0), [size]);
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -21,7 +21,7 @@ export function EmptyRange({ labels = false }: { labels?: boolean }) {
   }, [view, unitSystem, labels]);
   return (
     <div ref={holderRef} className="empty-range" aria-hidden="true">
-      <canvas ref={canvasRef} />
+      <canvas ref={canvasRef} style={{ height: view.height + view.foot }} />
     </div>
   );
 }

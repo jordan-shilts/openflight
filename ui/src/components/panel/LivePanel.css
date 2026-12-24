@@ -41,7 +41,7 @@
 .panel--on-range {
   --color-text: #fffdf4;
   --color-text-muted: rgba(255, 250, 235, 0.82);
-  --color-surface: rgba(17, 26, 21, 0.88);
+  --color-surface: rgba(11, 24, 19, 0.54);
   --color-bg: #111a15;
   --color-accent: #ffd400;
   --color-border: rgba(242, 241, 236, 0.32);

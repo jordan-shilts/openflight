@@ -15,64 +15,71 @@ for (const viewport of [...KIOSK_VIEWPORTS, PHONE_PORTRAIT]) {
       });
     });
 
-    test('shows the side and top views beside the big number, covering nothing', async ({ page }) => {
+    test('draws both flights from one ground line to one height, covering nothing', async ({ page }) => {
       await gotoApp(page);
 
       const card = page.locator('.flight-card');
-      const top = page.locator('.flight-card__top');
-      await expect(card).toBeVisible();
-      await expect(top.getByRole('img')).toHaveAccessibleName(/^Top view of the flight: /);
-      // The mock shot has a measured direction, so the strip says where it landed.
-      await expect(top.locator('.flight-chart__offline')).toHaveText(/(yds (left|right)|On the target line)$/);
+      await expect(card.getByRole('img')).toHaveAccessibleName(/^Side view of the flight: /);
       await expect(card.getByRole('button', { name: 'Replay flight' })).toBeVisible();
+      await expect(card.locator('.flight-chart__label')).toHaveText(/^Apex \d+ ft$/);
 
-      const box = async (selector: string) => {
-        const found = await page.locator(selector).boundingBox();
-        if (!found) throw new Error(`${selector} is not laid out`);
-        return found;
-      };
-      const cardBox = await box('.flight-card');
-      const sideBox = await box('.flight-card__side');
-      const topBox = await box('.flight-card__top');
-      const factsBox = await box('.flight-card__facts');
-      expect(sideBox.height).toBeGreaterThanOrEqual(60);
-      expect(topBox.height).toBeLessThan(sideBox.height);
-      expect(topBox.width).toBe(sideBox.width);
-      expect(Math.abs(topBox.y - (sideBox.y + sideBox.height))).toBeLessThanOrEqual(1);
-      expect(factsBox.y + factsBox.height).toBeLessThanOrEqual(cardBox.y + cardBox.height + 1);
-
-      for (const other of ['.shot-view__big', '.shot-view__sentence', '.shot-view__strip', '.panel-header__actions']) {
-        const taken = await box(other);
-        const apart =
-          taken.x + taken.width <= cardBox.x + 1 ||
-          cardBox.x + cardBox.width <= taken.x + 1 ||
-          taken.y + taken.height <= cardBox.y + 1 ||
-          cardBox.y + cardBox.height <= taken.y + 1;
-        expect(apart, `${other} is clear of the flight card`).toBe(true);
-      }
+      const layout = await page.evaluate(() => {
+        const box = (selector: string) => {
+          const { left, right, top, bottom } = document.querySelector(selector)!.getBoundingClientRect();
+          return { left, right, top, bottom };
+        };
+        const facts = box('.flight-card__facts');
+        const line = box('.flight-chart__flight');
+        const ground = box('.flight-chart__ground');
+        const names = ['.shot-view__big', '.shot-view__sentence', '.shot-view__strip', '.panel-header__actions'];
+        const covers = (a: typeof line, b: typeof line) =>
+          a.left < b.right - 1 && b.left < a.right - 1 && a.top < b.bottom - 1 && b.top < a.bottom - 1;
+        const root = document.documentElement;
+        return {
+          covered: names.filter((name) => covers(facts, box(name)) || covers(line, box(name))),
+          startsOnGround: Math.abs(line.bottom - ground.bottom),
+          factsUnderGround: facts.top - ground.bottom,
+          scrolls: root.scrollWidth > root.clientWidth || root.scrollHeight > root.clientHeight,
+        };
+      });
+      expect(layout.covered).toEqual([]);
+      expect(layout.startsOnGround).toBeLessThan(3);
+      expect(layout.factsUnderGround).toBeGreaterThanOrEqual(-1);
+      expect(layout.scrolls).toBe(false);
     });
 
-    test('keeps an alert off the flight and off the buttons', async ({ page }) => {
+    test('runs the picture to the bottom of the screen, under the tabs', async ({ page }) => {
+      await gotoApp(page);
+      const reach = (canvas: string) =>
+        page.evaluate((name) => document.querySelector(name)!.getBoundingClientRect().bottom - innerHeight, canvas);
+
+      await expect.poll(() => reach('.shot-view__range canvas')).toBeGreaterThanOrEqual(-1);
+      await openDataView(page);
+      await expect.poll(() => reach('.empty-range canvas')).toBeGreaterThanOrEqual(-1);
+    });
+
+    test('keeps an alert off the buttons on both views', async ({ page }) => {
       await gotoApp(page);
       await page.evaluate(async (path) => {
-        const { useRigSetupStore } = await import(/* @vite-ignore */ path);
-        useRigSetupStore.setState({ snapshot: { camera_aim: 'moved' } });
-      }, '/src/stores/useRigSetupStore.ts');
-      const alert = page.locator('.aim-banner');
-      await expect(alert).toBeVisible();
+        const { useSimProblemStore } = await import(/* @vite-ignore */ path);
+        useSimProblemStore.setState({
+          problems: [{ target: 'gspro', shot_number: 900, club: '7-iron', ball_speed_mph: 119, problem: 'refused' }],
+        });
+      }, '/src/stores/useSimProblemStore.ts');
 
-      const overlaps = (selector: string) =>
-        page.evaluate((name) => {
-          const a = document.querySelector('.aim-banner')!.getBoundingClientRect();
-          const b = document.querySelector(name)!.getBoundingClientRect();
-          return a.left < b.right - 1 && b.left < a.right - 1 && a.top < b.bottom - 1 && b.top < a.bottom - 1;
-        }, selector);
-      expect(await overlaps('.flight-card')).toBe(false);
-      expect(await overlaps('.panel-header__actions')).toBe(false);
-
+      const overlaps = () =>
+        page.evaluate(() => {
+          const a = document.querySelector('.sim-problem')!.getBoundingClientRect();
+          return ['.panel-header__actions', '.shot-view__big', '.live-panel__grid'].filter((name) => {
+            const b = document.querySelector(name)?.getBoundingClientRect();
+            return b && a.left < b.right - 1 && b.left < a.right - 1 && a.top < b.bottom - 1 && b.top < a.bottom - 1;
+          });
+        });
+      await expect(page.locator('.sim-problem')).toBeVisible();
+      expect(await overlaps()).toEqual([]);
       await openDataView(page);
-      await expect(alert).toBeVisible();
-      expect(await overlaps('.panel-header__actions')).toBe(false);
+      await expect(page.locator('.sim-problem')).toBeVisible();
+      expect(await overlaps()).toEqual([]);
     });
   });
 }

@@ -68,6 +68,7 @@ import { useI18n } from './i18n/useI18n';
 import './components/panel/panel.css';
 import './components/panel/pages.css';
 import './components/panel/picture.css';
+import './components/panel/onRange.css';
 
 function AppContent() {
   const { t } = useI18n();

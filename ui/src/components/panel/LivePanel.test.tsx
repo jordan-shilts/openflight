@@ -394,17 +394,6 @@ describe('LivePanel', () => {
       expect(html.indexOf('empty-range')).toBeLessThan(html.indexOf('live-panel__grid'));
     });
 
-    it("lands the latest shot at the Carry tile's value and ghosts only this profile's earlier shots", () => {
-      const earlier = makeShot({ timestamp: '2026-08-19T09:58:00Z', trajectory });
-      const other = makeShot({ timestamp: '2026-08-19T09:59:00Z', trajectory, profile_id: 'alex' });
-      const latest = makeShot({ trajectory });
-
-      const html = renderPicture([earlier, other, latest]);
-
-      expect(html).toMatch(/flight-chart__landing"[^>]*>214 yds</);
-      expect(html.match(/class="flight-chart__ghost"/g)).toHaveLength(1);
-    });
-
     it('keeps the ready state before the first shot', () => {
       const html = renderPicture([]);
 
