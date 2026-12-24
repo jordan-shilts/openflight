@@ -873,15 +873,23 @@ class CameraLaunchReader:
         # whose pick may be a lamp leg or a hand (flight_fit.choose_resting_ball).
         self.previous_ball: tuple[float, float] | None = None
 
-    def prepare(self, clip_path: Path | str, ball_xy: tuple[float, float] | None) -> None:
+    def prepare(
+        self,
+        clip_path: Path | str,
+        ball_xy: tuple[float, float] | None,
+        departure_index: int | None = None,
+    ) -> None:
         """Start a saved clip's speed-independent fit work now, while the radar
         reads out, so only the flight search waits for the ball speed.
 
-        ``apply`` picks the result up for this clip; for a clip never prepared
-        (the replay tool, or one evicted) it prepares the clip itself, with
-        the same result."""
+        ``departure_index``: the frame the clip check saw the ball's spot empty
+        in (``flight_fit.prepare_launch``). ``apply`` picks the result up for
+        this clip; for a clip never prepared (the replay tool, or one evicted)
+        it prepares the clip itself, with the same result."""
         path = Path(clip_path)
-        future = self._preparer.submit(self._prepare_clip, path, ball_xy, self.previous_ball)
+        future = self._preparer.submit(
+            self._prepare_clip, path, ball_xy, self.previous_ball, departure_index
+        )
         with self._prepared_lock:
             self._prepared[path] = future
             while len(self._prepared) > PREPARED_KEEP:
@@ -892,6 +900,7 @@ class CameraLaunchReader:
         path: Path,
         ball_xy: tuple[float, float] | None,
         previous_ball: tuple[float, float] | None = None,
+        departure_index: int | None = None,
     ) -> PreparedClip:
         frames, stamps, trigger_index = load_clip(path)
         return prepare_launch(
@@ -901,6 +910,7 @@ class CameraLaunchReader:
             focal_px=self.args.camera_focal_px,
             ball_hint=ball_xy,
             previous_ball=previous_ball,
+            departure_index=departure_index,
         )
 
     def _prepared_clip(self, clip: ClipBall) -> PreparedClip:
@@ -922,7 +932,9 @@ class CameraLaunchReader:
                 print(
                     f"CAMERA: preparing {clip.clip_path.name} ahead failed ({error!r}); redoing it"
                 )
-        return self._prepare_clip(clip.clip_path, clip.ball_xy, self.previous_ball)
+        return self._prepare_clip(
+            clip.clip_path, clip.ball_xy, self.previous_ball, clip_departure(clip.check)
+        )
 
     def geometry(self, rig: dict | None) -> CameraGeometry:
         """The fixed camera geometry; the ball distance follows the kiosk's setup
@@ -1361,8 +1373,17 @@ def check_saved_clip(
     if check.found is not None and ball is not check.found:
         print(f"CAMERA: clip check of {Path(clip_path).name}: {check.note}")
     if camera_launch is not None:
-        camera_launch.prepare(clip_path, ball_xy)
+        camera_launch.prepare(clip_path, ball_xy, clip_departure(check.to_record()))
     return check
+
+
+def clip_departure(check: dict | None) -> int | None:
+    """The first frame a clip check saw the resting ball leaving its spot in
+    (the frame after the last one it was still there), or None."""
+    spot = (check or {}).get("spot") if (check or {}).get("left") else None
+    if not spot or spot.get("gone_at") is None:
+        return None
+    return int(spot["gone_at"]) - int(spot.get("sharp_frames") or 1) + 1
 
 
 class CasePitch:

@@ -214,3 +214,95 @@ def test_a_clip_too_short_to_watch_the_spot_keeps_the_departure_search_s_word():
 
     assert check.left and not check.rest_left
     assert "too short" in check.note
+
+
+# The stress test (2026-12-23): the same strikes under another lamp, another
+# trigger timing, another player. None of these may turn on the absolute numbers
+# of the nine sessions the rule was tuned on.
+
+
+def _plain_clip(*, mat, ball_level, gone_at=TRIGGER + 1, seed=11):
+    """A ball on a plain mat that is gone from ``gone_at`` on."""
+    rng = np.random.default_rng(seed)
+    empty = np.full((HEIGHT, WIDTH), float(mat), dtype=np.float32)
+    ball = disc(12.5, *BALL)
+    with_ball = empty * (1.0 - ball) + float(ball_level) * ball
+    frames = [
+        (with_ball if index < gone_at else empty) + rng.normal(0.0, 2.0, empty.shape)
+        for index in range(FRAMES)
+    ]
+    return np.clip(np.rint(frames), 0, 255).astype(np.uint8)
+
+
+def test_a_ball_on_a_bright_mat_still_counts():
+    """The ball is clipped at the sensor's white, so a brighter lamp or mat makes
+    its level smaller, not larger: on 2026-12-11 the mat read 101 and the balls
+    116-120, and 30 % more light took them under an absolute floor of 100."""
+    check = check_strike(_plain_clip(mat=170, ball_level=255), TRIGGER)
+
+    assert check.left and check.rest_left
+
+
+def test_a_ball_under_a_dimmer_lamp_still_counts():
+    """The 2026-12-11 mat (101) under 0.8 times the light: mat 80, ball 175,
+    a level of 95 (the old floor was 100)."""
+    check = check_strike(_plain_clip(mat=80, ball_level=175), TRIGGER)
+
+    assert check.left and check.rest_left
+
+
+def test_a_faint_spot_is_no_ball():
+    """A spot well under the light's headroom is not a resting ball."""
+    check = check_strike(_plain_clip(mat=40, ball_level=75), TRIGGER)
+
+    assert not check.left
+
+
+@pytest.mark.parametrize("frames_after_trigger", [7, 9, 10])
+def test_a_ball_struck_after_an_early_trigger_still_counts(frames_after_trigger):
+    """A slow swing fires the motion trigger early: on 2026-12-19 a 39 mph 7-iron
+    left its spot 7 frames after the trigger, and a chip (clip 81) 9."""
+    frames = _plain_clip(mat=40, ball_level=210, gone_at=TRIGGER + frames_after_trigger)
+
+    check = check_strike(frames, TRIGGER)
+
+    assert check.left and check.rest_left
+
+
+def test_a_ball_that_left_long_after_the_trigger_is_no_strike():
+    """Feet walking past (2026-12-23 #86) and a ball sliding off its tee (Dec 19
+    clip 48) emptied the spot 13-14 frames after the trigger."""
+    frames = _plain_clip(mat=40, ball_level=210, gone_at=TRIGGER + 14)
+
+    assert not check_strike(frames, TRIGGER).left
+
+
+@pytest.mark.parametrize("frames_early", [2, 4, 6])
+def test_a_ball_that_left_just_before_a_late_trigger_still_counts(frames_early):
+    """A trigger read late (the trigger thread behind, a dropped frame) puts the
+    departure before the trigger frame; 3 frames lost 148 of 192 real strikes."""
+    frames = _plain_clip(mat=40, ball_level=210, gone_at=TRIGGER + 1 - frames_early)
+
+    check = check_strike(frames, TRIGGER)
+
+    assert check.left and check.rest_left
+
+
+def test_a_club_over_the_spot_just_after_impact_still_counts():
+    """2026-12-23 #25 under a brighter lamp: the clubhead passing over the spot
+    held it at 0.33-0.40 of the ball's level for 3 frames after the ball left."""
+    levels = [1.0] * (TRIGGER) + [0.35, 0.4, 0.4, 0.45] + [0.0] * (FRAMES - TRIGGER - 4)
+
+    check = check_strike(_with_level(scene_clip(ball_leaves=True), levels), TRIGGER)
+
+    assert check.left
+
+
+def test_a_dark_shoe_left_over_the_spot_is_no_strike():
+    """An emptied spot shows the mat; a dark shoe over it is far darker than the
+    mat was (Dec 19 clips 43 and 50, 2026-12-23 #102: -0.8 to -2.5 of the level)."""
+    frames = _plain_clip(mat=100, ball_level=190).astype(np.float32)
+    frames[TRIGGER + 1 :, 228:241, 294:307] = 5.0  # only the ball's spot, the ring stays
+    frames = np.clip(frames, 0, 255).astype(np.uint8)
+
+    assert not check_strike(frames, TRIGGER).left

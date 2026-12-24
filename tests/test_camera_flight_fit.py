@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import math
+from dataclasses import replace
 
 import numpy as np
 import pytest
@@ -135,6 +136,15 @@ def test_ball_that_never_left_is_refused_even_with_a_bright_club_behind_it():
     result = ff.measure_launch(frames, stamps, trig, SPEED_MPS, CameraGeometry())
     assert not result.accepted
     assert result.status in ("ball_stayed", "ball_not_seen", "edge_of_search")
+
+
+def test_one_dropped_frame_is_read_through():
+    frames, stamps, trig = make_clip(4.0, 14.0)
+    keep = [i for i in range(len(frames)) if i != trig + 2]
+    frames, stamps = frames[keep], stamps[keep]
+    result = ff.measure_launch(frames, stamps, trig, SPEED_MPS, CameraGeometry())
+    assert result.accepted, result.status
+    assert result.hla_axis_deg == pytest.approx(4.0, abs=0.3)
 
 
 def test_dropped_frames_are_refused():
@@ -530,3 +540,50 @@ def test_a_fast_ball_seen_throughout_keeps_the_plain_reading():
 
     assert result.accepted
     assert result.method == "standard"
+
+
+# -- an early trigger (stress test, 2026-12-23) ------------------------------
+
+
+def test_a_ball_struck_well_after_an_early_trigger_is_searched_where_it_left():
+    """A slow swing fires the motion trigger early: struck 17 ms after it, the
+    flight is outside the impact search (-6..+10 ms) and the fit fails. Given
+    the frame the clip check saw the spot empty in, the search is made there."""
+    frames, stamps, trig = make_clip(4.0, 14.0, impact_s=0.017)
+    plain = ff.measure_launch(frames, stamps, trig, SPEED_MPS, CameraGeometry())
+    departure = trig + 4  # 17 ms at 230 fps: the spot is empty from t+4
+
+    prepared = ff.prepare_launch(
+        frames, stamps, trig, focal_px=CameraGeometry().focal_px, departure_index=departure
+    )
+    result = ff.finish_launch(prepared, SPEED_MPS, CameraGeometry())
+
+    assert not (plain.accepted and plain.hla_axis_deg == pytest.approx(4.0, abs=0.3))
+    assert prepared.trigger_index == trig and prepared.shifted.trigger_shift_frames == 3
+    assert result.accepted, result.status
+    assert result.hla_axis_deg == pytest.approx(4.0, abs=0.3)
+    assert result.vla_deg == pytest.approx(14.0, abs=0.4)
+    assert result.impact_ms == pytest.approx(17.0, abs=2.0)  # from the clip's own trigger
+
+
+def test_a_ball_that_left_at_the_trigger_is_searched_as_before():
+    frames, stamps, trig = make_clip(4.0, 14.0)
+
+    prepared = ff.prepare_launch(
+        frames, stamps, trig, focal_px=CameraGeometry().focal_px, departure_index=trig + 1
+    )
+
+    assert prepared.shifted is None and prepared.trigger_index == trig
+
+
+def test_an_accepted_reading_around_the_trigger_is_kept(monkeypatch):
+    """The search around the departure runs only when the trigger's is not accepted."""
+    frames, stamps, trig = make_clip(4.0, 14.0)
+    prepared = ff.prepare_launch(
+        frames, stamps, trig, focal_px=CameraGeometry().focal_px, departure_index=trig + 5
+    )
+    plain = ff.finish_launch(replace(prepared, shifted=None), SPEED_MPS, CameraGeometry())
+
+    result = ff.finish_launch(prepared, SPEED_MPS, CameraGeometry())
+
+    assert plain.accepted and result == plain

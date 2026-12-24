@@ -22,9 +22,14 @@ holds for all 192 real strikes and for none of the 40 non-strikes the OPS or
 TI read a ball on. The reported ball is the change found when it sits on that
 spot, else the spot itself, so the ball's size and place stay the ball's.
 
-The thresholds come from those same sessions, so the margins are thin: the
-real strikes' worst were a level of 109 (limit 100), 4 frames to leave
-(limit 4) and a ring change of 0.047 (limit 0.06).
+The first thresholds came from those same sessions and broke as soon as the
+clips were re-lit or re-timed (the stress test, 2026-12-23): 0.6 times
+the light lost 148 of the 192 real strikes to an absolute level floor of 100
+(a saturated ball over a brighter mat reads lower, not higher), and a trigger
+read 3 frames late lost 148 more to a departure search that started at the
+trigger. So the levels are now relative: the ball against the light's
+headroom over its mat, the spot against its ring's light frame by frame, and
+the departure watched from 6 frames before the trigger to 10 after.
 """
 
 from __future__ import annotations
@@ -49,27 +54,64 @@ SPOT_MAX = 6  # brightest spots looked at
 SPOT_SPACING_PX = 15
 SPOT_MIN_TOPHAT = 25.0
 BEFORE_FRAMES = 30  # the median of these is the scene before the swing
-# A ball: its 9 x 9 core this much brighter than the 25 x 25 around it (real
-# strikes 109 and up).
-REST_MIN_LEVEL = 100.0
+# A ball: its 9 x 9 core this much brighter than the 25 x 25 around it. The
+# ball's core is clipped at the sensor's white (255) in every clip on the Mac,
+# so its level is 255 less the mat's: a brighter lamp or mat makes it smaller
+# (2026-12-11, mat at 101: levels 116-120), a dimmer one larger. So the floor
+# is a share of that headroom, over a small absolute floor for noise
+# (stress test: an absolute 100 lost the Dec 11 strikes at 0.8x and 1.3x
+# the light, and 148 of 192 at 0.6x).
+REST_MIN_LEVEL = 40.0
+REST_MIN_HEADROOM_SHARE = 0.4  # real balls 0.62-0.97 of (255 - background)
+SENSOR_WHITE = 255.0
 REST_MAX_JITTER = 0.15  # of the level, before the trigger
-STILL_THERE_AT = 3  # frames before the trigger: still >= 0.8 of its level
+HIGH_LEVEL = 0.8  # of the level: the ball is still there
+LEFT_LEVEL = 0.5  # of the level: the ball has mostly left its spot
 GONE_LEVEL = 0.3  # of the level: the spot is empty
-GONE_FROM = 6  # frames before the trigger, the first frame it may be gone in
-GONE_BY = 8  # frames after the trigger, the last
-# From >= 0.8 of its level to < 0.3 in this many frames: a ball leaves in 1
-# (drives) to 4 (chips); a leg or an arm sliding over the spot takes longer.
+GONE_FROM = 6  # frames before the trigger, the first frame it may be leaving in
+# The last frame it may be gone by, frames after the trigger (capped so the
+# clip's END_FRAMES come after it). The motion trigger fires on the downswing,
+# and a slow swing fires it early: the ball was gone at t+7 (Dec 19 clip 3, a
+# 39 mph 7-iron) and t+9 (Dec 19 clip 81, a chip the labels had as no strike);
+# 8 lost both, and every strike gone at t+5..+7, once the trigger came 2-3
+# frames earlier. Later than 10 took feet walking past (2026-12-23 #86, t+13)
+# and a ball sliding off its tee (Dec 19 clip 48, t+14), both with an OPS "ball".
+GONE_BY = 10
+# Sudden: from >= 0.8 of its level to < 0.3 in at most SHARP_MAX_FRAMES (a ball
+# leaves in 1 (drives) to 4 (chips); a leg or an arm sliding over the spot takes
+# longer), or to < 0.5 in at most SHARP_MAX_FRAMES_HALF: a clubhead passing over
+# the spot just after impact can hold it at 0.3-0.5 for a few frames
+# (2026-12-23 #25 and #72 under a 30 % brighter lamp: 5 frames to 0.3, 1 to 0.5).
 SHARP_MAX_FRAMES = 4
+SHARP_MAX_FRAMES_HALF = 2
 END_FRAMES = 8  # the clip's last frames: the spot's median there
 END_MAX_LEVEL = 0.3  # of the level; a club passing back over it is tolerated
+# ...and not far darker than its old surroundings: an emptied spot shows the
+# mat (real strikes down to -0.58, a shadow under the ball); a dark shoe or
+# trouser leg over it reads -0.8 to -2.5 (Dec 19 clips 43 and 50, 2026-12-23 #102).
+END_MIN_LEVEL = -1.0
+# The light, frame by frame, from the whole searched crop (``_light``), held to
+# these bounds.
+LIGHT_GAIN_RANGE = (0.6, 1.6)
+
 # Nothing walked over the spot's surroundings just before the strike: the ring
-# 12-30 px around it changed (by > 30) in at most this fraction of its pixels in
-# frames t-8..t-4. Real strikes reached 0.047; the hand and phone of the 230200
-# clip, and swings with a leg over the ball, are above.
+# 12-30 px around it changed in at most this fraction of its pixels in the 8..4
+# frames before the trigger (or before the ball left, when that was earlier: a
+# late trigger). Real strikes reached 0.047; the hand and phone of the 230200
+# clip, and swings with a leg over the ball, are above. A change is
+# RING_CHANGE_LEVEL counts, or RING_CHANGE_SHARE of the ring's own brightness
+# when the scene is brighter (the mat and a club brighten with the lamp, the
+# clipped ball does not).
 RING_INNER_PX, RING_OUTER_PX = 12, 30
 RING_CHANGE_LEVEL = 30.0
+RING_CHANGE_SHARE = 0.6
 RING_MAX_CHANGED = 0.06
-RING_FRAMES = (8, 3)  # range(t - 8, t - 3)
+RING_FRAMES = (8, 3)  # range(a - 8, a - 3), a = min(trigger, departure)
+# After the ball left, its surroundings are the mat they were: a leg or a body
+# standing over the spot to the clip's end changes most of the ring (stress test:
+# a leg 6 px a frame over the ball made 25 of the 40 non-strikes with a radar
+# ball "left"). Real strikes changed up to 0.355 of it (a club back over it).
+RING_END_MAX_CHANGED = 0.45
 # The change found stands for the ball when it is this close to the emptied
 # spot and not from the loose search (often the floor reflection).
 SAME_BALL_PX = 15.0
@@ -178,13 +220,35 @@ def _ring() -> np.ndarray:
     return (distance >= RING_INNER_PX**2) & (distance <= RING_OUTER_PX**2)
 
 
+def _light(f: np.ndarray, before: np.ndarray) -> np.ndarray:
+    """Each frame's light against the frames before the swing: the median of the
+    whole searched crop (every 4th pixel), within ``LIGHT_GAIN_RANGE``. A lamp
+    that dims or brightens changes all of it; a club or a leg, a small part."""
+    base = max(float(np.median(before[::4, ::4])), 1.0)
+    return np.clip(np.median(f[:, ::4, ::4], axis=(1, 2)) / base, *LIGHT_GAIN_RANGE)
+
+
+def _light_corrected(series: np.ndarray, gain: np.ndarray, background: float) -> np.ndarray:
+    """The spot's level with the light's own changes taken out: the spot read
+    against the background under each frame's light (``_light``), in the light
+    before's units. The stress test dimmed the lamp by a quarter at the
+    trigger: read against the old background, faint bright patches near the
+    ball (levels 48-63) 'emptied' in 6 clips with a radar ball, and 37 in all."""
+    return (series + background - background * gain) / gain
+
+
 def checkable(frames: np.ndarray, trigger_index: int) -> bool:
     """Whether the clip is long enough on both sides of the trigger to watch a spot."""
     if frames.ndim != 3:
         return False
     count = len(frames)
     t = trigger_index
-    return t >= max(BEFORE_FRAMES, RING_FRAMES[0]) and t + GONE_BY < count and t < count - END_FRAMES
+    return t >= max(BEFORE_FRAMES, RING_FRAMES[0] + GONE_FROM) and _gone_by(t, count) >= t + 8
+
+
+def _gone_by(t: int, count: int) -> int:
+    """The last frame a ball may leave in: GONE_BY, before the clip's end frames."""
+    return min(t + GONE_BY, count - END_FRAMES - 1)
 
 
 def spot_departure(  # pylint: disable=too-many-locals
@@ -206,6 +270,7 @@ def spot_departure(  # pylint: disable=too-many-locals
     f = frames[:, top:bottom, left:right].astype(np.float32)
     before = np.median(f[:BEFORE_FRAMES], axis=0)
     ring = _ring()
+    light = _light(f, before)
     for y, x in _spots(before, areas, (top, left)):
         fy, fx = y + top, x + left  # in the whole frame
         if not (
@@ -216,34 +281,45 @@ def spot_departure(  # pylint: disable=too-many-locals
         background = float(np.median(before[y - 12 : y + 13, x - 12 : x + 13]))
         series = f[:, y - 4 : y + 5, x - 4 : x + 5].mean(axis=(1, 2)) - background
         level = float(np.median(series[:BEFORE_FRAMES]))
-        if level < REST_MIN_LEVEL:
+        if level < max(REST_MIN_LEVEL, REST_MIN_HEADROOM_SHARE * (SENSOR_WHITE - background)):
             continue
         if float(series[:BEFORE_FRAMES].std()) >= REST_MAX_JITTER * level:
-            continue
-        if series[t - STILL_THERE_AT] < 0.8 * level:
-            continue
-        below = np.nonzero(series[t - GONE_FROM :] < GONE_LEVEL * level)[0]
-        if not len(below):
-            continue
-        gone_at = int(below[0]) + t - GONE_FROM
-        if gone_at > t + GONE_BY:
-            continue
-        high = [i for i in range(t - GONE_FROM, gone_at) if series[i] >= 0.8 * level]
-        sharp = gone_at - (high[-1] if high else t - GONE_FROM)
-        if sharp > SHARP_MAX_FRAMES:
-            continue
-        end_level = float(np.median(series[-END_FRAMES:])) / level
-        if end_level > END_MAX_LEVEL:
             continue
         patch = (
             slice(y - RING_OUTER_PX, y + RING_OUTER_PX + 1),
             slice(x - RING_OUTER_PX, x + RING_OUTER_PX + 1),
         )
+        ring_before = before[patch][ring]
+        series = _light_corrected(series, light, background)
+        first, last = t - GONE_FROM, _gone_by(t, len(f))
+        leaving = np.nonzero(series[first : last + 1] < LEFT_LEVEL * level)[0]
+        if not len(leaving):
+            continue
+        left_at = int(leaving[0]) + first
+        high = [i for i in range(first - 1, left_at) if series[i] >= HIGH_LEVEL * level]
+        if not high:  # it had left before the first frame watched
+            continue
+        below = np.nonzero(series[left_at : last + 1] < GONE_LEVEL * level)[0]
+        if not len(below):
+            continue
+        gone_at = int(below[0]) + left_at
+        still = [i for i in range(high[-1], gone_at) if series[i] >= HIGH_LEVEL * level]
+        sharp = gone_at - still[-1]
+        if sharp > SHARP_MAX_FRAMES and left_at - high[-1] > SHARP_MAX_FRAMES_HALF:
+            continue
+        end_level = float(np.median(series[-END_FRAMES:])) / level
+        if not END_MIN_LEVEL <= end_level <= END_MAX_LEVEL:
+            continue
+        change = max(RING_CHANGE_LEVEL, RING_CHANGE_SHARE * float(np.median(ring_before)))
+        anchor = min(t, left_at)
         changed = max(
-            float((np.abs(f[i][patch] - before[patch])[ring] > RING_CHANGE_LEVEL).mean())
-            for i in range(t - RING_FRAMES[0], t - RING_FRAMES[1])
+            float((np.abs(f[i][patch][ring] - ring_before) > change).mean())
+            for i in range(anchor - RING_FRAMES[0], anchor - RING_FRAMES[1])
         )
         if changed > RING_MAX_CHANGED:
+            continue
+        end = np.median(f[-END_FRAMES:][(slice(None),) + patch], axis=0)[ring]
+        if float((np.abs(end - ring_before) > change).mean()) > RING_END_MAX_CHANGED:
             continue
         diameter = _diameter(before, x, y)
         return SpotDeparture(fx, fy, level, gone_at, sharp, end_level, changed, diameter)

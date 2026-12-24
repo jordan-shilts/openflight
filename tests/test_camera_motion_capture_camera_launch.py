@@ -611,7 +611,7 @@ def test_the_clip_check_uses_the_last_ball_and_hints_the_fit(tmp_path, monkeypat
     monkeypatch.setattr(recorder, "check_strike_in_clip", fake_check)
     sizes = recorder.BallSizes()
     reader = SimpleNamespace(previous_ball=(298.0, 233.0), prepared=[])
-    reader.prepare = lambda path, xy: reader.prepared.append(xy)
+    reader.prepare = lambda path, xy, departure=None: reader.prepared.append(xy)
 
     recorder.check_saved_clip(tmp_path, 50.0, sizes, reader)
 
@@ -620,6 +620,29 @@ def test_the_clip_check_uses_the_last_ball_and_hints_the_fit(tmp_path, monkeypat
     clip = sizes.clip_near(50.0)
     assert clip.diameter_px == 12.4
     assert clip.check["rest_left"] is True
+
+
+def test_the_clip_check_tells_the_fit_where_the_ball_left(tmp_path, monkeypatch):
+    """A slow swing's early trigger (stress test): the fit is searched
+    around the frame the ball's spot emptied in, not the trigger's."""
+    from openflight.camera.ball_size import BallSize  # noqa: PLC0415
+    from openflight.camera.strike_check import SpotDeparture, StrikeCheck  # noqa: PLC0415
+
+    spot = BallSize(x=300.0, y=234.0, diameter_px=12.4, contrast=200.0, found_by="resting_ball")
+    rest = SpotDeparture(300, 234, 160.0, 44, 2, -0.05, 0.0, 12.4)
+    monkeypatch.setattr(
+        recorder,
+        "check_strike_in_clip",
+        lambda path, previous=None: StrikeCheck(spot, None, rest, True, "the resting ball left"),
+    )
+    reader = SimpleNamespace(previous_ball=None, prepared=[])
+    reader.prepare = lambda path, xy, departure=None: reader.prepared.append(departure)
+
+    recorder.check_saved_clip(tmp_path, 50.0, recorder.BallSizes(), reader)
+
+    assert reader.prepared == [43]  # gone at 44, 2 frames to go: leaving from 43
+    assert recorder.clip_departure(None) is None
+    assert recorder.clip_departure({"left": False, "spot": {"gone_at": 40}}) is None
 
 
 def test_a_vetoed_clip_tells_the_radar_worker_no_ball_left(tmp_path, monkeypatch):

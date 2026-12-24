@@ -112,8 +112,12 @@ FRESH_GAP_FRAMES = 2
 # ball has gone; a ball that never left means the clip missed the strike.
 BALL_SPOT_RADIUS_PX = 4
 BALL_GONE_FRACTION = 0.3
-# Dropped frames: a step this many times the clip's usual frame interval.
-MAX_FRAME_STEP_RATIO = 1.5
+# Dropped frames: a step this many times the clip's usual frame interval. One
+# frame missing is let through (the fit's times are the sensor's own): the
+# stress test dropped the trigger frame from every 2026-12-23 strike, and
+# 60 of the 61 accepted fits read the same HLA (to 0.0 deg) with it allowed;
+# refused, all 61 lost their direction. Two or more missing are still refused.
+MAX_FRAME_STEP_RATIO = 2.5
 
 # Where a resting ball can be, as fractions of the frame (rows, then columns).
 REST_SEARCH = (0.50, 0.655, 0.3125, 0.8125)
@@ -216,6 +220,18 @@ RECOVERABLE = ("edge_of_search", "ball_not_seen", "ball_stayed")
 # the ball had moved on the mat, fast shots locked onto something bright at -3
 # deg vertical, seen in 0-3 frames. A ball on the ground cannot launch down.
 RISING_VLA_RANGE_DEG = (-1.0, 50.0)
+# The flight is searched around the trigger (IMPACT_RANGE_S, FLIGHT_WINDOW_S).
+# A slow swing fires the motion trigger early on the downswing: on 2026-12-19 a
+# 39 mph 7-iron left its spot 7 frames after the trigger, and a stress test
+# (every 2026-12-23 strike re-cut 3 frames, 13 ms, earlier) took 41 of
+# the 61 accepted fits to the edge of the impact search. When the clip check
+# saw the ball's spot start to empty this many frames or more after the
+# trigger and the search around the trigger is not accepted, it is made again
+# around the frame before the spot emptied. Only then: on a low-tee drive the
+# tee and the club keep the spot lit for frames after impact (2026-12-23 #21:
+# struck 7 ms after the trigger by an independent fit, spot empty at +6), and a
+# search around the emptied spot alone read it 6.8 deg off.
+DEPARTURE_SHIFT_FRAMES = 3
 
 
 @dataclass(frozen=True)
@@ -328,6 +344,11 @@ class PreparedClip:
     ball_left: bool = False
     # the quiet frames' median, for the slow search's own blob maps
     background: np.ndarray | None = None
+    # the same clip prepared around the frame before the ball's spot emptied
+    # (``departure_index`` of ``prepare_launch``), searched when this one is not
+    # accepted; ``trigger_shift_frames`` after this clip's trigger
+    shifted: PreparedClip | None = None
+    trigger_shift_frames: int = 0
 
 
 class CameraModel:
@@ -916,13 +937,37 @@ def prepare_launch(
     focal_px: float,
     ball_hint: tuple[float, float] | None = None,
     previous_ball: tuple[float, float] | None = None,
+    departure_index: int | None = None,
 ) -> PreparedClip:
     """Everything of the fit that needs no ball speed: the background, the
     resting ball, the blob maps and the checks that don't depend on the
     flight. Never raises on bad clips: the reason is in ``status``.
 
     ``ball_hint`` (the recorder's departure detector) and ``previous_ball``
-    (the last swing's resting ball) help ``choose_resting_ball``."""
+    (the last swing's resting ball) help ``choose_resting_ball``.
+    ``departure_index``, the frame the clip check saw the ball's spot empty
+    in: DEPARTURE_SHIFT_FRAMES or more after the trigger, the search is made
+    around the frame before it too (``PreparedClip.shifted``)."""
+    prepared = _prepare_launch(
+        frames, timestamps_ns, trigger_index, focal_px, ball_hint, previous_ball
+    )
+    if (
+        departure_index is None
+        or departure_index - trigger_index < DEPARTURE_SHIFT_FRAMES
+        or departure_index - 1 >= len(frames)
+        or prepared.status is not None
+    ):
+        return prepared
+    shift = departure_index - 1 - trigger_index
+    shifted = _prepare_launch(
+        frames, timestamps_ns, trigger_index + shift, focal_px, ball_hint, previous_ball
+    )
+    return replace(prepared, shifted=replace(shifted, trigger_shift_frames=shift))
+
+
+def _prepare_launch(  # pylint: disable=too-many-arguments
+    frames, timestamps_ns, trigger_index, focal_px, ball_hint, previous_ball
+) -> PreparedClip:
     clip = {
         "frames": frames,
         "timestamps_ns": timestamps_ns,
@@ -1042,6 +1087,29 @@ def _search_launch(
 
 
 def finish_launch(
+    prepared: PreparedClip, ball_speed_mps: float, geometry: CameraGeometry
+) -> CameraLaunch:
+    """The flight search on a prepared clip, once the radar has the ball speed
+    (``_finish_launch``); when it is not accepted and the clip was also prepared
+    around the ball's departure (``PreparedClip.shifted``), the search there.
+    Impact times stay from the clip's own trigger."""
+    launch = _finish_launch(prepared, ball_speed_mps, geometry)
+    if launch.accepted or prepared.shifted is None:
+        return launch
+    shifted = _finish_launch(prepared.shifted, ball_speed_mps, geometry)
+    if not shifted.accepted:
+        return launch
+    stamps = prepared.timestamps_ns
+    moved_ms = (
+        int(stamps[prepared.shifted.trigger_index]) - int(stamps[prepared.trigger_index])
+    ) / 1e6
+    return replace(
+        shifted,
+        impact_ms=None if shifted.impact_ms is None else shifted.impact_ms + moved_ms,
+    )
+
+
+def _finish_launch(
     prepared: PreparedClip, ball_speed_mps: float, geometry: CameraGeometry
 ) -> CameraLaunch:
     """The flight search on a prepared clip, once the radar has the ball speed.
