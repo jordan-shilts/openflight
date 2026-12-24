@@ -8,6 +8,7 @@ for analysis and debugging.
 import json
 import logging
 import os
+import shutil
 import threading
 import time
 import uuid
@@ -346,9 +347,16 @@ class SessionLogger:
                         self.log_dir / f"session_{new_id}_{self.location}.jsonl"
                     )
                 if corrected:
+                    # Power-cut safe order: the backup is a copy, the corrected
+                    # file is written whole (tmp + fsync + rename), and only then
+                    # does the old name go. A cut at any point leaves the session
+                    # under its old or its new name (at worst both), never only
+                    # as the backup, which the session list does not show.
                     backup = old_path.with_name(old_path.name + clock_sync.BACKUP_SUFFIX)
-                    os.replace(old_path, clock_sync.free_path(backup))
+                    shutil.copy2(old_path, clock_sync.free_path(backup))
                     clock_sync.write_atomic(new_path, "".join(line + "\n" for line in fixed))
+                    if new_path != old_path:
+                        old_path.unlink()
             finally:
                 # Whatever happened, keep logging (to the old file if the rename failed).
                 path = new_path if corrected and new_path.exists() else old_path

@@ -2397,6 +2397,9 @@ def api_clock():
     was applied, will be once no swing is being measured, or why not.
     """
     if request.method == "POST":
+        if not is_local_request(request.headers.get("Origin"), request.host):
+            # any web page on any device in the house could otherwise set the clock
+            return jsonify({"action": "reject", "reason": "foreign origin"}), 403
         reply, code = _client_time_reply(request.get_json(silent=True))
         return jsonify(reply), code
     status = (
@@ -2416,6 +2419,9 @@ def api_clock():
 @socketio.on("client_time")
 def handle_client_time(data):
     """The kiosk page's Date.now(), sent from every browser as it connects."""
+    if not is_local_request(request.headers.get("Origin"), request.host):
+        socketio.emit("client_time_result", {"action": "reject", "reason": "foreign origin"}, to=request.sid)
+        return
     reply, _code = _client_time_reply(data)
     socketio.emit("client_time_result", reply, to=request.sid)
 

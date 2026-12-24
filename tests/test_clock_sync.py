@@ -277,7 +277,10 @@ class TestShiftEntries:
         new = {"ts": datetime.fromtimestamp(base + 39.5 + 258989.5).isoformat(), "mono": 99.5}
         assert entry_before_jump(old, j)
         assert not entry_before_jump(new, j)
-        assert not entry_before_jump({**old, "ts_uncorrected": "x"}, j)  # never twice
+        # never twice for the same jump: a re-dated entry is on the new timeline
+        assert not entry_before_jump(shift_entry(old, j.offset_s), j)
+        # without mono an entry already re-dated is left alone
+        assert not entry_before_jump({"ts": old["ts"], "ts_uncorrected": "x"}, j)
 
     def test_without_mono_a_forward_jump_cuts_at_the_midpoint(self):
         j = jump_before("2026-12-20T10:55:54.714", 258989.5)

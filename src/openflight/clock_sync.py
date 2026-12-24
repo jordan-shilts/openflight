@@ -58,6 +58,10 @@ MAX_AHEAD_OF_FLOOR_S = 120 * 86400.0
 # After one client correction in a boot, another only counts if it is this far off,
 # so two devices with different (both plausible) clocks cannot flap the time.
 RECORRECT_MIN_OFFSET_S = 3600.0
+# Client corrections per boot (the first, and one gross re-correction). More
+# would let two devices whose clocks differ by hours flip the time (and
+# re-date and rename the session) on every reconnect.
+MAX_CLIENT_CORRECTIONS = 2
 NOTICE_KEEP_S = 60.0  # a client connecting this soon after a jump still hears about it
 SET_CLOCK = "/usr/local/sbin/openflight-set-clock"
 TIMESYNC_CLOCK = Path("/var/lib/systemd/timesync/clock")
@@ -95,6 +99,7 @@ def decide_client_time(
     corrected_already: bool = False,
     min_offset_s: float = MIN_OFFSET_S,
     max_ahead_s: float = MAX_AHEAD_OF_FLOOR_S,
+    ahead_from_s: Optional[float] = None,
 ) -> Decision:
     """Whether to set the Pi's clock to a client's time, now, later or never."""
     if (
@@ -116,29 +121,42 @@ def decide_client_time(
     # Far-ahead is measured from the later of the floor and the Pi's own clock
     # (restored from the saved clock at boot), so a missing floor file cannot
     # turn every time down.
-    if client_epoch_s > max(floor_s, now_s) + max_ahead_s:
+    # ``ahead_from_s``: the Pi's own clock before any client moved it this
+    # boot, so a client's time never widens the bound for the next one
+    if client_epoch_s > max(floor_s, now_s if ahead_from_s is None else ahead_from_s) + max_ahead_s:
         return Decision("reject", "too far after the Pi's last known time", offset)
     if busy:
         return Decision("defer", "waiting until no swing is being measured", offset)
     return Decision("apply", "the Pi's clock is off", offset)
 
 
-def floor_time(paths: Iterable[Path], *, clock_file: Path = TIMESYNC_CLOCK) -> float:
+def floor_time(
+    paths: Iterable[Path], *, clock_file: Path = TIMESYNC_CLOCK, now_s: Optional[float] = None
+) -> float:
     """The latest moment the Pi is known to have reached: saved clock and newest files.
 
     ``paths`` are directories (their entries' mtimes count, one level deep) or files.
+    A file stamped later than ``now_s`` (the Pi's clock now) does not count: it
+    was written while the clock was set too far ahead (a wrong phone, a hostile
+    POST) and would otherwise turn every right time down for good.
     """
     newest = 0.0
+
+    def take(mtime: float) -> None:
+        nonlocal newest
+        if now_s is None or mtime <= now_s:
+            newest = max(newest, mtime)
+
     for path in [clock_file, *paths]:
         try:
             if path.is_dir():
                 with os.scandir(path) as entries:
                     for entry in entries:
                         try:
-                            newest = max(newest, entry.stat(follow_symlinks=False).st_mtime)
+                            take(entry.stat(follow_symlinks=False).st_mtime)
                         except OSError:
                             continue
-            newest = max(newest, path.stat().st_mtime)
+            take(path.stat().st_mtime)
         except OSError:
             continue
     return newest
@@ -271,18 +289,32 @@ class ClockService:
         self._pending: Optional[tuple[float, float, str]] = None  # client epoch, mono, source
         self._expect: Optional[tuple[str, float]] = None  # source we just applied, mono
         self._corrected = False
+        self._corrections = 0
+        # The floor as it was before any client moved the clock this boot: a
+        # client time sets the clock, files written after it carry its date, so
+        # re-reading the floor would let each correction raise the next one's
+        # bounds (+120 days per POST, without end).
+        self._boot_floor: Optional[float] = None
+        self._boot_wall: Optional[float] = None
         self.notice: Optional[dict] = None
         self._notice_mono: Optional[float] = None
         self._stop = threading.Event()
         self._thread: Optional[threading.Thread] = None
 
     def floor(self) -> float:
-        return floor_time(self._floor_paths, clock_file=self._clock_file)
+        if self._boot_floor is None:
+            self._boot_wall = self._wall()
+            self._boot_floor = floor_time(
+                self._floor_paths, clock_file=self._clock_file, now_s=self._boot_wall
+            )
+        return self._boot_floor
 
     def offer(self, client_epoch_s, source: str) -> Decision:
         """A client's time; applied now, kept until idle, or turned down."""
         source = (str(source or "a browser").strip() or "a browser")[:60]
         with self._lock:
+            if self._corrections >= MAX_CLIENT_CORRECTIONS:
+                return Decision("ignore", "the clock was already set from clients this boot")
             decision = decide_client_time(
                 client_epoch_s,
                 now_s=self._wall(),
@@ -290,6 +322,7 @@ class ClockService:
                 floor_s=self.floor(),
                 busy=self._is_busy(),
                 corrected_already=self._corrected,
+                ahead_from_s=self._boot_wall,
             )
             if decision.action == "defer":
                 self._pending = (float(client_epoch_s), self._mono(), source)
@@ -309,6 +342,7 @@ class ClockService:
             logger.warning("[CLOCK] Could not set the clock from %s: %s", source, error)
             return Decision("reject", f"could not set the clock: {error}", decision.offset_s)
         self._corrected = True
+        self._corrections += 1
         return decision
 
     def tick(self) -> Optional[Jump]:
@@ -361,6 +395,8 @@ class ClockService:
         }
 
     def start(self, poll_s: float = POLL_S) -> None:
+        self.floor()  # taken now, before any client time can move the clock
+
         def run():
             while not self._stop.wait(poll_s):
                 try:
@@ -407,11 +443,13 @@ def entry_before_jump(entry: dict, jump: Jump) -> bool:
         wall = datetime.fromisoformat(entry["ts"]).timestamp()
     except (KeyError, TypeError, ValueError):
         return False
-    if "ts_uncorrected" in entry:
-        return False  # already re-dated
     mono = entry.get("mono")
     if isinstance(mono, (int, float)) and not isinstance(mono, bool):
+        # an entry re-dated after an earlier jump carries that timeline now,
+        # so a second jump (a phone, then NTP) moves it again
         return jump.before(wall, float(mono))
+    if "ts_uncorrected" in entry:
+        return False  # already re-dated; without mono it cannot be told
     return wall_before_jump(wall, jump)
 
 

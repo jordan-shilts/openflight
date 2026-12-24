@@ -21,6 +21,7 @@ if [ "$whole" -lt "$saved" ]; then
   echo "refusing $whole: before the saved clock ($saved)" >&2; exit 4
 fi
 date -s "@$epoch" >/dev/null
-# Keep the good time across a power cut: timesyncd restores this file's mtime at boot.
-touch /var/lib/systemd/timesync/clock 2>/dev/null || true
+# The saved clock is not touched here: it is the floor this wrapper and the
+# kiosk check against, and a client's time (which may be wrong, or hostile)
+# must not raise it. timesyncd saves it again at a clean shutdown.
 logger -t openflight-set-clock "clock set to @$epoch by ${SUDO_USER:-?}"
