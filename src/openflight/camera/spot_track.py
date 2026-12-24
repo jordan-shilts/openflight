@@ -179,7 +179,7 @@ def _level_and_noise(image: np.ndarray) -> tuple[float, float]:
     return middle, max(1.4826 * float(np.median(np.abs(sample - middle))), 1e-3)
 
 
-def _centre(image: np.ndarray, x: int, y: int, radius: float):
+def spot_centre(image: np.ndarray, x: int, y: int, radius: float):
     """(x, y, width) of the spot at a pixel: the weighted centre and width of its
     part above half its height, or None near the edge or with no spot there."""
     half = int(math.ceil(1.6 * radius)) + 1
@@ -226,7 +226,7 @@ def find_spots(frames, timestamps_ns, trigger_index, ball, ball_distance_m, spee
             peaks = (alone > level) & (alone == ndimage.maximum_filter(alone, size=5))
             smooth = ndimage.gaussian_filter(change, 0.6, mode="nearest")
             for y, x in zip(*np.nonzero(peaks)):
-                centre = _centre(smooth, int(x), int(y), radius)
+                centre = spot_centre(smooth, int(x), int(y), radius)
                 if centre is None:
                     continue
                 ratio = centre[2] / (2.0 * radius)
