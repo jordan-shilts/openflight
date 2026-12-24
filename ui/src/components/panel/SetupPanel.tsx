@@ -154,9 +154,21 @@ export function SetupPanelView({
           </div>
 
           <div className="setting-row setup-panel__row">
-            <div className="setup-panel__label">
-              <span>{t('setup.ballDistance')}</span>
-              <small>{waitingForSwing ? t('setup.sourceWaiting') : t(SOURCE_LABELS[source])}</small>
+            <div className="setup-panel__label setup-panel__label--switch">
+              <span>
+                {t('setup.ballDistance')}
+                <small>{waitingForSwing ? t('setup.sourceWaiting') : t(SOURCE_LABELS[source])}</small>
+              </span>
+              {isCourse ? (
+                <button
+                  type="button"
+                  className={`setup-panel__auto${setup.auto_distance ? ' setup-panel__auto--on' : ''}`}
+                  aria-pressed={setup.auto_distance}
+                  onClick={() => void changeRigSetup({ auto_distance: true })}
+                >
+                  {t('setup.auto')}
+                </button>
+              ) : null}
             </div>
             <Stepper
               {...labels(t('setup.ballDistance'))}
@@ -172,16 +184,15 @@ export function SetupPanelView({
           <div className="setting-row setup-panel__row">
             <div className="setup-panel__label setup-panel__label--switch">
               <span>{t('setup.net')}</span>
-              {isCourse ? (
-                <button
-                  type="button"
-                  className={`setup-panel__auto${setup.auto_distance ? ' setup-panel__auto--on' : ''}`}
-                  aria-pressed={setup.auto_distance}
-                  onClick={() => void changeRigSetup({ auto_distance: true })}
-                >
-                  {t('setup.auto')}
-                </button>
-              ) : null}
+              <button
+                type="button"
+                className={`setup-panel__auto${setup.net_enabled ? ' setup-panel__auto--on' : ''}`}
+                aria-label={t('setup.net')}
+                aria-pressed={setup.net_enabled}
+                onClick={() => void changeRigSetup({ net_enabled: !setup.net_enabled })}
+              >
+                {t(setup.net_enabled ? 'setup.on' : 'setup.off')}
+              </button>
             </div>
             {setup.net_enabled ? (
               <Stepper
@@ -194,17 +205,6 @@ export function SetupPanelView({
                 onCommit={(value) => changeRigSetup({ net_distance_m: value })}
               />
             ) : null}
-            <div className="setup-panel__trailing">
-              <button
-                type="button"
-                className={`setup-panel__auto${setup.net_enabled ? ' setup-panel__auto--on' : ''}`}
-                aria-label={t('setup.net')}
-                aria-pressed={setup.net_enabled}
-                onClick={() => void changeRigSetup({ net_enabled: !setup.net_enabled })}
-              >
-                {t(setup.net_enabled ? 'setup.on' : 'setup.off')}
-              </button>
-            </div>
           </div>
 
           <div className="setting-row setup-panel__row">

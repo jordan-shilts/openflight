@@ -1131,7 +1131,7 @@
   padding: 0 8px;
   border: 0;
   border-radius: var(--tile-radius);
-  background: var(--color-surface);
+  background: var(--color-bg);
   color: var(--color-text);
   font-family: inherit;
   font-weight: 600;
@@ -1177,7 +1177,7 @@
   padding: 0 8px;
   border: 0;
   border-radius: var(--tile-radius);
-  background: var(--color-surface);
+  background: var(--color-nav);
   color: var(--color-text);
   font-family: inherit;
   font-size: 0.8125rem;
@@ -1330,9 +1330,9 @@
   min-width: 0;
   min-height: 0;
   padding: 0 8px;
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius);
-  background: transparent;
+  border: 0;
+  border-radius: var(--tile-radius);
+  background: var(--color-surface);
   color: var(--color-text);
   font-family: inherit;
   font-weight: 700;
@@ -1577,59 +1577,28 @@
   }
 
   .panel-header__status-menu {
-    left: 18px;
+    left: var(--gap);
   }
 
   .live-panel__empty {
     padding-inline: 18px;
   }
 
-  .picker-overlay__header {
-    padding: 10px 18px 8px;
-  }
-
-  .picker-overlay__tabs {
-    padding: 10px 18px 0;
-  }
-
-  .picker-overlay__body {
-    padding: 12px 18px 18px;
-  }
-
-  .picker-overlay__grid {
-    --picker-gap: 8px;
-  }
-
   .picker-overlay__option {
     font-size: clamp(0.8125rem, calc(var(--picker-tile-h) * 0.2), 1.0625rem);
   }
 
-  .profile-name-modal__header {
-    padding: 10px 18px 8px;
-  }
-
-  .profile-name-modal__close {
-    width: var(--panel-control-height);
-    height: var(--panel-control-height);
-  }
-
   .profile-name-modal__input {
     height: 2.75rem;
-    margin: 8px 18px 0;
     font-size: 1.125rem;
   }
 
   .profile-name-modal__keyboard {
     gap: 5px;
-    padding: 8px 10px 6px;
   }
 
   .profile-name-modal__key-row {
     gap: 5px;
-  }
-
-  .profile-name-modal__actions {
-    padding: 6px 18px 12px;
   }
 
   .clear-session-modal__dialog {

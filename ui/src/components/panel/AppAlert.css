@@ -14,6 +14,11 @@
   display: none;
 }
 
+/* One at a time, the fault first; putting it away brings up the next. */
+.app-alert ~ .app-alert {
+  display: none;
+}
+
 .app-alert {
   display: flex;
   align-items: center;
@@ -41,8 +46,16 @@
   font-size: 0.75rem;
 }
 
-.panel-app .app-alert .page__button {
+.app-alert__button {
   flex: none;
+  height: var(--tile);
+  padding: 0 var(--gap);
+  border: 0;
+  border-radius: var(--tile-radius);
+  font: inherit;
+  font-weight: 700;
+  font-size: 0.75rem;
+  cursor: pointer;
   background: #ffffff;
   color: #6d1f1a;
 }
@@ -52,7 +65,7 @@
   color: #14140f;
 }
 
-.panel-app .app-alert--warning .page__button {
+.app-alert--warning .app-alert__button {
   background: #14140f;
   color: #ffffff;
 }

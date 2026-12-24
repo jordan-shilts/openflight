@@ -95,7 +95,7 @@
   font-weight: 600;
 }
 
-.setup-panel__label--switch {
+.setup-panel__label.setup-panel__label--switch {
   flex-direction: row;
   align-items: center;
   justify-content: space-between;
@@ -103,10 +103,16 @@
 }
 
 .panel-app .setup-panel__label--switch .setup-panel__auto {
-  width: 2.8rem;
+  flex: none;
+  width: 2.6667rem;
+}
+
+.setup-panel {
+  --setting-label: 6.3rem;
 }
 
 .setup-panel__label small {
+  display: block;
   color: var(--color-text-muted);
   font-size: 0.65rem;
   font-weight: 500;

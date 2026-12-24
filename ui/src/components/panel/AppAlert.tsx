@@ -20,7 +20,7 @@ export function AppAlert({ kind = 'fault', title, detail, dismissLabel, onDismis
         <strong>{title}</strong>
         <span>{detail}</span>
       </div>
-      <button type="button" className="page__button" onClick={onDismiss} aria-label={dismissLabel}>
+      <button type="button" className="app-alert__button" onClick={onDismiss} aria-label={dismissLabel}>
         {t('live.dismiss')}
       </button>
     </div>
