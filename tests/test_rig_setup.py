@@ -109,6 +109,83 @@ def test_retyping_the_same_tape_number_keeps_the_scale(store):
     assert store.snapshot()["camera_ready"] is True
 
 
+def test_going_back_to_a_tape_number_brings_back_what_it_taught(store):
+    """Undo after a drag: only the number was sent back, and the swings were lost."""
+    taped(store, distance=1.4, width=15.0)
+
+    store.update({"setup": SIMULATOR, "ball_distance_m": 1.5})
+    store.update({"setup": SIMULATOR, "ball_distance_m": 1.6})
+    snapshot = store.update({"setup": SIMULATOR, "ball_distance_m": 1.4})
+
+    assert snapshot["camera_ready"] is True
+    store.update({"active": COURSE})
+    assert store.observe(diameter_px=10.0).ball_distance_m == pytest.approx(2.1)
+
+
+def test_each_tape_number_keeps_only_its_own_swings(store):
+    taped(store, distance=1.4, swings=3)
+    taped(store, distance=2.0, swings=1)
+
+    assert store.snapshot()["scale_samples_needed"] == 2
+    assert store.update({"ball_distance_m": 1.4})["scale_samples_needed"] == 0
+    assert store.update({"ball_distance_m": 2.0})["scale_samples_needed"] == 2
+
+
+def test_swings_set_aside_survive_a_restart(tmp_path):
+    first = RigSetupStore(tmp_path / "rig.json")
+    taped(first, distance=1.4)
+    first.update({"ball_distance_m": 1.5})
+
+    second = RigSetupStore(tmp_path / "rig.json")
+
+    assert second.snapshot()["camera_ready"] is False
+    assert second.update({"ball_distance_m": 1.4})["camera_ready"] is True
+
+
+def test_only_the_latest_tape_numbers_are_remembered(store, tmp_path):
+    for step in range(8):
+        taped(store, distance=1.4 + step / 10)
+
+    saved = json.loads((tmp_path / "rig.json").read_text())["set_aside_samples"]
+    assert [entry["ball_distance_m"] for entry in saved] == [1.6, 1.7, 1.8, 1.9, 2.0]
+
+
+@pytest.mark.parametrize(
+    "junk", ["x", [1], [{"ball_distance_m": 1.4}], [{"ball_distance_m": "a", "samples": [21.0]}]]
+)
+def test_unusable_set_aside_swings_are_dropped(tmp_path, junk):
+    path = tmp_path / "rig.json"
+    path.write_text(json.dumps({"set_aside_samples": junk}), encoding="utf-8")
+
+    snapshot = RigSetupStore(path).update({"ball_distance_m": 1.4})
+
+    assert snapshot["scale_samples_needed"] == 3
+
+
+def test_the_height_and_the_net_leave_what_the_camera_learned(store):
+    taped(store)
+
+    snapshot = store.update({"radar_height_m": 0.3, "net_distance_m": 5.0, "net_enabled": False})
+
+    assert snapshot["camera_ready"] is True
+
+
+@pytest.mark.parametrize("setup_id", [SIMULATOR, COURSE])
+def test_a_first_distance_can_be_taken_back(store, setup_id):
+    store.update({"active": setup_id})
+    before = store.snapshot()
+    store.update({"ball_distance_m": 1.4})
+
+    after = store.update(
+        {
+            "ball_distance_m": None,
+            "auto_distance": before["setups"][setup_id]["auto_distance"],
+        }
+    )
+
+    assert after == before
+
+
 def test_auto_before_the_camera_is_taught_uses_the_typed_value(store):
     store.update({"active": COURSE, "setup": COURSE, "ball_distance_m": 1.7})
     store.update({"setup": COURSE, "auto_distance": True})
