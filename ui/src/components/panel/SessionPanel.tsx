@@ -145,8 +145,7 @@ function RecapSheet({
   onClose: () => void;
 }) {
   const { t } = useI18n();
-  const { steadiest, workOn } = recap;
-  const offLine = workOn !== null && Number(formatDistance(Math.abs(workOn.side ?? 0), unitSystem)) > 0;
+  const { steadiest, compared, workOn, directionsRead, shortSwings } = recap;
   return (
     <Sheet title={t('session.count', { count })} onClose={onClose}>
       <div className="session-recap">
@@ -159,21 +158,22 @@ function RecapSheet({
                   distance: formatDistance(steadiest.carry.high - steadiest.carry.low, unitSystem),
                   unit: getDistanceUnit(unitSystem),
                 })
-              : t('session.steadiestNone', { needed: MIN_USUAL_SHOTS })
+              : t(compared ? 'session.steadiestLoose' : 'session.steadiestNone', { needed: MIN_USUAL_SHOTS })
           }
         />
         <RecapCard
           title={t('session.workOn')}
-          club={offLine ? workOn.club : undefined}
+          club={workOn?.club}
           detail={
-            offLine
+            workOn
               ? t('session.workOnDetail', { side: sideText(workOn.side ?? 0, unitSystem) })
-              : t(workOn ? 'session.workOnStraight' : 'session.workOnNone', { needed: MIN_USUAL_SHOTS })
+              : t(directionsRead ? 'session.workOnStraight' : 'session.workOnNone', { needed: MIN_USUAL_SHOTS })
           }
         />
       </div>
       <p className="page__note">
         {t('session.recapRules')}
+        {shortSwings > 0 ? ` ${t('session.shortSwings', { count: shortSwings })}` : null}
         {partSwingCount > 0 ? ` ${t('bag.partSwings', { count: partSwingCount })}` : null}
       </p>
       <div className="session-sheet__actions">

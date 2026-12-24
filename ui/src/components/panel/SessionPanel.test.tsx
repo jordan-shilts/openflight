@@ -149,7 +149,7 @@ describe('SessionPanel', () => {
     const html = render([...five('lw'), ...five('7-iron', { trajectory: straight })], 'recap', records);
     expect(html).toContain('left out too: 5.');
     expect(html).toContain('Too few balls to say.');
-    expect(html).toContain('Nothing stands out.');
+    expect(html).toContain('No club misses to one side.');
   });
 
   it('still counts the balls hit before the monitor restarted', () => {

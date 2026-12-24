@@ -96,6 +96,37 @@ describe('session recap', () => {
   it('says nothing about direction when it was not read often enough', () => {
     const shots = [...five('7-iron', 150, 1, null), ...five('7-iron', 150, 1, 9).slice(1)];
     expect(sessionRecap(shots).workOn).toBeNull();
-    expect(sessionRecap([])).toEqual({ steadiest: null, workOn: null });
+    expect(sessionRecap([])).toEqual({
+      steadiest: null,
+      compared: false,
+      workOn: null,
+      directionsRead: false,
+      shortSwings: 0,
+    });
+  });
+
+  it('leaves chips out, whatever club they were hit with', () => {
+    const chips = five('lw', 14, 1, 5).map((shot) => ({ ...shot, ball_speed: 44.1 }));
+    const recap = sessionRecap([...chips, ...five('7-iron', 150, 1, 1)]);
+    expect(recap).toMatchObject({ workOn: null, compared: false, steadiest: null, shortSwings: 5 });
+    // A full lob wedge counts, though it is slower than a full 7 iron.
+    const full = five('lw', 60, 1, 5).map((shot) => ({ ...shot, ball_speed: 62 }));
+    expect(sessionRecap(full)).toMatchObject({ workOn: { club: 'lw' }, shortSwings: 0 });
+  });
+
+  it('calls no club steady when every one spreads wide', () => {
+    const recap = sessionRecap([...five('5-wood', 190, 14), ...five('lw', 60, 8)]);
+    expect(recap).toMatchObject({ steadiest: null, compared: true });
+  });
+
+  it('names no club to work on when every middle shot was about straight', () => {
+    const recap = sessionRecap([...five('5-wood', 200, 9, -4), ...five('lw', 60, 2, 1)]);
+    expect(recap.workOn).toBeNull();
+    expect(recap.directionsRead).toBe(true);
+  });
+
+  it('is not led to a short club a yard or two off by its share of the distance', () => {
+    // 2 of 40 yards is the larger share, but 9 yards with the 7 iron is the miss worth work.
+    expect(sessionRecap([...five('lw', 40, 1, 2), ...five('7-iron', 200, 1, 9)]).workOn?.club).toBe('7-iron');
   });
 });
