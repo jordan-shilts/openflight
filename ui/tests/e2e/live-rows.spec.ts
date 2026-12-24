@@ -28,7 +28,6 @@ for (const viewport of [...KIOSK_VIEWPORTS, { width: 390, height: 844 }]) {
       await page.setViewportSize(viewport);
       await page.addInitScript((value) => localStorage.setItem('openflight.locale:v1', value), locale);
       await gotoApp(page);
-      await page.locator('.picker-overlay__close').click();
       await recorderSays(page.request, 'measuring');
       await expect(page.locator('.measuring-banner--measuring')).toBeVisible();
 
@@ -59,7 +58,6 @@ for (const viewport of [...KIOSK_VIEWPORTS, { width: 390, height: 844 }]) {
         await simulateShot(socket);
       });
       await gotoApp(page);
-      await page.getByRole('button', { name: 'Close Select club' }).click();
       await recorderSays(page.request, 'no_radar');
       // No game runs here, so its trouble is put straight into the page's own store.
       await page.evaluate(async (path) => {
@@ -116,7 +114,6 @@ for (const viewport of [...KIOSK_VIEWPORTS, { width: 390, height: 844 }]) {
         await simulateShot(socket);
       });
       await gotoApp(page);
-      await page.getByRole('button', { name: 'Close Select club' }).click();
       const line = page.locator('.storage-alert');
       // Whatever room the machine running this has, nothing shows by itself.
       await expect(line).toHaveCount(0);

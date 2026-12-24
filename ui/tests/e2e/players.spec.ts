@@ -22,10 +22,6 @@ interface ProfilesSnapshot {
   active_profile_id: string;
 }
 
-async function dismissPicker(page: Page) {
-  await page.getByRole('button', { name: 'Close Select club' }).click();
-}
-
 /** The server makes a new profile active, as the UI's add dialog does. */
 async function addProfile(socket: Socket, name: string): Promise<ProfilesSnapshot> {
   const snapshot = waitForEvent<ProfilesSnapshot>(socket, 'profiles');
@@ -73,7 +69,6 @@ test.describe('switching players', () => {
     });
 
     await gotoApp(page);
-    await dismissPicker(page);
 
     await openDataView(page);
     await expect(page.locator('.live-panel__grid .metric-card')).toHaveCount(10);
@@ -88,7 +83,6 @@ test.describe('switching players', () => {
     });
 
     await gotoApp(page);
-    await dismissPicker(page);
 
     await expect(playerShown(page)).toHaveText('Profile 1');
     let picker = await openPlayers(page);
@@ -112,7 +106,6 @@ test.describe('switching players', () => {
     });
 
     await gotoApp(page);
-    await dismissPicker(page);
     await (await openPlayers(page)).getByRole('button', { name: '+ Add player' }).click();
 
     await expect(page.getByRole('dialog', { name: 'Switch player' })).toBeHidden();
@@ -126,7 +119,6 @@ test.describe('switching players', () => {
     });
 
     await gotoApp(page);
-    await dismissPicker(page);
     const picker = await openPlayers(page);
     await picker.getByRole('button', { name: 'Close Switch player' }).click();
     await expect(picker).toBeHidden();
@@ -145,7 +137,6 @@ for (const viewport of KIOSK_VIEWPORTS) {
       });
 
       await gotoApp(page);
-      await dismissPicker(page);
 
       await expect(switchButton(page)).toBeInViewport({ ratio: 1 });
       await openDataView(page);
@@ -167,7 +158,6 @@ for (const viewport of KIOSK_VIEWPORTS) {
       });
 
       await gotoApp(page);
-      await dismissPicker(page);
       const picker = await openPlayers(page);
       const options = picker.locator('.picker-overlay__option');
       await expect(options).toHaveCount(MAX_PROFILES); // no room to add another
@@ -195,7 +185,6 @@ test.describe('stats leaderboard', () => {
     });
 
     await gotoApp(page);
-    await dismissPicker(page);
     await openView(page, 'Stats');
     await expect(page.locator('.stats-panel__grid .metric-card')).toHaveCount(6);
 

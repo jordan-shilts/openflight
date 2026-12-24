@@ -22,33 +22,20 @@ follows `html` font-size.
 - Keep `10,000` + unit inside the tile on 800×400, 800×480, and 1024×600
   (see `tests/e2e/live-metrics-layout.spec.ts`).
 
-## Overflow + tap (always consider)
+## Nothing scrolls
 
-Any list, chip row, or other region that can overflow **must**:
+No kiosk screen may scroll, in either direction. A phone held upright may
+scroll down as a normal page, never sideways.
 
-1. Scroll by dragging on the content (not only via a scrollbar).
-2. Still allow selecting a **single** item with a tap.
+- **Long lists turn pages.** `useRowsThatFit` measures how many rows fit,
+  `usePages` cuts the list, and `Pager` draws the buttons. `PagedList` does all
+  three for plain rows. Show fewer rows on a small screen, not smaller text.
+- **Many clubs or players** are tiles (`ClubTiles`, `PickerOverlay`).
+- **Something on top** of a screen is a `Sheet`. It has to fit too.
+- **Few words.** A label, number or picture first; longer notes go behind
+  `InfoButton`. The reason for a missing number (`whyMissing`) stays in sight.
+- Targets are at least 44px. Gaps come from `--gap` and `--gap-in`.
 
-Do not put unbounded chip rows in `PanelHeader` actions. They clip the title.
-Put them in the panel body (above tiles/lists) with a single-line horizontal
-scroller. Keep a pinned control like **All** outside that scroller so it never
-scrolls away.
-
-### How
-
-Reuse `useDragScroll` / `createDragScrollController` (`src/hooks/useDragScroll.ts`,
-`src/utils/dragScroll.ts`):
-
-- Vertical lists: `useDragScroll()` (axis `y`). See `ShotsPanel`.
-- Horizontal chip rows: `useDragScroll('x')`. See `StatsPanel`.
-- Capture the pointer **only after** `DRAG_SCROLL_THRESHOLD_PX` (16px) so a
-  tap still clicks. After a real drag, `onClickCapture` swallows the click so
-  the item under the finger is not selected.
-- Set `touch-action: none` on the scroller **and** its tappable children
-  (`button`, row mains, chips).
-
-### Tests
-
-- Unit-test drag vs tap on the controller (threshold, axis, click suppress).
-- E2E: mouse-drag must scroll without activating the item; `hasTouch: true`
-  must still tap-select one item.
+`tests/e2e/no-scroll.spec.ts` opens every screen at every kiosk size and fails
+on anything that scrolls, is cut off or is covered. Add new screens to it, and
+test that the page buttons reach the last item.

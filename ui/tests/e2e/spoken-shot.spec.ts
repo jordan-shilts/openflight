@@ -23,7 +23,6 @@ const said = (page: Page) => page.evaluate(() => (window as unknown as { said: s
 
 async function openSound(page: Page) {
   await gotoApp(page);
-  await page.getByRole('button', { name: 'Close Select club' }).click();
   await openView(page, 'Settings');
 }
 
@@ -38,7 +37,8 @@ test('says each shot once it is switched on, also after a reload', async ({ page
   expect(await said(page)).toEqual(['Shots will be spoken here.']);
 
   await page.reload();
-  await page.getByRole('button', { name: 'Close Select club' }).click();
+  // Only a shot that arrives while the page is open is spoken.
+  await expect(page.getByLabel('Server connected')).toBeVisible();
   const response = await page.request.post('http://127.0.0.1:8080/api/shots/measured', {
     data: {
       ball_speed_mph: 112,

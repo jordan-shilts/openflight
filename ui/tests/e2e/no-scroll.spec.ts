@@ -298,8 +298,7 @@ const SCREENS: Record<string, (page: Page) => Promise<void>> = {
   },
   Settings: (page) => openView(page, 'Settings'),
   'Shutdown dialog': async (page) => {
-    await openView(page, 'Settings');
-    await page.getByRole('button', { name: 'Shut down' }).click();
+    await page.locator('.panel-footer__power').click();
     await expect(page.getByRole('dialog', { name: 'Close OpenFlight?' })).toBeVisible();
   },
 };
@@ -355,7 +354,6 @@ for (const viewport of KIOSK_VIEWPORTS) {
     for (const [name, open] of Object.entries(SCREENS)) {
       test(`${name} fits without scrolling`, async ({ page }) => {
         await gotoApp(page);
-        await page.getByRole('button', { name: 'Close Select club' }).click();
         await open(page);
         await page.waitForTimeout(300);
         expect(await overflowing(page)).toEqual([]);
@@ -365,7 +363,6 @@ for (const viewport of KIOSK_VIEWPORTS) {
     test('the page buttons reach the last shot in Session and in Shots, and every player', async ({ page }) => {
       const everyNumber = Array.from({ length: SHOT_COUNT }, (_, index) => String(SHOT_COUNT - index));
       await gotoApp(page);
-      await page.getByRole('button', { name: 'Close Select club' }).click();
 
       await openView(page, 'Session');
       const side = page.locator('.picture-page__side');
