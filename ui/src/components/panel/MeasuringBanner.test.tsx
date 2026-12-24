@@ -88,16 +88,28 @@ describe('MeasuringBannerView', () => {
 
   it('says why the last swing gave no shot, once', () => {
     const noticeReason = { code: 'no_ball_weak_reading', text: 'x' };
-    const html = render({ notice: 'no_ball', noticeReason, radarNotice: 'Setup Net cuts the TI ball line' });
+    const html = render({ notice: 'no_ball', noticeReason });
     expect(html).toContain('No ball seen');
     expect(html).toContain('Radar reading too weak');
-    expect(html).not.toContain('Setup Net');
 
     const same = render({ notice: 'no_ball', noticeReason: { code: 'no_ball_nothing', text: 'x' } });
     expect(same.match(/No ball seen/g)).toHaveLength(1);
 
     const newer = render({ notice: 'failed', noticeReason: { code: 'from_a_newer_recorder', text: 'Its own words' } });
     expect(newer).toContain('Its own words');
+  });
+
+  it('never hides a standing warning behind the reason for a miss', () => {
+    const stopped = 'The radar side stopped; swings are not being measured';
+    const html = render({
+      notice: 'no_ball',
+      noticeReason: { code: 'no_ball_weak_reading', text: 'x' },
+      radarNotice: stopped,
+    });
+
+    expect(html).toContain('No ball seen');
+    expect(html).toContain(stopped);
+    expect(html).not.toContain('Radar reading too weak');
   });
 
   it("shows a missed swing and the recorder's Net notice together", () => {

@@ -187,8 +187,8 @@ export function MeasuringBannerView({
     );
   }
 
-  // The miss just happened; the setup notice is back with the next swing.
-  const detail = missed && because && because !== missed ? because : radarNotice;
+  // The radar's own notice may say that swings are not being measured, so nothing takes its place.
+  const detail = radarNotice || (missed && because !== missed ? because : null);
   return (
     <div className="measuring-banner measuring-banner--ready" role="status" aria-live="polite">
       <span className="measuring-banner__label">{t('live.ready')}</span>
