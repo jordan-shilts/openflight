@@ -59,6 +59,10 @@ class IWR6843Capture:
         return self.raw is not None and self.error is None
 
 
+# Failed dumps in a row before the monitor asks the TI whether it lost its setup.
+FAILED_DUMPS_TO_CHECK = 2
+
+
 class IWR6843CaptureMonitor:
     """Capture TI rolling-buffer dumps on the same sound edge used by OPS.
 
@@ -108,6 +112,10 @@ class IWR6843CaptureMonitor:
         self._worker: threading.Thread | None = None
         self._trigger_observers = list(trigger_observers or [])
         self._status_callback = status_callback
+        # Dumps that failed in a row, and whether the TI then stopped answering.
+        self.failed_in_a_row = 0
+        self.lost = False
+        self.reconfigured = 0
 
     def _report_status(self, state: str) -> None:
         """Pass a readiness change to ``status_callback``; errors never break capture."""
@@ -275,6 +283,13 @@ class IWR6843CaptureMonitor:
                 error = str(exc)
                 raw = None
                 logger.warning("[IWR6843] Capture #%d failed: %s", sequence, exc, exc_info=True)
+            if error is None:
+                self.failed_in_a_row = 0
+                self.lost = False
+            else:
+                self.failed_in_a_row += 1
+                if self.failed_in_a_row >= FAILED_DUMPS_TO_CHECK:
+                    self._check_after_failed_dumps()
             completed = time.time()
             capture = IWR6843Capture(
                 sequence=sequence,
@@ -300,6 +315,38 @@ class IWR6843CaptureMonitor:
                 f"{len(raw)} bytes" if raw is not None else error,
                 capture.dump_duration_s,
             )
+
+    def _check_after_failed_dumps(self) -> None:
+        """Dumps keep failing mid-session: was the TI reset, or is it gone?
+
+        A RESET (or a brown-out) while recording wipes the TI's setup: it then
+        answers ``stats`` with ``active=0``, and the whole config is sent again
+        (sensorStop, flushCfg, the profile, sensorStart), never a reset or a
+        power cycle. A TI that does not answer at all is ``lost``: the kiosk
+        asks for RESET, and the next failed swing after the press finds
+        ``active=0`` and configures it.
+        """
+        try:
+            health = self.radar.stats()
+        except Exception:  # pylint: disable=broad-exception-caught
+            health = ""
+        if "active=1" in health:
+            return  # running: a bad dump, not a lost setup
+        if "active=0" not in health:
+            if not self.lost:
+                logger.warning("[IWR6843] TI stopped answering mid-session")
+            self.lost = True
+            return
+        try:
+            self.radar.send_config(str(self.config_path))
+        except Exception:  # pylint: disable=broad-exception-caught
+            logger.warning("[IWR6843] TI was reset; sending the config again failed", exc_info=True)
+            self.lost = True
+            return
+        self.reconfigured += 1
+        self.failed_in_a_row = 0
+        self.lost = False
+        logger.warning("[IWR6843] TI had lost its setup (RESET?); full config sent again")
 
     def capture_for_shot(
         self,

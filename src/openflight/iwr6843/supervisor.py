@@ -186,14 +186,38 @@ class UsbPortPower:
             if command[0] == "sleep":
                 self._sleep(self.off_s)
                 continue
-            try:
-                result = self._run(command, capture_output=True, text=True, timeout=30)
-            except (OSError, subprocess.SubprocessError) as error:
-                return False, f"{' '.join(command)}: {error}"
-            if result.returncode != 0:
-                detail = (result.stderr or result.stdout or "").strip().splitlines()
-                return False, f"{' '.join(command)}: exit {result.returncode} {detail[-1:]}"
+            failure = self._run_one(command)
+            if failure is not None:
+                # The port may be left off (sysfs disable done, enable failed;
+                # uhubctl killed mid-cycle): no RESET can help a TI without
+                # power, so always try to switch it back on.
+                restored = self._power_on(location)
+                return False, failure + ("" if restored else "; port may still be OFF: replug the TI's USB")
         return True, f"{self.method} cycled hub {location[0]} port {location[1]}"
+
+    def _run_one(self, command: list[str]) -> str | None:
+        try:
+            result = self._run(command, capture_output=True, text=True, timeout=30)
+        except (OSError, subprocess.SubprocessError) as error:
+            return f"{' '.join(command)}: {error}"
+        if result.returncode != 0:
+            detail = (result.stderr or result.stdout or "").strip().splitlines()
+            return f"{' '.join(command)}: exit {result.returncode} {detail[-1:]}"
+        return None
+
+    def power_on_commands(self, location: tuple[str, str]) -> list[str]:
+        hub, port = location
+        if self.method == "uhubctl":
+            return [*self.sudo, "uhubctl", "-l", hub, "-p", port, "-a", "on"]
+        return [*self.sudo, "sh", "-c", f"echo 0 > {sysfs_port_disable(hub, port)}"]
+
+    def _power_on(self, location: tuple[str, str], tries: int = 3) -> bool:
+        for attempt in range(tries):
+            if self._run_one(self.power_on_commands(location)) is None:
+                return True
+            if attempt + 1 < tries:
+                self._sleep(1.0)
+        return False
 
 
 class SwitchingMonitor:
@@ -381,7 +405,7 @@ class TiStartSupervisor(threading.Thread):
         self._port_exists = port_exists
         # What the kiosk shows meanwhile (asked on every report); the callback
         # hears each change once.
-        self.state = TI_RESTARTING
+        self._state = TI_RESTARTING
         self._reported: str | None = None
         self.tries = 0
         self.cycles_done = 0
@@ -391,8 +415,19 @@ class TiStartSupervisor(threading.Thread):
 
     # -- the ladder -------------------------------------------------------
 
+    @property
+    def state(self) -> str:
+        """What the kiosk shows; a started TI that stopped answering asks for RESET.
+
+        After a RESET the monitor finds ``active=0`` on the next failed swing
+        and sends the whole config again (``IWR6843CaptureMonitor``).
+        """
+        if self._state == TI_OK and getattr(self.monitor, "lost", False):
+            return TI_NEEDS_RESET
+        return self._state
+
     def _report(self, state: str) -> None:
-        self.state = state
+        self._state = state
         if state == self._reported:
             return
         self._reported = state
