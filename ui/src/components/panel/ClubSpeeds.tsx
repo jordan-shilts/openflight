@@ -134,7 +134,15 @@ function BigNumber({
   );
 }
 
-function LastSpeeds({ speeds, usual, unitSystem }: { speeds: number[]; usual?: UsualRange; unitSystem: UnitSystem }) {
+interface LastSpeedsProps {
+  speeds: number[];
+  /** The last bar is the shot on this page; false when that shot had no club speed. */
+  endsWithThisShot: boolean;
+  usual?: UsualRange;
+  unitSystem: UnitSystem;
+}
+
+function LastSpeeds({ speeds, endsWithThisShot, usual, unitSystem }: LastSpeedsProps) {
   const { t } = useI18n();
   const known = usual ? [...speeds, usual.median] : speeds;
   const fastest = Math.max(...known);
@@ -159,7 +167,11 @@ function LastSpeeds({ speeds, usual, unitSystem }: { speeds: number[]; usual?: U
           {speeds.map((mph, index) => (
             <li
               key={speeds.length - index}
-              className={index === speeds.length - 1 ? 'club-speeds__bar club-speeds__bar--latest' : 'club-speeds__bar'}
+              className={
+                endsWithThisShot && index === speeds.length - 1
+                  ? 'club-speeds__bar club-speeds__bar--latest'
+                  : 'club-speeds__bar'
+              }
               style={{ '--bar': `${height(mph)}%` } as CSSProperties}
             >
               <span className="page__number">{formatSpeed(mph, unitSystem, 0)}</span>
@@ -231,7 +243,12 @@ export function ClubSpeeds({ shot, earlier }: { shot: Shot; earlier: Shot[] }) {
         detail={clean === undefined ? getClubName(shot.club) : t('club.cleanSmash', { value: clean.toFixed(2) })}
         why={whyMissing('smash', shot)}
       />
-      <LastSpeeds speeds={speeds} usual={usual.club_speed} unitSystem={unitSystem} />
+      <LastSpeeds
+        speeds={speeds}
+        endsWithThisShot={shot.club_speed_mph !== null}
+        usual={usual.club_speed}
+        unitSystem={unitSystem}
+      />
     </div>
   );
 }

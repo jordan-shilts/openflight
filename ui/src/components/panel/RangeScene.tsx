@@ -134,6 +134,9 @@ export function RangeScene({
     return () => cancelAnimationFrame(frame);
   }, [playing, old, targetYards, behind, above, fromAbove, points, trajectory, broken, earlier, unitSystem]);
 
+  const [startedAbove] = useState(fromAbove);
+  const [hasTurned, setHasTurned] = useState(false);
+  if (fromAbove !== startedAbove && !hasTurned) setHasTurned(true);
   const word = isLoose(provenance) ? t(`shot.${provenance}`) : null;
   const landing = points[points.length - 1];
   const apex = apexPoint(points);
@@ -166,8 +169,8 @@ export function RangeScene({
           style={{
             left: label.at.x,
             top: label.at.y,
-            // It comes up as the ball gets there.
-            animationDelay: `${playing ? (flightAnimationMs(trajectory.flight_time_s) * label.time) / trajectory.flight_time_s : 0}ms`,
+            // It comes up as the ball gets there, or once the camera has turned.
+            animationDelay: `${hasTurned ? TURN_MS * 0.7 : playing ? (flightAnimationMs(trajectory.flight_time_s) * label.time) / trajectory.flight_time_s : 0}ms`,
           }}
         >
           {[...label.words, word].filter(Boolean).join(' ')}

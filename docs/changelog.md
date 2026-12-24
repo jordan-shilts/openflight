@@ -94,6 +94,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Data groups what no shot has had**, such as spin axis and club path, in one
   tile, which leaves more room for the numbers that were read.
 - **Every missing or doubtful number says why** in a few words.
+- **A swing that gave no shot says why** beside Ready, such as "Radar reading too weak".
+- **A direction measured on a carried-over aim line is marked** wherever it is shown.
+- **The Club page lights only this shot's bar** in the last speeds, and none when the
+  shot had no club speed.
 - **Usual carries come from full swings.** Chips are still listed and counted.
 - **Every saved shot on every screen.** Bag, Session, Shots, Stats, Club and
   Profiles all read one shared list of the shots stored on the monitor. The Bag

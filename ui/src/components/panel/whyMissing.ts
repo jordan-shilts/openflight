@@ -61,7 +61,7 @@ function fallbackReason(id: string, shot: Shot): MessageKey | null {
 }
 
 /** The recorder's words in this screen's language; its own text for a code this version doesn't know. */
-function told(kind: 'reason' | 'reasonDetail', code: string | null | undefined, text: string): string {
+export function recorderWords(kind: 'reason' | 'reasonDetail', code: string | null | undefined, text: string): string {
   const key = `${kind}.${code}`;
   return key in en ? t(key as MessageKey) : text;
 }
@@ -73,14 +73,20 @@ function told(kind: 'reason' | 'reasonDetail', code: string | null | undefined, 
 export function whyMissing(id: string, shot: Shot): string | null {
   if (isSimulatedShot(shot) || isSwingSpeedShot(shot)) return null;
   const entry = shot.missing?.find(({ field }) => field === FIELDS[id]);
-  if (entry) return told('reason', entry.code, entry.text);
+  if (entry) return recorderWords('reason', entry.code, entry.text);
   const key = fallbackReason(id, shot);
   return key === null ? null : t(key);
 }
 
+/** Why a number that was measured is still to be read with care, in a few words. */
+export function whyCareful(id: string, shot: Shot): string | null {
+  const entry = shot.doubtful?.find(({ field }) => field === FIELDS[id]);
+  return entry ? recorderWords('reason', entry.code, entry.text) : null;
+}
+
 /** The one reason worth a line beside the whole shot, the most serious first; null when all was read. */
 export function whyDoubtful(shot: Shot): string | null {
-  if (shot.status_reason) return told('reasonDetail', shot.status_reason_code, shot.status_reason);
+  if (shot.status_reason) return recorderWords('reasonDetail', shot.status_reason_code, shot.status_reason);
   for (const id of ['ball_speed', 'launch_v', 'launch_h', 'club_speed']) {
     if (isPuttShot(shot) && id !== 'ball_speed') return null;
     const why = whyMissing(id, shot);

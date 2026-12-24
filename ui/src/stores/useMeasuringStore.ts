@@ -54,6 +54,12 @@ export interface MeasuringStatusMessage {
 /** The recorder posts a shot before it reports ready; this is slack for a late event. */
 export const SHOT_GRACE_MS = 1500;
 
+/** `reason.<code>` translates it; `text` is the recorder's own English. */
+export interface NoticeReason {
+  code: string;
+  text: string;
+}
+
 interface MeasuringStoreState {
   state: MeasuringState;
   /** A recorder has reported since the page loaded, so its silence is worth showing. */
@@ -65,6 +71,8 @@ interface MeasuringStoreState {
   waitId: number;
   /** How the last wait ended; stays until the next one starts or a shot arrives. */
   notice: MeasuringNotice | null;
+  /** Why that wait gave no shot, when the recorder said. */
+  noticeReason: NoticeReason | null;
   /** A swing came after the shot on screen and gave no shot (yet). */
   shotIsOld: boolean;
   /** The speed radar does not answer: hits can be missed until it does. */
@@ -107,23 +115,23 @@ export const useMeasuringStore = create<MeasuringStoreState>((set, get) => {
     sawWaitStart = previous !== 'offline';
     shotThisWait = false;
     shotBeforeWait = latestShotAt();
-    set({ shotIsOld: true, notice: null });
+    set({ shotIsOld: true, notice: null, noticeReason: null });
   };
 
-  const endWait = (result: 'shot' | MeasuringMiss) => {
+  const endWait = (result: 'shot' | MeasuringMiss, noticeReason: NoticeReason | null = null) => {
     if (result === 'missed') {
       // Another swing, made during a readout: told even with this wait's shot on screen.
       // With no shot from this wait, the one on screen is from before the missed swing.
-      set(shotThisWait ? { notice: 'missed' } : { shotIsOld: true, notice: 'missed' });
+      set({ notice: 'missed', noticeReason, ...(shotThisWait ? {} : { shotIsOld: true }) });
     } else if (shotThisWait) {
       // The shot is on screen: whatever failed after it is not the golfer's news.
       shotThisWait = false;
     } else if (result !== 'shot') {
-      set({ shotIsOld: true, notice: result });
+      set({ shotIsOld: true, notice: result, noticeReason });
     } else if (sawWaitStart) {
       graceTimer = setTimeout(() => {
         graceTimer = null;
-        set({ notice: 'not_shown' });
+        set({ notice: 'not_shown', noticeReason: null });
       }, SHOT_GRACE_MS);
     } else {
       set({ shotIsOld: false });
@@ -137,6 +145,7 @@ export const useMeasuringStore = create<MeasuringStoreState>((set, get) => {
     elapsedS: 0,
     waitId: 0,
     notice: null,
+    noticeReason: null,
     shotIsOld: false,
     speedRadarOff: false,
     speedRadarArming: false,
@@ -177,7 +186,8 @@ export const useMeasuringStore = create<MeasuringStoreState>((set, get) => {
       set({ state: message.state, expectedS: null, elapsedS: 0 });
       if (message.result) {
         clearGraceTimer();
-        endWait(message.result);
+        const { result_reason: code, result_reason_text: text } = message;
+        endWait(message.result, code && text ? { code, text } : null);
       } else if (message.pending) {
         // Ready for the next swing; how this one ended is still to come.
       } else if (waitCutOff || previous === 'measuring') {
@@ -191,7 +201,7 @@ export const useMeasuringStore = create<MeasuringStoreState>((set, get) => {
     shotArrived: () => {
       clearGraceTimer();
       shotThisWait = true;
-      set({ shotIsOld: false, notice: null });
+      set({ shotIsOld: false, notice: null, noticeReason: null });
     },
     sessionRead: () => {
       const latest = latestShotAt();
@@ -207,6 +217,7 @@ export const useMeasuringStore = create<MeasuringStoreState>((set, get) => {
         expectedS: null,
         elapsedS: 0,
         notice: null,
+        noticeReason: null,
         speedRadarOff: false,
         speedRadarArming: false,
         resultPending: false,
