@@ -183,3 +183,21 @@
     grid-auto-rows: 3.5rem;
   }
 }
+
+/* An iPhone with Safari's bars showing: all four rows still fit. */
+@media (max-width: 640px) and (max-height: 760px) and (orientation: portrait) {
+  .more__cards {
+    grid-auto-rows: minmax(6.5rem, 1fr);
+    gap: var(--gap-in);
+    padding: var(--gap-in);
+  }
+
+  .more__card {
+    padding: var(--gap-in);
+  }
+
+  .more__card .panel-icon {
+    width: 1.8rem;
+    height: 1.8rem;
+  }
+}

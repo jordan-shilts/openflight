@@ -55,6 +55,7 @@ from .d_plane import estimate_club_delivery
 from .deleted_shots import DeletedShots, deleted_shots_path
 from .durable import wait_for_sync
 from .history import CloudCopy, load_history
+from .hotspot import read_hotspot
 from .launch_monitor import SPIN_CONFIDENCE_HIGH, SPIN_CONFIDENCE_RELIABLE, Shot, summarize_shots
 from .measured_shot import ClubDelivery, parse_measured_shot
 from .measuring_status import (
@@ -83,6 +84,7 @@ from .phone_orientation import (
 from .power import SUPPORTED_BATTERY_PROVIDERS, PowerMonitor, PowerStatus
 from .practice_records import PracticeRecords, RecordRefused, practice_path
 from .profiles import ORIGIN_MONITOR, ProfileStore, clean_profile_name, looks_like_stand_in
+from .request_origin import is_from_this_device
 from .rig_setup import CAMERA_AIMED_STATUSES, RigSetupError, RigSetupStore
 from .rolling_buffer.monitor import estimate_carry_with_spin, get_optimal_spin_for_ball_speed
 from .selection_history import MAX_SWING_AGE_S, SelectionHistory
@@ -111,6 +113,7 @@ from .status_led import (
 )
 from .storage_watch import StorageWatch
 from .swing_speed import SwingSpeedEvent
+from .web_delivery import init_web_delivery
 
 # Configure logging
 logger = logging.getLogger(__name__)
@@ -122,6 +125,7 @@ FRONTEND_SOURCE_DIR = REPO_ROOT / "ui"
 
 app = Flask(__name__, static_folder=str(FRONTEND_DIST_DIR), static_url_path="")
 CORS(app)
+init_web_delivery(app)
 socketio = SocketIO(app, cors_allowed_origins="*", async_mode="threading")
 
 # Global state
@@ -1506,7 +1510,9 @@ def api_club_selection():
 def api_phone_link():
     """Where a phone on the same network can open this UI (the kiosk's QR screen)."""
     bind_host, port = request.server or (None, None)
-    return jsonify(phone_link(bind_host, port))
+    # The Pi's own Wi-Fi password goes to its own screen, never over a network.
+    hotspot = read_hotspot() if is_from_this_device(request) else None
+    return jsonify(phone_link(bind_host, port, hotspot)), 200, {"Cache-Control": "no-store"}
 
 
 @app.route("/<path:path>")
@@ -2330,7 +2336,6 @@ def _stream_catch_up(last_event_id) -> list[tuple[str, bytes]] | None:
 MEASURED_SHOT_MODE = "radar-only"
 # experimental_fused_status of a club delivery the recorder measured with its camera.
 RECORDER_CAMERA_DELIVERY_STATUS = "recorder_camera"
-_LOCAL_ADDRESSES = frozenset({"127.0.0.1", "::1"})
 
 
 def _measured_source_error():
@@ -2339,7 +2344,7 @@ def _measured_source_error():
     Only the Pi itself may post, so a LAN client cannot inject shots, and only
     in mock mode, so a real OPS session never mixes in a second source.
     """
-    if request.remote_addr not in _LOCAL_ADDRESSES:
+    if not is_from_this_device(request):
         return jsonify({"error": "Measured shots are accepted from this device only"}), 403
     if not isinstance(monitor, MockLaunchMonitor):
         return jsonify({"error": "Measured shots are accepted only in --mock mode"}), 409
@@ -2601,7 +2606,7 @@ def api_rig_setup_observation():
 
     Only the Pi itself may post, so a LAN client cannot teach the lens scale.
     """
-    if request.remote_addr not in _LOCAL_ADDRESSES:
+    if not is_from_this_device(request):
         return jsonify({"error": "Observations are accepted from this device only"}), 403
     payload = request.get_json(silent=True)
     if not isinstance(payload, dict):

@@ -8,6 +8,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **The phone page loads faster and reconnects at once.** Files go over Wi-Fi
+  compressed (0.3 MB instead of 0.9 MB) and are kept by the phone, so opening it
+  again sends about 1 KB. A phone that wakes catches up right away, says so when
+  the monitor is out of reach, and never saves up a tap for later. On the Pi's
+  own Wi-Fi, "Open on your phone" shows a code that joins it, on the monitor's
+  own screen only. See [Use it on your phone](using/phone.md).
 - **Every screen redrawn for the monitor.** Five large tabs, tiles, even gaps and
   far fewer words, in one look. Nothing scrolls: long lists turn pages. More
   holds Setup, Settings, Players, Shots, Stats, Club, Phone and Troubleshooting.
