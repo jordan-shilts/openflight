@@ -12,6 +12,8 @@ interface SystemState {
   simStatuses: Record<string, SimStatus>;
   latestSimShots: Record<string, SimShotInfo>;
   serverClub: string | null;
+  /** The simulator named that club; nobody picked it here. */
+  serverClubFromSim: boolean;
   powerStatus: PowerStatus | null;
   storageStatus: StorageStatus | null;
   /** Space left when the low-space line was dismissed; null once space is freed. */
@@ -24,7 +26,7 @@ interface SystemState {
   setCloudUploadStatus: (state: SystemState['cloudUploadState'], message: string) => void;
   setSimStatus: (status: SimStatus) => void;
   setLatestSimShot: (shot: SimShotInfo) => void;
-  setServerClub: (club: string | null) => void;
+  setServerClub: (club: string | null, fromSim?: boolean) => void;
   setPowerStatus: (status: PowerStatus) => void;
   setStorageStatus: (status: StorageStatus) => void;
   dismissStorageAlert: () => void;
@@ -40,6 +42,7 @@ export const useSystemStore = create<SystemState>((set) => ({
   simStatuses: {},
   latestSimShots: {},
   serverClub: null,
+  serverClubFromSim: false,
   powerStatus: null,
   storageStatus: null,
   storageDismissedAtGb: null,
@@ -56,7 +59,7 @@ export const useSystemStore = create<SystemState>((set) => ({
     set((state) => ({
       latestSimShots: { ...state.latestSimShots, [shot.target]: shot },
     })),
-  setServerClub: (serverClub) => set({ serverClub }),
+  setServerClub: (serverClub, serverClubFromSim = false) => set({ serverClub, serverClubFromSim }),
   setPowerStatus: (status) => set({ powerStatus: status }),
   setStorageStatus: (storageStatus) =>
     set((state) => ({

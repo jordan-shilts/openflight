@@ -596,7 +596,9 @@ def test_a_struck_ball_with_its_clubhead_passing_still_counts():
     assert not check.covered
 
 
-@pytest.mark.parametrize(("light", "watched"), [(1.0, True), (0.6, True), (0.25, False), (0.0, False)])
+@pytest.mark.parametrize(
+    ("light", "watched"), [(1.0, True), (0.6, True), (0.25, False), (0.0, False)]
+)
 def test_a_picture_too_dark_to_show_a_ball_gives_the_camera_no_word(light, watched):
     """Real strikes of 2026-12-23 at a quarter of the light: no ball is seen in any,
     and most chips are read by one radar only. "Nothing left" must not hide those."""
@@ -626,3 +628,25 @@ def test_a_covered_ball_in_a_picture_too_dark_is_not_the_camera_s_word(monkeypat
 
     assert (bright.verdict, bright.covered, bright.watched) == ("unknown", True, True)
     assert (dark.verdict, dark.covered, dark.watched) == ("unknown", True, False)
+
+
+def test_a_monitor_being_carried_past_a_wall_is_no_dark_room():
+    """2026-12-24: the monitor was in somebody's hands, the view panning over a plain
+    wall. Its contrast is a dark room's, but no swing is made at a moving monitor."""
+    shade = np.tile(np.linspace(40, 90, 1200), (400, 1))
+    still = np.repeat(shade[None, :, :640], 60, axis=0).astype(np.uint8)
+    carried = np.stack([shade[:, 8 * i : 8 * i + 640] for i in range(60)]).astype(np.uint8)
+
+    room, wall = check_strike(still, TRIGGER), check_strike(carried, TRIGGER)
+
+    assert (room.verdict, room.watched) == ("unknown", False)
+    assert (wall.verdict, wall.watched) == ("unknown", True)
+    assert "monitor was moving" in wall.note
+
+
+def test_a_golfer_moving_in_a_dark_still_view_is_not_the_monitor_moving():
+    dark = np.full((60, 400, 640), 20, np.uint8)
+    for i in range(60):
+        dark[i, 40:360, 10 + 2 * i : 110 + 2 * i] = 45
+
+    assert check_strike(dark, TRIGGER).watched is False

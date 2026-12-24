@@ -49,6 +49,7 @@ def phones(monkeypatch, tmp_path):
     monkeypatch.setattr(server_module, "profile_store", None)
     monkeypatch.setattr(server_module, "trusted_phones", None)
     monkeypatch.setattr(server_module, "active_club", server_module.ClubType.DRIVER)
+    monkeypatch.setattr(server_module, "active_club_from_sim", False)
     monkeypatch.setattr(server_module, "mock_mode", True)
     monkeypatch.setattr(server_module, "last_sim_player", None)
     made = []

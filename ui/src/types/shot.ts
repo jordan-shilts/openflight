@@ -156,6 +156,8 @@ export interface SessionState {
   stats: SessionStats;
   shots: Shot[];
   club?: string;
+  /** The simulator named that club; older servers do not say. */
+  club_from_sim?: boolean;
 }
 
 export interface TriggerDiagnostic {

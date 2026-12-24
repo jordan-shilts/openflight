@@ -12,8 +12,9 @@ const choice: PhoneLinkChoice = {
   wifi: null,
 };
 
-function render(lookup: PhoneLinkLookup) {
-  return renderToString(<PhoneLinkView lookup={lookup} onRetry={noop} onClose={noop} />);
+/** On a phone or laptop, unless told that this is the monitor. */
+function render(lookup: PhoneLinkLookup, ownScreen = false) {
+  return renderToString(<PhoneLinkView lookup={lookup} onRetry={noop} onClose={noop} ownScreen={ownScreen} />);
 }
 
 describe('PhoneLinkView', () => {
@@ -30,12 +31,14 @@ describe('PhoneLinkView', () => {
     expect(html).toContain('aria-label="Close Open on your phone"');
   });
 
-  it('offers to pair a phone on the monitor only, once there is an address', () => {
-    const phoneScreen = <PhoneLinkView lookup={choice} onRetry={noop} onClose={noop} ownScreen={false} />;
+  it('has a place for the owner on the monitor only, named apart from a friend', () => {
+    const monitor = render(choice, true);
 
-    expect(render(choice)).toContain('Make this my phone');
-    expect(render(null)).not.toContain('Make this my phone');
-    expect(renderToString(phoneScreen)).not.toContain('Make this my phone');
+    expect(monitor.indexOf('Your phone')).toBeLessThan(monitor.indexOf('A friend&#x27;s phone'));
+    expect(monitor).toContain('aria-label="QR code for http://192.168.1.23:8080"');
+    expect(monitor).toContain('Join the same Wi-Fi as this screen.');
+    expect(render(choice)).not.toContain('Your phone');
+    expect(render(null, true)).not.toContain('Your phone');
   });
 
   it('shows the QR code for the chosen address and the address as text', () => {
@@ -82,11 +85,11 @@ describe('PhoneLinkView', () => {
     expect(render(choice)).toContain('Only on this Wi-Fi, for anyone on it.');
   });
 
-  it('on the Wi-Fi of the monitor itself, shows a code to join and then one to open', () => {
-    const html = render({ ...choice, wifi: { ssid: 'OpenFlight', password: 'stand-in' } });
+  it('on the Wi-Fi of the monitor itself, joining it comes before either code', () => {
+    const html = render({ ...choice, wifi: { ssid: 'OpenFlight', password: 'stand-in' } }, true);
 
-    expect(html.match(/class="qr-code"/g)).toHaveLength(2);
-    expect(html.indexOf('1. Join the Wi-Fi')).toBeLessThan(html.indexOf('2. Open the page'));
+    expect(html.indexOf('1. Join the Wi-Fi')).toBeLessThan(html.indexOf('2. Your phone'));
+    expect(html).toContain('2. A friend');
     expect(html).toContain('aria-label="QR code to join the Wi-Fi OpenFlight"');
     // In the code only, not in words anyone can read across the room.
     expect(html).not.toContain('stand-in');
