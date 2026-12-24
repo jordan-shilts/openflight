@@ -1903,6 +1903,21 @@ def _ti_ball_mph(measurement) -> float | None:
 FOLDED_SPEED_TOLERANCE = 0.2
 
 
+def mark_clock_busy(write=None, *, clock: Callable[[], float] = time.monotonic) -> None:
+    """Tell the set-clock wrapper a swing has started, at the trigger edge itself.
+
+    The kiosk writes the same file when the recorder's "measuring" report
+    reaches it, a few ms later through a queue; writing it here first closes
+    that window. Best effort, and never raises into the trigger path.
+    """
+    from openflight import clock_sync  # pylint: disable=import-outside-toplevel
+
+    try:
+        (write or clock_sync.write_busy_until)(clock() + clock_sync.IDLE_AFTER_S)
+    except Exception:  # pylint: disable=broad-exception-caught
+        pass
+
+
 class RadarWorker(threading.Thread):
     """Analyze each TI dump with the radar-only pipeline as it arrives."""
 
@@ -3400,6 +3415,8 @@ def radar_trigger(
 
     def on_trigger(timestamp: float) -> bool:
         accepted = monitor.notify_trigger(timestamp)
+        if accepted and kiosk_status is not None:
+            mark_clock_busy()  # before the queued "measuring" report reaches the kiosk
         if accepted and ops_club_speed is not None:
             ops_club_speed.trigger(timestamp)
         if accepted and kiosk_status is not None:
@@ -3420,6 +3437,8 @@ def sound_trigger(
     """
 
     def on_edge(timestamp: float) -> None:
+        if kiosk_status is not None:
+            mark_clock_busy()  # before the queued "measuring" report reaches the kiosk
         if ops_club_speed is not None:
             ops_club_speed.trigger(timestamp)
         if kiosk_status is not None:
@@ -4385,6 +4404,9 @@ def main(argv: list[str] | None = None) -> int:
         gate_state=(lambda: radar_monitor.trigger_input_active) if sound else None,
     )
     worker_holder["worker"] = worker
+    if radar_monitor is not None and hasattr(radar_monitor, "clock_moved"):
+        # a step forgets the last edge (the echo check is on the monotonic clock anyway)
+        clock_notes.on_jump = lambda _jump: radar_monitor.clock_moved()
 
     if radar_watchdog is not None:
         radar_watchdog.start()
