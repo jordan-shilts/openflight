@@ -346,3 +346,26 @@ def test_the_kiosks_shot_moves_as_its_log_row_does(new_york, played):
     rows = {r.get("shot_number"): r for r in _rows(played.log._session_path)}
     for shot in played.monitor._shots:
         assert rows[shot.shot_number]["timestamp"] == shot.timestamp.isoformat()
+
+
+def test_a_shot_made_before_the_step_and_logged_after_it_is_re_dated():
+    wall, mono = datetime(2026, 12, 20, 10).timestamp(), 1000.0
+    jump = Jump(3 * DAY, mono + 1, wall - mono, wall - mono + 3 * DAY)
+    entry = {
+        "ts": datetime.fromtimestamp(wall + 3 * DAY + 0.5).isoformat(),
+        "type": "shot_detected",
+        "timestamp": datetime.fromtimestamp(wall - 1).isoformat(),
+        "ball_speed_mph": 101.5,
+        "mono": mono + 0.5,
+    }
+    lines, corrected = clock_sync.restamp_lines([json.dumps(entry)], jump)
+    fixed = json.loads(lines[0])
+    assert corrected == [fixed]
+    assert fixed["timestamp"] == datetime.fromtimestamp(wall - 1 + 3 * DAY).isoformat()
+    assert fixed["timestamp_uncorrected"] == entry["timestamp"]
+    assert fixed["ts"] == entry["ts"] and "ts_uncorrected" not in fixed
+    assert fixed["ball_speed_mph"] == 101.5
+    # once only, and an entry wholly after the step stays
+    assert clock_sync.restamp_lines(lines, jump) == (lines, [])
+    after = json.dumps({**entry, "timestamp": entry["ts"]})
+    assert clock_sync.restamp_lines([after], jump) == ([after], [])

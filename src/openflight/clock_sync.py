@@ -517,6 +517,19 @@ def entry_before_jump(entry: dict, jump: Jump) -> bool:
     return wall_before_jump(wall, jump)
 
 
+def _shot_made_before_jump(entry: dict, jump: Jump) -> bool:
+    """Whether an entry written just after a forward jump holds a shot made before it.
+
+    Only entries of this boot's watch (with ``mono``) are judged.
+    """
+    if entry.get("type") != "shot_detected" or "mono" not in entry:
+        return False
+    try:
+        return wall_before_jump(datetime.fromisoformat(entry["timestamp"]).timestamp(), jump)
+    except (KeyError, TypeError, ValueError):
+        return False
+
+
 def wall_before_jump(wall_s: float, jump: Jump) -> bool:
     """For a time with no monotonic stamp: only a forward jump can be told apart.
 
@@ -546,10 +559,18 @@ def restamp_lines(lines: list[str], jump: Jump) -> tuple[list[str], list[dict]]:
         except json.JSONDecodeError:
             fixed.append(line)  # a line cut short by a power cut stays as it was
             continue
-        if not isinstance(entry, dict) or not entry_before_jump(entry, jump):
+        if not isinstance(entry, dict):
             fixed.append(line)
             continue
-        entry = shift_entry(entry, jump.offset_s)
+        if entry_before_jump(entry, jump):
+            entry = shift_entry(entry, jump.offset_s)
+        elif _shot_made_before_jump(entry, jump):
+            made = entry["timestamp"]
+            entry["timestamp"] = _shift_text(made, jump.offset_s)
+            entry.setdefault("timestamp_uncorrected", made)
+        else:
+            fixed.append(line)
+            continue
         if entry.get("type") == "session_start" and isinstance(entry.get("start_time"), str):
             entry.setdefault("session_id_uncorrected", entry.get("session_id"))
             entry["session_id"] = session_id_for(entry["start_time"])
