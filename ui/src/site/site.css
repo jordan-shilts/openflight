@@ -24,6 +24,18 @@
   font-size: max(1rem, 16px);
 }
 
+.site-page__other summary {
+  display: flex;
+  align-items: center;
+  min-height: var(--tile);
+  color: var(--color-text-muted);
+}
+
+.site-page__other[open] {
+  display: grid;
+  gap: var(--gap);
+}
+
 .site-about {
   flex: 1;
   display: flex;

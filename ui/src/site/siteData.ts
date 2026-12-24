@@ -38,15 +38,24 @@ export async function readShots(fetcher: typeof fetch = fetch): Promise<Reading>
   }
 }
 
-export async function sendKey(key: string, fetcher: typeof fetch = fetch): Promise<'ok' | 'wrong' | 'unreachable'> {
+/** What signs a device in: the long key, or a single-use code from the monitor. */
+export type Pass = { key: string } | { code: string };
+
+/** Signed in, with a code for this browser's home-screen icon; or why not. */
+export type SignedIn = { iconCode: string | null } | 'wrong' | 'unreachable';
+
+export async function sendPass(pass: Pass, fetcher: typeof fetch = fetch): Promise<SignedIn> {
   try {
     const response = await fetcher('/api/session', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ key }),
+      body: JSON.stringify(pass),
       signal: inTime(),
     });
-    if (response.ok) return 'ok';
+    if (response.ok) {
+      const { icon_code: iconCode } = (await response.json()) as { icon_code?: string };
+      return { iconCode: iconCode ?? null };
+    }
     return response.status === 401 ? 'wrong' : 'unreachable';
   } catch {
     return 'unreachable';
@@ -68,12 +77,49 @@ export function keyIn(text: string): string {
   return /#(?:.*&)?key=([^&\s]+)/.exec(trimmed)?.[1] ?? trimmed;
 }
 
+export const clearAddress = () =>
+  window.history.replaceState(null, '', window.location.pathname + window.location.search);
+
 /** Takes the key out of the address, so it is not left on screen, in a bookmark or on the home screen. */
 export function takeKeyFromAddress(): string | null {
-  const { hash, pathname, search } = window.location;
+  const { hash } = window.location;
   if (!hash.includes('key=')) return null;
-  window.history.replaceState(null, '', pathname + search);
+  clearAddress();
   return keyIn(hash);
+}
+
+const HOME_HOSTS = /^(10|192\.168|172\.(1[6-9]|2\d|3[01])|169\.254)\.[\d.]+$|(^|\.)(local|localhost)$/;
+
+/** The monitor's page, if that is what it is: an address on a home network, never one out on the internet. */
+export function homeAddress(text: string | null): string | null {
+  try {
+    const { protocol, hostname, origin } = new URL(text ?? '');
+    return protocol === 'http:' && HOME_HOSTS.test(hostname) ? origin : null;
+  } catch {
+    return null;
+  }
+}
+
+/** The monitor's code this page was opened with, and where the monitor is. */
+export function codeInAddress(hash = window.location.hash): { code: string; home: string | null } | null {
+  const given = new URLSearchParams(hash.replace(/^#/, ''));
+  const code = given.get('phone');
+  return code ? { code, home: homeAddress(given.get('home')) } : null;
+}
+
+const isIcon = () =>
+  window.matchMedia('(display-mode: standalone)').matches ||
+  (navigator as Navigator & { standalone?: boolean }).standalone === true;
+
+/**
+ * Leaves a fresh code in the address, for an icon made from this page: an iPhone
+ * can keep the icon's cookies apart, and it opens the address it was made from.
+ * The code works once and only for minutes. The icon itself needs none.
+ */
+export function keepIconCode(code: string | null, home: string | null): void {
+  if (!code || isIcon()) return clearAddress();
+  const hash = new URLSearchParams({ phone: code, ...(home ? { home } : {}) });
+  window.history.replaceState(null, '', `${window.location.pathname}${window.location.search}#${hash}`);
 }
 
 /** Kept apart from the app's own files, which the service worker replaces with each version. */

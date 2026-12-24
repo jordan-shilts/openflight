@@ -8,18 +8,28 @@ interface SiteMoreProps {
   playerName: string;
   playerCount: number;
   updated: string;
+  /** The monitor's page at home, once known. */
+  home: string | null;
   onOpen: (view: PanelView) => void;
   onPickPlayer: () => void;
 }
 
 /** The monitor's More page without the monitor: whose shots, the last swing's club, and Settings. */
-export function SiteMore({ playerName, playerCount, updated, onOpen, onPickPlayer }: SiteMoreProps) {
+export function SiteMore({ playerName, playerCount, updated, home, onOpen, onPickPlayer }: SiteMoreProps) {
   const { t } = useI18n();
   return (
     <div className="panel more">
       <PhoneHeader title={t('nav.more')} />
       <EmptyRange />
       <div className="more__cards">
+        {home ? (
+          <MoreCard
+            icon="live"
+            title={t('site.live')}
+            detail={t('site.liveDetail')}
+            onClick={() => window.location.assign(home)}
+          />
+        ) : null}
         {playerCount > 1 ? (
           <MoreCard icon="profiles" title={t('live.switchProfile')} detail={playerName} onClick={onPickPlayer} />
         ) : null}

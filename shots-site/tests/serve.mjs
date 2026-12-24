@@ -21,11 +21,17 @@ const TYPES = {
 };
 
 let kept = null;
-const store = { read: async () => kept, write: async (bytes) => void (kept = bytes) };
-const { signIn, signOut, history, upload } = createHandlers({ store });
+const used = new Set();
+const store = {
+  read: async () => kept,
+  write: async (bytes) => void (kept = bytes),
+  useOnce: async (name) => !used.has(name) && Boolean(used.add(name)),
+};
+const { signIn, signOut, code, history, upload } = createHandlers({ store });
 const API = {
   'POST /api/session': signIn,
   'DELETE /api/session': signOut,
+  'POST /api/code': code,
   'GET /api/history': history,
   'PUT /api/upload': upload,
 };

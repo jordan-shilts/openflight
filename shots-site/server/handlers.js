@@ -1,4 +1,15 @@
-import { isSignedIn, isSiteKey, mayUpload, NotSetUp, settings, signedInCookie, signedOutCookie } from './auth.js';
+import {
+  CODE_LIFETIME_S,
+  isSignedIn,
+  isSiteKey,
+  mayUpload,
+  newCode,
+  NotSetUp,
+  readCode,
+  settings,
+  signedInCookie,
+  signedOutCookie,
+} from './auth.js';
 import { BadUpload, MAX_UPLOAD_BYTES, packUpload } from './shots.js';
 
 const MAX_KEY_BODY = 2_000;
@@ -35,10 +46,10 @@ async function readUpTo(request, limit) {
   return Buffer.concat(chunks);
 }
 
-/** `store` keeps the one file; `env` holds the hashes and the cookie secret. */
+/** `store` keeps the shots and which codes were used; `env` holds the hashes and the cookie secret. */
 export function createHandlers({ store, env = process.env }) {
   return {
-    /** Sign in: the key for a cookie. */
+    /** Sign in: the key, or a code from the monitor, for a cookie. */
     signIn: (request) =>
       guarded(env, async (config) => {
         // A form on another site can only send the simple types.
@@ -46,14 +57,29 @@ export function createHandlers({ store, env = process.env }) {
           return answer(415, { error: 'expected_json' });
         }
         const body = await readUpTo(request, MAX_KEY_BODY);
-        let key;
+        let sent;
         try {
-          key = JSON.parse(body?.toString('utf8') ?? '')?.key;
+          sent = JSON.parse(body?.toString('utf8') ?? '');
         } catch {
           return answer(400, { error: 'expected_json' });
         }
-        if (!isSiteKey(key, config)) return answer(401, { error: 'wrong_key' });
-        return answer(200, { signed_in: true }, { 'Set-Cookie': signedInCookie(config) });
+        const code = readCode(sent?.code, config);
+        if (!isSiteKey(sent?.key, config) && !(code && (await store.useOnce(code.name)))) {
+          return answer(401, { error: 'wrong_key' });
+        }
+        // An iPhone may keep a home-screen icon's cookies apart, so its first opening signs in by itself.
+        const icon = code?.use === 'phone' ? { icon_code: newCode('icon', config) } : {};
+        return answer(200, { signed_in: true, ...icon }, { 'Set-Cookie': signedInCookie(config) });
+      }),
+
+    /** For the monitor: a code that signs the owner's phone in. */
+    code: (request) =>
+      guarded(env, async (config) => {
+        if (!mayUpload(request, config)) return answer(401, { error: 'wrong_token' });
+        return answer(200, {
+          code: newCode('phone', config),
+          expires_in_s: CODE_LIFETIME_S.phone,
+        });
       }),
 
     /** Needs no settings and no session: signing out always works. */
@@ -65,7 +91,11 @@ export function createHandlers({ store, env = process.env }) {
         const packed = await store.read();
         if (!packed) return answer(404, { error: 'no_shots_yet' });
         return new Response(packed, {
-          headers: { ...PRIVATE, 'Content-Type': 'application/json; charset=utf-8', 'Content-Encoding': 'gzip' },
+          headers: {
+            ...PRIVATE,
+            'Content-Type': 'application/json; charset=utf-8',
+            'Content-Encoding': 'gzip',
+          },
         });
       }),
 

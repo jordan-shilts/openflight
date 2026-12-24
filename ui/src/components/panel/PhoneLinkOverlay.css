@@ -25,7 +25,12 @@
   gap: var(--space-md);
 }
 
-/* Two codes side by side, far enough apart that a camera takes in one at a time. */
+.phone-link__body:has(> .phone-link__codes) {
+  flex-direction: column;
+  gap: var(--space-sm);
+}
+
+/* Side by side, far enough apart that a camera takes in one at a time. */
 .phone-link__codes {
   display: flex;
   justify-content: center;
@@ -40,17 +45,45 @@
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: var(--space-sm);
+  gap: var(--space-xs);
 }
 
-.phone-link__codes .qr-code {
-  width: min(36cqw, 100cqh - 7rem);
+.phone-link__codes .qr-code,
+.phone-link__no-code {
+  width: min(36cqw, 100cqh - 6.5rem);
+}
+
+.phone-link__codes--three {
+  gap: 9cqw;
+}
+
+.phone-link__codes--three .qr-code,
+.phone-link__codes--three .phone-link__no-code {
+  width: min(26cqw, 100cqh - 6.5rem);
+}
+
+.phone-link__no-code {
+  aspect-ratio: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-md);
+}
+
+.phone-link__step,
+.phone-link__what {
+  margin: 0;
 }
 
 .phone-link__step {
-  margin: 0;
   font-weight: 700;
   font-size: 1.125rem;
+}
+
+.phone-link__what {
+  font-size: 0.875rem;
+  color: var(--color-text-muted);
 }
 
 .phone-link__steps {
@@ -103,12 +136,12 @@
 
 .phone-link__link {
   margin: 0;
-  overflow-wrap: anywhere;
-  font-weight: 700;
-  font-size: 0.8125rem;
+  font-size: 0.6875rem;
+  color: var(--color-text-muted);
 }
 
 .phone-link__mine {
+  margin: 0 var(--gap) 0 auto;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -154,8 +187,4 @@
   .phone-link__guide {
     flex: 0 1 auto;
   }
-}
-
-.phone-link .picker-overlay__header .panel-action {
-  margin: 0 var(--gap) 0 auto;
 }

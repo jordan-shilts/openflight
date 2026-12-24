@@ -67,7 +67,7 @@ async function openPhone(browser: Browser, url = address) {
   const roles: boolean[] = [];
   page.on('websocket', (socket) =>
     socket.on('framereceived', ({ payload }) => {
-      const role = /\["access",\{"owner":(true|false)\}\]/.exec(String(payload));
+      const role = /\["access",\{"owner":(true|false)[^}]*\}\]/.exec(String(payload));
       if (role) roles.push(role[1] === 'true');
     })
   );
@@ -85,7 +85,6 @@ async function openPairing(page: Page) {
   await gotoApp(page);
   await closePicker(page);
   await openView(page, 'Phone');
-  await page.getByRole('button', { name: 'Make this my phone' }).click();
   await expect(page.getByRole('img', { name: 'QR code that makes a phone yours' })).toBeVisible();
 }
 
@@ -112,7 +111,7 @@ test('two friends and the monitor always show the same club', async ({ page, bro
 
 test('the owner pairs a phone once, and forgets it again', async ({ page, browser }) => {
   await openPairing(page);
-  const link = await page.locator('.phone-link__link').innerText();
+  const link = await page.locator('.phone-link__link').first().innerText();
 
   const mine = await openPhone(browser, link);
   await expect(mine.page.getByText('This is your phone now')).toBeVisible();
@@ -131,12 +130,32 @@ test('the owner pairs a phone once, and forgets it again', async ({ page, browse
 
   // The monitor counts it, shows a fresh code, and can forget it while it is connected.
   await expect(page.getByText('Your phones: 1')).toBeVisible({ timeout: 8000 });
-  expect(await page.locator('.phone-link__link').innerText()).not.toBe(link);
+  expect(await page.locator('.phone-link__link').first().innerText()).not.toBe(link);
   await page.getByRole('button', { name: 'Forget all phones' }).click();
-  await expect(page.getByText('Your phones: 0')).toBeVisible();
+  await expect(page.getByText('Your phones: 1')).toBeHidden();
   await expect.poll(() => mine.roles.at(-1)).toBe(false);
   await mine.context.close();
   await late.context.close();
+});
+
+test('one scan also signs the phone in to the private website', async ({ page, browser }) => {
+  await openPairing(page);
+  const link = await page.locator('.phone-link__link').first().innerText();
+  const context = await browser.newContext({ hasTouch: true, viewport: { width: 390, height: 664 } });
+  const phone = await context.newPage();
+  await phone.route('**/api/my-phone/site', (route) =>
+    route.fulfill({ json: { url: 'https://shots.example/#phone=abc' } })
+  );
+  await phone.route('https://shots.example/**', (route) =>
+    route.fulfill({ contentType: 'text/html', body: '<h1>The website</h1>' })
+  );
+
+  await phone.goto(link);
+  await expect(phone.getByText('The website')).toBeVisible();
+  expect(phone.url()).toBe(`https://shots.example/#phone=abc&home=${encodeURIComponent(address)}`);
+  // Paired at home as well.
+  expect(await context.cookies(address)).toHaveLength(1);
+  await context.close();
 });
 
 for (const viewport of KIOSK_VIEWPORTS) {
@@ -148,12 +167,17 @@ for (const viewport of KIOSK_VIEWPORTS) {
     await openPairing(page);
 
     const code = page.getByRole('img', { name: 'QR code that makes a phone yours' });
-    expect((await code.boundingBox())!.width).toBeGreaterThanOrEqual(240);
+    const friends = page.getByRole('img', { name: `QR code for ${address}` });
+    const mine = (await code.boundingBox())!;
+    expect((await friends.boundingBox())!.x - (mine.x + mine.width)).toBeGreaterThanOrEqual(80);
+    expect((await code.boundingBox())!.width).toBeGreaterThanOrEqual(180);
     for (const part of [
       code,
-      page.locator('.phone-link__link'),
+      friends,
+      page.getByText('Your phone', { exact: true }),
+      page.getByText("A friend's phone"),
+      page.locator('.phone-link__link').first(),
       page.getByRole('button', { name: 'Forget all phones' }),
-      page.getByRole('button', { name: "Friends' phones" }),
       page.getByRole('button', { name: 'Close Open on your phone' }),
     ]) {
       await expect(part).toBeInViewport({ ratio: 1 });

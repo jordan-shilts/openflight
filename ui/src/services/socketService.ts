@@ -91,8 +91,8 @@ class SocketService {
       useMeasuringStore.getState().goOffline();
     });
 
-    this.socket.on('access', (data: { owner: boolean }) => {
-      useAccessStore.getState().hear(data.owner);
+    this.socket.on('access', (data: { owner: boolean; site?: boolean }) => {
+      useAccessStore.getState().hear(data.owner, data.site);
     });
 
     this.socket.on('not_allowed', (data: { event: string }) => {

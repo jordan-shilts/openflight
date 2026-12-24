@@ -3,7 +3,8 @@ import { useUnitPreference } from '../../state/useUnitPreference';
 import { useMeasuringStore } from '../../stores/useMeasuringStore';
 import { useSystemStore } from '../../stores/useSystemStore';
 import { useThemeStore } from '../../stores/useThemeStore';
-import { useOwner } from '../../stores/useAccessStore';
+import { openSite } from '../../services/myPhone';
+import { useAccessStore, useOwner } from '../../stores/useAccessStore';
 import { usePhone } from '../../utils/phone';
 import { EmptyRange } from './EmptyRange';
 import { PanelIcon, type PanelIconName } from './icons';
@@ -90,6 +91,8 @@ export function MorePanel({
   const { t } = useI18n();
   const phone = usePhone();
   const owner = useOwner();
+  const site = useAccessStore((state) => state.site);
+  const notify = useAccessStore((state) => state.notify);
   const { unitSystem } = useUnitPreference();
   const theme = useThemeStore((state) => state.theme);
   const aim = useAimStatus();
@@ -157,6 +160,14 @@ export function MorePanel({
             onClick={() => onOpen(view)}
           />
         ))}
+        {phone && site ? (
+          <MoreCard
+            icon="site"
+            title={t('more.siteTitle')}
+            detail={t('more.site')}
+            onClick={() => void openSite().then((opened) => (opened ? undefined : notify('noSite')))}
+          />
+        ) : null}
         <MoreCard
           icon="phone"
           title={t('more.phoneTitle')}

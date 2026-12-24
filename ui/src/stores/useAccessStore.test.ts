@@ -16,10 +16,10 @@ describe('useAccessStore', () => {
 
   it('believes the server', async () => {
     const store = await storeAt('192.168.1.23');
-    store.getState().hear(true);
-    expect(store.getState().owner).toBe(true);
+    store.getState().hear(true, true);
+    expect(store.getState()).toMatchObject({ owner: true, site: true });
 
     store.getState().refused();
-    expect(store.getState()).toMatchObject({ owner: false, notice: 'refused' });
+    expect(store.getState()).toMatchObject({ owner: false, site: false, notice: 'refused' });
   });
 });

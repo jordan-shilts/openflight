@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { useAccessStore } from '../stores/useAccessStore';
-import { claimMyPhone, fetchPairingCode, forgetAllPhones, pairingUrl, takePairingCode } from './myPhone';
+import { claimMyPhone, fetchPairingCode, forgetAllPhones, leaveFor, pairingUrl, takePairingCode } from './myPhone';
 import { socketService } from './socketService';
 
 const at = (hash: string) => ({ hash, pathname: '/', search: '' });
@@ -35,8 +35,26 @@ describe('the code in the address', () => {
 });
 
 describe('claimMyPhone', () => {
-  it('connects again once the phone has its cookie, and says so', async () => {
-    const fetchMock = answer(true, { owner: true });
+  it('goes on to the website, signed in there too', async () => {
+    vi.stubGlobal('window', { location: { origin: 'http://192.168.1.23:8080' } });
+    const fetchMock = answer(true, { url: 'https://shots.example/#phone=abc' });
+    vi.spyOn(socketService, 'reconnect').mockImplementation(() => {});
+    const open = vi.spyOn(leaveFor, 'open').mockImplementation(() => {});
+
+    await claimMyPhone('ABCD2345');
+
+    expect(fetchMock.mock.calls.map(([path]: unknown[]) => path)).toEqual(['/api/my-phone', '/api/my-phone/site']);
+    expect(open).toHaveBeenCalledExactlyOnceWith(
+      'https://shots.example/#phone=abc&home=http%3A%2F%2F192.168.1.23%3A8080'
+    );
+    expect(useAccessStore.getState().notice).toBeNull();
+  });
+
+  it('stays with the monitor when there is no website, connects again and says so', async () => {
+    const fetchMock = vi.fn(
+      async (path: string) => ({ ok: path === '/api/my-phone', json: async () => ({ owner: true }) }) as Response
+    );
+    vi.stubGlobal('fetch', fetchMock);
     const reconnect = vi.spyOn(socketService, 'reconnect').mockImplementation(() => {});
 
     await claimMyPhone('ABCD2345');

@@ -49,15 +49,25 @@ async function buildApp() {
   const unused = (await readdir(PUBLIC)).filter((name) => !USED.includes(name));
   await Promise.all(unused.map((name) => rm(join(PUBLIC, name), { recursive: true })));
   const manifest = join(PUBLIC, 'manifest.webmanifest');
+  // With no start_url an icon opens the address it was added from, sign-in code included.
   const app = JSON.parse(await readFile(manifest, 'utf8'));
+  delete app.start_url;
   await writeFile(
     manifest,
-    JSON.stringify({ ...app, name: 'OpenFlight shots', short_name: 'Shots', description: 'Past golf shots' })
+    JSON.stringify({
+      ...app,
+      name: 'OpenFlight shots',
+      short_name: 'Shots',
+      description: 'Past golf shots',
+    })
   );
 }
 
 async function writeServiceWorker() {
-  const entries = await readdir(PUBLIC, { recursive: true, withFileTypes: true });
+  const entries = await readdir(PUBLIC, {
+    recursive: true,
+    withFileTypes: true,
+  });
   const paths = entries
     .filter((entry) => entry.isFile())
     .map((entry) => join(entry.parentPath, entry.name))
@@ -119,7 +129,12 @@ async function writeSettings() {
     functions: { 'api/*.js': { maxDuration: 15 } },
     headers: [
       { source: '/(.*)', headers: list(everywhere) },
-      { source: '/assets/(.*)', headers: list({ 'Cache-Control': 'public, max-age=31536000, immutable' }) },
+      {
+        source: '/assets/(.*)',
+        headers: list({
+          'Cache-Control': 'public, max-age=31536000, immutable',
+        }),
+      },
     ],
   };
   await writeFile(join(DEPLOY, 'vercel.json'), `${JSON.stringify(settings, null, 2)}\n`);

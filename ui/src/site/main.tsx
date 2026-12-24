@@ -6,20 +6,22 @@ import { applyTheme, readStoredTheme } from '../theme/theme';
 import { markPhone } from '../utils/phone';
 import { SiteApp } from './SiteApp';
 import '../components/phone/phone.css';
-import { takeKeyFromAddress } from './siteData';
+import { codeInAddress, takeKeyFromAddress } from './siteData';
 import { useSiteStore } from './useSiteStore';
 
 applyTheme(readStoredTheme());
 markPhone();
 useLocaleStore.getState();
 
-const { start, signIn, refresh } = useSiteStore.getState();
-void start(takeKeyFromAddress());
+const { start, signIn, scan, refresh } = useSiteStore.getState();
+void start({ key: takeKeyFromAddress(), ...codeInAddress() });
 
-// The sign-in link opened again in a tab that is already here only changes the hash.
+// A link opened again in a tab that is already here only changes the hash.
 window.addEventListener('hashchange', () => {
   const key = takeKeyFromAddress();
   if (key) void signIn(key);
+  const opening = codeInAddress();
+  if (opening) void scan(opening);
 });
 window.addEventListener('online', () => void refresh());
 document.addEventListener('visibilitychange', () => {

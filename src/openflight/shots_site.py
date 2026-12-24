@@ -10,8 +10,9 @@ Config, ``~/.config/openflight/shots-site.json`` (mode 0600, written by ``link``
 
     {"url": "https://<the website>", "upload_token": "<secret>"}
 
-Without the file nothing is sent. The token can only send, never read, and is
-never logged or printed; the website knows its SHA-256.
+Without the file nothing is sent. The token sends shots, and asks for the single-use
+code that signs the owner's phone in (``sign_in_link``). It is never logged or
+printed; the website knows its SHA-256.
 
 CLI::
 
@@ -35,7 +36,7 @@ import urllib.request
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable
-from urllib.parse import urlsplit
+from urllib.parse import quote, urlsplit
 
 from .cloud_shots import token_sha256
 from .player_bag import BAG_KEY
@@ -47,6 +48,8 @@ MIN_TOKEN = 32
 # Under Vercel's limit of 4.5 MB for a request; about 40,000 shots.
 MAX_UPLOAD_BYTES = 4_000_000
 TIMEOUT_S = 30.0
+# Somebody is looking at their phone meanwhile.
+CODE_TIMEOUT_S = 8.0
 # The kiosk has better things to do in its first seconds.
 START_DELAY_S = 20.0
 # Several shots, or a deletion and its undo, go up as one.
@@ -134,24 +137,22 @@ class NotReached(Exception):
     """No network, a timeout, a server error or a wrong token: try later."""
 
 
-def send(config: SiteConfig, content: dict, *, opener: Callable = urllib.request.urlopen) -> None:
-    """Send everything once."""
-    packed = gzip.compress(json.dumps(content, allow_nan=False).encode("utf-8"), mtime=0)
-    if len(packed) > MAX_UPLOAD_BYTES:
-        raise NotTaken(f"{len(packed)} bytes is more than the website takes")
-    request = urllib.request.Request(
-        f"{config.url}/api/upload",
-        data=packed,
+def _ask(config: SiteConfig, request: tuple, timeout_s: float, opener: Callable) -> bytes:
+    """The website's answer to ``(method, path, body)``, asked with this monitor's token."""
+    method, path, body = request
+    asked = urllib.request.Request(
+        f"{config.url}{path}",
+        data=body,
         headers={
             "Authorization": f"Bearer {config.upload_token}",
             "Content-Type": "application/gzip",
             "User-Agent": "openflight",
         },
-        method="PUT",
+        method=method,
     )
     try:
-        with opener(request, timeout=TIMEOUT_S) as reply:
-            reply.read()
+        with opener(asked, timeout=timeout_s) as reply:
+            return reply.read()
     except urllib.error.HTTPError as error:
         detail = f"HTTP {error.code} {error.read()[:200].decode('utf-8', 'replace')}"
         if error.code in (400, 413):
@@ -159,6 +160,28 @@ def send(config: SiteConfig, content: dict, *, opener: Callable = urllib.request
         raise NotReached(detail) from error
     except OSError as error:  # URLError and timeouts are OSErrors
         raise NotReached(str(error)) from error
+
+
+def send(config: SiteConfig, content: dict, *, opener: Callable = urllib.request.urlopen) -> None:
+    """Send everything once."""
+    packed = gzip.compress(json.dumps(content, allow_nan=False).encode("utf-8"), mtime=0)
+    if len(packed) > MAX_UPLOAD_BYTES:
+        raise NotTaken(f"{len(packed)} bytes is more than the website takes")
+    _ask(config, ("PUT", "/api/upload", packed), TIMEOUT_S, opener)
+
+
+def sign_in_link(config: SiteConfig, *, opener: Callable = urllib.request.urlopen) -> str:
+    """An address that signs one phone in to the website, once, within minutes.
+
+    Raises NotReached or NotTaken when the website gives no code.
+    """
+    answer = _ask(config, ("POST", "/api/code", b""), CODE_TIMEOUT_S, opener)
+    try:
+        code = json.loads(answer)["code"]
+    except (KeyError, TypeError, ValueError) as error:
+        raise NotReached("the website's answer holds no code") from error
+    # After the #, which a browser never sends over the network.
+    return f"{config.url}/#phone={quote(str(code))}"
 
 
 def _fingerprint(content: dict) -> str:

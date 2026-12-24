@@ -61,6 +61,9 @@ function Screens({ data, offline }: { data: SiteShots; offline: boolean }) {
   const signOut = useSiteStore((state) => state.signOut);
   const pickedId = useSiteStore((state) => state.playerId);
   const pickPlayer = useSiteStore((state) => state.pickPlayer);
+  const home = useSiteStore((state) => state.home);
+  const justSignedIn = useSiteStore((state) => state.justSignedIn);
+  const dismissReady = useSiteStore((state) => state.dismissReady);
   const [view, setView] = useState<PanelView>('session');
   const [statsView, setStatsView] = useState<StatsView>('me');
   const [pickingPlayer, setPickingPlayer] = useState(false);
@@ -80,7 +83,12 @@ function Screens({ data, offline }: { data: SiteShots; offline: boolean }) {
   return (
     <PhoneBack value={phone ? goBack : null}>
       <main className="panel-app__main">
-        <div className="app-alerts">{offline ? <OfflineNotice detail={updated} /> : null}</div>
+        <div className="app-alerts">
+          {phone && justSignedIn ? (
+            <AppAlert kind="done" title={t('site.ready')} detail={t('phone.stepInstall')} onDismiss={dismissReady} />
+          ) : null}
+          {offline ? <OfflineNotice detail={updated} /> : null}
+        </div>
         {view === 'session' ? (
           <SessionPanel
             key={profileId}
@@ -139,6 +147,7 @@ function Screens({ data, offline }: { data: SiteShots; offline: boolean }) {
             playerName={profileName}
             playerCount={profiles.length}
             updated={updated}
+            home={home}
             onOpen={setView}
             onPickPlayer={() => setPickingPlayer(true)}
           />

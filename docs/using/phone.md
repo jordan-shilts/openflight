@@ -14,25 +14,25 @@ For the native companion apps over Bluetooth or the shot stream, see
 ## Open it
 
 1. Join the phone to the same Wi-Fi as the Pi.
-2. On the touchscreen, tap the footer logo, then **Open on your phone**.
-3. Point the phone's camera at the QR code and open the link.
+2. On the touchscreen, tap **More**, then **Phone**.
+3. Scan the code under **Your phone** with your own phone. A friend scans the
+   one under **A friend's phone**.
 
-![The Open on your phone screen: a QR code, three steps and the address](images/phone-open-on-your-phone.png)
+![The Open on your phone screen: a code for your phone beside one for a friend's](images/phone-open-on-your-phone.png)
 
-The address is also printed next to the code, for example
+The address is also printed under each code, for example
 `http://192.168.1.23:8080`, so it can be typed by hand. The code uses the Pi's
 IP address because a `.local` name does not resolve on every network; the
-`.local` name is listed underneath as a second thing to try.
+`.local` name stands beside it as a second thing to try.
 
 ### With no home Wi-Fi
 
-When the Pi is on [its own Wi-Fi](../setup/no-wifi.md), the screen shows two
-codes instead: the first joins the phone to **OpenFlight**, the second opens
-the page. The Wi-Fi password is inside the first code. Only the monitor's own
-touchscreen is ever given it; a phone or laptop that opens the same screen gets
-the address alone.
+When the Pi is on [its own Wi-Fi](../setup/no-wifi.md), a code that joins the
+phone to **OpenFlight** comes first; then scan yours or the friend's. The Wi-Fi
+password is inside the first code. Only the monitor's own touchscreen is ever
+given it; a phone or laptop that opens the same screen gets the address alone.
 
-![Two QR codes side by side: Join the Wi-Fi, and Open the page](images/phone-join-the-monitors-wifi.png)
+![Three codes side by side: Join the Wi-Fi, Your phone, A friend's phone](images/phone-join-the-monitors-wifi.png)
 
 ## Friends' phones
 
@@ -51,12 +51,19 @@ touchscreen show the same shots, club and player.
 
 The monitor itself refuses the rest, whatever the phone shows.
 
-To make a phone yours:
+### Your own phone
 
-1. On the touchscreen, open **Open on your phone** and tap **Make this my phone**.
-2. Scan that code with your phone. It works once, within 5 minutes. On a
-   computer, type the address shown beside it.
-3. Then add the page to the home screen.
+The code under **Your phone** makes the phone yours. It works once, within 5
+minutes; the screen then shows a new one. On a computer, type the address shown
+under it.
+
+With a [private website](shots-website.md) linked, the same scan goes on to it
+and signs the phone in there too, so the shots open away from home as well. Add
+that page to the home screen: its **More** has **Live at home** for the way back
+to the monitor, and the monitor's **More** on your phone has **Shots anywhere**.
+With no internet the phone is still yours at home; open **Shots anywhere** later.
+
+Without a website, add the monitor's own page to the home screen.
 
 - **Pair first, then add the icon.** An iPhone gives the icon a copy of what
   Safari knew when it was added. An icon that is older than the pairing stays a
@@ -65,7 +72,8 @@ To make a phone yours:
   pair again on another Wi-Fi, on the Pi's own Wi-Fi, or after the Pi gets a new
   IP address.
 - **Forget all phones**, on the same screen, makes every paired phone a friend's
-  again at once.
+  again at once. It does not sign anybody out of the website; see
+  [Sign everybody out](shots-website.md#sign-everybody-out).
 
 ## When the phone sleeps or walks away
 
