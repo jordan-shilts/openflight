@@ -1,0 +1,706 @@
+/*
+ * The app on a phone. `data-phone` is set by utils/phone.ts, never on the
+ * monitor's own touchscreen, so nothing here can move a thing there.
+ * A phone scrolls its lists; everything a thumb taps is at least 44px.
+ */
+html[data-phone] {
+  --gap: 0.8889rem;
+  --gap-in: 0.5556rem;
+  --tile: 2.6667rem;
+  --tile-radius: 0.7rem;
+  --phone-tabs: 3.2rem;
+  -webkit-text-size-adjust: 100%;
+}
+
+html[data-phone],
+html[data-phone] body {
+  overscroll-behavior: none;
+}
+
+html[data-phone] .panel-app button {
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* ---- the name of the page and its buttons ---- */
+html[data-phone] .panel-header {
+  gap: var(--gap-in);
+  min-height: 3.3rem;
+  padding: 0.3rem var(--gap);
+  background: var(--color-bg);
+}
+
+html[data-phone] .panel-header__identity {
+  gap: 0.5rem;
+}
+
+html[data-phone] .panel-header__title {
+  font-size: 1.5rem;
+  letter-spacing: -0.01em;
+  text-transform: none;
+}
+
+html[data-phone] .panel-header__divider {
+  display: none;
+}
+
+html[data-phone] :is(.panel-header__subtitle, .panel-header__club) {
+  align-self: baseline;
+  padding-top: 0.55rem;
+  font-weight: 500;
+  font-size: 0.8333rem;
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+html[data-phone] .panel-header__actions {
+  gap: var(--gap-in);
+}
+
+html[data-phone] .panel-app .panel-header__actions :is(.panel-action, .page__button) {
+  height: 2.4444rem;
+  min-height: 2.4444rem;
+  border-radius: 999px;
+  font-size: 0.8333rem;
+}
+
+/* ---- pills: a choice, or a filter ---- */
+.phone-pills {
+  display: flex;
+  flex: none;
+  gap: 0.4444rem;
+  margin: 0 calc(-1 * var(--gap));
+  padding: 0 var(--gap);
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.phone-page > .phone-pills {
+  margin: 0;
+  padding-bottom: var(--gap-in);
+}
+
+.phone-pills::-webkit-scrollbar {
+  display: none;
+}
+
+.panel-app .phone-pill {
+  position: relative;
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 0.4rem;
+  min-width: 2.4444rem;
+  height: 2.4444rem;
+  padding: 0 0.9rem;
+  border: 0;
+  border-radius: 999px;
+  background: var(--color-surface);
+  color: var(--color-text);
+  font-family: inherit;
+  font-weight: 600;
+  font-size: 0.8333rem;
+  white-space: nowrap;
+}
+
+.phone-pill small {
+  color: var(--color-text-muted);
+  font-weight: 500;
+  font-size: 0.75rem;
+}
+
+.phone-pill select {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  opacity: 0;
+  /* Under 16px an iPhone zooms the page in. */
+  font-size: 16px;
+}
+
+.phone-pill:has(select:focus-visible) {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 2px;
+}
+
+.panel-app .phone-pill:is([data-active], [aria-pressed='true']) {
+  background: var(--color-text);
+  color: var(--color-bg);
+}
+
+.phone-pill[aria-pressed='true'] small {
+  color: inherit;
+}
+
+.panel-app .phone-pill--clear {
+  background: transparent;
+  color: var(--color-accent);
+}
+
+.panel-app .phone-pill--icon {
+  justify-content: center;
+  padding: 0;
+}
+
+.phone-chevron {
+  flex: none;
+  width: 0.6rem;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.panel-app .phone-icon-button {
+  display: grid;
+  place-items: center;
+  width: 2.4444rem;
+  height: 2.4444rem;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: var(--color-surface);
+  color: var(--color-text);
+}
+
+.phone-icon-button:disabled {
+  opacity: 0.4;
+}
+
+.phone-icon-button svg {
+  width: 1.2rem;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* ---- a page that scrolls under its name ---- */
+.phone-page__scroll {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  padding: 0 var(--gap) var(--gap);
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
+/* ---- a list of shots ---- */
+.phone-shots {
+  --shot-columns: 3.4rem repeat(calc(var(--columns) - 1), minmax(0, 1fr)) 4rem;
+  flex: none;
+}
+
+.phone-shots__headings,
+.phone-shot {
+  display: grid;
+  grid-template-columns: var(--shot-columns);
+  align-items: center;
+  column-gap: 0.4rem;
+}
+
+.phone-shots__headings {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  min-height: 2.4444rem;
+  background: var(--color-bg);
+  border-bottom: 1px solid var(--color-border-soft);
+  color: var(--color-text-muted);
+  font-weight: 600;
+  font-size: 0.7222rem;
+  line-height: 1.15;
+}
+
+.phone-shots__headings > :not(:first-child),
+.phone-shot > :not(:first-child) {
+  text-align: right;
+}
+
+.phone-shots__headings small {
+  display: block;
+  font-weight: 500;
+  font-size: 0.6667rem;
+}
+
+.phone-shots__headings i {
+  font-style: normal;
+  font-size: 0.5556rem;
+}
+
+.panel-app .phone-shots__headings button {
+  width: calc(100% + 0.4rem);
+  min-height: 2.4444rem;
+  margin-left: -0.4rem;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: right;
+}
+
+.phone-shots__headings [aria-sort='ascending'],
+.phone-shots__headings [aria-sort='descending'] {
+  color: var(--color-text);
+}
+
+.phone-shots__day {
+  padding: 1rem 0 0.35rem;
+  font-weight: 700;
+  font-size: 0.8889rem;
+}
+
+.phone-shot {
+  position: relative;
+  min-height: 3.6rem;
+  padding: 0.35rem 0;
+  border-bottom: 1px solid var(--color-border-soft);
+}
+
+.phone-shot[data-selected]::before {
+  content: '';
+  position: absolute;
+  inset: 0.7rem auto 0.7rem calc(-1 * var(--gap));
+  width: 0.25rem;
+  border-radius: 0 999px 999px 0;
+  background: var(--color-accent-block);
+}
+
+.phone-shot__club small {
+  display: block;
+  overflow: hidden;
+  color: var(--color-text-muted);
+  font-weight: 500;
+  font-size: 0.6667rem;
+  line-height: 1.2;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.panel-app .phone-shot__club button {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--color-text);
+  font-family: inherit;
+  font-weight: 700;
+  font-size: 1.1111rem;
+  line-height: 1.2;
+  text-align: left;
+}
+
+.phone-shot__club button::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+}
+
+.phone-shot:active {
+  background: var(--color-surface);
+}
+
+.phone-shot .shot-cell .page__number {
+  font-weight: 600;
+  font-size: 1.3rem;
+  line-height: 1;
+}
+
+.phone-shot .shot-cell--doubt .page__number {
+  font-size: 1.2rem;
+}
+
+.phone-shot__lead .shot-cell .page__number {
+  font-weight: 800;
+  font-size: 1.9rem;
+}
+
+.phone-shot__lead .shot-cell:not(.shot-cell--doubt) .page__number {
+  color: var(--color-accent);
+}
+
+.phone-shot__lead .shot-cell--doubt .page__number {
+  font-size: 1.7rem;
+}
+
+.phone-shot .shot-cell small,
+.phone-shot .shot-cell__why {
+  font-size: 0.6667rem;
+}
+
+.phone-shots__end {
+  display: block;
+  height: 1px;
+}
+
+/* ---- Session: the picture of the balls, then the balls ---- */
+.phone-session__top {
+  display: flex;
+  flex-direction: column;
+  flex: none;
+  gap: var(--gap-in);
+}
+
+.phone-session .segments {
+  grid-auto-columns: minmax(0, 1fr);
+  border-radius: 999px;
+}
+
+.panel-app .phone-session .segments .page__button {
+  height: 2.4444rem;
+  min-height: 2.4444rem;
+  border-radius: 999px;
+  font-size: 0.8333rem;
+}
+
+.phone-session .picture-page__picture {
+  overflow: hidden;
+  border-radius: var(--tile-radius);
+  background: var(--color-surface);
+}
+
+.phone-session .session__facts {
+  align-items: start;
+  padding: 0.8rem var(--gap) 0.7rem;
+}
+
+.phone-session .session__fact {
+  color: var(--color-text-muted);
+  font-size: 0.75rem;
+}
+
+.phone-session .session__fact > :first-child {
+  margin-bottom: 0.4rem;
+}
+
+.phone-session .session__fact .page__number {
+  color: var(--color-text);
+  font-size: 2.1rem;
+  line-height: 0.9;
+}
+
+.phone-session .session__fact .page__title {
+  color: var(--color-text);
+  font-size: 0.8333rem;
+}
+
+.phone-session .landing-picture {
+  height: 13rem;
+}
+
+/* ---- Live ---- */
+/* The page fills the screen and never scrolls: the range, the numbers, the switch, the tabs. */
+html[data-phone] .panel-header:has(.phone-pill--club) :is(.panel-header__title) {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+html[data-phone] .panel-header:has(.phone-pill--club) .panel-header__subtitle {
+  align-self: center;
+  padding: 0;
+  overflow: visible;
+}
+
+/* A finger's width around a small light. */
+html[data-phone] .panel-header:has(.phone-pill--club) .panel-header__status {
+  justify-content: center;
+  width: 1.6rem;
+  margin: 0 -0.4rem 0 -0.5rem;
+}
+
+html[data-phone] .panel-app .phone-pill--club {
+  min-width: 0;
+  background: var(--color-accent-block);
+  color: var(--color-accent-fg);
+  font-weight: 700;
+}
+
+html[data-phone] .live-view-toggle {
+  flex: none;
+  grid-auto-columns: minmax(0, 1fr);
+  margin: var(--gap-in) var(--gap);
+  border-radius: 999px;
+}
+
+html[data-phone] .panel-app .live-view-toggle .page__button,
+html[data-phone] .panel-app .live-view-toggle .page__button:not(.live-view-toggle__next) {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.4rem;
+  width: auto;
+  height: 2.4444rem;
+  min-height: 2.4444rem;
+  border-radius: 999px;
+  font-size: 0.8333rem;
+}
+
+html[data-phone] .live-view-toggle__icon {
+  display: block;
+  width: 1.05rem;
+  height: 1.05rem;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+}
+
+html[data-phone] .live-view-toggle__label {
+  position: static;
+  width: auto;
+  height: auto;
+  clip: auto;
+}
+
+/* On the picture, so the same in both themes. */
+html[data-phone] .panel:has(> .live-panel__body--shot) {
+  background: #111a15;
+}
+
+html[data-phone='upright'] .panel:has(> .live-panel__body--shot) {
+  display: grid;
+  grid-template: auto auto minmax(0, 1fr) auto / minmax(0, 1fr);
+}
+
+html[data-phone='upright'] .panel > .live-panel__body--shot {
+  grid-area: 1 / 1 / 4 / 1;
+}
+
+html[data-phone='upright'] .panel:has(> .live-panel__body--shot) > .panel-header {
+  grid-area: 1 / 1;
+  z-index: 3;
+  padding-top: var(--gap-in);
+  background: none;
+}
+
+html[data-phone] .panel:has(> .live-panel__body--shot) .phone-pill:not(.phone-pill--club) {
+  background: rgba(17, 26, 21, 0.72);
+  color: #fffdf4;
+}
+
+html[data-phone] .panel:has(> .live-panel__body--shot) > .live-view-toggle {
+  grid-row: 4;
+  background: #22312a;
+}
+
+html[data-phone] .panel:has(> .live-panel__body--shot) > .live-view-toggle .page__button {
+  color: #fffdf4;
+}
+
+html[data-phone] .panel:has(> .live-panel__body--shot) > .live-view-toggle .page__button[aria-pressed='true'] {
+  background: #fffdf4;
+  color: #14140f;
+}
+
+html[data-phone='upright'] .shot-view .shot-view__hero {
+  width: 100%;
+  padding: 4.2rem var(--gap) 0;
+}
+
+html[data-phone='upright'] .shot-view__big .shot-view__digits {
+  font-size: clamp(6rem, min(40cqh, 50cqw), 14rem);
+}
+
+html[data-phone='upright'] .shot-view__big .shot-view__digits--long {
+  font-size: clamp(5rem, min(38cqh, 36cqw), 10rem);
+}
+
+html[data-phone='upright'] .shot-view__caption {
+  font-size: 1.1111rem;
+}
+
+html[data-phone='upright'] .shot-view .shot-view__sentence {
+  max-width: 66%;
+  margin-top: 0.7rem;
+  border-radius: var(--tile-radius);
+  font-size: 0.9444rem;
+}
+
+html[data-phone='upright'] .shot-view .shot-view__replay {
+  left: var(--gap);
+  bottom: var(--gap);
+  min-height: 2.4444rem;
+  font-size: 0.8333rem;
+}
+
+/* Three over two, so five numbers end in a full row. */
+html[data-phone='upright'] .shot-view__strip {
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+}
+
+html[data-phone='upright'] .shot-view .shot-view__stat {
+  grid-column: span 2;
+  min-height: 4.5rem;
+  padding: 0.55rem 0.7rem 0.8rem;
+}
+
+html[data-phone='upright'] .shot-view .shot-view__stat:nth-child(n + 4) {
+  grid-column: span 3;
+}
+
+html[data-phone='upright'] .shot-view .shot-view__stat:is(:nth-child(1), :nth-child(4)) {
+  padding-left: var(--gap);
+}
+
+html[data-phone='upright'] .shot-view__label {
+  font-size: 0.7222rem;
+}
+
+html[data-phone='upright'] .shot-view__value .shot-view__digits {
+  font-size: 2.1rem;
+}
+
+html[data-phone='upright'] .shot-view__unit {
+  font-size: 0.7778rem;
+}
+
+/* Data: two tiles a row, the two leading ones larger. */
+html[data-phone='upright'] .live-panel__grid {
+  height: 100%;
+  padding: 0.2rem var(--gap) 0;
+  gap: 0.4444rem;
+}
+
+html[data-phone='upright'] .live-panel__grid .metric-card {
+  align-content: center;
+  align-items: start;
+  padding: 0.35rem 0.8rem;
+  border: 0;
+}
+
+html[data-phone='upright'] .live-panel__grid .metric-card--selected {
+  box-shadow: inset 0 0 0 2px var(--color-accent-block);
+}
+
+html[data-phone='upright'] .live-panel__grid .metric-card .metric-card__label {
+  font-size: 0.7222rem;
+}
+
+html[data-phone='upright'] .live-panel__grid .metric-card__value-row {
+  font-size: min(2.1rem, 26cqi, 46cqb);
+  line-height: 0.95;
+}
+
+html[data-phone='upright'] .live-panel__grid .live-panel__lead .metric-card__value-row {
+  font-size: min(3.2rem, 34cqi, 50cqb);
+}
+
+html[data-phone='upright'] .live-panel__grid .live-panel__lead .metric-card__value {
+  font-size: 1em;
+}
+
+html[data-phone='upright'] .live-panel__grid .live-panel__lead .metric-card__unit,
+html[data-phone='upright'] .live-panel__grid .metric-card__unit {
+  font-size: 0.8333rem;
+}
+
+/* Flight: the side view takes what the numbers leave. */
+html[data-phone='upright'] .live-panel__body--flight {
+  overflow: hidden;
+  border: 0;
+}
+
+html[data-phone='upright'] .flight-view__chart {
+  flex: 1 1 0;
+  aspect-ratio: auto;
+}
+
+html[data-phone='upright'] .flight-view__readout {
+  flex: none;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+html[data-phone='upright'] .flight-view__readout .metric-card {
+  align-items: start;
+  justify-items: start;
+  justify-content: start;
+  padding: 0.5rem var(--gap);
+  background: var(--color-bg);
+}
+
+html[data-phone='upright'] .flight-view__readout .metric-card__value {
+  font-family: var(--font-number);
+  font-weight: 800;
+}
+
+html[data-phone='upright'] .flight-view__readout .metric-card__value-row {
+  font-size: 2.1rem;
+  line-height: 0.95;
+}
+
+/* ---- tabs ---- */
+html[data-phone] .panel-footer {
+  height: var(--phone-tabs);
+}
+
+html[data-phone] .panel-footer__power,
+html[data-phone] .panel-footer .nav__badge {
+  display: none;
+}
+
+html[data-phone] .panel-footer__tabs .nav__button {
+  position: relative;
+  flex-direction: column;
+  gap: 0.15rem;
+  padding: 0;
+  background: none;
+  color: var(--color-text-muted);
+  font-size: 0.6667rem;
+}
+
+html[data-phone] .panel-footer__tabs .nav__button .panel-icon {
+  box-sizing: content-box;
+  width: 1.25rem;
+  height: 1.25rem;
+  padding: 0.18rem 0.85rem;
+  border-radius: 999px;
+}
+
+html[data-phone] .panel-footer__tabs .nav__button--active {
+  color: var(--color-text);
+}
+
+html[data-phone] .panel-footer__tabs .nav__button--active .panel-icon {
+  background: var(--color-accent-block);
+  color: var(--color-accent-fg);
+}
+
+/* ---- a sheet comes up from the bottom, where the thumb is ---- */
+html[data-phone='upright'] .session-sheet {
+  align-items: flex-end;
+  padding: max(2.5rem, env(safe-area-inset-top)) 0 0;
+}
+
+html[data-phone='upright'] .session-sheet__box {
+  overflow-y: auto;
+  width: 100%;
+  padding: 1.1rem var(--gap) max(var(--gap), env(safe-area-inset-bottom));
+  border-radius: 1.2rem 1.2rem 0 0;
+}
+
+html[data-phone='upright'] .session-sheet__values > div {
+  min-height: 2.3rem;
+  font-size: 0.8333rem;
+}
+
+html[data-phone='upright'] .session-sheet__values small {
+  font-size: 0.6667rem;
+}
+
+html[data-phone='upright'] .session-sheet__actions {
+  position: sticky;
+  bottom: calc(-1 * max(var(--gap), env(safe-area-inset-bottom)));
+  margin-bottom: calc(-1 * max(var(--gap), env(safe-area-inset-bottom)));
+  padding-bottom: max(var(--gap), env(safe-area-inset-bottom));
+}
+
+html[data-phone='upright'] .session-sheet__actions :is(.panel-action, .page__button) {
+  flex: 1 1 0;
+  height: 2.8rem;
+  border-radius: 999px;
+  font-size: 0.8889rem;
+}

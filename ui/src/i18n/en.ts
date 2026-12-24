@@ -594,6 +594,8 @@ export const en = {
   'shots.noMatch': 'No shots here',
   'shots.showAll': 'Show every shot',
   'shots.open': 'Shot {n}',
+  'shots.sortBy': 'Sort by',
+  'shots.newest': 'Newest',
   'shots.colNumber': 'No.',
   'shots.colPlayer': 'Player',
   'shots.colBallSpeed': 'Ball speed',

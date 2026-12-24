@@ -596,6 +596,8 @@ export const pt: Messages = {
   'shots.noMatch': 'Nenhuma tacada aqui',
   'shots.showAll': 'Mostrar todas',
   'shots.open': 'Tacada {n}',
+  'shots.sortBy': 'Ordenar por',
+  'shots.newest': 'Recentes',
   'shots.colNumber': 'N.º',
   'shots.colPlayer': 'Jogador',
   'shots.colBallSpeed': 'Vel. bola',

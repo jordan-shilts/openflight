@@ -66,7 +66,7 @@ function playerKey(shot: Shot): string {
 /** A shot whose time was not kept is on no day. */
 const NO_DAY = '';
 
-function dayKey(shot: Shot): string {
+export function dayKey(shot: Shot): string {
   return shotTime(shot)?.toDateString() ?? NO_DAY;
 }
 

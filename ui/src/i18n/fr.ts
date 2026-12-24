@@ -596,6 +596,8 @@ export const fr: Messages = {
   'shots.noMatch': 'Aucun coup ici',
   'shots.showAll': 'Afficher tous les coups',
   'shots.open': 'Coup {n}',
+  'shots.sortBy': 'Trier par',
+  'shots.newest': 'Récents',
   'shots.colNumber': 'N°',
   'shots.colPlayer': 'Joueur',
   'shots.colBallSpeed': 'Vit. balle',

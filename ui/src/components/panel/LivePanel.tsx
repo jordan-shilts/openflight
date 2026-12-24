@@ -5,6 +5,7 @@ import { computeSwingSpeedStats, filterShotsByProfile, isRadarOnlyShot, isSwingS
 import { useUnitPreference } from '../../state/useUnitPreference';
 import { useI18n } from '../../i18n/useI18n';
 import { useSharedFitFontSize } from '../../hooks/useFitFontSize';
+import { usePhone } from '../../utils/phone';
 import { MetricCard } from '../ui/MetricCard';
 import { useDrillStore } from '../../stores/useDrillStore';
 import { DrillBanner } from './DrillBanner';
@@ -32,6 +33,10 @@ interface LivePanelProps {
   isNewShot?: boolean;
   /** Pinned header control, e.g. Change club. */
   headerAction?: ReactNode;
+  /** Below the body on a phone: the switch between the three views. */
+  footer?: ReactNode;
+  /** On a phone the player's name is the button that changes it. */
+  playerButton?: ReactNode;
   /** Ready / measuring line for the camera-triggered radar recorder. */
   statusBanner?: ReactNode;
   /** How that recorder is doing; null when none ever reported. */
@@ -62,6 +67,8 @@ export function LivePanel({
   onSelectMetric,
   isNewShot = false,
   headerAction,
+  footer,
+  playerButton,
   statusBanner,
   recorder = null,
   shotIsOld = false,
@@ -72,6 +79,7 @@ export function LivePanel({
 }: LivePanelProps) {
   const { locale, t } = useI18n();
   const { unitSystem } = useUnitPreference();
+  const phone = usePhone();
   const drill = useDrillStore((state) => state.drill);
   const profileShots = useMemo(() => filterShotsByProfile(shots, profileId), [shots, profileId]);
   const displayedShot = profileShots[profileShots.length - 1] ?? null;
@@ -109,11 +117,18 @@ export function LivePanel({
   const selected = metrics[0] ?? null;
   const leadIds = leadMetricIds(metrics);
   const gridRef = useSharedFitFontSize(
-    metrics.length > 0 && view === 'metrics',
+    // A phone's tiles are the same width whatever they hold; phone.css sizes them.
+    metrics.length > 0 && view === 'metrics' && !phone,
     metrics.map((metric) => `${metric.value}:${metric.unit ?? ''}`).join('|')
   );
   const header = (
-    <PanelHeader title={t('nav.live')} subtitle={profileName || undefined} club={clubLabel} actions={headerAction} />
+    <PanelHeader
+      title={t('nav.live')}
+      subtitle={playerButton ?? (profileName || undefined)}
+      // The phone's club button says it.
+      club={playerButton ? undefined : clubLabel}
+      actions={headerAction}
+    />
   );
 
   if (!selected) {
@@ -130,6 +145,7 @@ export function LivePanel({
             {words ? <span className="live-panel__empty-title">{words}</span> : null}
           </div>
         </div>
+        {footer}
       </div>
     );
   }
@@ -155,6 +171,7 @@ export function LivePanel({
             old={shotIsOld}
           />
         </div>
+        {footer}
       </div>
     );
   }
@@ -187,6 +204,7 @@ export function LivePanel({
             unitSystem={unitSystem}
           />
         </div>
+        {footer}
       </div>
     );
   }
@@ -222,6 +240,7 @@ export function LivePanel({
           ) : null}
         </div>
       </div>
+      {footer}
     </div>
   );
 }

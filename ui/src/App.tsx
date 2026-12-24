@@ -17,6 +17,8 @@ import { DebugPanel } from './components/DebugPanel';
 import { DisplayMode } from './components/DisplayMode';
 import { SimShotBadges } from './components/SimShotBadges';
 import { PanelIcon } from './components/panel/icons';
+import { Chevron } from './components/phone/PhoneSelect';
+import { usePhone } from './utils/phone';
 import { ShotProcessingArea } from './components/ShotProcessingArea';
 import { ADD_PLAYER, playerSections } from './components/panel/playerSections';
 import { AppAlert } from './components/panel/AppAlert';
@@ -134,6 +136,7 @@ function AppContent() {
     }))
   );
 
+  const phone = usePhone();
   const [currentView, setCurrentView] = useState<PanelView>('live');
   const [selectedClub, setSelectedClub] = useState('driver');
   const [selectedTrainingImplement, setSelectedTrainingImplement] = useState('driver');
@@ -338,6 +341,42 @@ function AppContent() {
   const latestReplay = profileLatestShot?.camera_replay;
   const shownLiveView: LiveView = isSwingSpeedMode ? 'metrics' : liveView;
 
+  const switchView = <LiveViewToggle view={liveView} onChange={setLiveView} />;
+  const phoneHeaderActions = (
+    <>
+      {latestReplay ? (
+        <button
+          type="button"
+          className="phone-pill phone-pill--icon"
+          aria-label={t('replay.open')}
+          onClick={() => openReplay(latestReplay)}
+        >
+          <PanelIcon name="camera" />
+        </button>
+      ) : null}
+      <button
+        type="button"
+        className="phone-pill phone-pill--club"
+        aria-label={`${isSwingSpeedMode ? t('app.changeImplement') : t('app.changeClub')}: ${activeImplementLabel}`}
+        onClick={() => setPickerOpen(true)}
+      >
+        <span>{activeImplementLabel}</span>
+        <Chevron />
+      </button>
+    </>
+  );
+  const phonePlayerButton = (
+    <button
+      type="button"
+      className="phone-pill"
+      aria-label={`${t('live.switchProfile')}: ${activeProfileName}`}
+      onClick={() => setPlayerPickerOpen(true)}
+    >
+      <span>{activeProfileName}</span>
+      <Chevron />
+    </button>
+  );
+
   const liveHeaderActions = (
     <>
       {profiles.length > 1 ? (
@@ -353,7 +392,7 @@ function AppContent() {
           <span className="switch-player__label">{t('live.switchProfile')}</span>
         </PanelAction>
       ) : null}
-      {isSwingSpeedMode ? null : <LiveViewToggle view={liveView} onChange={setLiveView} />}
+      {isSwingSpeedMode ? null : switchView}
       {latestReplay ? (
         <PanelAction variant="secondary" onClick={() => openReplay(latestReplay)}>
           {t('replay.open')}
@@ -439,7 +478,9 @@ function AppContent() {
                 selectedMetricId={heroMetricId}
                 onSelectMetric={setHeroMetricId}
                 isNewShot={profileIsNewShot}
-                headerAction={liveHeaderActions}
+                headerAction={phone ? phoneHeaderActions : liveHeaderActions}
+                footer={phone && !isSwingSpeedMode ? switchView : undefined}
+                playerButton={phone ? phonePlayerButton : undefined}
                 statusBanner={
                   <>
                     <LiveAlert profileName={activeProfileName} onAddPlayer={(name) => socketService.addProfile(name)} />
