@@ -42,7 +42,7 @@ describe('DisplayMode', () => {
     expect(html).toContain('OpenFlight Display');
     expect(html).toContain('151.2');
     expect(html).toContain('261');
-    expect(html).toContain('Socket connected');
+    expect(html).toContain('Monitor connected');
     expect(html).toContain('display-shot-chip__number');
     expect(html).toContain('metric-card--emphasis');
     expect(html).not.toContain('display-metric');
@@ -65,8 +65,20 @@ describe('DisplayMode', () => {
     const estimated = render({ ...shot, ball_speed_source: 'estimated', carry_spin_adjusted: null });
     const measured = render({ ...shot, ball_speed_source: 'radar', carry_spin_adjusted: null });
 
-    expect(estimated).toContain('Estimated');
-    expect(measured).not.toContain('Estimated');
+    expect(estimated).toContain('estimated: Speed not timed');
+    expect(measured).not.toContain('Speed not timed');
+  });
+
+  it('waits for the first swing without empty numbers, and never looks ready when not connected', () => {
+    const render = (connected: boolean) =>
+      renderToString(
+        <DisplayMode connected={connected} captureSettings={captureSettings} latestShot={null} shots={[]} />
+      );
+
+    expect(render(true)).toContain('Your first swing will show here');
+    expect(render(true)).not.toContain('metric-card');
+    expect(render(false)).not.toContain('Your first swing will show here');
+    expect(render(false).match(/Monitor not connected/g)).toHaveLength(2);
   });
 
   it('does not request a preview when camera capture is unavailable', () => {
@@ -78,7 +90,7 @@ describe('DisplayMode', () => {
     expect(html).toContain('Camera unavailable');
   });
 
-  it('shows rejection details for status-only experimental club metrics', () => {
+  it('says why a club angle the camera tried for is missing', () => {
     const rejectedShot: Shot = {
       ...shot,
       club_angle_deg: null,
@@ -91,7 +103,6 @@ describe('DisplayMode', () => {
       <DisplayMode connected captureSettings={captureSettings} latestShot={rejectedShot} shots={[rejectedShot]} />
     );
 
-    expect(html).toContain('experimental · rejected: no club track');
-    expect(html).toContain('experimental · rejected: no pre impact frames');
+    expect(html.match(/Club not clear enough/g)).toHaveLength(2);
   });
 });

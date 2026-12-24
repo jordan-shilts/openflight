@@ -53,13 +53,13 @@ test.beforeEach(async () => {
 });
 
 const switchButton = (page: Page) =>
-  page.locator('.panel-header').getByRole('button', { name: 'Switch profile', exact: true });
+  page.locator('.panel-header').getByRole('button', { name: 'Switch player', exact: true });
 const playerShown = (page: Page) => page.locator('.panel-header__subtitle');
 
 /** Opens the player picker from the Live header. */
 async function openPlayers(page: Page) {
   await switchButton(page).click();
-  const picker = page.getByRole('dialog', { name: 'Switch profile' });
+  const picker = page.getByRole('dialog', { name: 'Switch player' });
   await expect(picker).toBeVisible();
   return picker;
 }
@@ -113,10 +113,10 @@ test.describe('switching players', () => {
 
     await gotoApp(page);
     await dismissPicker(page);
-    await (await openPlayers(page)).getByRole('button', { name: '+ Add profile' }).click();
+    await (await openPlayers(page)).getByRole('button', { name: '+ Add player' }).click();
 
-    await expect(page.getByRole('dialog', { name: 'Switch profile' })).toBeHidden();
-    await expect(page.getByRole('dialog', { name: 'Add profile' })).toBeVisible();
+    await expect(page.getByRole('dialog', { name: 'Switch player' })).toBeHidden();
+    await expect(page.getByRole('dialog', { name: 'Add player' })).toBeVisible();
   });
 
   test('keeps the player when the picker is closed', async ({ page }) => {
@@ -128,7 +128,7 @@ test.describe('switching players', () => {
     await gotoApp(page);
     await dismissPicker(page);
     const picker = await openPlayers(page);
-    await picker.getByRole('button', { name: 'Close Switch profile' }).click();
+    await picker.getByRole('button', { name: 'Close Switch player' }).click();
     await expect(picker).toBeHidden();
     await expect(playerShown(page)).toHaveText('Profile 1');
   });
@@ -175,7 +175,7 @@ for (const viewport of KIOSK_VIEWPORTS) {
       await options.last().tap();
       await expect(playerShown(page)).toHaveText(`${names[names.length - 1]}`);
 
-      await openView(page, 'Profiles');
+      await openView(page, 'Players');
       const panel = page.locator('.panel');
       expect(await textOnEveryPage(panel, panel.locator('.profiles-panel__name'))).toEqual(['Profile 1', ...names]);
     });

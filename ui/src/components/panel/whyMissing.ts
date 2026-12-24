@@ -2,6 +2,7 @@ import { t } from '../../i18n';
 import type { MessageKey } from '../../i18n/en';
 import type { MissingField, Shot } from '../../types/shot';
 import { hasMeasuredLaunch, isPuttShot, isSwingSpeedShot, startLineStatus } from '../../types/shot';
+import { selectAttackAngle, selectClubPath, type DeliveryAngle } from './clubDelivery';
 import { isSimulatedShot } from './usualRange';
 
 /** The recorder's name for a number, by the id the screens use. */
@@ -19,6 +20,12 @@ function speedReason(shot: Shot): MessageKey | null {
   return null;
 }
 
+/** A monitor that tried and could not says so; one with nothing to read the club never will. */
+function clubAngleReason({ value, source }: DeliveryAngle): MessageKey | null {
+  if (value !== null) return null;
+  return source === 'experimental' ? 'why.clubUnclear' : 'why.notFitted';
+}
+
 /** Worked out from what the shot kept: older shots carry no reason of their own. */
 function fallbackReason(id: string, shot: Shot): MessageKey | null {
   switch (id) {
@@ -29,6 +36,7 @@ function fallbackReason(id: string, shot: Shot): MessageKey | null {
     case 'smash':
       return speedReason(shot) ?? (shot.club_speed_mph === null ? 'why.clubNotSeen' : null);
     case 'launch_v':
+      if (isPuttShot(shot)) return 'why.notForPutt';
       return hasMeasuredLaunch(shot) ? null : 'why.launchNotSeen';
     case 'launch_h': {
       const status = startLineStatus(shot);
@@ -38,7 +46,15 @@ function fallbackReason(id: string, shot: Shot): MessageKey | null {
     case 'carry':
       return speedReason(shot) ?? (hasMeasuredLaunch(shot) || isPuttShot(shot) ? null : 'why.launchNotSeen');
     case 'spin':
+      if (isPuttShot(shot)) return 'why.notForPutt';
       return shot.spin_source === 'measured' ? null : 'why.spinNotMeasured';
+    case 'spin_axis':
+      if (isPuttShot(shot)) return 'why.notForPutt';
+      return shot.spin_axis_deg === null ? 'why.spinNotMeasured' : null;
+    case 'club_path':
+      return clubAngleReason(selectClubPath(shot));
+    case 'club_aoa':
+      return clubAngleReason(selectAttackAngle(shot));
     default:
       return null;
   }

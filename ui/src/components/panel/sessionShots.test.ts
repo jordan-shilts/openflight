@@ -89,8 +89,8 @@ describe('shot detail', () => {
       smash: ['1.33', 'calculated'],
       launch_h: ['2.6° right', 'measured'],
       spin: ['6,100 rpm', 'estimated'],
-      spin_axis: ['+3.0°', 'calculated'],
-      club_path: ['+1.2°', 'measured'],
+      spin_axis: ['3.0° right', 'calculated'],
+      club_path: ['1.2° right', 'measured'],
       club_aoa: [null, ''],
       finish: ['6 yds right', 'calculated'],
       apex: ['84 ft', 'calculated'],
@@ -123,7 +123,7 @@ describe('shot detail', () => {
       launch_v: 'Launch not seen',
       carry: 'Launch not seen',
       apex: 'Launch not seen',
-      spin_axis: 'Not read',
+      spin_axis: 'Spin not measured',
     });
     expect(why({ launch_angle_horizontal: null })).toMatchObject({
       finish: 'Direction not seen',

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { bagGaps, bagRows, bagScale, sessionRecap } from './bag';
-import type { PooledShot } from './shotPool';
+import { bagGaps, bagRows, bagScale, sessionRecap, talliedRows, withoutChips } from './bag';
+import type { LeftOutReason, PooledShot, SortedShot } from './shotPool';
 
 let next = 0;
 const pooled = (club: string, carry: number | null, side: number | null = 0): PooledShot => ({
@@ -44,6 +44,37 @@ describe('bag rows', () => {
     const shots = [...old, ...recent, pooled('7-iron', null)];
     expect(bagRows(shots)[0]).toMatchObject({ count: 18 });
     expect(bagRows(shots, true)[0]).toMatchObject({ count: 10, carry: { low: 150, high: 150 } });
+  });
+});
+
+describe('chips in the bag', () => {
+  const hit = (carry: number, ball_speed: number, leftOut: LeftOutReason | null = null): SortedShot => ({
+    club: '7-iron',
+    leftOut,
+    values: { ...pooled('7-iron', leftOut === 'noCarry' ? null : carry), ball_speed },
+    estimatedCarry: leftOut === 'noCarry' ? carry : null,
+  });
+  const full = [148, 149, 150, 151, 152].map((carry) => hit(carry, 100));
+
+  it('leaves them out of the usual carry and speed, but still counts them as hit', () => {
+    const chips = Array.from({ length: 6 }, () => hit(30, 40));
+    const [row] = talliedRows(withoutChips([...full, ...chips]));
+    expect(row.carry?.median).toBe(150);
+    expect(row.ballSpeed?.median).toBe(100);
+    expect(row.tally).toEqual({ hit: 11, counted: 5, leftOut: { partSwing: 6 } });
+  });
+
+  it('draws the line at two thirds of an average full swing', () => {
+    expect(withoutChips([hit(100, 67), hit(100, 66)]).map(({ leftOut }) => leftOut)).toEqual([null, 'partSwing']);
+  });
+
+  it('keeps a chip without a launch out of the estimated carry too', () => {
+    expect(withoutChips([hit(30, 40, 'noCarry')])[0]).toMatchObject({ leftOut: 'partSwing', estimatedCarry: null });
+    expect(withoutChips([hit(150, 100, 'noCarry')])[0]).toMatchObject({ leftOut: 'noCarry', estimatedCarry: 150 });
+  });
+
+  it('keeps an unsure hit unsure', () => {
+    expect(withoutChips([hit(30, 40, 'unsure')])[0].leftOut).toBe('unsure');
   });
 });
 

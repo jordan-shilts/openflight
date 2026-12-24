@@ -7,8 +7,11 @@ import type { MessageKey } from '../../i18n';
 import { useUnitPreference } from '../../state/useUnitPreference';
 import { formatSpeed, getSpeedUnit } from '../../utils/units';
 import { PanelHeader } from './PanelHeader';
-import { NO_VALUE } from './liveMetrics';
+import { EmptyState } from './EmptyState';
+import { InfoButton } from './InfoButton';
+import { attackAngleText, NO_VALUE, sidedAngle } from './liveMetrics';
 import { buildClubDelivery, type DeliveryAngle, type DeliverySource } from './clubDelivery';
+import { whyMissing } from './whyMissing';
 
 /** Path, face and attack are a few degrees; draw them larger so they read. */
 export const DIAGRAM_SCALE = 3;
@@ -28,30 +31,20 @@ interface Reading {
   label: string;
   value: string;
   unit?: string;
-  source: DeliverySource;
-  note?: string;
+  /** Where the number comes from; a missing one says why instead. */
+  source: DeliverySource | null;
+  note: string | null;
 }
 
-const BADGE_KEYS: Record<DeliverySource, MessageKey> = {
-  measured: 'club.badgeMeasured',
-  experimental: 'club.badgeExperimental',
-  calculated: 'club.badgeCalculated',
+const SOURCE_KEYS: Record<DeliverySource, MessageKey> = {
+  measured: 'club.measured',
+  experimental: 'confidence.experimental',
+  calculated: 'shot.calculated',
 };
 
-function formatAngle(value: number | null, signed: boolean): string {
-  if (value === null) return NO_VALUE;
-  return `${signed && value >= 0 ? '+' : ''}${value.toFixed(1)}`;
-}
-
-function angleReading(id: string, label: string, angle: DeliveryAngle, signed = true): Reading {
-  return {
-    id,
-    label,
-    value: formatAngle(angle.value, signed),
-    unit: angle.value === null ? undefined : '°',
-    source: angle.source,
-    note: angle.note,
-  };
+/** No side and no direction to it: how far the face leans back. */
+function plainAngle(value: number | null): Pick<Reading, 'value' | 'unit'> {
+  return value === null ? { value: NO_VALUE } : { value: value.toFixed(1), unit: '°' };
 }
 
 function drawn(deg: number | null, scale = DIAGRAM_SCALE): number | null {
@@ -195,23 +188,16 @@ function FaceDiagram({ clubId }: { clubId: string }) {
   );
 }
 
-function SourceBadge({ source }: { source: DeliverySource }) {
-  const { t } = useI18n();
-  return <span className={`club-panel__badge club-panel__badge--${source}`}>{t(BADGE_KEYS[source])}</span>;
-}
-
 function ClubCard({
   id,
   title,
   diagram,
   readings,
-  footnote,
 }: {
   id: string;
   title: string;
   diagram: ReactNode;
   readings: Reading[];
-  footnote?: string;
 }) {
   return (
     <section className={`club-panel__card club-panel__card--${id}`} aria-label={title}>
@@ -227,13 +213,27 @@ function ClubCard({
               {reading.value}
               {reading.unit ? <span className="club-panel__reading-unit">{reading.unit}</span> : null}
             </span>
-            <SourceBadge source={reading.source} />
-            {reading.note ? <span className="club-panel__reading-note">{reading.note}</span> : null}
+            {reading.note ? (
+              <span className={`club-panel__reading-note club-panel__reading-note--${reading.source ?? 'missing'}`}>
+                {reading.note}
+              </span>
+            ) : null}
           </div>
         ))}
       </div>
-      {footnote ? <p className="club-panel__footnote">{footnote}</p> : null}
     </section>
+  );
+}
+
+/** How the numbers and drawings are made, behind the page's "i". */
+export function ClubNotes({ share }: { share: number }) {
+  const { t } = useI18n();
+  return (
+    <>
+      <p>{t('club.legend', { share: Math.round(share * 100) })}</p>
+      <p>{t('club.scale', { scale: DIAGRAM_SCALE })}</p>
+      <p>{t('club.impactNote')}</p>
+    </>
   );
 }
 
@@ -249,78 +249,106 @@ export function ClubPanel({ shots, profileId, profileName, clubLabel, headerActi
   const profileShots = useMemo(() => filterShotsByProfile(shots, profileId), [shots, profileId]);
   const shot = profileShots[profileShots.length - 1] ?? null;
   const delivery = useMemo(() => (shot ? buildClubDelivery(shot) : null), [shot]);
-  const header = <PanelHeader title={t('nav.club')} subtitle={profileName} club={clubLabel} actions={headerAction} />;
 
   if (!shot || !delivery) {
     return (
       <div className="panel">
-        {header}
-        <div className="panel__body panel__body--empty">
-          <span className="panel__empty-title">{t('club.empty')}</span>
-          <span className="panel__empty-detail">{t('club.emptyDetail')}</span>
-        </div>
+        <PanelHeader title={t('nav.club')} subtitle={profileName} club={clubLabel} actions={headerAction} />
+        <EmptyState icon="club" title={t('club.empty')} detail={t('club.emptyDetail')} />
       </div>
     );
   }
 
   const speedUnit = getSpeedUnit(unitSystem);
-  const speed = (id: string, label: string, mph: number | null): Reading => ({
-    id,
-    label,
-    value: mph === null ? NO_VALUE : formatSpeed(mph, unitSystem, 1),
-    unit: mph === null ? undefined : speedUnit,
-    source: 'measured',
-  });
+  const reading = (
+    id: string,
+    label: string,
+    shown: Pick<Reading, 'value' | 'unit'>,
+    source: DeliverySource,
+    /** What to ask why about: the number itself, or the one it is worked out from. */
+    asked: string,
+    note?: string
+  ): Reading => {
+    const missing = shown.value === NO_VALUE;
+    return {
+      id,
+      label,
+      ...shown,
+      source: missing ? null : source,
+      note: missing ? whyMissing(asked, shot) : [t(SOURCE_KEYS[source]), note].filter(Boolean).join(' · '),
+    };
+  };
+  const angle = (
+    id: string,
+    label: string,
+    { value, source, needs, note }: DeliveryAngle,
+    asked: string,
+    words: (value: number | null) => Pick<Reading, 'value' | 'unit'>
+  ) => reading(id, label, words(value), source, needs ?? asked, note);
+  const speed = (id: string, label: string, mph: number | null) =>
+    reading(
+      id,
+      label,
+      mph === null || !Number.isFinite(mph)
+        ? { value: NO_VALUE }
+        : { value: formatSpeed(mph, unitSystem, 1), unit: speedUnit },
+      'measured',
+      id
+    );
   const shotNumber = shot.shot_number ?? profileShots.length;
 
   return (
     <div className="panel club-panel">
-      {header}
+      <PanelHeader
+        title={t('nav.club')}
+        subtitle={profileName}
+        club={t('club.shot', { number: shotNumber, club: getClubName(delivery.clubId) })}
+        actions={
+          <>
+            <InfoButton title={t('nav.club')}>
+              <ClubNotes share={delivery.faceShare} />
+            </InfoButton>
+            {headerAction}
+          </>
+        }
+      />
       <div className="panel__body club-panel__body">
-        <div className="club-panel__cards">
-          <ClubCard
-            id="top"
-            title={t('club.top')}
-            diagram={<TopDiagram path={delivery.clubPath.value} face={delivery.faceAngle.value} />}
-            readings={[
-              angleReading('face_angle', t('club.faceAngle'), delivery.faceAngle),
-              angleReading('club_path', t('metric.clubPath'), delivery.clubPath),
-              angleReading('face_to_path', t('club.faceToPath'), delivery.faceToPath),
-            ]}
-          />
-          <ClubCard
-            id="side"
-            title={t('club.side')}
-            diagram={<SideDiagram attack={delivery.attackAngle.value} loft={delivery.dynamicLoft.value} />}
-            readings={[
-              angleReading('attack_angle', t('club.attackAngle'), delivery.attackAngle),
-              angleReading('dynamic_loft', t('club.dynamicLoft'), delivery.dynamicLoft, false),
-              angleReading('spin_loft', t('club.spinLoft'), delivery.spinLoft, false),
-            ]}
-          />
-          <ClubCard
-            id="strike"
-            title={t('club.strike')}
-            diagram={<FaceDiagram clubId={delivery.clubId} />}
-            readings={[
-              speed('club_speed', t('metric.clubSpeed'), shot.club_speed_mph),
-              speed('ball_speed', t('metric.ballSpeed'), shot.ball_speed_mph),
-              {
-                id: 'smash',
-                label: t('metric.smash'),
-                value: shot.smash_factor === null ? NO_VALUE : shot.smash_factor.toFixed(2),
-                source: 'measured',
-              },
-            ]}
-            footnote={t('club.impactNote')}
-          />
-        </div>
-        <p className="club-panel__legend">
-          <span className="club-panel__legend-shot">
-            {t('club.shot', { number: shotNumber, club: getClubName(delivery.clubId) })}
-          </span>
-          <span>{t('club.legend', { share: Math.round(delivery.faceShare * 100), scale: DIAGRAM_SCALE })}</span>
-        </p>
+        <ClubCard
+          id="top"
+          title={t('club.top')}
+          diagram={<TopDiagram path={delivery.clubPath.value} face={delivery.faceAngle.value} />}
+          readings={[
+            angle('face_angle', t('club.faceAngle'), delivery.faceAngle, 'launch_h', sidedAngle),
+            angle('club_path', t('metric.clubPath'), delivery.clubPath, 'club_path', sidedAngle),
+            angle('face_to_path', t('club.faceToPath'), delivery.faceToPath, 'launch_h', sidedAngle),
+          ]}
+        />
+        <ClubCard
+          id="side"
+          title={t('club.side')}
+          diagram={<SideDiagram attack={delivery.attackAngle.value} loft={delivery.dynamicLoft.value} />}
+          readings={[
+            angle('attack_angle', t('club.attackAngle'), delivery.attackAngle, 'club_aoa', attackAngleText),
+            angle('dynamic_loft', t('club.dynamicLoft'), delivery.dynamicLoft, 'launch_v', plainAngle),
+            angle('spin_loft', t('club.spinLoft'), delivery.spinLoft, 'launch_v', plainAngle),
+          ]}
+        />
+        <ClubCard
+          id="strike"
+          title={t('club.strike')}
+          diagram={<FaceDiagram clubId={delivery.clubId} />}
+          readings={[
+            speed('club_speed', t('metric.clubSpeed'), shot.club_speed_mph),
+            speed('ball_speed', t('metric.ballSpeed'), shot.ball_speed_mph),
+            reading(
+              'smash',
+              t('metric.smash'),
+              { value: shot.smash_factor === null ? NO_VALUE : shot.smash_factor.toFixed(2) },
+              'calculated',
+              'smash'
+            ),
+          ]}
+        />
       </div>
     </div>
   );

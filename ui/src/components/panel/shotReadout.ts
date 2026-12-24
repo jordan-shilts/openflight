@@ -5,6 +5,7 @@ import type { UnitSystem } from '../../utils/units';
 import { formatDistance, formatRollDistance, getDistanceUnit, getRollDistanceUnit } from '../../utils/units';
 import { buildLiveMetrics, NO_VALUE } from './liveMetrics';
 import { carryProvenance, metricProvenance, type Provenance } from './provenance';
+import { whyDoubtful } from './whyMissing';
 import type { UsualMetricId, UsualRanges } from './usualRange';
 
 export { isLoose, type Provenance } from './provenance';
@@ -41,18 +42,6 @@ export function shotStats(shot: Shot, unitSystem: UnitSystem): Map<string, ShotS
         provenance: metricProvenance(metric.id, shot),
         note: metric.subtext ?? null,
       };
-      if (metric.id === 'launch_v') {
-        stat.label = t('shot.launch');
-      }
-      if (metric.id === 'launch_h') {
-        stat.label = t('shot.direction');
-        const angle = shot.launch_angle_horizontal;
-        if (angle !== null) {
-          // "2.6° right" instead of "+2.6°"; dead straight has no side.
-          stat.value = Math.abs(angle).toFixed(1);
-          stat.unit = Number(stat.value) === 0 ? '°' : t(angle > 0 ? 'shot.degreesRight' : 'shot.degreesLeft');
-        }
-      }
       return [metric.id, stat];
     })
   );
@@ -77,6 +66,11 @@ export function usualValue(id: UsualMetricId, shot: Shot): number | null {
     case 'launch_h':
       return shot.launch_angle_horizontal;
   }
+}
+
+/** A reason of a few words, set beside whole sentences. */
+function asSentence(words: string | null): string | null {
+  return words && !/[.!?]$/.test(words) ? `${words}.` : words;
 }
 
 function carrySentence(shot: Shot, ranges: UsualRanges, unitSystem: UnitSystem): string | null {
@@ -137,7 +131,7 @@ export function finishSentence(shot: Shot, unitSystem: UnitSystem): string | nul
 /** One plain line about the shot: against the usual carry, then where it finished. */
 export function shotSentence(shot: Shot, ranges: UsualRanges, unitSystem: UnitSystem): string {
   if (shot.ball_speed_source === 'unsure') {
-    return t('shot.unsureDetail');
+    return [asSentence(whyDoubtful(shot)), t('shot.unsureDetail')].filter(Boolean).join(' ');
   }
   if (isPuttShot(shot)) {
     return t('flight.puttDetail', {

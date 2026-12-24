@@ -156,9 +156,13 @@ export function isSameShot(
 /**
  * The player's usual numbers with this shot's club, from the stored shots and
  * the earlier ones on screen. The shot itself never counts towards what it is
- * compared with, and one that is both stored and on screen counts once.
+ * compared with, and one that is both stored and on screen counts once. Only
+ * full swings are compared, as in the Bag; a chip is not a short full swing.
  */
 export function usualRanges(shot: Shot, earlierShots: Shot[], history: HistoryRow[]): UsualRanges {
+  if (!isFullSwing(shot.club, shot.ball_speed_mph)) {
+    return {};
+  }
   const sameClub = earlierShots.filter((earlier) => earlier.club === shot.club);
   const onScreen = [...sameClub, shot];
   const stored = history.filter(
@@ -167,7 +171,9 @@ export function usualRanges(shot: Shot, earlierShots: Shot[], history: HistoryRo
       isPlayersRow(row, shot.profile_id, shot.profile_name) &&
       !onScreen.some((shown) => isSameShot(row, shown))
   );
-  const values = [...stored.map(historyValues), ...sameClub.map(shotValues)].filter((entry) => entry !== null);
+  const values = [...stored.map(historyValues), ...sameClub.map(shotValues)]
+    .filter((entry) => entry !== null)
+    .filter((entry) => isFullSwing(shot.club, entry.ball_speed));
 
   const ranges: UsualRanges = {};
   for (const id of METRIC_IDS) {

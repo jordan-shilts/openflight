@@ -68,7 +68,7 @@ for (const viewport of [...KIOSK_VIEWPORTS, PHONE_PORTRAIT]) {
 
     test('bag shows the gap and every club, opens a tapped club and says what counted', async ({ page }) => {
       await open(page, 'Bag');
-      await expect(page.getByText('Widest gap: 26 yds between 7 Iron and 8 Iron.')).toBeVisible();
+      await expect(page.getByText('Widest gap: 7i to 8i, 26 yds.')).toBeVisible();
       const tiles = page.locator('.club-tile');
       await expect(tiles).toHaveCount(11);
       for (const tile of await tiles.all()) {
@@ -87,7 +87,7 @@ for (const viewport of [...KIOSK_VIEWPORTS, PHONE_PORTRAIT]) {
       await expect(counted).toBeHidden();
 
       await page.getByRole('button', { name: 'Lob Wedge', exact: false }).tap();
-      await expect(page.getByRole('region', { name: 'Lob Wedge' })).toContainText('5 shots are needed');
+      await expect(page.getByRole('region', { name: 'Lob Wedge' })).toContainText('5 full shots give a usual distance');
     });
 
     test('bag reaches every club of a full bag with the page buttons, without picking one', async ({ page }) => {

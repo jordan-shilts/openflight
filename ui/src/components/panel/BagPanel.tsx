@@ -8,9 +8,10 @@ import type { Shot } from '../../types/shot';
 import { filterShotsByProfile } from '../../types/shot';
 import type { UnitSystem } from '../../utils/units';
 import { formatDistance, formatSpeed, getDistanceUnit, getSpeedUnit } from '../../utils/units';
-import { bagGaps, bagScale, talliedRows, type BagRow, type ClubPair, type TalliedRow } from './bag';
+import { bagGaps, bagScale, talliedRows, withoutChips, type BagRow, type ClubPair, type TalliedRow } from './bag';
 import { leftOutText, otherPlayers, tallyShots, type Tally } from './bagTally';
 import { ClubTiles, type ClubTile } from './ClubTiles';
+import { EmptyState } from './EmptyState';
 import { LandingPicture } from './LandingPicture';
 import { PanelAction } from './PanelAction';
 import { PanelHeader } from './PanelHeader';
@@ -46,8 +47,8 @@ function GapSentences({ rows, unitSystem }: { rows: BagRow[]; unitSystem: UnitSy
   const words = (pair: ClubPair) => ({
     distance: Math.abs(shownGap(pair, unitSystem)),
     unit: getDistanceUnit(unitSystem),
-    longer: getClubName(pair.longer.club),
-    shorter: getClubName(pair.shorter.club),
+    longer: getClubLabel(pair.longer.club),
+    shorter: getClubLabel(pair.shorter.club),
   });
   if (!widest && !overlap) {
     return <p className="page__note">{t('bag.noGaps', { needed: MIN_USUAL_SHOTS })}</p>;
@@ -194,7 +195,14 @@ export function BagPanel({
 
   const hits = useMemo(
     () =>
-      sortShots({ id: profileId, name: profileName }, filterShotsByProfile(shots, profileId), history, practiceRecords),
+      withoutChips(
+        sortShots(
+          { id: profileId, name: profileName },
+          filterShotsByProfile(shots, profileId),
+          history,
+          practiceRecords
+        )
+      ),
     [shots, profileId, profileName, history, practiceRecords]
   );
   const rows = useMemo(() => talliedRows(hits, lastOnly), [hits, lastOnly]);
@@ -224,11 +232,11 @@ export function BagPanel({
     return (
       <div className="panel">
         <PanelHeader title={t('nav.bag')} subtitle={profileName} />
-        <div className="panel__body panel__body--empty page__empty">
-          <span className="panel__empty-title">{t(`bag.${state}`)}</span>
-          <span className="panel__empty-detail">
-            {t(state === 'noPlayer' ? 'bag.noPlayerDetail' : 'bag.emptyDetail')}
-          </span>
+        <EmptyState
+          icon={profileId ? 'bag' : 'profiles'}
+          title={t(`bag.${state}`)}
+          detail={state === 'loading' ? undefined : t(state === 'noPlayer' ? 'bag.noPlayerDetail' : 'bag.emptyDetail')}
+        >
           {profileId ? (
             <>
               {historyStatus === 'failed' ? failed : null}
@@ -246,7 +254,7 @@ export function BagPanel({
               ) : null}
             </>
           ) : null}
-        </div>
+        </EmptyState>
       </div>
     );
   }

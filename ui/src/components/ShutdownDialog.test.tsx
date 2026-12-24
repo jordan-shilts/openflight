@@ -22,7 +22,7 @@ describe('ShutdownDialog', () => {
 
     expect(html).toContain('Could not start shutdown');
     expect(html).toContain('aria-labelledby="shutdown-dialog-title"');
-    expect(html).toContain('>Try Again</button>');
+    expect(html).toContain('>Try again</button>');
     expect(html).toContain('>Cancel</button>');
   });
 });

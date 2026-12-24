@@ -3,9 +3,44 @@
   stroke-dasharray: 0.5rem 0.45rem;
 }
 
+.flight-view__readout .metric-card .metric-card__label {
+  font-weight: 600;
+  font-size: 0.75rem;
+  letter-spacing: 0;
+  text-transform: none;
+}
+
 /* The tiles leave out their caption line, except to say that a number is an estimate. */
 .flight-view .flight-view__readout--loose .metric-card__meta {
   display: flex;
+  min-height: 0;
+}
+
+.flight-view__readout .metric-card .metric-card__subtext {
+  font-size: 0.6875rem;
+  letter-spacing: 0;
+  line-height: 1.1;
+  text-transform: none;
+}
+
+/* Name and number on one line: the height is the flight's. */
+@media (orientation: landscape) {
+  .flight-view .flight-view__readout .metric-card {
+    display: flex;
+    flex-flow: row wrap;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 0 0.5rem;
+    padding: 0.35rem var(--gap-in);
+  }
+
+  .flight-view .flight-view__readout .metric-card__value-row {
+    width: auto;
+  }
+
+  .flight-view .flight-view__readout--loose .metric-card__meta {
+    flex-basis: 100%;
+  }
 }
 
 /* In place of a flight: read from the ball, like the number it stands for. */
@@ -38,10 +73,5 @@
 @media (max-height: 420px) {
   .live-panel__shot-line + .live-panel__body .flight-view__top {
     height: 2.4rem;
-  }
-
-  .live-panel__shot-line + .live-panel__body .flight-view__readout .metric-card {
-    gap: 0;
-    padding-block: 0.1rem;
   }
 }

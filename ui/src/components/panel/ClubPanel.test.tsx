@@ -1,7 +1,8 @@
 import { renderToString } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import type { Shot } from '../../types/shot';
-import { ClubPanel } from './ClubPanel';
+import { faceShare } from './clubDelivery';
+import { ClubNotes, ClubPanel } from './ClubPanel';
 
 /** React SSR splits interpolated text with comment markers; drop them. */
 function text(html: string): string {
@@ -60,13 +61,15 @@ describe('ClubPanel', () => {
     expect(html).toContain('Top at impact');
     expect(html).toContain('Side at impact');
     expect(html).toContain('Strike');
-    expect(reading(html, 'face_angle')).toContain('+1.2');
-    expect(reading(html, 'face_angle')).toContain('CALC');
-    expect(reading(html, 'club_path')).toContain('+2.5');
-    expect(reading(html, 'club_path')).toContain('MEAS');
-    expect(reading(html, 'face_to_path')).toContain('-1.3');
-    expect(reading(html, 'attack_angle')).toContain('-4.0');
-    expect(reading(html, 'attack_angle')).toContain('MEAS');
+    expect(reading(html, 'face_angle')).toContain('1.2<');
+    expect(reading(html, 'face_angle')).toContain('° right');
+    expect(reading(html, 'club_path')).toContain('2.5<');
+    expect(reading(html, 'club_path')).toContain('Measured');
+    expect(reading(html, 'face_to_path')).toContain('1.3<');
+    expect(reading(html, 'face_to_path')).toContain('° left');
+    expect(reading(html, 'face_to_path')).toContain('calculated');
+    expect(reading(html, 'attack_angle')).toContain('4.0<');
+    expect(reading(html, 'attack_angle')).toContain('° down');
     expect(reading(html, 'dynamic_loft')).toContain('22.5');
     expect(reading(html, 'dynamic_loft')).not.toContain('+22.5');
     expect(reading(html, 'spin_loft')).toContain('26.5');
@@ -79,12 +82,12 @@ describe('ClubPanel', () => {
     const html = render([makeShot()]);
 
     expect(html).toContain('Shot 4 · 7 Iron');
-    expect(html).toContain('about 77% on the face');
-    expect(html).toContain('drawn 3× larger');
-  });
-
-  it('says impact location is not tracked rather than drawing a contact mark', () => {
-    expect(render([makeShot()])).toContain('Impact location needs camera club tracking');
+    expect(html).toContain('aria-label="About Club"');
+    const notes = renderToString(<ClubNotes share={faceShare('7-iron')} />);
+    expect(notes).toContain('about 77% of the start line follows the face');
+    expect(notes).toContain('drawn 3× larger');
+    expect(notes).toContain('Where the ball met the face is not measured yet.');
+    expect(renderToString(<ClubNotes share={faceShare('driver')} />)).toContain('about 85%');
   });
 
   it('marks camera-fused delivery experimental', () => {
@@ -100,20 +103,21 @@ describe('ClubPanel', () => {
       }),
     ]);
 
-    expect(reading(html, 'club_path')).toContain('EXP');
-    expect(reading(html, 'club_path')).toContain('camera fused');
-    expect(reading(html, 'attack_angle')).toContain('EXP');
+    expect(reading(html, 'club_path')).toContain('Experimental');
+    expect(reading(html, 'club_path')).toContain('From the camera');
+    expect(reading(html, 'attack_angle')).toContain('Experimental');
   });
 
   it('shows a dash and the missing input instead of guessing', () => {
     const html = render([makeShot({ angle_source: 'estimated', club_speed_mph: null, smash_factor: null })]);
 
     expect(reading(html, 'face_angle')).toContain('—');
-    expect(reading(html, 'face_angle')).toContain('needs measured launch');
+    expect(reading(html, 'face_angle')).toContain('Direction not seen');
     expect(reading(html, 'face_angle')).not.toContain('°');
     expect(reading(html, 'club_speed')).toContain('—');
+    expect(reading(html, 'club_speed')).toContain('Club not seen');
     expect(reading(html, 'club_speed')).not.toContain('mph');
-    expect(reading(html, 'club_path')).toContain('+2.5');
+    expect(reading(html, 'club_path')).toContain('2.5<');
   });
 
   it('follows the active golfer and their latest shot', () => {
@@ -123,7 +127,7 @@ describe('ClubPanel', () => {
       makeShot({ shot_number: 3, club_path_deg: 0.5, timestamp: '2026-11-07T22:05:00Z' }),
     ]);
 
-    expect(reading(html, 'club_path')).toContain('+0.5');
+    expect(reading(html, 'club_path')).toContain('0.5<');
     expect(html).toContain('Shot 3');
   });
 
@@ -140,6 +144,5 @@ describe('ClubPanel', () => {
 
     expect(driver).not.toContain('club-panel__groove');
     expect(iron).toContain('club-panel__groove');
-    expect(driver).toContain('about 85% on the face');
   });
 });

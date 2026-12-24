@@ -8,10 +8,11 @@ import { useSharedFitFontSize } from '../../hooks/useFitFontSize';
 import { MetricCard } from '../ui/MetricCard';
 import { useDrillStore } from '../../stores/useDrillStore';
 import { DrillBanner } from './DrillBanner';
+import { EmptyRange } from './EmptyRange';
 import { FlightView } from './FlightView';
 import { PanelHeader } from './PanelHeader';
 import { ShotView } from './ShotView';
-import { buildLiveMetrics, leadMetricIds, pinSelectedMetric } from './liveMetrics';
+import { buildLiveMetrics, leadMetricIds, metricCardProps, pinSelectedMetric } from './liveMetrics';
 import type { LiveView } from './liveView';
 import type { RecorderStatus } from './recorderStatus';
 import './LivePanel.css';
@@ -107,27 +108,22 @@ export function LivePanel({
     metrics.map((metric) => `${metric.value}:${metric.unit ?? ''}`).join('|')
   );
   const header = (
-    <PanelHeader
-      title={t('nav.live')}
-      subtitle={profileName || undefined}
-      club={clubLabel}
-      actions={headerAction}
-    />
+    <PanelHeader title={t('nav.live')} subtitle={profileName || undefined} club={clubLabel} actions={headerAction} />
   );
 
   if (!selected) {
+    // The row above says how the monitor is doing; without one the picture says Ready itself.
+    const words = recorder ? (recorder.fault ? null : t('measuring.firstSwing')) : t('live.ready');
     return (
       <div className="panel">
         {header}
         {statusBanner}
-        <div className="panel__body panel__body--empty live-panel__empty">
-          {drill ? <DrillBanner drill={drill} /> : null}
-          <span className="panel__empty-title live-panel__empty-title">{t(recorder?.word ?? 'live.ready')}</span>
-          {recorder?.fault ? null : (
-            <span className="panel__empty-detail live-panel__empty-detail">
-              {t(recorder ? 'measuring.firstSwing' : 'live.readyDetail')}
-            </span>
-          )}
+        <div className="panel__body live-panel__body live-panel__body--shot">
+          <div className="live-panel__empty">
+            <EmptyRange />
+            {drill ? <DrillBanner drill={drill} /> : null}
+            {words ? <span className="live-panel__empty-title">{words}</span> : null}
+          </div>
         </div>
       </div>
     );
@@ -201,13 +197,7 @@ export function LivePanel({
           {metrics.map((metric) => (
             <MetricCard
               key={metric.id}
-              label={metric.label}
-              value={metric.value}
-              unit={metric.unit}
-              subtext={metric.subtext}
-              loose={metric.loose}
-              confidence={metric.confidence}
-              confidenceLabel={metric.confidenceLabel}
+              {...metricCardProps(metric)}
               labelPosition="above"
               selected={metric.id === selected.id}
               className={leadIds.includes(metric.id) ? 'live-panel__lead' : undefined}

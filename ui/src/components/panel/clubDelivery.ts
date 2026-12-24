@@ -1,4 +1,5 @@
 import type { Shot } from '../../types/shot';
+import { t } from '../../i18n';
 
 /**
  * Where a club-delivery number comes from. `measured` is a sensor reading,
@@ -9,20 +10,19 @@ export type DeliverySource = 'measured' | 'experimental' | 'calculated';
 
 export type DeliveryConfidence = 'high' | 'medium' | 'low' | 'withheld' | 'experimental';
 
+/** The Live screen's id of a number that face and loft are worked out from. */
+export type DeliveryInput = 'club_path' | 'club_aoa' | 'launch_v' | 'launch_h';
+
 export interface DeliveryAngle {
   value: number | null;
   source: DeliverySource;
-  /** Short provenance note, e.g. "camera fused" or "rejected: lighting quality". */
+  /** Short provenance note, e.g. "From the camera". */
   note?: string;
+  /** For a calculated angle that could not be worked out: the number it lacked. */
+  needs?: DeliveryInput;
   confidence: DeliveryConfidence | null;
   /** Overrides the confidence copy while keeping its dot level. */
   confidenceLabel?: string;
-}
-
-/** Turns an experimental pipeline status into short display copy. */
-export function experimentalStatus(status: string | null | undefined): string {
-  if (!status || status === 'candidate_available') return 'candidate';
-  return status.replace(/^rejected_/, 'rejected: ').replaceAll('_', ' ');
 }
 
 interface SensorAngleFields {
@@ -43,22 +43,12 @@ function selectSensorAngle(shot: Shot, fields: SensorAngleFields): DeliveryAngle
   const experimental =
     fields.measured === null &&
     (fields.fused != null || fusedAttempted || fields.experimental != null || fields.experimentalStatus != null);
-  const note =
-    fields.measured !== null
-      ? undefined
-      : fusedAttempted
-        ? fields.fused != null
-          ? 'camera fused'
-          : experimentalStatus(shot.experimental_fused_status)
-        : experimental
-          ? experimentalStatus(fields.experimentalStatus)
-          : undefined;
   return {
     value,
     source: experimental ? 'experimental' : 'measured',
-    note,
+    note: experimental && fields.fused != null ? t('metric.fromCamera') : undefined,
     confidence: experimental ? (fields.fusedConfidence ?? 'experimental') : null,
-    confidenceLabel: fields.fusedConfidence ? 'experimental' : undefined,
+    confidenceLabel: fields.fusedConfidence ? t('confidence.experimental') : undefined,
   };
 }
 
@@ -106,8 +96,8 @@ function faceFromStart(start: number, delivery: number, share: number): number {
   return (start - (1 - share) * delivery) / share;
 }
 
-function calculated(value: number | null, note?: string): DeliveryAngle {
-  return { value, source: 'calculated', note: value === null ? note : undefined, confidence: null };
+function calculated(value: number | null, needs: DeliveryInput): DeliveryAngle {
+  return { value, source: 'calculated', needs: value === null ? needs : undefined, confidence: null };
 }
 
 function isLaunchMeasured(shot: Shot, axis: 'vertical' | 'horizontal'): boolean {
@@ -146,8 +136,8 @@ export function buildClubDelivery(shot: Shot): ClubDelivery {
     isLaunchMeasured(shot, 'vertical') && attackAngle.value !== null
       ? faceFromStart(shot.launch_angle_vertical as number, attackAngle.value, share)
       : null;
-  const missingTop = clubPath.value === null ? 'needs club path' : 'needs measured launch';
-  const missingSide = attackAngle.value === null ? 'needs attack angle' : 'needs measured launch';
+  const missingTop = clubPath.value === null ? 'club_path' : 'launch_h';
+  const missingSide = attackAngle.value === null ? 'club_aoa' : 'launch_v';
 
   return {
     clubId: shot.club,

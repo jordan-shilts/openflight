@@ -3,6 +3,7 @@ import { useChartSize } from '../../hooks/useFlightPlayback';
 import { useUnitPreference } from '../../state/useUnitPreference';
 import { paintBackdrop } from './rangeBackdrop';
 import { sceneView } from './rangeDrawing';
+import './EmptyRange.css';
 
 const DEFAULT_SIZE = { width: 1024, height: 528, rem: 24 };
 

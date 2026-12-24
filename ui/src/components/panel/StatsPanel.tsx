@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState, type ReactNode } from 'react';
+import { useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import type { Profile } from '../../types/profile';
 import type { Shot } from '../../types/shot';
 import {
@@ -9,7 +9,7 @@ import {
   isPuttShot,
   isSwingSpeedShot,
 } from '../../types/shot';
-import { getClubLabel, getClubName } from '../../data/clubs';
+import { BAG_CLUB_IDS, getClubLabel, getClubName } from '../../data/clubs';
 import { useUnitPreference } from '../../state/useUnitPreference';
 import { useI18n, type MessageKey } from '../../i18n/useI18n';
 import {
@@ -22,6 +22,7 @@ import {
 } from '../../utils/units';
 import { MetricCard } from '../ui/MetricCard';
 import { ClubTiles, type ClubTile } from './ClubTiles';
+import { EmptyState } from './EmptyState';
 import { buildLeaderboard, LEADERBOARD_COLUMNS, leaderboardShots, type LeaderboardColumn } from './leaderboard';
 import { NO_VALUE } from './liveMetrics';
 import { Pager } from './Pager';
@@ -54,7 +55,16 @@ interface StatTile {
   id: string;
   label: string;
   value: string;
+  /** Left out when there is no value. */
   unit?: string;
+  /** What `value` is averaged over; none read says so. */
+  reason?: string;
+}
+
+/** Longest first, as in the bag; the putter and anything else after it. */
+function bagOrder(club: string): number {
+  const place = BAG_CLUB_IDS.indexOf(club);
+  return place === -1 ? BAG_CLUB_IDS.length : place;
 }
 
 const PLAYER_ROW_REM = 2.2;
@@ -104,7 +114,10 @@ export function StatsPanel({
   const speedUnit = getSpeedUnit(unitSystem);
   const distanceUnit = getDistanceUnit(unitSystem);
 
-  const availableClubs = useMemo(() => getUniqueClubs(scopeShots), [scopeShots]);
+  const availableClubs = useMemo(
+    () => getUniqueClubs(scopeShots).sort((a, b) => bagOrder(a) - bagOrder(b)),
+    [scopeShots]
+  );
   const clubCounts = useMemo(() => {
     const counts: Record<string, number> = {};
     for (const shot of scopeShots) {
@@ -131,6 +144,17 @@ export function StatsPanel({
   const isPuttingOnly = filteredShots.length > 0 && filteredShots.every(isPuttShot);
 
   const tiles: StatTile[] = useMemo(() => {
+    const tile = (
+      id: string,
+      label: string,
+      value: number | null | undefined,
+      format: (value: number) => string,
+      unit?: string
+    ) =>
+      value == null
+        ? { id, label, value: NO_VALUE, reason: t('stats.noneRead') }
+        : { id, label, value: format(value), unit };
+    const speedText = (mph: number) => formatSpeed(mph, unitSystem, 1);
     if (isSwingSpeedSession) {
       return [
         { id: 'count', label: t('metric.swings'), value: String(swingStats.count) },
@@ -157,42 +181,25 @@ export function StatsPanel({
 
     return [
       { id: 'count', label: t('stats.shots'), value: String(stats.shot_count) },
-      {
-        id: 'avg_ball',
-        label: t('stats.avgBall'),
-        value: stats.avg_ball_speed === null ? NO_VALUE : formatSpeed(stats.avg_ball_speed, unitSystem, 1),
-        unit: speedUnit,
-      },
-      {
-        id: 'max_ball',
-        label: t('stats.maxBall'),
-        value: stats.max_ball_speed === null ? NO_VALUE : formatSpeed(stats.max_ball_speed, unitSystem, 1),
-        unit: speedUnit,
-      },
+      tile('avg_ball', t('stats.avgBall'), stats.avg_ball_speed, speedText, speedUnit),
+      tile('max_ball', t('stats.maxBall'), stats.max_ball_speed, speedText, speedUnit),
       isPuttingOnly
-        ? {
-            id: 'avg_roll',
-            label: t('stats.avgRoll'),
-            value: formatRollDistance(stats.avg_roll_ft ?? 0, unitSystem),
-            unit: getRollDistanceUnit(unitSystem),
-          }
-        : {
-            id: 'avg_carry',
-            label: t('stats.avgCarry'),
-            value: stats.avg_carry_est === null ? NO_VALUE : formatDistance(stats.avg_carry_est, unitSystem, 0),
-            unit: distanceUnit,
-          },
-      {
-        id: 'avg_club',
-        label: t('stats.avgClub'),
-        value: stats.avg_club_speed === null ? '—' : formatSpeed(stats.avg_club_speed, unitSystem, 1),
-        unit: stats.avg_club_speed === null ? undefined : speedUnit,
-      },
-      {
-        id: 'avg_smash',
-        label: t('stats.avgSmash'),
-        value: stats.avg_smash_factor === null ? '—' : stats.avg_smash_factor.toFixed(2),
-      },
+        ? tile(
+            'avg_roll',
+            t('stats.avgRoll'),
+            stats.avg_roll_ft,
+            (feet) => formatRollDistance(feet, unitSystem),
+            getRollDistanceUnit(unitSystem)
+          )
+        : tile(
+            'avg_carry',
+            t('stats.avgCarry'),
+            stats.avg_carry_est,
+            (yards) => formatDistance(yards, unitSystem, 0),
+            distanceUnit
+          ),
+      tile('avg_club', t('stats.avgClub'), stats.avg_club_speed, speedText, speedUnit),
+      tile('avg_smash', t('stats.avgSmash'), stats.avg_smash_factor, (smash) => smash.toFixed(2)),
     ];
   }, [isSwingSpeedSession, isPuttingOnly, stats, swingStats, unitSystem, speedUnit, distanceUnit, t]);
 
@@ -219,10 +226,13 @@ export function StatsPanel({
 
   const leaderboardTable = (
     <div className="stats-leaderboard" ref={tableRef}>
-      <table className="stats-leaderboard__table">
+      <table
+        className="stats-leaderboard__table"
+        style={{ '--players': Math.max(1, players.shown.length) } as CSSProperties}
+      >
         <thead>
           <tr>
-            <th scope="col">{t('shots.colProfile')}</th>
+            <th scope="col">{t('shots.colPlayer')}</th>
             <th scope="col" className="stats-leaderboard__num">
               {t('stats.shots')}
             </th>
@@ -249,12 +259,21 @@ export function StatsPanel({
                   {row.name}
                 </th>
                 <td className="stats-leaderboard__num">{row.shotCount}</td>
-                {LEADERBOARD_COLUMNS.map((column) => (
+                {row.shotCount === 0 ? (
+                  <td className="stats-leaderboard__none" colSpan={LEADERBOARD_COLUMNS.length}>
+                    {t('stats.noShots')}
+                  </td>
+                ) : null}
+                {(row.shotCount === 0 ? [] : LEADERBOARD_COLUMNS).map((column) => (
                   <td
                     key={column}
                     className={`stats-leaderboard__num${row.cells[column].best ? ' stats-leaderboard__best' : ''}`}
                   >
-                    {row.cells[column].text}
+                    {row.cells[column].text === NO_VALUE ? (
+                      <small>{t('stats.noneRead')}</small>
+                    ) : (
+                      row.cells[column].text
+                    )}
                   </td>
                 ))}
               </tr>
@@ -279,12 +298,9 @@ export function StatsPanel({
           ) : undefined
         }
       />
-      <div className="panel__body stats-panel">
+      <div className={`panel__body stats-panel${showLeaderboard ? ' stats-panel--players' : ''}`}>
         {scopeShots.length === 0 ? (
-          <div className="panel__body--empty">
-            <span className="panel__empty-title">{t('stats.noShots')}</span>
-            <span className="panel__empty-detail">{t('stats.noShotsDetail')}</span>
-          </div>
+          <EmptyState icon="stats" title={t('stats.noShots')} />
         ) : (
           <>
             {showLeaderboard ? (
@@ -300,6 +316,7 @@ export function StatsPanel({
                     label={tile.label}
                     value={tile.value}
                     unit={tile.unit}
+                    reason={tile.reason}
                     labelPosition="above"
                   />
                 ))}
@@ -310,8 +327,8 @@ export function StatsPanel({
               selected={selectedClub}
               onSelect={setSelectedClub}
               ariaLabel={t('stats.filterByClub')}
-              columns={4}
-              maxRows={4}
+              columns={showLeaderboard ? 2 : 4}
+              maxRows={showLeaderboard ? 6 : 4}
             />
           </>
         )}

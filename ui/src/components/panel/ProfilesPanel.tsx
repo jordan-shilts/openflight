@@ -1,10 +1,13 @@
-import { useMemo, type ReactNode } from 'react';
-import type { Profile } from '../../types/profile';
+import { useMemo } from 'react';
+import { MAX_PROFILES, type Profile } from '../../types/profile';
 import type { Shot } from '../../types/shot';
-import { countShotsByProfile } from '../../types/shot';
+import { filterShotsByProfile, getUniqueClubs, isSwingSpeedShot } from '../../types/shot';
 import { useI18n } from '../../i18n/useI18n';
+import { useUnitPreference } from '../../state/useUnitPreference';
+import { formatSpeed, getSpeedUnit } from '../../utils/units';
 import { Pager } from './Pager';
 import { PanelHeader } from './PanelHeader';
+import { metricProvenance } from './provenance';
 import { usePages } from './usePages';
 
 interface ProfilesPanelProps {
@@ -16,11 +19,19 @@ interface ProfilesPanelProps {
   onSelectProfile: (profileId: string) => void;
   onRenameProfile: (profile: Profile) => void;
   onRemoveProfile: (profileId: string) => void;
-  /** Pinned header control, e.g. Add profile. */
-  headerAction?: ReactNode;
+  onAddProfile: () => void;
 }
 
-const PLAYERS_PER_PAGE = 6;
+/** Room for one more tile, which adds a player. */
+const PLAYERS_PER_PAGE = 5;
+
+/** Best speed that was really read; an unsure or estimated one is no record. */
+function topSpeed(shots: Shot[]): number | null {
+  const speeds = shots
+    .filter((shot) => !isSwingSpeedShot(shot) && metricProvenance('ball_speed', shot) === 'measured')
+    .map((shot) => shot.ball_speed_mph);
+  return speeds.length > 0 ? Math.max(...speeds) : null;
+}
 
 export function ProfilesPanel({
   profiles,
@@ -30,7 +41,7 @@ export function ProfilesPanel({
   onSelectProfile,
   onRenameProfile,
   onRemoveProfile,
-  headerAction,
+  onAddProfile,
 }: ProfilesPanelProps) {
   const { t } = useI18n();
   const pages = usePages(profiles, PLAYERS_PER_PAGE);
@@ -38,14 +49,25 @@ export function ProfilesPanel({
   // has session rows — the server refuses both, which would otherwise
   // orphan shots under an id that can never be selected again.
   const canRemove = profiles.length > 1;
-  const activeProfile = profiles.find((profile) => profile.id === activeProfileId) ?? null;
-  const shotCounts = useMemo(() => countShotsByProfile(shots), [shots]);
+  const { unitSystem } = useUnitPreference();
+  const players = useMemo(
+    () =>
+      new Map(
+        profiles.map(({ id }) => {
+          const own = filterShotsByProfile(shots, id);
+          return [id, { count: own.length, clubs: getUniqueClubs(own).length, top: topSpeed(own) }];
+        })
+      ),
+    [profiles, shots]
+  );
+  const canAdd = loaded && profiles.length < MAX_PROFILES;
+  const tiles = pages.shown.length + (canAdd ? 1 : 0);
 
   return (
     <div className="panel">
-      <PanelHeader title={t('nav.profiles')} subtitle={activeProfile?.name ?? ''} actions={headerAction} />
+      <PanelHeader title={t('nav.profiles')} />
       <div
-        className="panel__body profiles-panel__grid"
+        className={`panel__body profiles-panel__grid profiles-panel__grid--of-${tiles}`}
         role="region"
         aria-label={t('profiles.rosterAria')}
         aria-busy={!loaded}
@@ -55,19 +77,34 @@ export function ProfilesPanel({
         ) : (
           pages.shown.map((profile) => {
             const selected = profile.id === activeProfileId;
-            const count = shotCounts[profile.id] ?? 0;
-            const shotLabel = t(count === 1 ? 'profiles.shot' : 'profiles.shots', { count });
+            const { count, clubs, top } = players.get(profile.id) ?? { count: 0, clubs: 0, top: null };
 
             return (
-              <div className="profiles-panel__card-wrap" key={profile.id}>
+              <div
+                className={`profiles-panel__card-wrap${selected ? ' profiles-panel__card-wrap--selected' : ''}`}
+                key={profile.id}
+              >
                 <button
                   type="button"
-                  className={`profiles-panel__card${selected ? ' profiles-panel__card--selected' : ''}`}
+                  className="profiles-panel__card"
                   aria-pressed={selected}
                   onClick={() => onSelectProfile(profile.id)}
                 >
                   <span className="profiles-panel__name">{profile.name}</span>
-                  <span className="profiles-panel__count">{shotLabel}</span>
+                  <span className="profiles-panel__facts">
+                    <span>{t(count === 1 ? 'profiles.shot' : 'profiles.shots', { count })}</span>
+                    {clubs > 0 ? (
+                      <span>{t(clubs === 1 ? 'profiles.club' : 'profiles.clubs', { count: clubs })}</span>
+                    ) : null}
+                    {top !== null ? (
+                      <span>
+                        {t('profiles.topSpeed', {
+                          speed: formatSpeed(top, unitSystem, 0),
+                          unit: getSpeedUnit(unitSystem),
+                        })}
+                      </span>
+                    ) : null}
+                  </span>
                 </button>
                 <div className="profiles-panel__actions">
                   <button
@@ -76,7 +113,7 @@ export function ProfilesPanel({
                     aria-label={t('menu.renameProfileNamed', { name: profile.name })}
                     onClick={() => onRenameProfile(profile)}
                   >
-                    ✎
+                    {t('profiles.rename')}
                   </button>
                   {canRemove && !selected && count === 0 ? (
                     <button
@@ -85,7 +122,7 @@ export function ProfilesPanel({
                       aria-label={t('menu.removeProfile', { name: profile.name })}
                       onClick={() => onRemoveProfile(profile.id)}
                     >
-                      ✕
+                      {t('profiles.remove')}
                     </button>
                   ) : null}
                 </div>
@@ -93,6 +130,12 @@ export function ProfilesPanel({
             );
           })
         )}
+        {canAdd ? (
+          <button type="button" className="profiles-panel__add" onClick={onAddProfile}>
+            <span aria-hidden="true">+</span>
+            {t('menu.addProfile')}
+          </button>
+        ) : null}
       </div>
       {pages.count > 1 ? <Pager pages={pages} /> : null}
     </div>

@@ -31,7 +31,7 @@ describe('SimPlayerBannerView', () => {
 
   it('offers to add a real name nobody has, but never adds it by itself', () => {
     const html = render(hint('Riley', 'unknown'), () => {});
-    expect(html).toContain('GSPro player Riley is not a profile here. Shots are saved as Morgan.');
+    expect(html).toContain('GSPro player Riley is not a player here. Shots are saved as Morgan.');
     expect(html).toContain('Add Riley');
   });
 

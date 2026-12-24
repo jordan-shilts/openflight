@@ -20,9 +20,81 @@
   padding: var(--gap);
 }
 
-.more__cards--trouble {
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  grid-template-rows: minmax(0, 1fr);
+/* How everything is doing beside the two screens that say more. */
+.more__trouble {
+  position: relative;
+  flex: 1;
+  display: grid;
+  grid-template: repeat(3, minmax(0, 1fr)) / minmax(0, 2.2fr) minmax(0, 1fr);
+  gap: var(--gap);
+  min-height: 0;
+  padding: var(--gap);
+}
+
+.more__checks {
+  grid-row: 1 / -1;
+  display: flex;
+  flex-direction: column;
+  gap: var(--gap-in);
+  min-height: 0;
+  padding: var(--gap);
+  border-radius: var(--tile-radius);
+  background: rgba(11, 32, 39, 0.9);
+  color: #fffdf4;
+}
+
+.more__checks dl {
+  flex: 1;
+  display: grid;
+  grid-auto-rows: minmax(0, 1fr);
+  max-height: 27rem;
+  min-height: 0;
+  margin: 0;
+}
+
+.more__check {
+  display: grid;
+  grid-template-columns: 0.7rem minmax(0, 1fr) minmax(0, 1.5fr);
+  align-items: center;
+  gap: 0 var(--gap-in);
+  border-top: 1px solid rgba(255, 250, 235, 0.16);
+  font-size: 0.8333rem;
+  line-height: 1.15;
+}
+
+.more__check::before {
+  width: 0.7rem;
+  height: 0.7rem;
+  border-radius: 50%;
+  background: #8fa3a8;
+  content: '';
+}
+
+.more__check--ok::before {
+  background: #4ade80;
+}
+
+.more__check--waiting::before {
+  background: #ffb020;
+}
+
+.more__check--fault::before {
+  background: #ff7352;
+}
+
+.more__check dt {
+  font-weight: 600;
+}
+
+.more__check dd {
+  margin: 0;
+  color: #c9d9dc;
+}
+
+.more__check--fault dd,
+.more__card .more__fault {
+  color: #ffa58f;
+  font-weight: 700;
 }
 
 /* On the dusk range in both themes, so its colours are fixed. */
@@ -42,8 +114,8 @@
 }
 
 .more__card .panel-icon {
-  width: 2rem;
-  height: 2rem;
+  width: 2.6rem;
+  height: 2.6rem;
   margin-bottom: auto;
   color: #ffd400;
   stroke-width: 1.5;
@@ -53,15 +125,16 @@
   display: flex;
   align-items: center;
   gap: 0.4rem;
-  font-size: 0.9167rem;
-  line-height: 1.45;
+  font-size: 1rem;
+  line-height: 1.3;
 }
 
 .more__card .page__note {
-  /* Three lines on every card, so the titles share a line. */
-  min-height: 4.05em;
+  /* Two lines on every card, so the titles share a line. */
+  min-height: 2.5em;
   color: #c9d9dc;
-  font-size: 0.7rem;
+  font-size: 0.75rem;
+  line-height: 1.25;
 }
 
 @media (max-height: 520px) and (orientation: landscape) {
@@ -74,9 +147,19 @@
     padding: var(--gap-in);
   }
 
-  .more__card .page__note {
-    font-size: 0.65rem;
-    line-height: 1.25;
+  .more__trouble {
+    gap: var(--gap-in);
+    padding: var(--gap-in);
+  }
+
+  .more__checks {
+    gap: 0;
+    padding: var(--gap-in);
+  }
+
+  .more__card .panel-icon {
+    width: 1.8rem;
+    height: 1.8rem;
   }
 }
 
@@ -87,12 +170,16 @@
     grid-auto-rows: minmax(8rem, 1fr);
     overflow-y: auto;
   }
-}
 
-.empty-range,
-.empty-range canvas {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
+  .more__trouble {
+    grid-template: auto minmax(8rem, 1fr) / repeat(3, minmax(0, 1fr));
+  }
+
+  .more__checks {
+    grid-area: 1 / 1 / 2 / -1;
+  }
+
+  .more__checks dl {
+    grid-auto-rows: 3.5rem;
+  }
 }

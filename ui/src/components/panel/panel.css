@@ -64,14 +64,12 @@
 
 .panel__empty-title {
   font-weight: 700;
-  font-size: 0.9375rem;
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
+  font-size: 1.1667rem;
 }
 
 .panel__empty-detail {
   font-weight: 500;
-  font-size: 0.6875rem;
+  font-size: 0.8333rem;
   color: var(--color-text-muted);
 }
 
@@ -360,6 +358,7 @@
 .shutdown-dialog p {
   margin: 0 0 1.5rem;
   color: var(--color-text);
+  font-weight: 700;
   font-size: 1.125rem;
 }
 
@@ -375,9 +374,9 @@
 }
 
 .shutdown-dialog__buttons {
-  display: flex;
-  justify-content: center;
-  gap: 0.75rem;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(9rem, 1fr));
+  gap: var(--gap-in);
 }
 
 .shutdown-dialog__confirm,
@@ -447,23 +446,29 @@
 
 /* ------------------------------------------------------------ live panel -- */
 
+/* The same dusk range a shot is drawn on, so its colours are fixed. */
 .live-panel__empty {
-  gap: 12px;
+  position: relative;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--gap);
+  padding: 0 var(--gap);
+  color: #fffdf4;
   text-align: center;
-  padding: 0 32px;
+}
+
+.live-panel__empty > :not(.empty-range) {
+  position: relative;
 }
 
 .live-panel__empty-title {
-  font-size: clamp(3.5rem, 16vh, 7rem);
-  line-height: 0.95;
-  letter-spacing: 0.06em;
-}
-
-.live-panel__empty-detail {
-  font-weight: 600;
-  font-size: clamp(0.85rem, 2.4vh, 1.25rem);
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
+  font-weight: 700;
+  font-size: clamp(1.5rem, 7vh, 2.5rem);
+  line-height: 1.1;
+  text-shadow: 0 1px 0.5rem rgba(11, 32, 39, 0.75);
 }
 
 .live-panel__body {
@@ -562,7 +567,7 @@
 .live-panel__grid .metric-card {
   container-type: size;
   min-width: 0;
-  padding: 0.4rem 0.5rem;
+  padding: 0.3rem 0.6rem;
   justify-content: stretch;
   gap: 0.5rem;
   border-radius: var(--tile-radius);
@@ -570,7 +575,11 @@
 }
 
 .live-panel__grid .metric-card--label-above {
-  gap: 0.35rem;
+  gap: 0.25rem;
+}
+
+.live-panel__grid .metric-card--label-above .metric-card__meta {
+  gap: 0;
 }
 
 /* 800-wide kiosks: the caption line gets what the air between the lines took. */
@@ -601,6 +610,14 @@
   white-space: normal;
   overflow-wrap: anywhere;
   text-wrap: balance;
+}
+
+.metric-card__reason {
+  max-width: 100%;
+  color: var(--color-text-muted);
+  font-weight: 600;
+  font-size: clamp(0.65rem, 1.2vw, 0.7rem);
+  line-height: 1.15;
 }
 
 /* Capitals made "experimental" wider than its tile. */
@@ -790,6 +807,7 @@
   font-size: 0.42em;
 }
 
+.switch-player__icon,
 .live-view-toggle__icon {
   display: none;
   width: 1.1rem;
@@ -826,7 +844,7 @@
   padding: 0 var(--gap) var(--gap);
 }
 
-.stats-panel > .panel__body--empty {
+.stats-panel > .empty-state {
   grid-column: 1 / -1;
 }
 
@@ -849,17 +867,24 @@
 
 /* Name over number from the tile's left edge, in the middle of its height: no caption line here. */
 .stats-panel__grid .metric-card--label-above {
-  grid-template-rows: 1fr auto auto 1fr;
-  grid-template-columns: minmax(0, 1fr);
-  align-content: stretch;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
   gap: 0.25rem;
 }
 
-.stats-panel__grid .metric-card__meta {
+.stats-panel__grid .metric-card__meta:empty {
   display: none;
 }
 
+.stats-panel__grid .metric-card__value-row {
+  gap: 0.25rem;
+}
+
 .stats-panel__grid .metric-card__label {
+  line-height: 1.15;
+  white-space: normal;
   font-size: 0.75rem;
   letter-spacing: 0;
   text-transform: none;
@@ -872,6 +897,10 @@
   letter-spacing: 0;
 }
 
+.stats-panel--players {
+  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+}
+
 .stats-panel__players {
   display: flex;
   flex-direction: column;
@@ -882,6 +911,7 @@
 
 .stats-leaderboard {
   flex: 1;
+  container-type: size;
   min-height: 0;
   overflow: hidden;
 }
@@ -894,7 +924,8 @@
 
 .stats-leaderboard__table th,
 .stats-leaderboard__table td {
-  height: max(44px, 2.2rem);
+  /* Few players get taller rows. */
+  height: clamp(2.2rem, (100cqh - 2.2rem) / var(--players), 3.4rem);
   padding: 0 0.35rem;
   text-align: left;
   white-space: nowrap;
@@ -904,7 +935,7 @@
   height: 2.2rem;
   padding-block: 0;
   font-weight: 600;
-  font-size: 0.6rem;
+  font-size: 0.6667rem;
   line-height: 1.15;
   white-space: normal;
   color: var(--color-text-muted);
@@ -915,12 +946,16 @@
 }
 
 .stats-leaderboard__name {
-  max-width: 5.5rem;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  width: 32%;
   font-weight: 700;
-  font-size: 0.875rem;
+  font-size: 0.8333rem;
+  line-height: 1.1;
   color: var(--color-text);
+}
+
+.stats-leaderboard__table .stats-leaderboard__name {
+  overflow-wrap: anywhere;
+  white-space: normal;
 }
 
 .stats-leaderboard__table .stats-leaderboard__num {
@@ -936,6 +971,18 @@
 
 .stats-leaderboard__row .stats-leaderboard__best {
   color: var(--color-accent);
+}
+
+.stats-leaderboard__table .stats-leaderboard__none {
+  color: var(--color-text-muted);
+  text-align: right;
+}
+
+.stats-leaderboard__num small {
+  color: var(--color-text-muted);
+  font-family: var(--font-body);
+  font-weight: 500;
+  font-size: 0.6667rem;
 }
 
 .stats-leaderboard__row--active {
@@ -956,10 +1003,14 @@
 .profiles-panel__grid {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  grid-template-rows: repeat(2, minmax(0, 1fr));
+  grid-auto-rows: minmax(0, 1fr);
   gap: var(--gap);
   min-height: 0;
   padding: 0 var(--gap) var(--gap);
+}
+
+.profiles-panel__grid:is(.profiles-panel__grid--of-2, .profiles-panel__grid--of-4) {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
 }
 
 .profiles-panel__grid + .pager {
@@ -967,88 +1018,95 @@
 }
 
 .profiles-panel__card-wrap {
-  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
   min-height: 0;
+  border-radius: var(--tile-radius);
+  background: var(--color-surface);
+}
+
+.profiles-panel__card-wrap--selected {
+  background: var(--color-accent-block);
+  color: var(--color-accent-fg);
 }
 
 .profiles-panel__card {
-  width: 100%;
-  height: 100%;
-  min-height: 0;
-  padding: var(--gap);
+  flex: 1;
   display: flex;
   flex-direction: column;
-  justify-content: flex-end;
   align-items: flex-start;
-  gap: 0.3rem;
+  justify-content: space-between;
+  gap: var(--gap-in);
+  min-width: 0;
+  min-height: 0;
+  padding: var(--gap) var(--gap) var(--gap-in);
   border: 0;
-  border-radius: var(--tile-radius);
-  background: var(--color-surface);
+  background: transparent;
   color: inherit;
   font: inherit;
   text-align: left;
   cursor: pointer;
 }
 
-.profiles-panel__card--selected {
-  background: var(--color-accent-block);
-  color: var(--color-accent-fg);
-}
-
-.profiles-panel__card--selected + .profiles-panel__actions button {
-  color: inherit;
-}
-
-.profiles-panel__card-wrap:has(> .profiles-panel__card--selected) {
-  color: var(--color-accent-fg);
-}
-
 .profiles-panel__name {
-  font-weight: 700;
-  font-size: clamp(1.25rem, 4vh, 1.75rem);
-  letter-spacing: -0.03em;
-  line-height: 1.1;
-  overflow: hidden;
-  text-overflow: ellipsis;
   max-width: 100%;
+  font-weight: 700;
+  font-size: clamp(1.1rem, 4.4vh, 1.6rem);
+  line-height: 1.15;
+  overflow-wrap: anywhere;
 }
 
-.profiles-panel__count {
+.profiles-panel__facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.1rem 0.9rem;
   font-weight: 600;
   font-size: 0.75rem;
+  line-height: 1.3;
 }
 
 .profiles-panel__actions {
-  position: absolute;
-  top: 8px;
-  right: 8px;
   display: flex;
-  align-items: center;
-  justify-content: flex-end;
+  gap: var(--gap-in);
+  padding: 0 var(--gap) var(--gap);
 }
 
 .profiles-panel__rename,
 .profiles-panel__remove {
-  width: 2.75rem;
-  height: 2.75rem;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  border: none;
-  background: transparent;
-  color: var(--color-text);
-  font-size: 0.9rem;
+  height: max(44px, 2rem);
+  padding: 0 var(--gap);
+  border: 0;
+  border-radius: 999px;
+  background: color-mix(in srgb, currentColor 12%, transparent);
+  color: inherit;
+  font: inherit;
+  font-weight: 600;
+  font-size: 0.75rem;
   cursor: pointer;
 }
 
-.profiles-panel__rename:hover,
-.profiles-panel__rename:active {
+.profiles-panel__add {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.2rem;
+  min-height: 0;
+  border: 2px dashed var(--color-border);
+  border-radius: var(--tile-radius);
+  background: transparent;
   color: var(--color-text);
+  font: inherit;
+  font-weight: 700;
+  font-size: 0.9167rem;
+  cursor: pointer;
 }
 
-.profiles-panel__remove:hover,
-.profiles-panel__remove:active {
-  color: var(--color-danger);
+.profiles-panel__add > span {
+  color: var(--color-accent);
+  font-size: 2.2rem;
+  line-height: 1;
 }
 
 .profiles-panel__skeleton {
@@ -1432,10 +1490,6 @@
     left: var(--gap);
   }
 
-  .live-panel__empty {
-    padding-inline: 18px;
-  }
-
   .picker-overlay__option {
     font-size: clamp(0.8125rem, calc(var(--picker-tile-h) * 0.2), 1.0625rem);
   }
@@ -1495,7 +1549,7 @@
   }
 
   .stats-leaderboard__table th:first-child {
-    padding-left: 16px;
+    padding-left: 0.3rem;
   }
 
   .stats-leaderboard__table th:last-child,
@@ -1508,19 +1562,11 @@
   }
 
   .stats-leaderboard__name {
-    max-width: 5.5rem;
+    font-size: 0.75rem;
   }
 
   .stats-leaderboard__row .stats-leaderboard__num {
     font-size: 0.9375rem;
-  }
-
-  .live-panel__empty {
-    padding-inline: 16px;
-  }
-
-  .live-panel__empty-title {
-    font-size: clamp(2.5rem, 15vw, 7rem);
   }
 
   .live-panel__grid {
@@ -1546,16 +1592,19 @@
     flex-shrink: 0;
   }
 
+  .panel-app .panel-header__actions .switch-player,
   .panel-app .panel-header__actions .live-view-toggle {
     justify-content: center;
     width: var(--tile);
     padding: 0;
   }
 
+  .switch-player__icon,
   .live-view-toggle__icon {
     display: block;
   }
 
+  .switch-player__label,
   .live-view-toggle__label {
     position: absolute;
     width: 1px;
@@ -1603,8 +1652,7 @@
 
   /* Six profiles share a kiosk; stacked, each is as tall as its words need. */
   .profiles-panel__grid {
-    grid-template-rows: none;
-    grid-auto-rows: 7rem;
+    grid-auto-rows: minmax(8rem, auto);
     align-content: start;
   }
 
@@ -1626,19 +1674,26 @@
   }
 
   .shutdown-dialog__buttons {
-    flex-wrap: wrap;
+    grid-template-columns: minmax(0, 1fr);
+    min-width: 14rem;
   }
 
-  .shutdown-dialog__confirm,
-  .shutdown-dialog__cancel {
-    flex: 1 1 auto;
-    padding-inline: 0.75rem;
-  }
-
-  .stats-panel {
+  .stats-panel,
+  .stats-panel--players {
     grid-template-columns: minmax(0, 1fr);
     align-content: start;
     overflow-y: auto;
+  }
+
+  /* The page scrolls here, so the table is as tall as its rows. */
+  .stats-leaderboard {
+    container-type: normal;
+    flex: none;
+  }
+
+  .stats-leaderboard__table th,
+  .stats-leaderboard__table td {
+    height: 3rem;
   }
 
   .stats-panel__grid {
@@ -1653,7 +1708,7 @@
     font-size: clamp(1.75rem, 11vw, 3rem);
   }
 
-  .profiles-panel__grid {
+  .profiles-panel__grid:is(.profiles-panel__grid, .profiles-panel__grid--of-2, .profiles-panel__grid--of-4) {
     grid-template-columns: minmax(0, 1fr);
     padding-inline: 16px;
   }
@@ -1666,19 +1721,10 @@
 /* ── Club panel: top view, side view and strike for the latest shot ── */
 
 .club-panel__body {
-  display: flex;
-  flex-direction: column;
-  gap: var(--gap-in);
-  padding: 0 var(--gap) var(--gap-in);
-  overflow: hidden;
-}
-
-.club-panel__cards {
-  flex: 1;
-  min-height: 0;
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: var(--gap);
+  padding: 0 var(--gap) var(--gap);
 }
 
 .club-panel__card {
@@ -1692,8 +1738,8 @@
 }
 
 .club-panel__diagram {
-  flex: 1 1 auto;
-  min-height: 3.5rem;
+  flex: 1 1 0;
+  min-height: 3rem;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -1708,97 +1754,63 @@
 
 .club-panel__card-title {
   margin: 0;
-  font-size: 0.875rem;
+  font-size: 1rem;
   font-weight: 700;
   color: var(--color-text);
 }
 
-.club-panel__readings {
-  display: flex;
-  flex-direction: column;
-}
-
 .club-panel__reading {
   min-width: 0;
-  min-height: 1.75rem;
+  min-height: min(3rem, 11.5vh);
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto auto;
+  grid-template-columns: minmax(0, 1fr) auto;
   align-content: center;
-  align-items: center;
+  align-items: baseline;
   column-gap: 0.4rem;
   border-top: 1px solid var(--color-border-soft);
 }
 
 .club-panel__reading-label {
-  font-size: 0.6667rem;
+  font-size: 0.7917rem;
+  font-weight: 600;
   line-height: 1.15;
-  color: var(--color-text-muted);
+  color: var(--color-text);
 }
 
 .club-panel__reading-value {
   justify-self: end;
   white-space: nowrap;
   font-family: var(--font-number);
-  font-size: 1.25rem;
-  font-weight: 700;
+  font-size: 1.4167rem;
+  font-weight: 800;
   font-variant-numeric: tabular-nums;
-  line-height: 1.1;
+  line-height: 1;
   color: var(--color-text);
 }
 
 .club-panel__reading-unit {
-  margin-left: 0.1em;
-  font-size: 0.7em;
-  font-weight: 500;
-  color: var(--color-text-muted);
+  margin-left: 0.15em;
+  font-size: 0.55em;
+  font-weight: 600;
 }
 
 .club-panel__reading-note {
   grid-column: 1 / -1;
-  font-size: 0.55rem;
-  line-height: 1.2;
-  color: var(--color-text-faint);
-}
-
-.club-panel__badge {
-  justify-self: end;
-  min-width: 2rem;
-  font-size: 0.5rem;
-  font-weight: 700;
-  line-height: 1.4;
-  text-align: right;
-}
-
-.club-panel__badge--measured {
+  font-size: 0.6667rem;
+  line-height: 1.25;
   color: var(--color-text-muted);
 }
 
-.club-panel__badge--experimental {
+.club-panel__reading-note::first-letter {
+  text-transform: uppercase;
+}
+
+.club-panel__reading-note--experimental {
   color: var(--color-info);
 }
 
-.club-panel__badge--calculated {
+.club-panel__reading-note--calculated {
   color: var(--color-accent);
-}
-
-.club-panel__footnote {
-  margin: 0;
-  font-size: 0.58rem;
-  color: var(--color-text-faint);
-}
-
-.club-panel__legend {
-  margin: 0;
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.25rem var(--space-md);
-  font-size: 0.58rem;
-  color: var(--color-text-faint);
-}
-
-.club-panel__legend-shot {
-  font-weight: 700;
-  color: var(--color-text-muted);
 }
 
 /* Diagram strokes: delivery in info blue, the face in accent. */
@@ -1859,16 +1871,8 @@
 }
 
 @media (max-height: 440px) {
-  .club-panel__svg {
-    max-height: 5.5rem;
-  }
-
-  .club-panel__reading {
-    min-height: 1.5rem;
-  }
-
   .club-panel__reading-value {
-    font-size: 1rem;
+    font-size: 1.2rem;
   }
 }
 
@@ -1878,12 +1882,30 @@
   }
 
   /* Each card keeps its full height and the body scrolls, instead of squeezing three into the screen. */
-  .club-panel__cards {
-    flex: 0 0 auto;
+  .club-panel__body {
     grid-template-columns: minmax(0, 1fr);
+    grid-auto-rows: max-content;
+  }
+
+  .club-panel__diagram {
+    flex: none;
+    height: 8rem;
+  }
+
+  /* The shot's name gives way to the buttons. */
+  .club-panel .panel-header__subtitle,
+  .club-panel .panel-header__subtitle + .panel-header__divider {
+    display: none;
+  }
+
+  .club-panel .panel-header__club {
+    flex-shrink: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
 }
 
-.clear-session-modal__dialog .panel-action--secondary {
+.panel-app .clear-session-modal__dialog .panel-action--secondary {
   background: var(--color-nav);
 }

@@ -137,8 +137,8 @@ const TAB_CHECKS: Record<string, (page: Page) => Promise<void>> = {
   },
   Camera: async (page) => {
     // It is drawn anew when the camera's answer comes in.
-    await expect(page.locator('.camera-feed__message p')).toBeVisible();
-    const message = await page.locator('.camera-feed__message p').boundingBox();
+    await expect(page.locator('.empty-state__detail')).toBeVisible();
+    const message = await page.locator('.empty-state__detail').boundingBox();
     expect(message!.x).toBeGreaterThanOrEqual(12);
     expect(message!.x + message!.width).toBeLessThanOrEqual(PHONE.width - 12);
   },
@@ -154,15 +154,15 @@ const TAB_CHECKS: Record<string, (page: Page) => Promise<void>> = {
       }
     }
   },
-  Profiles: async (page) => {
+  Players: async (page) => {
     const name = page.locator('.profiles-panel__name').first();
     await expect(name).toHaveText('Profile 1');
     expect(await name.evaluate((node) => node.scrollWidth <= node.clientWidth)).toBe(true);
   },
   Debug: async (page) => {
-    await expect(page.getByRole('heading', { name: 'System Status' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'System status' })).toBeVisible();
     await page.getByRole('button', { name: 'Tuning' }).tap();
-    await expect(page.getByRole('heading', { name: 'Radar Tuning' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Radar tuning' })).toBeVisible();
   },
 };
 
@@ -295,7 +295,7 @@ for (const viewport of KIOSK_VIEWPORTS) {
       await expect(screen.getByText(PHONE_URL, { exact: true })).toBeInViewport({ ratio: 1 });
       await expect(screen.getByText('http://openflight.local:8080')).toBeInViewport({ ratio: 1 });
       await expect(screen.getByRole('listitem')).toHaveCount(3);
-      await expect(screen.getByText('Works on this Wi-Fi only.')).toBeInViewport({ ratio: 1 });
+      await expect(screen.getByText('Only on this Wi-Fi, for anyone on it.')).toBeInViewport({ ratio: 1 });
       expect(overlap(box, await screen.locator('.phone-link__guide').boundingBox())).toBe(false);
 
       await screen.getByRole('button', { name: 'Close Open on your phone' }).tap();
@@ -313,13 +313,13 @@ test('says so, and retries, when no phone can reach the server', async ({ page }
   await page.getByRole('button', { name: 'Open on your phone' }).click();
 
   const screen = page.getByRole('dialog', { name: 'Open on your phone' });
-  await expect(screen.getByRole('alert')).toContainText('No address found that a phone can reach.');
+  await expect(screen.getByRole('status')).toContainText('No Wi-Fi address found');
   await expect(screen.locator('.qr-code')).toHaveCount(0);
 
   const asked = page.waitForResponse('**/api/phone-link');
   await screen.getByRole('button', { name: 'Try again' }).click();
   expect((await (await asked).json()).available).toBe(false);
-  await expect(screen.getByRole('alert')).toBeVisible();
+  await expect(screen.getByRole('status')).toContainText('No Wi-Fi address found');
 });
 
 test('can be added to a phone home screen: manifest, icons and head tags', async ({ page }) => {

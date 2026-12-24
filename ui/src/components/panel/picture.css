@@ -391,6 +391,11 @@
 }
 
 @media (orientation: landscape) {
+  /* A long name gives way, never the club. */
+  .panel-header:has(.live-view-toggle) .panel-header__club {
+    flex-shrink: 0;
+  }
+
   /* ---- a screen's name and its buttons ---- */
   .panel-app {
     --panel-control-height: var(--tile);
@@ -477,14 +482,20 @@
     border-radius: var(--tile-radius);
   }
 
-  /* What went wrong needs the words more than the club's name does. */
-  .panel:has(> .live-panel__body--shot):has(> .measuring-banner--fault, > .measuring-banner .measuring-banner__notice)
+  /* What went wrong, or how long to wait, needs the words more than the club's name does. */
+  .panel:has(> .live-panel__body--shot):has(
+      > :is(.measuring-banner--fault, .measuring-banner--measuring),
+      > .measuring-banner .measuring-banner__notice
+    )
     .panel-header__identity {
     display: none;
   }
 
   /* Long words of its own wrap or shrink; they never push the buttons off the screen. */
-  .panel:has(> .live-panel__body--shot):has(> .measuring-banner--fault, > .measuring-banner .measuring-banner__notice) {
+  .panel:has(> .live-panel__body--shot):has(
+      > :is(.measuring-banner--fault, .measuring-banner--measuring),
+      > .measuring-banner .measuring-banner__notice
+    ) {
     grid-template-columns: minmax(0, 1fr) auto;
   }
 
@@ -572,6 +583,30 @@
     border-radius: var(--tile-radius);
   }
 
+  /* The game's name over the shot it missed, so the box stays two lines high. */
+  .panel:has(> .live-panel__body--shot) > .sim-problem {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    grid-template-areas: 'dot label more' 'dot detail more';
+    align-content: center;
+  }
+
+  .sim-problem__dot {
+    grid-area: dot;
+  }
+
+  .sim-problem__label {
+    grid-area: label;
+  }
+
+  .sim-problem__detail {
+    grid-area: detail;
+  }
+
+  .sim-problem__more {
+    grid-area: more;
+  }
+
   /* On Data and Flight an alert takes the place of the names in the header: its own row would crush the picture. */
   .panel:has(> .live-panel__body:not(.live-panel__body--shot)) {
     position: relative;
@@ -628,6 +663,12 @@
     top: calc(anchor(top) + var(--gap) + var(--tile) + var(--gap-in));
   }
 
+  .panel-app
+    .panel-app__main:has(.shot-view):has(.panel > :is(.sim-problem, .aim-banner, .sim-player)):not(:has(.drill-banner))
+    .simulate-bubble {
+    top: calc(anchor(top) + var(--gap) + 2 * var(--tile) + 4 * var(--gap-in));
+  }
+
   /* Mock mode: beside the drill's card, never on its Stop button. */
   .panel-app .panel-app__main:has(.shot-view .drill-banner:not(.drill-banner--choices)) .simulate-bubble {
     top: calc(anchor(top) + 12px);
@@ -666,15 +707,12 @@
     border-radius: var(--tile-radius);
   }
 
-  .shot-view .shot-view__stat,
-  .shot-view__not-read {
+  .shot-view .shot-view__stat {
     min-height: 20vh;
-    justify-content: center;
-    padding: 0 var(--gap-in) 0.5rem var(--gap);
+    padding: var(--gap-in) var(--gap-in) 0.5rem var(--gap);
   }
 
-  .shot-view__label,
-  .shot-view__not-read {
+  .shot-view__label {
     font-size: 0.75rem;
   }
 

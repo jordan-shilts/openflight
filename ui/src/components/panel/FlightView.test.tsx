@@ -119,7 +119,7 @@ describe('FlightView', () => {
     const labels = [...html.matchAll(/metric-card__label[^>]*>([^<]+)/g)].map((match) => match[1]);
     const values = [...html.matchAll(/metric-card__value">([^<]+)/g)].map((match) => match[1]);
 
-    expect(labels).toEqual(['Carry', 'Apex', 'Land. angle', 'Hang time']);
+    expect(labels).toEqual(['Carry', 'Apex', 'Landing angle', 'Hang time']);
     expect(values).toEqual(['263', '93', '38.4', '6.0']);
   });
 

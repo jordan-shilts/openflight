@@ -33,25 +33,18 @@
   background: #000000;
 }
 
-.camera-feed__message {
-  padding: var(--gap);
+/* On the picture's black in both themes. */
+.camera-feed__preview-column .empty-state {
   color: #fffdf4;
-  text-align: center;
 }
 
-.camera-feed--unavailable .camera-feed__message {
-  color: var(--color-text);
+.camera-feed__preview-column .empty-state__sign {
+  background: #17323a;
+  color: #ffd400;
 }
 
-.camera-feed__message h3 {
-  margin: 0 0 0.3rem;
-  font-weight: 700;
-  font-size: 1.25rem;
-}
-
-.camera-feed__message p {
-  margin: 0;
-  font-size: 0.875rem;
+.camera-feed__preview-column .empty-state__detail {
+  color: #c9d9dc;
 }
 
 /* The camera sends 320 x 200: as large as fits, never cut. */

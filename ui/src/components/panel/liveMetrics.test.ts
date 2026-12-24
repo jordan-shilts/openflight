@@ -69,7 +69,7 @@ describe('buildLiveMetrics', () => {
       'club_path',
       'club_aoa',
     ]);
-    expect(byId(metrics, 'club_aoa')).toMatchObject({ value: '+2.1', unit: '°', label: 'Club AoA' });
+    expect(byId(metrics, 'club_aoa')).toMatchObject({ value: '2.1', unit: '° up', label: 'Attack angle' });
   });
 
   it('keeps the same ten metrics in the same order when values are missing', () => {
@@ -174,16 +174,16 @@ describe('buildLiveMetrics', () => {
     });
   });
 
-  it('signs the directional angles and labels the shot shape', () => {
+  it('gives the directional angles a side and labels the shot shape', () => {
     const metrics = buildLiveMetrics(makeShot(), 'imperial', emptySwingStats);
 
-    expect(byId(metrics, 'launch_h').value).toBe('-1.2');
-    expect(byId(metrics, 'club_path').value).toBe('-0.6');
-    expect(byId(metrics, 'club_aoa').value).toBe('+2.1');
+    expect(byId(metrics, 'launch_h')).toMatchObject({ value: '1.2', unit: '° left' });
+    expect(byId(metrics, 'club_path')).toMatchObject({ value: '0.6', unit: '° left' });
+    expect(byId(metrics, 'club_aoa')).toMatchObject({ value: '2.1', unit: '° up' });
 
     const negativeAoa = buildLiveMetrics(makeShot({ club_angle_deg: -3.2 }), 'imperial', emptySwingStats);
-    expect(byId(negativeAoa, 'club_aoa').value).toBe('-3.2');
-    expect(byId(metrics, 'spin_axis')).toMatchObject({ value: '+3.4', subtext: 'Fade' });
+    expect(byId(negativeAoa, 'club_aoa')).toMatchObject({ value: '3.2', unit: '° down' });
+    expect(byId(metrics, 'spin_axis')).toMatchObject({ value: '3.4', unit: '° right', subtext: 'Fade' });
 
     const draw = buildLiveMetrics(makeShot({ spin_axis_deg: -4 }), 'imperial', emptySwingStats);
     expect(byId(draw, 'spin_axis').subtext).toBe('Draw');
@@ -218,22 +218,22 @@ describe('buildLiveMetrics', () => {
     );
 
     expect(byId(metrics, 'club_aoa')).toMatchObject({
-      value: '-4.2',
-      unit: '°',
-      subtext: 'camera fused',
+      value: '4.2',
+      unit: '° down',
+      subtext: 'From the camera',
       confidence: 'medium',
-      confidenceLabel: 'experimental',
+      confidenceLabel: 'Experimental',
     });
     expect(byId(metrics, 'club_path')).toMatchObject({
-      value: '+3.1',
-      unit: '°',
-      subtext: 'camera fused',
+      value: '3.1',
+      unit: '° right',
+      subtext: 'From the camera',
       confidence: 'high',
-      confidenceLabel: 'experimental',
+      confidenceLabel: 'Experimental',
     });
   });
 
-  it('keeps camera-fusion rejection status but hides superseded radar candidates', () => {
+  it('says the club was not clear when camera fusion was rejected, and hides superseded radar candidates', () => {
     const metrics = buildLiveMetrics(
       makeShot({
         club_angle_deg: null,
@@ -248,13 +248,13 @@ describe('buildLiveMetrics', () => {
 
     expect(byId(metrics, 'club_aoa')).toMatchObject({
       value: NO_VALUE,
-      subtext: 'rejected: no impact',
-      confidence: 'experimental',
+      reason: 'Club not clear enough',
+      confidence: null,
     });
     expect(byId(metrics, 'club_path')).toMatchObject({
       value: NO_VALUE,
-      subtext: 'rejected: no impact',
-      confidence: 'experimental',
+      reason: 'Club not clear enough',
+      confidence: null,
     });
   });
 
@@ -266,8 +266,8 @@ describe('buildLiveMetrics', () => {
     );
 
     expect(byId(metrics, 'launch_h')).toMatchObject({
-      subtext: 'camera assisted',
-      confidenceLabel: 'experimental',
+      subtext: 'From the camera',
+      confidenceLabel: 'Experimental',
     });
   });
 
