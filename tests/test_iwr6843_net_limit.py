@@ -78,8 +78,8 @@ def test_a_net_past_the_ball_line_changes_nothing(cal):
     assert shot.track.speed_ms == pytest.approx(open_shot.track.speed_ms)
 
 
-def _track(speed_ms, end_m, *, inliers=80, rms=0.2, low=False, res=0.046875):
-    t0, t1 = 0.005, 0.040
+def _track(speed_ms, end_m, *, inliers=80, rms=0.2, low=False, res=0.046875, t1=0.040):
+    t0 = 0.005
     slope = speed_ms / res
     return BallTrack(
         speed_ms=speed_ms,
@@ -98,7 +98,7 @@ RES = 0.046875
 
 def test_clutter_under_the_limit_loses_to_the_ball_past_it():
     clutter = _track(28.0, 3.30)  # 63 mph clubhead line, clean
-    ball = _track(65.0, 4.20)
+    ball = _track(65.0, 4.40)
     assert _past_net(ball, clutter, RES, 3.38, 3.63) == net_limit.STATUS_OVERRUN
     # net 4.4: the ball line stops short of the net but the limit cut it
     assert _past_net(ball, clutter, RES, 4.15 - 0.2, 4.4) == net_limit.STATUS_CUT
@@ -112,9 +112,112 @@ def test_slower_line_past_the_net_does_not_replace_the_ball():
 
 def test_same_ball_cut_by_the_limit_only_overrules_well_past_the_net():
     capped = _track(65.0, 3.30)
-    longer = _track(65.5, 3.70)  # inside net + 0.25
+    # the same line carried on in time (65 m/s for 6 ms more is 0.39 m)
+    longer = _track(65.0, 3.69, t1=0.046)  # inside the Net's give
     assert _past_net(longer, capped, RES, 3.38, 3.63) is None
-    assert _past_net(_track(65.5, 3.95), capped, RES, 3.38, 3.63) == net_limit.STATUS_OVERRUN
+    # 0.3 m past a correct Net: a soft net's give plus the fit's overshoot
+    give = _track(65.0, 3.93, t1=0.0497)
+    assert _past_net(give, capped, RES, 3.38, 3.63) is None
+    farther = _track(65.0, 4.30, t1=0.0554)
+    assert _past_net(farther, capped, RES, 3.38, 3.63) == net_limit.STATUS_OVERRUN
+
+
+def test_same_line_at_another_speed_is_not_the_ball_flying_on():
+    # 2026-12-23 free-flight extensions read within 2.5 % of the capped line;
+    # a 74 m/s ball must not become an 81 m/s one
+    capped = _track(74.0, 3.30)
+    faster = _track(81.0, 3.30 + 81.0 * 0.016, t1=0.056)
+    assert _past_net(faster, capped, RES, 3.38, 3.63) is None
+
+
+def test_a_different_line_as_fast_as_the_ball_is_not_the_ball_flying_on():
+    capped = _track(65.0, 3.30)
+    # same speed, 0.65 m farther out at the same times: another object
+    other = _track(65.5, 3.95)
+    assert _past_net(other, capped, RES, 3.38, 3.63) is None
+
+
+def test_clutter_that_starts_past_the_limit_never_overrules():
+    capped = _track(45.0, 3.45)
+    # a clean, fast line that first appears behind the net (r0 = 3.9 m)
+    behind = _track(60.0, 3.9 + 60.0 * 0.035)
+    assert _past_net(behind, capped, RES, 3.55, 3.8) is None
+    assert _past_net(behind, None, RES, 3.55, 3.8) is None
+
+
+def test_real_net_keeps_its_trim_with_fast_clutter_behind_it(cal):
+    # a ball into a real net at 3.8 m (0.15 m of give) and a 60 m/s clutter
+    # line behind it: the branch took the clutter as the ball (net_overrun)
+    raw = synth_movers([_net_ball(45.0, 3.8), _mover(3.9, 60.0)])
+    shot = process_dump(raw, cal, coherent_loops=1, two_ray=False, net_range_m=3.8)
+    assert shot.net_limit.status == net_limit.STATUS_NET
+    assert shot.track.speed_ms == pytest.approx(45.0, abs=1.0)
+    assert shot.net_limit.open_line_end_m is None
+
+
+def _net_ball(speed, net, tee=1.5, give=0.15, launch=12.0):
+    tan = np.tan(np.radians(launch))
+
+    def at(t):
+        if t < 0:
+            return None
+        x, v = tee + speed * t, speed
+        if x > net:
+            dt = t - (net - tee) / speed
+            a = speed**2 / (2 * give)
+            if dt <= speed / a:
+                x, v = net + speed * dt - 0.5 * a * dt * dt, speed - a * dt
+            else:
+                x, v = net + give, 0.0
+        return x, tan * (x - tee), v, 400.0, x - tee
+
+    return at
+
+
+def _mover(x0, speed, h=0.3):
+    def at(t):
+        x = x0 + speed * t
+        return x, h, speed, 300.0, x - x0
+
+    return at
+
+
+def synth_movers(movers, *, n_frames=12, n_loops=16, n_samples=128, frame_period_us=6000,
+                 trigger_frame=3, noise=6.0, tilt_deg=10.4, seed=0):
+    """Raw dump with several point movers (ball, net, clutter), as synth_shot builds one."""
+    from test_iwr6843_pipeline import TAU_S
+
+    from openflight.iwr6843.dump import pack_dump
+    from openflight.iwr6843.music import LAM, steer
+    from openflight.iwr6843.tracking import LOOP_PRI_S, RANGE_SPAN_M
+
+    rng = np.random.default_rng(seed)
+    res = RANGE_SPAN_M / n_samples
+    cube = np.zeros((n_frames, 2 * n_loops, 4, n_samples), dtype=complex)
+    samples = np.arange(n_samples)
+    for slot in range(n_frames):
+        t_slot = ((slot - trigger_frame) % n_frames) * frame_period_us / 1e6
+        for loop in range(n_loops):
+            t_s = t_slot + loop * LOOP_PRI_S
+            for mover in movers:
+                state = mover(t_s)
+                if state is None:
+                    continue
+                x_m, h_m, v, amp, disp = state
+                rbin = x_m / res
+                if rbin >= n_samples - 2:
+                    continue
+                theta = np.arctan2(h_m, x_m) - np.radians(tilt_deg)
+                tone = np.exp(2j * np.pi * rbin * samples / n_samples)
+                chip = steer(theta, 8)[::-1].copy()
+                doppler = np.exp(1j * 4 * np.pi * disp / LAM)
+                tdm = np.exp(1j * 4 * np.pi * v * TAU_S / LAM)
+                for rx in range(4):
+                    cube[slot, 2 * loop, rx] += amp * doppler * chip[rx] * tone
+                    cube[slot, 2 * loop + 1, rx] += amp * doppler * chip[4 + rx] * tdm * tone
+    cube += rng.standard_normal(cube.shape) * noise + 1j * rng.standard_normal(cube.shape) * noise
+    return pack_dump(cube, n_tx=2, trigger_frame=trigger_frame, version=3,
+                     frame_period_us=frame_period_us)
 
 
 def test_ragged_open_line_never_overrules():
@@ -123,29 +226,55 @@ def test_ragged_open_line_never_overrules():
     assert _past_net(ragged, capped, RES, 3.38, 3.63) is None
 
 
-def _limit(status, net=3.63, end=4.4, limit=3.38, open_end=None):
+def _limit(status, net=3.63, end=4.4, limit=3.38, open_end=None, speed=65.0):
     return NetLimit(
         net_range_m=net,
         search_limit_m=limit,
         status=status,
         line_end_m=end,
         open_line_end_m=open_end,
+        ball_speed_ms=speed,
     )
 
 
-def test_watch_stops_using_a_net_the_ball_keeps_running_past():
+def test_watch_stops_using_a_net_most_balls_run_past_and_comes_back():
     watch = NetWatch()
     assert watch.net_for_search(3.63) == 3.63
-    for _ in range(2):
+    for _ in range(3):
         watch.observe(_limit(net_limit.STATUS_OVERRUN), credible=True)
+    # three swings are not enough to switch a Net off
     assert watch.net_for_search(3.63) == 3.63
     watch.observe(_limit(net_limit.STATUS_OVERRUN), credible=True)
     assert watch.ignored
     assert watch.net_for_search(3.63) is None
     assert "run past the Setup Net 3.63 m" in watch.notice()
+    # still ignored while the uncapped balls keep flying past it
+    watch.observe(_limit(net_limit.STATUS_SESSION_IGNORED, end=4.45, limit=None), credible=True)
+    assert watch.ignored
+    # wedges whose lines end short say nothing: still ignored
+    for _ in range(6):
+        watch.observe(
+            _limit(net_limit.STATUS_SESSION_IGNORED, end=3.65, limit=None, speed=38.0),
+            credible=True,
+        )
+    assert watch.ignored
+    # fast balls now stop at the Net (it was right, or the screen moved): used again
+    for _ in range(4):
+        watch.observe(_limit(net_limit.STATUS_SESSION_IGNORED, end=3.75, limit=None), credible=True)
+    assert not watch.ignored
+    assert watch.net_for_search(3.63) == 3.63
     # the user fixes Setup: start over with the new value
     assert watch.net_for_search(4.6) == 4.6
     assert watch.notice() is None
+
+
+def test_a_minority_of_overruns_never_switches_the_net_off():
+    watch = NetWatch()
+    watch.net_for_search(3.63)
+    for i in range(8):
+        status = net_limit.STATUS_OVERRUN if i % 2 else net_limit.STATUS_NET
+        watch.observe(_limit(status, end=3.35), credible=True)
+    assert not watch.ignored
 
 
 def test_watch_ignores_balls_it_cannot_trust():
@@ -169,15 +298,17 @@ def test_watch_says_so_when_the_net_is_too_short():
     assert "about 4.5 m" in notice
 
 
-def test_watch_flags_ball_lines_that_reach_the_net():
+def test_balls_reaching_a_correct_net_raise_no_notice():
+    # the ball hits a real net, so its line reaching the Net is normal
     watch = NetWatch()
     watch.net_for_search(4.4)
-    for _ in range(4):
+    for _ in range(8):
         watch.observe(
             _limit(net_limit.STATUS_NET, net=4.4, end=4.10, limit=4.15, open_end=4.45),
             credible=True,
         )
-    assert "reach the Setup Net (4.40 m)" in watch.notice()
+    assert watch.notice() is None
+    assert not watch.ignored
 
 
 def test_correct_net_raises_no_notice():

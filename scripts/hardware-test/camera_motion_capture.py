@@ -1778,7 +1778,9 @@ class RadarWorker(threading.Thread):
             # the session already stopped using this Net
             limit.net_range_m = net_m
             limit.status = net_limit.STATUS_SESSION_IGNORED
-        if limit is not None and limit.status != net_limit.STATUS_SESSION_IGNORED:
+        if limit is not None:
+            # ignored swings count too: their whole-window line end says
+            # whether balls still fly past the Net, so a right Net comes back
             watch.observe(limit, credible_ball(measurement))
         notice = watch.notice()
         if notice != getattr(self, "net_notice", None):

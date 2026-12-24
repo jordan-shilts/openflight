@@ -17,11 +17,12 @@ So the Net is a trim, never a switch:
   it found ends at the limit (or no clean line was found under it), and takes
   the open line when it is a clean ball that runs well past the Net itself
   (or past the limit, when only slower clubhead clutter was left under it).
-  A ball that really hits a net there stops within a few tens of cm, so a
-  clean line ``OVERRUN_PAST_NET_M`` beyond the Net means the Net is wrong.
+  A ball that really hits a net stops within its give, so a clean, straight
+  line ``OVERRUN_PAST_NET_M`` beyond the Net means the Net is wrong.
 - ``NetWatch`` keeps the session's line ends, tells the recorder (and the
-  kiosk) when the Net looks wrong, and after a few overruns stops capping the
-  search for the session, which also saves the second search.
+  kiosk) when the Net looks wrong, and while most recent balls overrun it
+  stops capping the search, which also saves the second search. It keeps
+  watching the uncapped lines and uses the Net again once balls stop at it.
 """
 
 from __future__ import annotations
@@ -38,17 +39,21 @@ NET_MARGIN_M = 0.25
 MIN_BALL_LINE_M = 1.0
 # A Net nearer than this past the resting ball cannot be a net the ball flies into.
 MIN_NET_PAST_BALL_M = 1.5
-# How far past the Net itself a clean ball line has to run to prove it wrong:
-# a real net or screen stops the ball within a few tens of cm.
-OVERRUN_PAST_NET_M = 0.25
+# How far past the Net itself a clean ball line has to run to prove it wrong.
+# A real net or screen stops the ball within its give (a hanging net 0.2-0.5 m),
+# and the straight fit through a ball slowing in it overshoots the stop, so
+# 0.25 m let a correct Net be switched off. 2026-12-23 wrong Nets: the ball
+# still flies 0.6-0.9 m past a 3.63 m Net.
+OVERRUN_PAST_NET_M = 0.6
 # A line that ends this close to the limit was (probably) cut by it.
 LIMIT_TOUCH_M = 0.15
 # A limit this close to the top of the capture window trims a frame or two of
 # ball line at most, so no second search is made for it.
 NEAR_TOP_M = 0.25
-# Overruns among the last ``NetWatch.window`` credible swings before the
-# session stops capping the search.
-OVERRUNS_TO_IGNORE = 3
+# The session stops capping the search when more than half of the last
+# ``NetWatch.window`` credible swings (at least this many) ran past the Net,
+# and starts again when they no longer do.
+MIN_SWINGS_TO_IGNORE = 4
 
 STATUS_NO_NET = "no_net"
 STATUS_TOO_SHORT = "net_too_short"
@@ -70,6 +75,9 @@ class NetLimit:
     # where a clean ball line ends when the whole window is searched (only
     # searched when the limit is well inside the window)
     open_line_end_m: float | None = None
+    # radial speed of the line kept (m/s); a slow ball's line can end short
+    # of the Net without saying anything about the Net
+    ball_speed_ms: float | None = None
 
     def to_dict(self) -> dict:
         """JSON-ready record for the session log."""
@@ -116,52 +124,76 @@ def window_top_m(geo: Geometry) -> float:
     )
 
 
-def reached_net(limit: NetLimit) -> bool:
-    """Whether a clean ball line was seen at or past the Net itself."""
-    if limit.net_range_m is None:
+def ran_past_net(limit: NetLimit) -> bool | None:
+    """Whether this swing's ball line ran well past the Net: True, False, or None (says nothing).
+
+    While the session ignores the Net the whole window is searched, so the
+    line end tells whether balls still fly past the Net, or now stop at it.
+    Only a fast ball's short line counts as stopping: wedges' lines often
+    end early because their echo fades or the capture ends (2026-12-23 range:
+    sand wedges ended at 3.6-3.7 m with nothing there).
+    """
+    if limit.status == STATUS_OVERRUN:
+        return True
+    if limit.status != STATUS_SESSION_IGNORED:
         return False
     end = limit.open_line_end_m if limit.open_line_end_m is not None else limit.line_end_m
-    return end is not None and end >= limit.net_range_m
+    if limit.net_range_m is None or end is None:
+        return None
+    if end >= limit.net_range_m + OVERRUN_PAST_NET_M:
+        return True
+    if limit.ball_speed_ms is not None and limit.ball_speed_ms >= STOP_EVIDENCE_MIN_MS:
+        return False
+    return None
+
+
+# a ball at least this fast (radial, about 110 mph) flies through the whole
+# window in free flight, so its line ending at the Net means the Net stops it
+STOP_EVIDENCE_MIN_MS = 50.0
 
 
 class NetWatch:
     """The session's view of whether the Setup Net cuts the ball line.
 
-    Fed one ``NetLimit`` per swing with whether its ball was credible. A new
-    Net value (the user fixed Setup) starts over.
+    Fed one ``NetLimit`` per swing with whether its ball was credible,
+    including swings searched without the Net because the session ignores it,
+    so a Net that turns out right again (balls stop at it) is used again. A
+    new Net value (the user fixed Setup) starts over.
     """
 
-    def __init__(self, window: int = 8, overruns_to_ignore: int = OVERRUNS_TO_IGNORE):
+    def __init__(self, window: int = 8, min_swings: int = MIN_SWINGS_TO_IGNORE):
         self.window = window
-        self.overruns_to_ignore = overruns_to_ignore
+        self.min_swings = min_swings
         self.net_range_m: float | None = None
         self._recent: deque[NetLimit] = deque(maxlen=window)
         self._ends: list[float] = []
-        self._reaching_shown = False
 
     def _reset_for(self, net_range_m: float | None) -> None:
         if net_range_m != self.net_range_m:
             self.net_range_m = net_range_m
             self._recent.clear()
             self._ends.clear()
-            self._reaching_shown = False
 
     def net_for_search(self, net_range_m: float | None) -> float | None:
-        """The Net to give the ball search: None once this session proved it wrong."""
+        """The Net to give the ball search: None while this session shows it wrong."""
         self._reset_for(net_range_m)
         return None if self.ignored else net_range_m
 
     @property
     def ignored(self) -> bool:
-        """Whether enough clean ball lines ran past this Net to stop using it."""
-        overruns = sum(1 for limit in self._recent if limit.status == STATUS_OVERRUN)
-        return self.net_range_m is not None and overruns >= self.overruns_to_ignore
+        """Whether most recent clean ball lines ran well past this Net."""
+        if self.net_range_m is None or len(self._recent) < self.min_swings:
+            return False
+        overruns = sum(1 for limit in self._recent if ran_past_net(limit))
+        return overruns * 2 > len(self._recent)
 
     def observe(self, limit: NetLimit | None, credible: bool) -> None:
         """Note one swing; only credible balls count."""
         if limit is None or not credible:
             return
         self._reset_for(limit.net_range_m)
+        if ran_past_net(limit) is None:
+            return  # an ignored swing whose line says nothing about the Net
         self._recent.append(limit)
         end = limit.open_line_end_m if limit.open_line_end_m is not None else limit.line_end_m
         if end is not None:
@@ -180,33 +212,24 @@ class NetWatch:
     def notice(self) -> str | None:
         """One line for the log and the kiosk when the Net looks wrong, else None.
 
-        The text only changes when the finding does (the reach is rounded to
-        half a metre), so the log does not repeat it on every swing.
+        Reaching the Net is normal (the ball hits it), so only a Net that is
+        too short to be radar-to-screen, or one most balls fly well past, is
+        reported. The text only changes when the finding does (the reach is
+        rounded to half a metre), so the log does not repeat it on every swing.
         """
         net = self.net_range_m
         if net is None or not self._recent:
             return None
         reach = self.ball_line_reach_m()
         reach_text = "" if reach is None else f" (ball lines reach about {round(reach * 2) / 2:.1f} m)"
-        statuses = [limit.status for limit in self._recent]
-        if statuses[-1] == STATUS_TOO_SHORT:
+        if self._recent[-1].status == STATUS_TOO_SHORT:
             return (
                 f"Setup Net {net:.2f} m is too short to be radar-to-screen{reach_text}:"
                 " the radar ignores it. Set Net to the radar-to-screen distance."
             )
-        overruns = statuses.count(STATUS_OVERRUN)
-        if self.ignored or overruns * 2 >= len(statuses) >= 2:
+        if self.ignored:
             return (
                 f"Ball lines run past the Setup Net {net:.2f} m{reach_text}:"
                 " the radar ignores it. Set Net to the radar-to-screen distance."
-            )
-        reaching = sum(1 for limit in self._recent if reached_net(limit))
-        # shown from 60 % of recent lines, kept down to 40 %, so it does not flicker
-        share = 3 if not self._reaching_shown else 2
-        self._reaching_shown = len(statuses) >= 4 and reaching * 5 >= len(statuses) * share
-        if self._reaching_shown:
-            return (
-                f"Most ball lines reach the Setup Net ({net:.2f} m){reach_text}:"
-                " check that Net is the radar-to-screen distance."
             )
         return None

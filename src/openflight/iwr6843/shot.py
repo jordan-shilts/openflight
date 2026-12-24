@@ -403,6 +403,40 @@ def _clean_ball(track: BallTrack | None) -> bool:
     )
 
 
+def _enters_at_ball(track: BallTrack, range_res_m: float, max_r: float) -> bool:
+    """Whether a line starts where a struck ball is seen (as ``tracking.ball_like`` asks).
+
+    Either it enters through the first ball gate, or it is already in flight
+    when the capture starts (a late trigger: 2026-12-06 #20 first seen at
+    2.76 m) and starts well under the limit. Clutter behind a real net can
+    make a clean, fast line, but it starts behind the net.
+    """
+    first = (track.slope_bins * track.t_first + track.intercept_bins) * range_res_m
+    if first <= tracking.BALL_GATES_M[0][0] + tracking.BALL_ENTRY_MARGIN_M:
+        return True
+    return (
+        track.t_first <= tracking.BALL_LEAD_TOLERANCE_S
+        and first <= max_r - net_limit.NET_MARGIN_M
+    )
+
+
+def _same_line(open_track: BallTrack, capped: BallTrack) -> bool:
+    """Whether the open line is the capped line carried on (within a few bins at both ends).
+
+    A different, faster line (clutter behind a real net, or a second object)
+    must not count as the capped ball flying past the Net.
+    """
+    return all(
+        abs(open_track.bin_at(t) - capped.bin_at(t)) <= SAME_LINE_BINS
+        for t in (capped.t_first, capped.t_last)
+    )
+
+
+SAME_LINE_BINS = 3.0
+SAME_BALL_SPEED_FRAC = 0.08
+SMOOTHER_BY_BINS = 0.1
+
+
 def _past_net(
     open_track: BallTrack | None,
     capped: BallTrack | None,
@@ -418,20 +452,39 @@ def _past_net(
     the ball line short and slower clubhead clutter won under it (2026-12-23:
     59-79 mph clutter under the limit, the 130-165 mph ball past it). Any
     clean open ball past the limit beats a capped search with no clean line.
+
+    The open line must start at the ball (clutter behind a real net never
+    does), and a line about as fast as the capped ball only proves the Net
+    wrong when it is that same line carried on.
     """
     if not _clean_ball(open_track):
         return None
     end = net_limit.line_end_m(open_track, range_res_m)
     if end is None or end < max_r + net_limit.LIMIT_TOUCH_M:
         return None
+    if not _enters_at_ball(open_track, range_res_m, max_r):
+        return None
     capped_clean = _clean_ball(capped)
     if capped_clean and open_track.speed_ms < 0.85 * capped.speed_ms:
         return None
-    if end >= net_range_m + net_limit.OVERRUN_PAST_NET_M:
-        return net_limit.STATUS_OVERRUN
-    if not capped_clean or open_track.speed_ms > 1.15 * capped.speed_ms:
-        return net_limit.STATUS_CUT
-    return None
+    overrun = end >= net_range_m + net_limit.OVERRUN_PAST_NET_M
+    if capped_clean and open_track.speed_ms <= 1.15 * capped.speed_ms:
+        # the same ball, only longer: a wrong Net when it runs well past it.
+        # Free flight keeps its speed (2026-12-23: the open line read within
+        # 2.5 % of the capped one); a line 8 % or more off is another object.
+        # Between 8 and 15 % only a clearly smoother open line wins (2026-12-23
+        # #8: ragged capped 141 mph, open 154 mph = OPS); otherwise the capped
+        # ball stays, never a faster stray line.
+        off = abs(open_track.speed_ms / capped.speed_ms - 1.0)
+        smoother = open_track.rms_bins <= capped.rms_bins - SMOOTHER_BY_BINS
+        if (
+            overrun
+            and (off <= SAME_BALL_SPEED_FRAC or smoother)
+            and _same_line(open_track, capped)
+        ):
+            return net_limit.STATUS_OVERRUN
+        return None
+    return net_limit.STATUS_OVERRUN if overrun else net_limit.STATUS_CUT
 
 
 def process_dump(
@@ -485,6 +538,7 @@ def process_dump(
     # selected is a real shot (user, 2026-11-15).
     mti, track, notch_used = _search_ball(prepared, max_r)
     capped_end = open_end = open_track = None
+    open_reach = False
     if max_r is not None and max_r < net_limit.window_top_m(geo) - net_limit.NEAR_TOP_M:
         # Under a limit the ball line can be cut short and lose to the clubhead
         # even when the clutter line is clean, so the whole window is searched
@@ -495,6 +549,9 @@ def process_dump(
         capped_end = net_limit.line_end_m(track, geo.range_res_m)
         open_end = net_limit.line_end_m(open_track, geo.range_res_m)
         why = _past_net(open_track, track, geo.range_res_m, max_r, net_range_m)
+        open_reach = _clean_ball(open_track) and _enters_at_ball(
+            open_track, geo.range_res_m, max_r
+        )
         if why is not None:
             mti, track, notch_used = open_mti, open_track, open_notch
             max_r, net_status = None, why
@@ -512,7 +569,9 @@ def process_dump(
             status=net_status,
             line_end_m=net_limit.line_end_m(track, geo.range_res_m),
             capped_line_end_m=capped_end,
-            open_line_end_m=open_end if _clean_ball(open_track) else None,
+            # clutter that never came from the ball does not count as reaching the Net
+            open_line_end_m=open_end if open_reach else None,
+            ball_speed_ms=None if track is None else track.speed_ms,
         ),
     )
     if track is None:
