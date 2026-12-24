@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import subprocess
+import termios
 import threading
+import time
 from pathlib import Path
 
 from test_iwr6843_supervisor import (  # noqa: F401
@@ -128,3 +130,70 @@ def test_one_bad_dump_from_a_running_ti_changes_nothing(tmp_path):
     _swings(m, 3)
     _stop(m, worker)
     assert radar.configs == 0 and not m.lost
+
+
+# --- the TI's USB drops and comes back ----------------------------------------
+
+
+class UnpluggedRadar(StubRadar):
+    """A TI whose old handle is dead; the port answers again after ``back_after``
+    looks, under another name."""
+
+    def __init__(self, back_after):
+        super().__init__("active=1")
+        self.dead = True
+        self.back_after = back_after
+        self.looks = []
+
+    def _touch(self):
+        if self.dead:
+            raise termios.error(5, "Input/output error")
+
+    def read_dump(self):
+        self._touch()
+        raise RuntimeError("no dump")
+
+    def stats(self):
+        self._touch()
+        return super().stats()
+
+    def reopen(self):
+        self.looks.append(time.monotonic())
+        if len(self.looks) == 1:
+            raise OSError("no such device")  # never out of the capture thread
+        if len(self.looks) <= self.back_after:
+            return False
+        self.dead, self.port = False, "/dev/ttyUSB2"
+        return True
+
+
+def test_a_ti_whose_usb_dropped_is_opened_and_configured_again(tmp_path):
+    radar = UnpluggedRadar(back_after=2)
+    m, worker = _monitor(tmp_path, radar)
+    m.lost_probe_s, m.reopen_every_s = 0.01, 0.1
+    try:
+        _swings(m, 1)  # one swing on the dead handle: no swing is needed after it
+        assert m.lost
+        deadline = time.monotonic() + 3
+        while m.lost and time.monotonic() < deadline:
+            time.sleep(0.01)
+        # before the fix: the dead handle was asked for ever
+        assert not m.lost and m.reconfigured == 1 and radar.configs == 1
+        assert m.port == "/dev/ttyUSB2"
+        gaps = [b - a for a, b in zip(radar.looks, radar.looks[1:])]
+        assert len(gaps) == 2 and min(gaps) >= 0.1  # attempts spaced out
+        assert worker.is_alive()
+    finally:
+        _stop(m, worker)
+
+
+def test_swings_are_handed_on_at_once_while_the_port_is_gone(tmp_path):
+    radar = UnpluggedRadar(back_after=1000)
+    m, worker = _monitor(tmp_path, radar)
+    try:
+        started = time.monotonic()
+        _swings(m, 3)
+        assert time.monotonic() - started < 1.0
+        assert m.lost and radar.configs == 0
+    finally:
+        _stop(m, worker)

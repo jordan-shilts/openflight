@@ -313,3 +313,49 @@ def test_an_echo_late_by_the_longest_rf_restart_seen_is_still_waited_for(monkeyp
     radar, _clock = scripted_radar([1.5, b"l3dump\r\n", raw + b"Done\r\n"], monkeypatch)
 
     assert radar.read_dump() == raw
+
+
+def test_reopen_takes_the_port_the_ti_came_back_on(monkeypatch):
+    from openflight.iwr6843 import driver
+
+    class DeadHandle:
+        def close(self):
+            raise OSError("device disconnected")
+
+    radar = driver.IWR6843Radar.__new__(driver.IWR6843Radar)
+    radar.port, radar.ser = "/dev/ttyUSB0", DeadHandle()
+    asked = []
+    back = [None, "/dev/ttyUSB2"]
+
+    def detect(_baud, *, window_s, prefer):
+        asked.append(prefer)
+        return back.pop(0)
+
+    monkeypatch.setattr(radar, "detect_port", detect)
+    monkeypatch.setattr(driver, "open_port", lambda port, _baud: f"handle on {port}")
+
+    assert radar.reopen() is False and radar.port == "/dev/ttyUSB0"
+    assert radar.reopen() is True
+    assert (radar.port, radar.ser) == ("/dev/ttyUSB2", "handle on /dev/ttyUSB2")
+    assert asked == ["/dev/ttyUSB0", "/dev/ttyUSB0"]  # the port it had is tried first
+
+
+def test_a_dropped_ports_errors_are_known_as_a_gone_port():
+    """A real tty whose other end went away: ``stats`` flushes the input first, and
+    that raises termios.error, not pyserial's exception."""
+    import os
+    import pty
+
+    from openflight.iwr6843 import driver
+
+    controller, device = pty.openpty()
+    radar = driver.IWR6843Radar.__new__(driver.IWR6843Radar)
+    radar.ser = driver.open_port(os.ttyname(device), 115200)
+    os.close(device)
+    os.close(controller)
+
+    try:
+        with pytest.raises(driver.PORT_GONE_ERRORS):
+            radar.stats()
+    finally:
+        radar.close()

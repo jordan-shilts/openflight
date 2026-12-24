@@ -14,7 +14,7 @@ from typing import Callable
 
 from openflight.durable import sync_soon
 from openflight.gpio_factory import ensure_lgpio_pin_factory
-from openflight.iwr6843.driver import IWR6843Radar
+from openflight.iwr6843.driver import PORT_GONE_ERRORS, IWR6843Radar
 from openflight.iwr6843.dump import HEADER, parse_header, payload_nbytes
 from openflight.measuring_status import MEASURING, OFFLINE, READY
 
@@ -74,6 +74,8 @@ FAILED_DUMPS_TO_CHECK = 2
 # how often the capture thread asks it ``stats``: a RESET is then found and the
 # config sent within about a second, not at the next swing.
 LOST_PROBE_S = 0.25
+# While the TI's port itself is gone (its USB dropped), how often it is looked for.
+REOPEN_EVERY_S = 2.0
 
 
 class IWR6843CaptureMonitor:
@@ -137,6 +139,8 @@ class IWR6843CaptureMonitor:
         self.configuring = False
         self.reconfigured = 0
         self.lost_probe_s = LOST_PROBE_S
+        self.reopen_every_s = REOPEN_EVERY_S
+        self._next_reopen = 0.0  # time.monotonic()
 
     def _report_status(self, state: str) -> None:
         """Pass a readiness change to ``status_callback``; errors never break capture."""
@@ -329,6 +333,7 @@ class IWR6843CaptureMonitor:
             path = None
             error = None
             metadata = None
+            port_gone = False
             try:
                 logger.info(
                     "[IWR6843] Trigger #%d: dumping firmware-frozen L3 ring",
@@ -342,6 +347,8 @@ class IWR6843CaptureMonitor:
                     sync_soon(path)
             except Exception as exc:  # pylint: disable=broad-exception-caught
                 error = str(exc)
+                # from the readout itself, not from saving it (a full card)
+                port_gone = raw is None and isinstance(exc, PORT_GONE_ERRORS)
                 raw = None
                 logger.warning("[IWR6843] Capture #%d failed: %s", sequence, exc, exc_info=True)
             if error is None:
@@ -349,7 +356,11 @@ class IWR6843CaptureMonitor:
                 self.lost = False
             else:
                 self.failed_in_a_row += 1
-                if self.failed_in_a_row >= FAILED_DUMPS_TO_CHECK:
+                if port_gone:
+                    # This swing's result goes out first; the port is looked
+                    # for once the loop is idle.
+                    self._mark_lost()
+                elif self.failed_in_a_row >= FAILED_DUMPS_TO_CHECK:
                     self._check_after_failed_dumps()
             completed = time.monotonic()
             capture = IWR6843Capture(
@@ -380,6 +391,27 @@ class IWR6843CaptureMonitor:
                 capture.dump_duration_s,
             )
 
+    def _mark_lost(self) -> None:
+        if not self.lost:
+            logger.warning("[IWR6843] TI stopped answering mid-session")
+        self.lost = True
+
+    def _reopen_port(self) -> bool:
+        """The TI's USB dropped: open its port again if it is back. Tried every
+        ``reopen_every_s`` at most; the caller then sends the config."""
+        now = time.monotonic()
+        if not self._running or now < self._next_reopen:
+            return False
+        try:
+            reopened = self.radar.reopen()
+        except Exception as error:  # pylint: disable=broad-exception-caught
+            logger.warning("[IWR6843] Reopening the TI's port failed: %s", error)
+            reopened = False
+        self._next_reopen = time.monotonic() + self.reopen_every_s
+        if reopened:
+            logger.warning("[IWR6843] TI's port is back on %s", self.port)
+        return reopened
+
     def _check_after_failed_dumps(self) -> None:
         """Dumps keep failing mid-session: was the TI reset, or is it gone?
 
@@ -388,10 +420,17 @@ class IWR6843CaptureMonitor:
         (sensorStop, flushCfg, the profile, sensorStart), never a reset or a
         power cycle. A TI that does not answer at all is ``lost``: the kiosk
         asks for RESET, and the next failed swing after the press finds
-        ``active=0`` and configures it.
+        ``active=0`` and configures it. A TI whose USB dropped and came back
+        answers only on a new handle, so its port is opened again
+        (``_reopen_port``) and the config sent.
         """
         try:
             health = self.radar.stats()
+        except PORT_GONE_ERRORS:
+            self._mark_lost()
+            if not self._reopen_port():
+                return
+            health = "active=0"  # power may have dropped with the USB: configure it
         except Exception:  # pylint: disable=broad-exception-caught
             health = ""
         if "active=1" in health:
@@ -400,9 +439,7 @@ class IWR6843CaptureMonitor:
             self.lost = False  # running: a bad dump, not a lost setup
             return
         if "active=0" not in health:
-            if not self.lost:
-                logger.warning("[IWR6843] TI stopped answering mid-session")
-            self.lost = True
+            self._mark_lost()
             return
         self.configuring = True
         try:
@@ -416,7 +453,7 @@ class IWR6843CaptureMonitor:
         self.reconfigured += 1
         self.failed_in_a_row = 0
         self.lost = False
-        logger.warning("[IWR6843] TI had lost its setup (RESET?); full config sent again")
+        logger.warning("[IWR6843] TI had lost its setup (RESET or USB?); full config sent again")
 
     def capture_for_shot(
         self,

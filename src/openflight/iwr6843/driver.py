@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import glob
 import logging
+import termios
 import time
 
 import serial
@@ -49,6 +50,11 @@ STALL_TOLERANCE_S = 1.0
 # never answers, and the full 40 s kept the kiosk off Ready on every such swing.
 SILENT_TOLERANCE_S = 3.0
 
+# What a handle whose USB dropped raises. pyserial's own SerialException is an
+# OSError, but flushing its input (the first thing every command does) raises
+# termios.error, which is not.
+PORT_GONE_ERRORS = (OSError, termios.error)
+
 logger = logging.getLogger(__name__)
 
 
@@ -71,7 +77,26 @@ class IWR6843Radar:
             if port is None:
                 raise RuntimeError("no IWR6843 CLI found — board on, flashed, single-port fw?")
         self.port = port
+        self.baud = baud
         self.ser = open_port(port, baud)
+
+    def reopen(self, *, window_s: float = 0.6) -> bool:
+        """Open the TI's port again after its USB dropped; False while it is not back.
+
+        The old handle stays dead when the port returns, and the port can return
+        under another name: the one it had is tried first.
+        """
+        try:
+            self.close()
+        except PORT_GONE_ERRORS:
+            pass
+        baud = getattr(self, "baud", BAUD)
+        port = self.detect_port(baud, window_s=window_s, prefer=self.port)
+        if port is None:
+            return False
+        self.ser = open_port(port, baud)
+        self.port = port
+        return True
 
     @staticmethod
     def detect_port(
@@ -101,7 +126,7 @@ class IWR6843Radar:
                 deadline = time.time() + window_s
                 while time.time() < deadline and b"sensorStart" not in resp:
                     resp += ser.read(512)
-            except (OSError, serial.SerialException):
+            except PORT_GONE_ERRORS:
                 continue
             finally:
                 try:
