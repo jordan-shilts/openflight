@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { choosePhoneLink, MAX_PHONE_LINK_ALTERNATES, type PhoneLink, type PhoneLinkUrl } from './phoneLink';
+import { choosePhoneLink, MAX_PHONE_LINK_ALTERNATES, wifiQrText, type PhoneLink, type PhoneLinkUrl } from './phoneLink';
 
 const ipv4 = (host: string): PhoneLinkUrl => ({ kind: 'ipv4', host, url: `http://${host}:8080` });
 const mdns = (host: string): PhoneLinkUrl => ({ kind: 'mdns', host, url: `http://${host}:8080` });
@@ -57,5 +57,21 @@ describe('choosePhoneLink', () => {
 
   it('has nothing to offer when the server says available but lists no address', () => {
     expect(choosePhoneLink(link([], true))).toBeNull();
+  });
+});
+
+describe('joining the Wi-Fi of the monitor itself', () => {
+  const wifi = { ssid: 'OpenFlight', password: 'stand-in' };
+
+  it('passes on the network when the server tells it, and nothing otherwise', () => {
+    expect(choosePhoneLink({ ...link([ipv4('10.42.0.1')]), wifi })?.wifi).toEqual(wifi);
+    expect(choosePhoneLink(link([ipv4('192.168.1.23')]))?.wifi).toBeNull();
+  });
+
+  it('writes the code phone cameras know, with special characters escaped', () => {
+    expect(wifiQrText(wifi)).toBe('WIFI:T:WPA;S:OpenFlight;P:stand-in;;');
+    expect(wifiQrText({ ssid: 'My "bay"', password: 'a;b,c:d\\e' })).toBe(
+      'WIFI:T:WPA;S:My \\"bay\\";P:a\\;b\\,c\\:d\\\\e;;'
+    );
   });
 });

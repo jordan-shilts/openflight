@@ -4,6 +4,7 @@ import {
   buildLiveMetrics,
   leadMetricIds,
   LIVE_METRIC_COUNT,
+  neverRead,
   NO_VALUE,
   pinSelectedMetric,
   RADAR_ONLY_METRIC_IDS,
@@ -50,6 +51,27 @@ function byId(metrics: LiveMetric[], id: string): LiveMetric {
   if (!metric) throw new Error(`no metric ${id}`);
   return metric;
 }
+
+describe('neverRead', () => {
+  const bare = makeShot({ spin_axis_deg: null, club_path_deg: null, club_angle_deg: null });
+  const ids = (shots: Shot[], shown = bare) =>
+    neverRead(buildLiveMetrics(shown, 'imperial', emptySwingStats), shots).map(({ id }) => id);
+
+  it('names what this monitor has no sensor for', () => {
+    expect(ids([bare, bare])).toEqual(['spin_axis', 'club_path', 'club_aoa']);
+  });
+
+  it('keeps every tile once any shot had one of them, so the grid stays put', () => {
+    expect(ids([makeShot(), bare])).toEqual([]);
+  });
+
+  it('adds nothing to a radar-only shot, which leaves them out itself', () => {
+    const radarOnly = buildLiveMetrics(bare, 'imperial', emptySwingStats).filter(({ id }) =>
+      RADAR_ONLY_METRIC_IDS.includes(id)
+    );
+    expect(neverRead(radarOnly, [bare])).toEqual([]);
+  });
+});
 
 describe('buildLiveMetrics', () => {
   it('returns a fixed ten metrics for a ball-strike shot, including club AoA', () => {

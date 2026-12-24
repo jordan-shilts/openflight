@@ -33,6 +33,23 @@ function topSpeed(shots: Shot[]): number | null {
   return speeds.length > 0 ? Math.max(...speeds) : null;
 }
 
+/** One fact in words with its number set large, wherever the language puts it. */
+function Fact({ text }: { text: string }) {
+  return (
+    <span className="profiles-panel__fact">
+      {text.split(/(\d+)/).map((part, index) =>
+        index % 2 === 1 ? (
+          <strong className="page__number" key={index}>
+            {part}
+          </strong>
+        ) : (
+          part
+        )
+      )}
+    </span>
+  );
+}
+
 export function ProfilesPanel({
   profiles,
   activeProfileId,
@@ -92,17 +109,17 @@ export function ProfilesPanel({
                 >
                   <span className="profiles-panel__name">{profile.name}</span>
                   <span className="profiles-panel__facts">
-                    <span>{t(count === 1 ? 'profiles.shot' : 'profiles.shots', { count })}</span>
+                    <Fact text={t(count === 1 ? 'profiles.shot' : 'profiles.shots', { count })} />
                     {clubs > 0 ? (
-                      <span>{t(clubs === 1 ? 'profiles.club' : 'profiles.clubs', { count: clubs })}</span>
+                      <Fact text={t(clubs === 1 ? 'profiles.club' : 'profiles.clubs', { count: clubs })} />
                     ) : null}
                     {top !== null ? (
-                      <span>
-                        {t('profiles.topSpeed', {
+                      <Fact
+                        text={t('profiles.topSpeed', {
                           speed: formatSpeed(top, unitSystem, 0),
                           unit: getSpeedUnit(unitSystem),
                         })}
-                      </span>
+                      />
                     ) : null}
                   </span>
                 </button>

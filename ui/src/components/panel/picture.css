@@ -258,13 +258,31 @@
 }
 
 /* The number stands clear of the bar along the bottom. */
-.club-tile:has(> .bag__track) {
+.club-tile:has(> .club-tile__track) {
   padding-bottom: 0.3rem;
 }
 
 .club-tile__name {
   font-weight: 700;
   font-size: 0.75rem;
+}
+
+/* Name and distance on top, the balls below them. */
+.club-tile--counted {
+  display: grid;
+  grid-template-columns: auto auto;
+  align-content: center;
+  text-align: left;
+}
+
+.club-tile--counted .page__number {
+  font-size: 1.3rem;
+}
+
+.club-tile__count {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-direction: column;
 }
 
 .club-tile__value {
@@ -281,6 +299,52 @@
   font-weight: 500;
   font-size: 0.6rem;
   line-height: 1.1;
+}
+
+/* One choice of a few, as one control: the current one is filled in. */
+.segments {
+  display: grid;
+  grid-auto-columns: minmax(0, auto);
+  grid-auto-flow: column;
+  border-radius: var(--tile-radius);
+  background: var(--color-surface);
+}
+
+.panel-app .segments .page__button {
+  padding: 0 0.7rem;
+  background: transparent;
+}
+
+.panel-app .segments .page__button[aria-pressed='true'] {
+  background: var(--color-text);
+  color: var(--color-bg);
+}
+
+/* A club's distance on one scale for the whole bag. */
+.club-tile__track {
+  position: absolute;
+  inset: auto var(--gap-in) 0.3rem;
+  height: 0.2rem;
+  border-radius: 999px;
+  background: color-mix(in srgb, currentColor 16%, transparent);
+}
+
+.club-tile__band {
+  position: absolute;
+  inset-block: 0;
+  min-width: 4px;
+  border-radius: 999px;
+  background: currentColor;
+  opacity: 0.6;
+}
+
+.club-tile__tick {
+  position: absolute;
+  inset-block: -0.08rem;
+  width: 3px;
+  margin-left: -1.5px;
+  border-radius: 2px;
+  background: currentColor;
 }
 
 .pager {
@@ -438,7 +502,6 @@
   .panel:has(> .live-panel__body--shot) > .panel-header {
     grid-area: 1 / 2;
     z-index: 2;
-    padding: var(--gap) var(--gap) 0;
   }
 
   .panel:has(> .live-panel__body--shot) .panel-header__title,
@@ -454,9 +517,21 @@
     background: #4ade80;
   }
 
-  .panel:has(> .live-panel__body--shot) .panel-action--secondary {
-    background: rgba(11, 32, 39, 0.8);
+  .panel:has(> .live-panel__body--shot) :is(.panel-action--secondary, .live-view-toggle) {
+    background: rgba(17, 26, 21, 0.8);
     color: inherit;
+  }
+
+  /* On the picture, so the same in both themes. */
+  .panel:has(> .live-panel__body--shot):not(:has(.drill-banner--choices)) .live-view-toggle .page__button {
+    color: inherit;
+  }
+
+  .panel:has(> .live-panel__body--shot):not(:has(.drill-banner--choices))
+    .live-view-toggle
+    .page__button[aria-pressed='true'] {
+    background: #fffdf4;
+    color: #14140f;
   }
 
   /* Its row pushes the range down, so the header stands on the page and not on the sky. */
@@ -464,7 +539,7 @@
     color: var(--color-text);
   }
 
-  .panel:has(> .live-panel__body--shot):has(.drill-banner--choices) .panel-action--secondary {
+  .panel:has(> .live-panel__body--shot):has(.drill-banner--choices) :is(.panel-action--secondary, .live-view-toggle) {
     background: var(--color-surface);
   }
 

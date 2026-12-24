@@ -12,7 +12,7 @@ import { EmptyRange } from './EmptyRange';
 import { FlightView } from './FlightView';
 import { PanelHeader } from './PanelHeader';
 import { ShotView } from './ShotView';
-import { buildLiveMetrics, leadMetricIds, metricCardProps, pinSelectedMetric } from './liveMetrics';
+import { buildLiveMetrics, leadMetricIds, metricCardProps, neverRead, pinSelectedMetric } from './liveMetrics';
 import type { LiveView } from './liveView';
 import type { RecorderStatus } from './recorderStatus';
 import './LivePanel.css';
@@ -88,18 +88,23 @@ export function LivePanel({
     () => profileShots.some((s) => !isSwingSpeedShot(s) && !isRadarOnlyShot(s)),
     [profileShots]
   );
-  const metrics = useMemo(
-    () =>
-      displayedShot
-        ? pinSelectedMetric(
-            buildLiveMetrics(displayedShot, unitSystem, swingStats, { fullGrid: clubDataSeen }),
-            selectedMetricId
-          )
-        : [],
+  const { metrics, unread } = useMemo(
+    () => {
+      if (!displayedShot) return { metrics: [], unread: [] };
+      const built = buildLiveMetrics(displayedShot, unitSystem, swingStats, { fullGrid: clubDataSeen });
+      const never = neverRead(built, profileShots);
+      return {
+        metrics: pinSelectedMetric(
+          built.filter((metric) => !never.includes(metric)),
+          selectedMetricId
+        ),
+        unread: never,
+      };
+    },
     // locale is not read in the factory; t() is a stable import. Without it,
     // changing language would keep stale metric labels.
     // eslint-disable-next-line react-hooks/exhaustive-deps -- see above
-    [displayedShot, unitSystem, swingStats, selectedMetricId, locale, clubDataSeen]
+    [displayedShot, profileShots, unitSystem, swingStats, selectedMetricId, locale, clubDataSeen]
   );
   const selected = metrics[0] ?? null;
   const leadIds = leadMetricIds(metrics);
@@ -193,7 +198,10 @@ export function LivePanel({
       {shotLine}
       <div className={bodyClass}>
         {isProfileNewShot ? <div className="shot-flash" /> : null}
-        <div ref={gridRef} className={`live-panel__grid live-panel__grid--of-${metrics.length}`}>
+        <div
+          ref={gridRef}
+          className={`live-panel__grid live-panel__grid--of-${metrics.length + (unread.length > 0 ? 1 : 0)}`}
+        >
           {metrics.map((metric) => (
             <MetricCard
               key={metric.id}
@@ -204,6 +212,14 @@ export function LivePanel({
               onClick={onSelectMetric ? () => onSelectMetric(metric.id) : undefined}
             />
           ))}
+          {unread.length > 0 ? (
+            <div className="live-panel__unread">
+              <span>{t('live.notMeasured')}</span>
+              {unread.map(({ id, label }) => (
+                <strong key={id}>{label}</strong>
+              ))}
+            </div>
+          ) : null}
         </div>
       </div>
     </div>

@@ -20,6 +20,7 @@ import { PanelIcon } from './components/panel/icons';
 import { ShotProcessingArea } from './components/ShotProcessingArea';
 import { ADD_PLAYER, playerSections } from './components/panel/playerSections';
 import { AppAlert } from './components/panel/AppAlert';
+import { LostMonitorAlert } from './components/panel/LostMonitorAlert';
 import { ShutdownDialog, type ShutdownState } from './components/ShutdownDialog';
 import { CameraReplayDialog } from './components/CameraReplayDialog';
 import {
@@ -140,9 +141,6 @@ function AppContent() {
   const [showShutdown, setShowShutdown] = useState(false);
   const [sleepFailed, setSleepFailed] = useState(false);
   const [shutdownState, setShutdownState] = useState<ShutdownState>('confirm');
-  // Open on every app load so the user confirms their club before the first
-  // shot; dismissing keeps the default. The /display route returns early below,
-  // so this never appears in the passive TV view.
   const [pickerOpen, setPickerOpen] = useState(false);
   const [playerPickerOpen, setPlayerPickerOpen] = useState(false);
   const [profileDialog, setProfileDialog] = useState<{ mode: 'add' | 'rename'; target: Profile | null } | null>(null);
@@ -233,8 +231,8 @@ function AppContent() {
   };
 
   const handleDeleteShot = ({ timestamp, profile_id }: Shot) => {
+    if (!socketService.deleteShot(timestamp)) return;
     useValidationStore.getState().removeEntry(timestamp);
-    socketService.deleteShot(timestamp);
     // Shots lists everybody's, and practice keeps one player's records at a time.
     const owner = profile_id || activeProfileId;
     void forgetDeletedShot(owner, timestamp).then(() =>
@@ -269,8 +267,8 @@ function AppContent() {
   };
 
   const selectClub = (id: string) => {
-    setSelectedClub(id);
-    socketService.setClub(id);
+    // Never show a club the monitor did not hear about: shots are saved under its own.
+    if (socketService.setClub(id)) setSelectedClub(id);
   };
 
   const showShotScreen = () => {
@@ -281,8 +279,7 @@ function AppContent() {
 
   const handlePickerSelect = (id: string) => {
     if (isSwingSpeedMode) {
-      setSelectedTrainingImplement(id);
-      socketService.setTrainingImplement(id);
+      if (socketService.setTrainingImplement(id)) setSelectedTrainingImplement(id);
     } else {
       selectClub(id);
     }
@@ -403,6 +400,8 @@ function AppContent() {
 
       <main className="panel-app__main">
         <div className="app-alerts">
+          {/* Live says so itself once a recorder was heard. */}
+          {currentView === 'live' && recorderSeen ? null : <LostMonitorAlert />}
           {iwr6843Alert ? (
             <AppAlert
               title={t('live.tiRadarFailed')}
