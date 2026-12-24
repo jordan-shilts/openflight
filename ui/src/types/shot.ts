@@ -97,17 +97,23 @@ export interface Shot {
   camera_replay?: CameraReplay | null;
   /** The recorder's camera reading of this swing; `aim_status` "moved"/"unset": sideways not aimed. */
   camera_launch?: { aim_status?: string | null } | null;
+  /** From an earlier session, or before a restart; it kept fewer details than a shot on screen. */
+  stored?: boolean;
+  /** Where a stored shot finished, right of the target line; its flight was not kept. */
+  finish_side_yards?: number | null;
 }
 
 export interface SessionStats {
   shot_count: number;
-  avg_ball_speed: number;
-  max_ball_speed: number;
-  min_ball_speed: number;
+  /** Null when no shot had a speed that can be trusted. */
+  avg_ball_speed: number | null;
+  max_ball_speed: number | null;
+  min_ball_speed: number | null;
   std_dev?: number;
   avg_club_speed: number | null;
   avg_smash_factor: number | null;
-  avg_carry_est: number;
+  /** Null when no shot had a carry that can be trusted. */
+  avg_carry_est: number | null;
   /** Computed in the UI only; null when no putts are included. */
   avg_roll_ft?: number | null;
   // Rolling buffer mode spin stats
@@ -223,9 +229,22 @@ export function hasMeasuredStartLine(shot: Shot): boolean {
   return startLineStatus(shot) === 'measured';
 }
 
-/** Carries behind carry stats. A putt rolls, so its 0 carry is left out. */
+/** The radars were not sure of this ball's speed, so neither it nor what follows from it is averaged. */
+export function hasTrustedSpeed(shot: Shot): boolean {
+  return shot.ball_speed_source !== 'unsure' && shot.ball_speed_source !== 'estimated';
+}
+
+/** The launch was read, rather than guessed from the club. */
+export function hasMeasuredLaunch(shot: Shot): boolean {
+  return shot.angle_source !== 'estimated' && shot.launch_angle_vertical != null;
+}
+
+/** Carries behind carry stats: trusted ones only. A putt rolls, so its 0 carry is left out. */
 export function statsCarryYards(shots: Shot[]): number[] {
-  return shots.filter((shot) => !isPuttShot(shot)).map(getDisplayCarryYards);
+  return shots
+    .filter((shot) => !isPuttShot(shot) && hasTrustedSpeed(shot) && shot.angle_source !== 'estimated')
+    .map(getDisplayCarryYards)
+    .filter(Number.isFinite);
 }
 
 export function getSwingSpeedMph(shot: Shot): number {
@@ -309,25 +328,26 @@ export function computeSwingSpeedStats(shots: Shot[], filter: SwingSpeedStatsFil
 }
 
 /**
- * Compute session stats from an array of shots.
+ * Stats over an array of shots: every one is counted, and only trusted numbers are averaged.
  */
 export function computeStats(shots: Shot[]): SessionStats {
   if (shots.length === 0) {
     return {
       shot_count: 0,
-      avg_ball_speed: 0,
-      max_ball_speed: 0,
-      min_ball_speed: 0,
+      avg_ball_speed: null,
+      max_ball_speed: null,
+      min_ball_speed: null,
       avg_club_speed: null,
       avg_smash_factor: null,
-      avg_carry_est: 0,
+      avg_carry_est: null,
       avg_roll_ft: null,
     };
   }
 
-  const ballSpeeds = shots.map((s) => s.ball_speed_mph);
+  const trusted = shots.filter(hasTrustedSpeed);
+  const ballSpeeds = trusted.map((s) => s.ball_speed_mph).filter(Number.isFinite);
   const clubSpeeds = shots.map((s) => s.club_speed_mph).filter((v): v is number => v !== null);
-  const smashFactors = shots.map((s) => s.smash_factor).filter((v): v is number => v !== null);
+  const smashFactors = trusted.map((s) => s.smash_factor).filter((v): v is number => v !== null);
   const carries = statsCarryYards(shots);
   const rolls = shots.filter(isPuttShot).map((s) => s.roll_distance_ft);
 
@@ -340,13 +360,13 @@ export function computeStats(shots: Shot[]): SessionStats {
 
   return {
     shot_count: shots.length,
-    avg_ball_speed: mean(ballSpeeds),
-    max_ball_speed: Math.max(...ballSpeeds),
-    min_ball_speed: Math.min(...ballSpeeds),
+    avg_ball_speed: ballSpeeds.length > 0 ? mean(ballSpeeds) : null,
+    max_ball_speed: ballSpeeds.length > 0 ? Math.max(...ballSpeeds) : null,
+    min_ball_speed: ballSpeeds.length > 0 ? Math.min(...ballSpeeds) : null,
     std_dev: stdDev(ballSpeeds),
     avg_club_speed: clubSpeeds.length > 0 ? mean(clubSpeeds) : null,
     avg_smash_factor: smashFactors.length > 0 ? mean(smashFactors) : null,
-    avg_carry_est: carries.length > 0 ? mean(carries) : 0,
+    avg_carry_est: carries.length > 0 ? mean(carries) : null,
     avg_roll_ft: rolls.length > 0 ? mean(rolls) : null,
   };
 }

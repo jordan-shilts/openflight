@@ -37,20 +37,20 @@ describe('bag tally', () => {
     row({ source: 'simulated' }),
   ];
 
-  it('gives every shot hit one reason, and leaves out only simulated ones', () => {
+  it('gives every shot hit one reason, and leaves out only simulated and deleted ones', () => {
     const tally = tallyShots(sortShots(MORGAN, [], stored));
 
     expect(tally).toEqual({
-      hit: 10,
+      hit: 9,
       counted: 1,
-      leftOut: { noCarry: 3, unsure: 1, estimated: 1, noClub: 2, putt: 1, deleted: 1 },
+      leftOut: { noCarry: 3, unsure: 1, estimated: 1, noClub: 2, putt: 1 },
     });
     expect(Object.values(tally.leftOut).reduce((sum, count) => sum + count, tally.counted)).toBe(tally.hit);
   });
 
   it('counts for each club what its row counts', () => {
     const [club] = talliedRows(sortShots(MORGAN, [], stored));
-    expect(club).toMatchObject({ club: '7-iron', count: 1, tally: { hit: 7, counted: 1 } });
+    expect(club).toMatchObject({ club: '7-iron', count: 1, tally: { hit: 6, counted: 1 } });
   });
 
   it('counts a shot on screen once, and a speed training swing never', () => {

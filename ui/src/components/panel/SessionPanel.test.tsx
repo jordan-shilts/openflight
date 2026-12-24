@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import type { PracticeRecord } from '../../services/practiceRecords';
 import type { HistoryRow } from '../../services/shotHistory';
 import type { Shot } from '../../types/shot';
+import { allShots } from './allShots';
 import { SessionPanel } from './SessionPanel';
 
 const shot = (id: string, overrides: Partial<Shot> = {}) =>
@@ -50,10 +51,9 @@ const render = (
 ) =>
   renderToString(
     <SessionPanel
-      shots={shots}
+      shots={allShots(shots, history, [{ id: 'morgan', name: 'Morgan', created_at: '', settings: {} }])}
       profileId="morgan"
       profileName="Morgan"
-      history={history}
       practiceRecords={practiceRecords}
       onDeleteShot={() => {}}
       initialSheet={initialSheet}
@@ -183,25 +183,40 @@ describe('SessionPanel', () => {
     const html = render([shot('a')], null, [], history);
     expect(html).toContain('Balls today: 3');
     expect(html).toMatch(/aria-label="7 Iron, 2"/);
-    expect(html.match(/class="session__shot"/g)).toHaveLength(1);
+    expect(html.match(/class="session__shot"/g)).toHaveLength(2);
     expect(html.match(/class="dispersion__shot/g)).toHaveLength(2);
-    expect(html).toContain('before the monitor restarted or the session was cleared: 1.');
+    // Everything saved is one tap away, those of other days included.
+    expect(html).toContain('All shots <small>5</small>');
     // Right after the restart nothing is on screen yet.
     expect(render([], null, [], history.slice(0, 2))).toContain('Balls today: 2');
+  });
+
+  it('shows every saved ball on a day without any, and cannot delete those', () => {
+    const old = {
+      shot_number: 7,
+      shot_at: '2026-01-01T12:00:00Z',
+      club: '7-iron',
+      profile_name: 'Morgan',
+      ball_speed_mph: 101,
+      club_speed_mph: null,
+      launch_v_deg: 17,
+      launch_h_deg: 1,
+      carry_yards: 141,
+      launch_source: 'camera',
+    } as HistoryRow;
+    const html = render([], old.shot_at, [], [old]);
+    expect(html).toContain('Balls saved: 1');
+    expect(html).toContain('Today <small>0</small>');
+    expect(html).toContain('2 yds right');
+    expect(html).toContain('role="dialog"');
+    expect(html).not.toContain('>Delete</button>');
   });
 
   it('has an empty state, and one for no player', () => {
     expect(render([])).toContain('No balls yet');
     expect(
       renderToString(
-        <SessionPanel
-          shots={[shot('a')]}
-          profileId=""
-          profileName=""
-          history={[]}
-          practiceRecords={[]}
-          onDeleteShot={() => {}}
-        />
+        <SessionPanel shots={[shot('a')]} profileId="" profileName="" practiceRecords={[]} onDeleteShot={() => {}} />
       )
     ).toContain('No player picked');
   });

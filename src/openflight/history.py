@@ -50,6 +50,7 @@ SHOT_COLUMNS = (
     "launch_angle_horizontal_source",
     "camera_aim_status",
     "profile_id",
+    "roll_distance_ft",
 )
 # Kept inside the stored entry rather than in columns of their own. The kiosk
 # needs them: an "unsure" speed, a direction nobody measured (stored as 0.0
@@ -60,6 +61,7 @@ DATA_COLUMNS = {
     "launch_angle_horizontal_source": ("launch_angle_horizontal_source",),
     "camera_aim_status": ("camera_launch", "aim_status"),
     "profile_id": ("profile_id",),
+    "roll_distance_ft": ("roll_distance_ft",),
 }
 SESSION_COLUMNS = ("id", "started_at", "info")
 CLOUD_TIMEOUT_S = 10.0

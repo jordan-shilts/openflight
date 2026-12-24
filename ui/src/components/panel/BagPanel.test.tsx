@@ -104,6 +104,16 @@ describe('BagPanel', () => {
     expect(html).toContain('11 shots saved: 5 counted, 6 left out.');
   });
 
+  it('uses the ball speeds of shots whose launch was not read, and calls their carry estimated', () => {
+    const html = render([
+      ...rows('driver', 250, 6, { launch_source: 'estimated', ball_speed_mph: 160 }),
+      ...rows('driver', 260, 1),
+    ]);
+    expect(html).toContain('About 250 yds, estimated (7 shots)');
+    expect(html).toContain('<dt>Median ball speed</dt><dd>160 mph</dd>');
+    expect(html).not.toContain('class="bag__band"');
+  });
+
   it('says where other shots are when they are saved under another player', () => {
     const others = [
       ...rows('7-iron', 150, 4, { profile_name: 'Taylor' }),

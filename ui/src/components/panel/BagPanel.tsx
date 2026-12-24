@@ -8,7 +8,7 @@ import { useUnitPreference } from '../../state/useUnitPreference';
 import type { Shot } from '../../types/shot';
 import { filterShotsByProfile } from '../../types/shot';
 import type { UnitSystem } from '../../utils/units';
-import { formatDistance, getDistanceUnit } from '../../utils/units';
+import { formatDistance, formatSpeed, getDistanceUnit, getSpeedUnit } from '../../utils/units';
 import { bagGaps, bagScale, talliedRows, type BagRow, type ClubPair, type TalliedRow } from './bag';
 import { BagTally } from './BagTally';
 import { leftOutText, otherPlayers, tallyShots } from './bagTally';
@@ -90,8 +90,20 @@ function ClubDetail({ row, unitSystem }: { row: TalliedRow; unitSystem: UnitSyst
           ) : null}
         </dl>
       ) : (
-        <p className="page__note">{t('bag.tooFew', { needed: MIN_USUAL_SHOTS })}</p>
+        <p className="page__note">
+          {row.estimatedCarry === null
+            ? t('bag.tooFew', { needed: MIN_USUAL_SHOTS })
+            : t('bag.estimatedCarry', { distance: formatDistance(row.estimatedCarry, unitSystem), unit })}
+        </p>
       )}
+      {row.ballSpeed ? (
+        <dl className="page__facts">
+          <dt>{t('bag.medianSpeed')}</dt>
+          <dd>
+            {formatSpeed(row.ballSpeed.median, unitSystem, 0)} {getSpeedUnit(unitSystem)}
+          </dd>
+        </dl>
+      ) : null}
       <p className="page__note">
         {t('bag.counted', { count: row.count })}
         {row.tally.hit > row.tally.counted ? ` ${t('bag.leftOut', { reasons: leftOutText(row.tally, t) })}` : null}
@@ -141,7 +153,14 @@ export function BagPanel({
   );
   const selected = rows.find((row) => row.club === pickedClub) ?? mostHit;
 
-  const fewText = ({ count, tally }: TalliedRow) => {
+  const fewText = ({ count, tally, estimatedCarry }: TalliedRow) => {
+    if (estimatedCarry !== null) {
+      return t('bag.aboutEstimated', {
+        distance: formatDistance(estimatedCarry, unitSystem),
+        unit: getDistanceUnit(unitSystem),
+        count: tally.hit,
+      });
+    }
     const out = tally.hit - tally.counted;
     const soFar = t('bag.soFar', { count, needed: MIN_USUAL_SHOTS });
     return out > 0 ? `${soFar}, ${t('bag.outCount', { count: out })}` : soFar;

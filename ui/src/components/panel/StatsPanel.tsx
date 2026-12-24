@@ -22,6 +22,7 @@ import {
 } from '../../utils/units';
 import { MetricCard } from '../ui/MetricCard';
 import { buildLeaderboard, LEADERBOARD_COLUMNS, leaderboardShots, type LeaderboardColumn } from './leaderboard';
+import { NO_VALUE } from './liveMetrics';
 import { PanelAction } from './PanelAction';
 import { PanelHeader } from './PanelHeader';
 
@@ -154,13 +155,13 @@ export function StatsPanel({
       {
         id: 'avg_ball',
         label: t('stats.avgBall'),
-        value: formatSpeed(stats.avg_ball_speed, unitSystem, 1),
+        value: stats.avg_ball_speed === null ? NO_VALUE : formatSpeed(stats.avg_ball_speed, unitSystem, 1),
         unit: speedUnit,
       },
       {
         id: 'max_ball',
         label: t('stats.maxBall'),
-        value: formatSpeed(stats.max_ball_speed, unitSystem, 1),
+        value: stats.max_ball_speed === null ? NO_VALUE : formatSpeed(stats.max_ball_speed, unitSystem, 1),
         unit: speedUnit,
       },
       isPuttingOnly
@@ -173,7 +174,7 @@ export function StatsPanel({
         : {
             id: 'avg_carry',
             label: t('stats.avgCarry'),
-            value: formatDistance(stats.avg_carry_est, unitSystem, 0),
+            value: stats.avg_carry_est === null ? NO_VALUE : formatDistance(stats.avg_carry_est, unitSystem, 0),
             unit: distanceUnit,
           },
       {

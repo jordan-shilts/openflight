@@ -7,21 +7,13 @@ import type { LeftOutReason, Player, SortedShot } from './shotPool';
 type Translate = ReturnType<typeof useI18n>['t'];
 
 /** `noClub`: nobody said which club, or it is not one that goes in the bag. */
-export type BagReason = Exclude<LeftOutReason, 'simulated'> | 'noClub';
+export type BagReason = Exclude<LeftOutReason, 'simulated' | 'deleted'> | 'noClub';
 
 /** In the order they are listed. */
-export const BAG_REASONS: readonly BagReason[] = [
-  'noCarry',
-  'unsure',
-  'estimated',
-  'partSwing',
-  'noClub',
-  'putt',
-  'deleted',
-];
+export const BAG_REASONS: readonly BagReason[] = ['noCarry', 'unsure', 'estimated', 'partSwing', 'noClub', 'putt'];
 
 export interface Tally {
-  /** Every shot hit, whether it counts or not. Simulated ones were not hit. */
+  /** Every shot saved, whether it counts or not. Simulated ones were not hit, and deleted ones are gone. */
   hit: number;
   counted: number;
   leftOut: Partial<Record<BagReason, number>>;
@@ -30,7 +22,7 @@ export interface Tally {
 export function tallyShots(shots: SortedShot[]): Tally {
   const tally: Tally = { hit: 0, counted: 0, leftOut: {} };
   for (const { club, leftOut } of shots) {
-    if (leftOut === 'simulated') continue;
+    if (leftOut === 'simulated' || leftOut === 'deleted') continue;
     tally.hit += 1;
     const reason = leftOut ?? (BAG_CLUB_IDS.includes(club) ? null : 'noClub');
     if (reason === null) tally.counted += 1;
@@ -54,6 +46,6 @@ export function otherPlayers(player: Player, history: HistoryRow[]): Array<{ nam
 export function leftOutText({ leftOut }: Tally, t: Translate): string {
   return BAG_REASONS.flatMap((reason) => {
     const count = leftOut[reason];
-    return count ? [t(`bag.why.${reason}`, { count })] : [];
+    return count ? [`${t(`bag.why.${reason}`)} (${count})`] : [];
   }).join(', ');
 }

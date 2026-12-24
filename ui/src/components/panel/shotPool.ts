@@ -1,7 +1,7 @@
 import type { HistoryRow } from '../../services/shotHistory';
 import type { PracticeRecord } from '../../services/practiceRecords';
 import type { Shot } from '../../types/shot';
-import { isSwingSpeedShot } from '../../types/shot';
+import { getDisplayCarryYards, isSwingSpeedShot } from '../../types/shot';
 import type { Landing } from './DispersionChart';
 import {
   historyProblem,
@@ -37,6 +37,8 @@ export interface SortedShot {
   leftOut: LeftOutReason | null;
   /** Null when none of its values can be trusted. */
   values: PooledShot | null;
+  /** With its launch guessed from the club: only for a `noCarry` shot, and always shown as estimated. */
+  estimatedCarry: number | null;
 }
 
 export interface Player {
@@ -51,15 +53,20 @@ const RADIANS = Math.PI / 180;
  * server flew them straight along their start line, and this is that landing.
  * A shot with a spin axis curved by an amount nobody stored, so it has no side.
  */
-function storedSide(row: HistoryRow, values: UsualValues): number | null {
+export function storedSide(row: HistoryRow, values: UsualValues): number | null {
   if (values.carry === null || values.launch_h === null || row.spin_axis_deg != null) {
     return null;
   }
   return values.carry * Math.tan(values.launch_h * RADIANS);
 }
 
+/** How far right of the target line it finished, when its direction was read. */
+export function finishSide(shot: Shot): number | null {
+  return shot.trajectory?.points.at(-1)?.[2] ?? shot.finish_side_yards ?? null;
+}
+
 export function shownSide(shot: Shot, values: UsualValues): number | null {
-  return values.launch_h === null ? null : (shot.trajectory?.points.at(-1)?.[2] ?? null);
+  return values.launch_h === null ? null : finishSide(shot);
 }
 
 /** Every shot of one player, oldest first, each once, with why it is left out of the carry numbers. */
@@ -81,9 +88,11 @@ export function sortShots(
     .map((row, index): SortedShot => {
       const values = historyValues(row);
       const club = row.club ?? '';
+      const leftOut = reason(historyProblem(row), drill.hasRow(row), values?.carry);
       return {
         club,
-        leftOut: reason(historyProblem(row), drill.hasRow(row), values?.carry),
+        leftOut,
+        estimatedCarry: leftOut === 'noCarry' ? row.carry_yards : null,
         values: values && { ...values, key: `stored-${index}`, club, side: storedSide(row, values), today: false },
       };
     });
@@ -91,9 +100,12 @@ export function sortShots(
     .filter((shot) => !isSwingSpeedShot(shot))
     .map((shot): SortedShot => {
       const values = shotValues(shot);
+      const leftOut = reason(shotProblem(shot), drill.hasShot(shot), values?.carry);
+      const carry = getDisplayCarryYards(shot);
       return {
         club: shot.club,
-        leftOut: reason(shotProblem(shot), drill.hasShot(shot), values?.carry),
+        leftOut,
+        estimatedCarry: leftOut === 'noCarry' && Number.isFinite(carry) ? carry : null,
         values: values && {
           ...values,
           key: shot.timestamp,
@@ -137,18 +149,26 @@ export function partSwings(records: PracticeRecord[]) {
     timestamps.add(data.shot_timestamp);
     byNumber.set(data.shot_number, [...(byNumber.get(data.shot_number) ?? []), data]);
   }
+  const isStoredBall = (row: Pick<HistoryRow, 'shot_number' | 'ball_speed_mph' | 'shot_at'>) =>
+    (byNumber.get(row.shot_number) ?? []).some(
+      (data) =>
+        typeof data.ball_speed_mph === 'number' &&
+        isSameShot(row, {
+          shot_number: row.shot_number,
+          ball_speed_mph: data.ball_speed_mph,
+          timestamp: data.shot_timestamp,
+        })
+    );
   return {
-    hasShot: (shot: Shot) => timestamps.has(shot.timestamp),
-    hasRow: (row: HistoryRow) =>
-      (byNumber.get(row.shot_number) ?? []).some(
-        (data) =>
-          typeof data.ball_speed_mph === 'number' &&
-          isSameShot(row, {
-            shot_number: row.shot_number,
-            ball_speed_mph: data.ball_speed_mph,
-            timestamp: data.shot_timestamp,
-          })
-      ),
+    hasShot: (shot: Shot) =>
+      timestamps.has(shot.timestamp) ||
+      (shot.stored === true &&
+        isStoredBall({
+          shot_number: shot.shot_number ?? null,
+          ball_speed_mph: shot.ball_speed_mph,
+          shot_at: shot.timestamp,
+        })),
+    hasRow: (row: HistoryRow) => isStoredBall(row),
   };
 }
 

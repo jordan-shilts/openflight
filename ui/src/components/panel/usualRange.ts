@@ -1,6 +1,13 @@
 import type { HistoryRow } from '../../services/shotHistory';
 import type { Shot } from '../../types/shot';
-import { getDisplayCarryYards, hasMeasuredStartLine, isPuttShot, isSwingSpeedShot, isUnaimed } from '../../types/shot';
+import {
+  getDisplayCarryYards,
+  hasMeasuredLaunch,
+  hasMeasuredStartLine,
+  isPuttShot,
+  isSwingSpeedShot,
+  isUnaimed,
+} from '../../types/shot';
 
 /** Spin is left out: this monitor estimates it, so its spread would say nothing about the player. */
 export type UsualMetricId = 'carry' | 'ball_speed' | 'club_speed' | 'launch_v' | 'launch_h';
@@ -76,9 +83,9 @@ export function shotValues(shot: Shot): UsualValues | null {
   if (shotProblem(shot) || isSwingSpeedShot(shot)) {
     return null;
   }
-  const launchRead = shot.angle_source !== 'estimated' && shot.launch_angle_vertical !== null;
+  const launchRead = hasMeasuredLaunch(shot);
   return {
-    carry: launchRead ? getDisplayCarryYards(shot) : null,
+    carry: launchRead && Number.isFinite(getDisplayCarryYards(shot)) ? getDisplayCarryYards(shot) : null,
     ball_speed: shot.ball_speed_mph,
     club_speed: shot.club_speed_mph,
     launch_v: launchRead ? shot.launch_angle_vertical : null,
@@ -125,7 +132,7 @@ function onOtherDays(first: unknown, second: unknown): boolean {
  * each session, so a match from another day is a different ball.
  */
 export function isSameShot(
-  row: HistoryRow,
+  row: Pick<HistoryRow, 'shot_number' | 'ball_speed_mph' | 'shot_at'>,
   shot: Pick<Shot, 'shot_number' | 'ball_speed_mph'> & { timestamp?: unknown }
 ): boolean {
   return (

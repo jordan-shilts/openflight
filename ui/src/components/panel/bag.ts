@@ -1,6 +1,7 @@
 import { BAG_CLUB_IDS } from '../../data/clubs';
 import { tallyShots, type Tally } from './bagTally';
 import { summarize, type PooledShot, type PoolSummary, type SortedShot } from './shotPool';
+import { usualRange, type UsualRange } from './usualRange';
 
 /** One full swing club this player has hit. */
 export interface BagRow extends PoolSummary {
@@ -11,6 +12,10 @@ export interface BagRow extends PoolSummary {
 /** A club's row with every shot hit with it, counted or not. */
 export interface TalliedRow extends BagRow {
   tally: Tally;
+  /** Ball speeds of every shot whose speed was read, launch read or not; null for too few. */
+  ballSpeed: UsualRange | null;
+  /** The middle carry with guessed launches included, when too few were read for `carry`. */
+  estimatedCarry: number | null;
 }
 
 /** Two clubs next to each other in the bag. */
@@ -42,8 +47,28 @@ export function talliedRows(shots: SortedShot[], lastOnly = false): TalliedRow[]
   const pool = shots.flatMap(({ leftOut, values }) => (values && !leftOut ? [values] : []));
   const rows = new Map(bagRows(pool, lastOnly).map((row) => [row.club, row]));
   return BAG_CLUB_IDS.flatMap((club) => {
-    const tally = tallyShots(shots.filter((shot) => shot.club === club));
-    return tally.hit === 0 ? [] : [{ ...(rows.get(club) ?? { club, shots: [], ...summarize([]) }), tally }];
+    const hits = shots.filter((shot) => shot.club === club);
+    const tally = tallyShots(hits);
+    if (tally.hit === 0) {
+      return [];
+    }
+    const row = rows.get(club) ?? { club, shots: [], ...summarize([]) };
+    const last = <T>(values: T[]) => (lastOnly ? values.slice(-LAST_SHOTS) : values);
+    const speeds = last(hits.flatMap(({ values }) => (values?.ball_speed == null ? [] : [values.ball_speed])));
+    const carries = last(
+      hits.flatMap(({ leftOut, values, estimatedCarry }) => {
+        const carry = leftOut === null ? values?.carry : estimatedCarry;
+        return carry == null ? [] : [carry];
+      })
+    );
+    return [
+      {
+        ...row,
+        tally,
+        ballSpeed: usualRange(speeds),
+        estimatedCarry: row.carry ? null : (usualRange(carries)?.median ?? null),
+      },
+    ];
   });
 }
 

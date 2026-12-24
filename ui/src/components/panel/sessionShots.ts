@@ -1,12 +1,11 @@
-import type { HistoryRow } from '../../services/shotHistory';
 import type { Shot } from '../../types/shot';
 import { hasMeasuredStartLine, isPuttShot, isSwingSpeedShot, startLineStatus } from '../../types/shot';
 import { t } from '../../i18n';
 import type { UnitSystem } from '../../utils/units';
 import { convertHeightFromFeet, getHeightUnit } from '../../utils/units';
 import { shotStats, sideText, type ShotStat } from './shotReadout';
-import type { Player } from './shotPool';
-import { isPlayersRow, isSameShot, isSimulatedShot } from './usualRange';
+import { finishSide } from './shotPool';
+import { isSimulatedShot } from './usualRange';
 
 export interface ShotDetailRow {
   id: string;
@@ -15,28 +14,6 @@ export interface ShotDetailRow {
   value: string | null;
   /** How the value came about; empty when nothing says. */
   how: string;
-}
-
-/**
- * Today's stored shots of this player that the monitor no longer has on screen:
- * it starts with an empty list after a restart or a cleared session.
- */
-export function earlierToday(
-  player: Player,
-  sessionShots: Shot[],
-  history: HistoryRow[],
-  now: Date = new Date()
-): Array<HistoryRow & { club: string }> {
-  const today = now.toDateString();
-  return history.filter(
-    (row): row is HistoryRow & { club: string } =>
-      Boolean(row.club && row.shot_at) &&
-      row.source !== 'simulated' &&
-      !row.deleted &&
-      new Date(row.shot_at ?? '').toDateString() === today &&
-      isPlayersRow(row, player.id, player.name) &&
-      !sessionShots.some((shot) => isSameShot(row, shot))
-  );
 }
 
 export function clubCounts(shots: Array<{ club: string }>): Map<string, number> {
@@ -66,9 +43,9 @@ export function finishText(shot: Shot, unitSystem: UnitSystem): string {
   if (isSwingSpeedShot(shot) || isPuttShot(shot)) {
     return '';
   }
-  const landing = shot.trajectory?.points.at(-1);
-  if (landing && hasMeasuredStartLine(shot)) {
-    return sideText(landing[2], unitSystem);
+  const side = finishSide(shot);
+  if (side !== null && hasMeasuredStartLine(shot)) {
+    return sideText(side, unitSystem);
   }
   return t(startLineStatus(shot) === 'notAimed' ? 'shot.notAimed' : 'shot.notRead');
 }
