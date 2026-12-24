@@ -5,8 +5,10 @@ so any web page open on any device in the house could otherwise POST
 ``/api/shutdown`` (a plain form POST needs no CORS preflight) and turn the
 monitor off. A request is local when:
 
-- its ``Host`` names this machine: loopback, one of its LAN addresses, or its
-  host name (``<name>.local``). A page that rebinds its own DNS name to the
+- its ``Host`` names this machine: loopback (all of 127.0.0.0/8), one of its
+  LAN addresses, or its host name (``<name>.local``). A ``*.local`` Host that
+  is not the host name (avahi's ``<name>-2.local`` after a name clash) counts
+  only when the Origin is that same name. A page that rebinds its own DNS name to the
   Pi's address still sends its own name as Host, so DNS rebinding fails; and
 - its ``Origin``, when the browser sends one, is that same host (the kiosk at
   ``http://localhost:8080``, the phone page), or loopback calling loopback
@@ -21,6 +23,7 @@ the next step for that.
 
 from __future__ import annotations
 
+import ipaddress
 import socket
 from typing import Callable, Iterable
 from urllib.parse import urlsplit
@@ -66,10 +69,15 @@ def is_local_request(
         return False
     hosts = own_hosts() if hosts is None else hosts
     host = _hostname(host_header)
-    if host not in hosts and not host.endswith(".localhost"):
+    own = host in hosts or _loopback(host)
+    # avahi renames the Pi "<name>-2.local" when its name is taken on the LAN,
+    # while gethostname() still says "<name>": a .local name resolves only by
+    # mDNS on this network, so it is accepted when the page itself is on it
+    mdns = host.endswith(".local") and len(host) > len(".local")
+    if not own and not mdns:
         return False
     if origin is None or origin == "":
-        return True
+        return own
     if origin == "null":
         return False
     parts = urlsplit(origin)
@@ -78,10 +86,18 @@ def is_local_request(
     origin_host = _hostname(parts.netloc)
     if origin_host == host:
         return True
+    if not own:
+        return False
     # a loopback page (the Vite dev server's proxy) may call a loopback Host;
     # a page on some other computer's localhost may not call the Pi's address
     return _loopback(origin_host) and _loopback(host)
 
 
 def _loopback(host: str) -> bool:
-    return host in LOOPBACK_HOSTS or host.endswith(".localhost")
+    """localhost, *.localhost, ::1 and all of 127.0.0.0/8 (Debian maps the host name to 127.0.1.1)."""
+    if host in LOOPBACK_HOSTS or host.endswith(".localhost"):
+        return True
+    try:
+        return ipaddress.ip_address(host).is_loopback
+    except ValueError:
+        return False
