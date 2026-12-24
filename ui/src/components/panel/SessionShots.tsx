@@ -7,7 +7,7 @@ import { getDistanceUnit, getSpeedUnit } from '../../utils/units';
 import type { PhoneRow } from '../phone/PhoneShotList';
 import { useGrowingList } from '../phone/useGrowingList';
 import { ESTIMATED } from './bag';
-import { finishText, finishYards, whenText } from './sessionShots';
+import { finishText, finishYards, whenText } from './shotWords';
 import { ShotCellText } from './ShotCellText';
 import { shotStats, sideShort } from './shotReadout';
 import { clubFullText, clubText, shotCell } from './shotTable';

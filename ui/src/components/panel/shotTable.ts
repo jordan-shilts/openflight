@@ -12,7 +12,7 @@ import {
   getSpeedUnit,
 } from '../../utils/units';
 import { isLoose, metricProvenance } from './provenance';
-import { shotTime } from './sessionShots';
+import { shotTime } from './shotWords';
 import { isSimulatedShot } from './usualRange';
 import { whyCareful, whyMissing } from './whyMissing';
 

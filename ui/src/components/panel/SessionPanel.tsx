@@ -20,7 +20,7 @@ import { PhoneShotList, type PhoneColumn } from '../phone/PhoneShotList';
 import { PanelAction } from './PanelAction';
 import { PanelHeader } from './PanelHeader';
 import { SessionShots } from './SessionShots';
-import { clubCounts, finishYards, leftOutReasons, whyNoFinish } from './sessionShots';
+import { clubCounts, finishYards, leftOutReasons, whyNoFinish } from './shotWords';
 import { Sheet } from './Sheet';
 import { ShotSheet } from './ShotSheet';
 import { distancesOnly, fullSwingPool, landings, partSwings, sortShots, type Player } from './shotPool';
