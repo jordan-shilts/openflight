@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useI18n } from '../../i18n/useI18n';
 import {
   fetchPairingCode,
@@ -19,7 +19,15 @@ export function MyPhone({ url }: { url: string }) {
   const [pairing, setPairing] = useState<PairingCode | 'loading' | null>('loading');
   const [forgetFailed, setForgetFailed] = useState(false);
 
-  const load = useCallback(() => void fetchPairingCode().then(setPairing), []);
+  // Only the latest code asked for is shown: it made the ones before it useless.
+  const latest = useRef(0);
+  const load = useCallback(() => {
+    latest.current += 1;
+    const mine = latest.current;
+    void fetchPairingCode().then((answer) => {
+      if (mine === latest.current) setPairing(answer);
+    });
+  }, []);
   useEffect(load, [load]);
 
   useEffect(() => {

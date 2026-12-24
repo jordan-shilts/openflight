@@ -59,6 +59,26 @@ describe('claimMyPhone', () => {
   });
 });
 
+it('asks for codes one at a time, so the last one to arrive is the one that works', async () => {
+  const waiting: Array<() => void> = [];
+  const fetchMock = vi.fn(
+    () =>
+      new Promise<Response>((resolve) => {
+        const code = `CODE${waiting.length}`;
+        waiting.push(() => resolve({ ok: true, json: async () => ({ code }) } as Response));
+      })
+  );
+  vi.stubGlobal('fetch', fetchMock);
+
+  const [first, second] = [fetchPairingCode(), fetchPairingCode()];
+  await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+  waiting[0]();
+  await expect(first).resolves.toMatchObject({ code: 'CODE0' });
+  await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
+  waiting[1]();
+  await expect(second).resolves.toMatchObject({ code: 'CODE1' });
+});
+
 it('gives nothing when the monitor does not answer', async () => {
   vi.stubGlobal(
     'fetch',

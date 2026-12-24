@@ -24,8 +24,16 @@ async function ask<T>(path: string, init?: RequestInit): Promise<T | null> {
   }
 }
 
-/** The monitor's own screen only; null when the server gave none. */
-export const fetchPairingCode = () => ask<PairingCode>(`${MY_PHONE}/code`, { method: 'POST' });
+let asked: Promise<PairingCode | null> = Promise.resolve(null);
+
+/**
+ * The monitor's own screen only; null when the server gave none. Each code ends
+ * the one before, so they are asked for one at a time: the last answer works.
+ */
+export function fetchPairingCode(): Promise<PairingCode | null> {
+  asked = asked.then(() => ask<PairingCode>(`${MY_PHONE}/code`, { method: 'POST' }));
+  return asked;
+}
 export const fetchPhoneCount = async () => (await ask<{ count: number }>(MY_PHONE))?.count ?? null;
 export const forgetAllPhones = async () => (await ask(MY_PHONE, { method: 'DELETE' })) !== null;
 
