@@ -10,7 +10,7 @@ import { LiveAimStep } from './AimStep';
 import { DistancesStep } from './DistancesStep';
 import { netTooClose, type RoomPart } from './roomLayout';
 import { LevelStep, PlaceStep, StraightStep } from './SetupSteps';
-import { firstStepNeeding, overviewKey, roomOf, setupSteps, waitingForSwing, type SetupStepId } from './setupSteps';
+import { firstStepNeeding, overviewKey, roomOf, setupSteps, waitingForSwing, type SetupStepId } from './setupRules';
 import { StepTile } from './StepTile';
 import './SetupPanel.css';
 

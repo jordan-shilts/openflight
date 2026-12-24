@@ -381,3 +381,124 @@ def test_setting_the_line_again_forgets_the_ball_spot(tmp_path):
     aim.read(frame_from(scene, 0, seed=1), ball=(335.0, BALL_V))
     aim.set_straight(frame_from(scene, 0), 0.5, "shots")
     assert aim.ball_zero() is None
+
+
+# Round 2026-12-24: a line set from shots, last seen 5 deg turned; after a restart the
+# scene was another and nothing vouched for it, yet every shot of the round used it.
+
+
+def _restarted_elsewhere(tmp_path, *, line=-0.3, turned_px=40):
+    """A hand-set line followed to a turn, then a restart in front of another scene."""
+    old = garage(1)
+    aim = CameraAim(tmp_path / "aim.json")
+    aim.set_straight(frame_from(old, 0), line, "shots")
+    assert aim.read(frame_from(old, turned_px, seed=1)).status == "set"
+    return CameraAim.load(tmp_path / "aim.json"), garage(2)
+
+
+def _swing(aim, scene, bearing, *, seed, full_swing=True, accepted=True, shift=0):
+    frame = frame_from(scene, shift, seed=seed)
+    reading = aim.read(frame, swing=seed)
+    before = aim.ball_line_aim(reading, bearing, frame, full_swing=full_swing, learn=False)
+    if not accepted:
+        return before
+    return aim.ball_line_aim(reading, bearing, frame, full_swing=full_swing, learn=True, swing=seed)
+
+
+def test_a_line_nothing_vouches_for_after_a_restart_gives_way_to_the_balls(tmp_path):
+    aim, scene = _restarted_elsewhere(tmp_path)
+
+    readings = [_swing(aim, scene, b, seed=10 + i) for i, b in enumerate((1.7, 1.6, 1.9, 1.7))]
+
+    assert [r.target_yaw_deg for r in readings] == pytest.approx([1.7, 1.65, 1.7, 1.7], abs=0.3)
+    assert {r.confidence for r in readings} == {"held"}
+    assert aim.target_yaw_deg == -0.3 and aim.method == "shots"  # the saved line is kept
+
+
+def test_balls_teed_elsewhere_later_do_not_turn_the_stand_in_line(tmp_path):
+    aim, scene = _restarted_elsewhere(tmp_path)
+    for index in range(aim_mod.BALL_LINE_ANCHOR_BALLS):
+        _swing(aim, scene, 1.6, seed=10 + index)
+
+    later = [_swing(aim, scene, 0.4, seed=30 + index) for index in range(6)]
+    turned = _swing(aim, scene, 0.4, seed=50, shift=-20)
+
+    assert [r.target_yaw_deg for r in later] == pytest.approx([1.6] * 6, abs=0.3)
+    # 20 px is 2.1 deg: the scene still follows the monitor
+    assert turned.target_yaw_deg == pytest.approx(1.6 - 2.14, abs=0.3)
+
+
+def test_a_rejected_swing_or_a_chip_teaches_the_stand_in_line_nothing(tmp_path):
+    aim, scene = _restarted_elsewhere(tmp_path)
+
+    _swing(aim, scene, 2.8, seed=10, accepted=False)
+    _swing(aim, scene, 2.8, seed=11, full_swing=False)
+
+    assert aim.doubt_anchor == []
+
+
+def test_a_ball_far_off_the_axis_leaves_the_saved_line(tmp_path):
+    """The monitor is not behind the ball, so its line says nothing of the target."""
+    aim, scene = _restarted_elsewhere(tmp_path)
+
+    reading = _swing(aim, scene, 6.0, seed=10)
+
+    assert reading.target_yaw_deg == pytest.approx(-0.3 + 4.3, abs=0.4)
+
+
+def test_the_doubt_outlives_the_next_restart_and_ends_when_the_line_is_set(tmp_path):
+    aim, scene = _restarted_elsewhere(tmp_path)
+    for index in range(4):
+        _swing(aim, scene, 1.6, seed=10 + index)
+
+    again = CameraAim.load(tmp_path / "aim.json")
+    assert _swing(again, scene, 0.4, seed=20).target_yaw_deg == pytest.approx(1.6, abs=0.3)
+
+    again.set_straight(frame_from(scene, 0), 0.9, "clubs")
+    reading = _swing(again, scene, 1.6, seed=21)
+    assert (reading.status, reading.confidence) == ("set", "high")
+    assert reading.target_yaw_deg == pytest.approx(0.9, abs=0.1)
+
+
+def test_the_scene_coming_back_ends_the_doubt(tmp_path):
+    """Somebody stood in the way of the first clip after a restart: the line is right."""
+    scene = garage(1)
+    aim = CameraAim(tmp_path / "aim.json")
+    aim.set_straight(frame_from(scene, 0), 4.0, "clubs")
+    aim = CameraAim.load(tmp_path / "aim.json")
+    _swing(aim, garage(2), 1.0, seed=10)
+    assert aim.line_in_doubt
+
+    back = [_swing(aim, scene, 1.0, seed=11 + index) for index in range(4)]
+    hidden = _swing(aim, garage(3), 1.0, seed=20)
+
+    assert {(r.status, r.confidence) for r in back} == {("set", "high")}
+    assert hidden.target_yaw_deg == pytest.approx(4.0, abs=0.1)
+    assert not CameraAim.load(tmp_path / "aim.json").line_in_doubt
+
+
+def test_a_line_whose_scene_is_there_after_a_restart_stands(tmp_path):
+    scene = garage(1)
+    aim = CameraAim(tmp_path / "aim.json")
+    aim.set_straight(frame_from(scene, 0), 4.0, "clubs")
+    aim = CameraAim.load(tmp_path / "aim.json")
+
+    reading = _swing(aim, scene, 1.0, seed=10)
+
+    assert not aim.line_in_doubt
+    assert reading.target_yaw_deg == pytest.approx(4.0, abs=0.1)
+
+
+def test_a_scene_already_lost_when_an_older_recorder_stopped_is_in_doubt(tmp_path):
+    """The rig's own state: saved as unverified before the doubt was noted."""
+    aim, scene = _restarted_elsewhere(tmp_path)
+    for index in range(4):
+        aim.read(frame_from(scene, 0, seed=10 + index))
+    state = json.loads((tmp_path / "aim.json").read_text())
+    del state["line_in_doubt"], state["doubt_anchor"]
+    (tmp_path / "aim.json").write_text(json.dumps(state))
+
+    aim = CameraAim.load(tmp_path / "aim.json")
+
+    assert state["unverified"] and aim.line_in_doubt
+    assert _swing(aim, scene, 1.6, seed=20).target_yaw_deg == pytest.approx(1.6, abs=0.3)

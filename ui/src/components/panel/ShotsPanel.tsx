@@ -15,7 +15,7 @@ import { PhoneShots } from '../phone/PhoneShots';
 import { ClubTiles } from './ClubTiles';
 import { Pager } from './Pager';
 import { PanelHeader } from './PanelHeader';
-import { whenText } from './sessionShots';
+import { whenText } from './shotWords';
 import { ShotCellText } from './ShotCellText';
 import { ShotSheet } from './ShotSheet';
 import {
@@ -50,7 +50,8 @@ interface ShotsPanelProps {
   profileId: string;
   profileName: string;
   practiceRecords: PracticeRecord[];
-  onDeleteShot: (shot: Shot) => void;
+  /** Left out where nothing can be deleted: the private website. */
+  onDeleteShot?: (shot: Shot) => void;
   onReplay: (replay: CameraReplay) => void;
   /** For tests, which cannot tap. */
   initialFilter?: Partial<ShotFilter>;
@@ -316,12 +317,11 @@ export function ShotsPanel({
       onReplay={onReplay}
       onClose={() => setOpen(null)}
       onDelete={
-        opened.shot.stored
-          ? undefined
-          : () => {
-              onDeleteShot(opened.shot);
-              setOpen(null);
-            }
+        onDeleteShot &&
+        (() => {
+          onDeleteShot(opened.shot);
+          setOpen(null);
+        })
       }
     />
   ) : null;

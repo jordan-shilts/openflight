@@ -1,5 +1,5 @@
 import { useI18n } from '../../i18n/useI18n';
-import { SETUP_STEPS, STEP_NAMES, type SetupStep } from './setupSteps';
+import { SETUP_STEPS, STEP_NAMES, type SetupStep } from './setupRules';
 
 interface StepTileProps {
   step: SetupStep;

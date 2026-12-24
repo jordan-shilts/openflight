@@ -193,8 +193,10 @@ describe('ShotsPanel', () => {
     }
   });
 
-  it('cannot replay or delete a shot of which only the numbers were kept', () => {
-    const html = render([makeShot({ timestamp: 'a', stored: true })], { initialOpen: 'a' });
+  it('deletes a stored shot too, but not one whose time was not kept, and replays neither', () => {
+    const at = '2026-01-01T12:00:00Z';
+    expect(render([makeShot({ timestamp: at, stored: true })], { initialOpen: at })).toContain('>Delete</button>');
+    const html = render([makeShot({ timestamp: 'stored-9', stored: true })], { initialOpen: 'stored-9' });
 
     expect(html).toContain('role="dialog"');
     expect(html).not.toContain('>Replay</button>');

@@ -20,7 +20,7 @@ import { PhoneShotList, type PhoneColumn } from '../phone/PhoneShotList';
 import { PanelAction } from './PanelAction';
 import { PanelHeader } from './PanelHeader';
 import { SessionShots } from './SessionShots';
-import { clubCounts, finishYards, leftOutReasons, whyNoFinish } from './sessionShots';
+import { clubCounts, finishYards, leftOutReasons, whyNoFinish } from './shotWords';
 import { Sheet } from './Sheet';
 import { ShotSheet } from './ShotSheet';
 import { distancesOnly, fullSwingPool, landings, partSwings, sortShots, type Player } from './shotPool';
@@ -37,7 +37,8 @@ interface SessionPanelProps {
   /** The clubs this player carries; null shows every club they hit. */
   bag?: string[] | null;
   practiceRecords: PracticeRecord[];
-  onDeleteShot: (shot: Shot) => void;
+  /** Left out where nothing can be deleted: the private website. */
+  onDeleteShot?: (shot: Shot) => void;
   onReplay: (replay: CameraReplay) => void;
   /** Open on a sheet; for tests, which cannot tap. */
   initialSheet?: string | null;
@@ -388,12 +389,11 @@ export function SessionPanel({
           onReplay={onReplay}
           onClose={close}
           onDelete={
-            everyBall[open].stored
-              ? undefined
-              : () => {
-                  onDeleteShot(everyBall[open]);
-                  close();
-                }
+            onDeleteShot &&
+            (() => {
+              onDeleteShot(everyBall[open]);
+              close();
+            })
           }
         />
       ) : null}

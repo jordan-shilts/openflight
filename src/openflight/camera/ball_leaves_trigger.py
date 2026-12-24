@@ -11,10 +11,11 @@ that sudden drop, with club motion in the zone at the same time.
 
 Every bright, still spot in the zone is tracked, not just the brightest: on
 the first live test a fixed glint beside the ball outshone it, the trigger
-watched the glint, and no swing fired. With no spot found (too dark, ball out
-of the zone), or on very strong motion that no tracked spot explains, it falls
-back to the motion trigger, so a swing is never ignored just because the ball
-can't be seen. Temporary, until the OPS243 speed radar gives a strike signal of
+watched the glint, and no swing fired. A ball on a bright mat is no blob on its
+own but stands clear above it (``_stands_clear``); it is watched too. With no
+spot found (too dark, ball out of the zone), or on very strong motion that no
+tracked spot explains, it falls back to the motion trigger, so a swing is never
+ignored just because the ball can't be seen. Temporary, until the OPS243 speed radar gives a strike signal of
 its own.
 
 Only round, ball-sized spots count. In the garage (2026-11-15) the camera sits
@@ -99,6 +100,16 @@ class BallLeavesSettings:
     max_spot_elongation: float = 2.8
     # ... and fits inside a square this many pixels either side of its centre.
     spot_reach_px: int = 16
+    # A ball lying on a lamp-lit mat is no blob on its own: both are at the camera's
+    # white and run into each other (2026-12-24: watched on only 10 of 89 triggers). It
+    # still stands clear of everything beside and above it: this many pixels out to
+    # the left, the right, up and both ways between, the picture is at most this share
+    # of the way from their median to the spot's own brightness. A shaft's glint
+    # runs on in one of those directions; the mat does to the side.
+    clear_reach_px: int = 12
+    clear_share: float = 0.5
+    # ... and as wide as a ball in its own row (11-13 px here): glints are 2-5 px.
+    clear_width_px: tuple[int, int] = (7, 20)
     # Motion this many times the motion trigger's threshold fires even when no
     # tracked spot vanished: a swing whose ball the tracker never picked up.
     strong_motion_factor: float = 3.0
@@ -132,8 +143,11 @@ def _box_mean(image: np.ndarray, radius: int) -> np.ndarray:
 class _Spot:
     """One bright, still spot and what the trigger knows about it."""
 
-    def __init__(self, where: tuple[int, int], contrast: float):
+    def __init__(self, where: tuple[int, int], contrast: float, *, alone: bool = True):
         self.where = where
+        # A blob on its own, not one that runs into a bright mat: the only kind that
+        # keeps the motion fallback off (``BallLeavesTrigger._ball_watched``).
+        self.alone = alone
         self.rest = contrast
         self.looks = 1
         self.present_run = 0
@@ -164,6 +178,7 @@ class BallLeavesTrigger:
         self.motion.reset()
         self._frames = 0
         self._spots: list[_Spot] = []
+        self._fixtures: list[tuple[int, int]] = []  # bright spots that outlived a struck ball
         self._cooldown_until = float("-inf")
         self._last_ball_s = float("-inf")
         self._last_shot_s = float("-inf")
@@ -231,6 +246,22 @@ class BallLeavesTrigger:
     def _is_established(self, spot: _Spot) -> bool:
         return spot.looks >= self.ball_settings.stable_looks
 
+    def _near(self, one: tuple[int, int], other: tuple[int, int]) -> bool:
+        reach = self.ball_settings.max_shift_px
+        return abs(one[0] - other[0]) <= reach and abs(one[1] - other[1]) <= reach
+
+    def _ball_watched(self) -> bool:
+        """Whether a spot that is surely a ball at rest is watched, so that motion alone
+        need not start a reading. A fixture is no ball (2026-12-24: with the lamp's foot
+        taken for the ball, only three times the usual motion fired, and a slow chip
+        moves less). Nor is a spot on a bright mat sure enough: it adds its own trigger
+        and takes none away."""
+        return any(
+            spot.alone and not any(self._near(spot.where, fixed) for fixed in self._fixtures)
+            for spot in self._spots
+            if self._is_established(spot)
+        )
+
     def _zone_box(self, shape) -> tuple[int, int, int, int]:
         height, width = shape[:2]
         x, y, w, h = self.settings.roi
@@ -270,8 +301,40 @@ class BallLeavesTrigger:
         spread = np.linalg.eigvalsh(np.cov(np.vstack((rows, columns)).astype(np.float64)))
         return float(np.sqrt(spread[1] / max(spread[0], 1e-6))) <= bs.max_spot_elongation
 
-    def _find_spots(self, image: np.ndarray) -> list[tuple[tuple[int, int], float]]:
-        """The brightest round, ball-sized spots in the zone, strongest first."""
+    def _stands_clear(self, image: np.ndarray, row: int, column: int) -> bool:
+        """Whether the spot is a ball on a bright mat: clear to both sides and above."""
+        reach = self.ball_settings.clear_reach_px
+
+        def level(at_row: int, at_column: int) -> float:
+            patch = image[max(0, at_row - 1) : at_row + 2, max(0, at_column - 1) : at_column + 2]
+            return float(patch.mean()) if patch.size else 255.0
+
+        slant = round(reach * 0.7)
+        around = [
+            level(row + down, column + across)
+            for down, across in (
+                (0, -reach),
+                (-slant, -slant),
+                (-reach, 0),
+                (-slant, slant),
+                (0, reach),
+            )
+        ]
+        dark = float(np.median(around))
+        here = level(row, column)
+        limit = dark + self.ball_settings.clear_share * (here - dark)
+        if here - dark < self.ball_settings.min_ball_contrast or max(around) > limit:
+            return False
+        dim = np.flatnonzero(image[row] <= limit)
+        after = int(np.searchsorted(dim, column))
+        if after in (0, len(dim)):
+            return False  # bright to the picture's edge
+        low, high = self.ball_settings.clear_width_px
+        return low <= int(dim[after] - dim[after - 1]) - 1 <= high
+
+    def _find_spots(self, image: np.ndarray) -> list[tuple[tuple[int, int], float, bool]]:
+        """The brightest round, ball-sized spots in the zone, strongest first: where,
+        how bright, and whether each is a blob on its own."""
         top, bottom, left, right = self._zone_box(image.shape)
         zone = image[top:bottom, left:right].astype(np.float64)
         if zone.shape[0] < 20 or zone.shape[1] < 20:
@@ -293,13 +356,11 @@ class BallLeavesTrigger:
             if best < bs.min_ball_contrast:
                 break
             contrast[max(0, row - gap) : row + gap + 1, max(0, column - gap) : column + gap + 1] = 0
-            if self._ball_shaped(image, int(row) + top, int(column) + left):
-                found.append(((int(row) + top, int(column) + left), best))
+            at = (int(row) + top, int(column) + left)
+            alone = self._ball_shaped(image, *at)
+            if alone or self._stands_clear(image, *at):
+                found.append((at, best, alone))
         return found
-
-    def _find_ball(self, image: np.ndarray) -> tuple[tuple[int, int], float] | None:
-        found = self._find_spots(image)
-        return found[0] if found else None
 
     @staticmethod
     def _contrast_at(image: np.ndarray, spot: tuple[int, int]) -> float:
@@ -315,30 +376,25 @@ class BallLeavesTrigger:
 
     def _search(self, image: np.ndarray, now: float) -> None:
         """Match this look's spots to the tracked ones; new ones start counting."""
-        bs = self.ball_settings
         for spot in self._spots:
             spot.seen_in_search = False
-        for where, contrast in self._find_spots(image):
+        for where, contrast, alone in self._find_spots(image):
             match = next(
-                (
-                    spot
-                    for spot in self._spots
-                    if abs(spot.where[0] - where[0]) <= bs.max_shift_px
-                    and abs(spot.where[1] - where[1]) <= bs.max_shift_px
-                ),
+                (spot for spot in self._spots if self._near(spot.where, where)),
                 None,
             )
             if match is None:
-                self._spots.append(_Spot(where, contrast))
+                self._spots.append(_Spot(where, contrast, alone=alone))
             else:
                 match.seen_in_search = True
                 if not self._is_established(match):
                     match.looks += 1
                     match.rest = contrast
+                    match.alone = match.alone or alone
         # a spot not seen in a quiet look is gone (picked up, or a passing glint);
         # established ones are watched frame by frame and dropped there instead
         self._spots = [s for s in self._spots if s.seen_in_search or self._is_established(s)]
-        if self.tracked:
+        if self._ball_watched():
             self._last_ball_s = now
 
     def _count_hold(self, lit_steady: bool) -> None:
@@ -418,11 +474,14 @@ class BallLeavesTrigger:
                 keep.append(spot)
         self._spots = keep
         if fired:
+            if reason == "ball left":
+                # what is still there after a ball left is no ball: a lamp's foot, a tee
+                self._fixtures = [spot.where for spot in keep if self._is_established(spot)]
             # the struck ball and anything near it: start over for the next ball
             self._spots = []
         elif self._frames % bs.search_every == 0 and quiet:
             self._search(image, now)
-        if self.tracked:
+        if self._ball_watched():
             self._last_ball_s = now
 
         held = now - self._last_shot_s < bs.fallback_hold_after_shot_s

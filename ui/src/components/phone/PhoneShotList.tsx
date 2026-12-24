@@ -2,7 +2,7 @@ import { Fragment, type CSSProperties } from 'react';
 import type { Shot } from '../../types/shot';
 import { useI18n } from '../../i18n/useI18n';
 import { ShotCellText } from '../panel/ShotCellText';
-import { clockText, whenText } from '../panel/sessionShots';
+import { clockText, whenText } from '../panel/shotWords';
 import { clubFullText, clubText, dayKey, dayText, playerName, type ShotCell } from '../panel/shotTable';
 import { useGrowingList } from './useGrowingList';
 

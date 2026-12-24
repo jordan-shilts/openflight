@@ -71,16 +71,25 @@ test('supports club selection choose and dismiss flows against mock backend', as
   await expect(page.getByRole('button', { name: 'Change club: 7 Iron' })).toBeVisible();
 });
 
+test('never says Ready on a page that has not reached the monitor', async ({ page }) => {
+  await page.route('**/socket.io/**', (route) => route.abort());
+  await page.routeWebSocket('**/socket.io/**', (socket) => socket.close());
+  await page.goto('/');
+
+  await expect(page.locator('.live-panel__empty-title')).toHaveText('Connecting');
+  await expect(page.getByText('Ready', { exact: true })).toHaveCount(0);
+});
+
 test('renders live shot data and mock-mode simulate flow', async ({ page }) => {
   await gotoApp(page);
   await openDataView(page);
 
   await expect(page.getByRole('button', { name: 'Simulate shot' })).toBeVisible();
-  await expect(page.getByText('Ready', { exact: true })).toBeVisible();
+  await expect(page.getByText('Your first swing will show here')).toBeVisible();
 
   await page.getByRole('button', { name: 'Simulate shot' }).click();
 
-  await expect(page.getByText('Ready', { exact: true })).toBeHidden();
+  await expect(page.getByText('Your first swing will show here')).toBeHidden();
   await expect(page.locator('.live-panel__grid .metric-card')).toHaveCount(10);
   await expect(page.locator('.live-panel__spotlight')).toHaveCount(0);
 });
@@ -300,7 +309,7 @@ test('confirms before clearing and only removes that profile, then returns to Li
 
   await expect(page.locator('.panel-header__title')).toHaveText('Live');
   await expect(page.locator('.panel-header__subtitle')).toHaveText('Alex');
-  await expect(page.getByText('Ready', { exact: true })).toBeVisible();
+  await expect(page.getByText('Your first swing will show here')).toBeVisible();
 
   await openView(page, 'Players');
   await page.locator('.profiles-panel__card').filter({ hasText: 'Profile 1' }).click();

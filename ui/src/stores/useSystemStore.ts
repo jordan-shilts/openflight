@@ -20,6 +20,8 @@ interface SystemState {
   storageDismissedAtGb: number | null;
   /** The last deleted shot is off the list, but the monitor could not mark its stored copy. */
   deletionNotSaved: boolean;
+  /** The last shot asked to be deleted is still saved. */
+  deletionFailed: boolean;
   setConnected: (connected: boolean) => void;
   setMockMode: (mockMode: boolean) => void;
   setDebugMode: (debugMode: boolean) => void;
@@ -31,6 +33,7 @@ interface SystemState {
   setStorageStatus: (status: StorageStatus) => void;
   dismissStorageAlert: () => void;
   setDeletionNotSaved: (deletionNotSaved: boolean) => void;
+  setDeletionFailed: (deletionFailed: boolean) => void;
 }
 
 export const useSystemStore = create<SystemState>((set) => ({
@@ -47,6 +50,7 @@ export const useSystemStore = create<SystemState>((set) => ({
   storageStatus: null,
   storageDismissedAtGb: null,
   deletionNotSaved: false,
+  deletionFailed: false,
   setConnected: (connected) => set({ connected }),
   setMockMode: (mockMode) => set({ mockMode }),
   setDebugMode: (debugMode) => set({ debugMode }),
@@ -68,4 +72,5 @@ export const useSystemStore = create<SystemState>((set) => ({
     })),
   dismissStorageAlert: () => set((state) => ({ storageDismissedAtGb: state.storageStatus?.free_gb ?? null })),
   setDeletionNotSaved: (deletionNotSaved) => set({ deletionNotSaved }),
+  setDeletionFailed: (deletionFailed) => set({ deletionFailed }),
 }));

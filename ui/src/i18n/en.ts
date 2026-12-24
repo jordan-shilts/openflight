@@ -741,6 +741,8 @@ export const en = {
   'clearSession.confirm': "Clear {name}'s session?",
   'clearSession.detail': 'Saved shots stay in Bag.',
   'clearSession.close': 'Close clear session',
+  'app.deletionFailed': 'Not deleted',
+  'app.deletionFailedDetail': 'This ball is still saved. Try again.',
   'app.deletionNotSaved': 'Off the list, but not saved',
   'app.deletionNotSavedDetail': 'This ball may still count in Bag and your usual numbers.',
   'app.sleepFailed': 'The screen did not turn off',

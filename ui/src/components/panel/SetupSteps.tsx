@@ -6,7 +6,7 @@ import type { UnitSystem } from '../../utils/units';
 import { LevelPicture } from './LevelPicture';
 import { PlacePicture } from './PlacePicture';
 import type { StepChrome } from './SetupPanel';
-import { setIsNext, straightHolds, straightIsOptional, straightProgress, straightText } from './setupSteps';
+import { setIsNext, straightHolds, straightIsOptional, straightProgress, straightText } from './setupRules';
 import { cameraSetFailure, levelReading, noReadingText, squareDetail } from './squareLevel';
 import { StepPage } from './StepPage';
 import { StraightPicture } from './StraightPicture';

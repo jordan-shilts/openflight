@@ -52,7 +52,7 @@ from .clubs.physics import (
     get_club_simulation_profile,
 )
 from .d_plane import estimate_club_delivery
-from .deleted_shots import DeletedShots, deleted_shots_path
+from .deleted_shots import DeletedShots, deleted_shots_path, shot_moment
 from .durable import wait_for_sync
 from .history import CloudCopy, load_history
 from .hotspot import read_hotspot
@@ -3772,27 +3772,44 @@ def handle_get_session():
         _send_session_state(request.sid)
 
 
+def _stored_shot(timestamp) -> dict | None:
+    """The stored shot hit at this moment, as the history shows it."""
+    moment = shot_moment(timestamp)
+    if moment is None:
+        return None
+    shots = _shot_history()["shots"]
+    return next((shot for shot in shots if shot_moment(shot.get("shot_at")) == moment), None)
+
+
 def apply_delete_shot(payload):
     """Delete one recorded shot or swing-speed rep, keyed by its timestamp.
 
-    Only the session forgets it. Stored copies stay as they are and the shot
-    history marks them ``deleted``.
+    It can be on screen or only stored, from any day and for any player. Only
+    the session forgets it. Stored copies stay as they are and the shot history
+    marks them ``deleted``.
     """
     timestamp = payload.get("timestamp") if isinstance(payload, dict) else None
     known_as = _known_timestamps(timestamp)
-    deleted = _delete_session_row(timestamp)
+    in_session = _delete_session_row(timestamp)
+    stored = None if in_session else _stored_shot(timestamp)
 
-    if not deleted:
+    if not in_session and stored is None:
         socketio.emit("delete_shot_error", {"error": "Shot not found"})
         return {"error": "Shot not found"}, 404
 
-    try:
-        _deleted_shots().add(timestamp)
-        remembered = True
-        _shots_site_changed()
-    except OSError as error:
-        remembered = False
-        logger.error("[HISTORY] could not remember a deleted shot: %s", error)
+    remembered = True
+    # Two screens can ask for the same shot; the second finds it done.
+    if in_session or not stored["deleted"]:
+        try:
+            _deleted_shots().add(timestamp)
+            _shots_site_changed()
+        except OSError as error:
+            remembered = False
+            logger.error("[HISTORY] could not remember a deleted shot: %s", error)
+    if not in_session and not remembered:
+        # The mark is all there is to deleting a stored shot, so nothing happened.
+        socketio.emit("delete_shot_error", {"error": "The deletion could not be saved"})
+        return {"error": "The deletion could not be saved"}, 500
 
     _send_session_state()
     # The stored shots now carry the mark, so a screen can read them again.
@@ -3808,7 +3825,7 @@ def apply_delete_shot(payload):
 
 @socketio.on("delete_shot")
 def handle_delete_shot(data):
-    """Delete one recorded shot or swing-speed rep from the current session."""
+    """Delete one recorded shot or swing-speed rep, from this session or an earlier one."""
     apply_delete_shot(data)
 
 
