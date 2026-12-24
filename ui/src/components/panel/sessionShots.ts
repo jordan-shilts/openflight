@@ -80,6 +80,12 @@ export function whenText(shot: Shot, now = new Date()): string {
   return new Intl.DateTimeFormat(getHtmlLang(), options).format(at);
 }
 
+/** The time alone, under a heading that names the day. */
+export function clockText(shot: Shot): string {
+  const at = shotTime(shot);
+  return at ? new Intl.DateTimeFormat(getHtmlLang(), { hour: 'numeric', minute: '2-digit' }).format(at) : '';
+}
+
 const SWING_IDS: readonly string[] = ['swing_last', 'swing_implement'];
 
 function statSource(stat: ShotStat, shot: Shot): string {

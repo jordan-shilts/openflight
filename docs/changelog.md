@@ -8,6 +8,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Changed
+- **Every phone screen is redrawn, upright and sideways.** Live fills the phone
+  with the flight, the carry and five numbers, and the row that says when the
+  monitor is ready is always in sight. Shots and balls are one long list to
+  scroll, buttons are the size of a thumb, small windows come up from the bottom,
+  and a page inside More has an arrow back. Sideways the tabs stand along the
+  left edge. The touchscreen looks as it did. See
+  [Use It on Your Phone](using/phone.md#hold-it-upright-or-sideways).
 - **The camera reads the ball's flight faster, with the same answers.** On the
   monitor a usual shot gains a few hundredths of a second and the slowest about
   half a second. The search now rules out most of the grid with a rough float32 pass
@@ -24,6 +31,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   bright or dark, and joined into one flight at the radar's speed
   (`camera/spot_track.py`). It only fills in what is missing: it never proves a
   strike, and never changes a speed or an angle already read.
+- **Friends can follow on their own phones.** Several people scan the code at
+  once, see every shot, and pick the club and who is hitting. Clearing and
+  deleting shots, settings and shutting down stay with the touchscreen and your
+  own phone, paired once with **Make this my phone**; the monitor refuses them
+  from anyone else. A computer or phone that did those things before has to be
+  paired once. Two people picking at the same moment always leaves every screen
+  on the same club and player, and a phone that wakes no longer misses a shot hit
+  while it catches up. See [Friends' phones](using/phone.md#friends-phones).
 - **A ball covered or pushed by a foot is never taken for a ball struck.** On
   2026-12-19 people walked at the mat and a shoe slid over the resting ball; its
   spot went dark in two frames, the clip check said the ball left, and the TI's

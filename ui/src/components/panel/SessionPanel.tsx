@@ -1,10 +1,12 @@
 import { useMemo, useRef, useState, type CSSProperties } from 'react';
 import { inBagOrder } from '../../data/clubs';
+import { t } from '../../i18n';
 import { useI18n } from '../../i18n/useI18n';
 import type { PracticeRecord } from '../../services/practiceRecords';
 import { useUnitPreference } from '../../state/useUnitPreference';
 import type { CameraReplay, Shot } from '../../types/shot';
 import { filterShotsByProfile, isSwingSpeedShot } from '../../types/shot';
+import type { UnitSystem } from '../../utils/units';
 import { formatDistance, formatSpeed, getDistanceUnit, getSpeedUnit } from '../../utils/units';
 import { hitToday } from './allShots';
 import { sessionRecap, talliedRows, withoutChips, type BagRow } from './bag';
@@ -12,6 +14,9 @@ import { ClubTiles, type ClubTile } from './ClubTiles';
 import { DispersionChart } from './DispersionChart';
 import { InfoButton } from './InfoButton';
 import { LandingPicture } from './LandingPicture';
+import { usePhone } from '../../utils/phone';
+import { PhoneClubPills } from '../phone/PhoneClubPills';
+import { PhoneShotList, type PhoneColumn } from '../phone/PhoneShotList';
 import { Pager } from './Pager';
 import { PanelAction } from './PanelAction';
 import { PanelHeader } from './PanelHeader';
@@ -193,6 +198,43 @@ function BallNumbers({ shot }: { shot: Shot }) {
   );
 }
 
+/** What stands beside the club on a phone; a reason for no number takes the place of the number. */
+function phoneColumns(unitSystem: UnitSystem): PhoneColumn[] {
+  return [
+    {
+      id: 'ball_speed',
+      label: t('shots.colBall'),
+      unit: getSpeedUnit(unitSystem),
+      cell: (shot) =>
+        isSwingSpeedShot(shot)
+          ? { ...shotCell('club_speed', shot, unitSystem), note: t('shots.swing') }
+          : { ...shotCell('ball_speed', shot, unitSystem), note: null },
+    },
+    {
+      id: 'side',
+      label: t('shots.colSide'),
+      unit: getDistanceUnit(unitSystem),
+      cell: (shot) => {
+        const side = finishYards(shot);
+        return side === null
+          ? { text: null, note: whyNoFinish(shot) }
+          : { text: sideShort(side, unitSystem), note: null };
+      },
+    },
+    {
+      id: 'carry',
+      label: t('shots.colCarry'),
+      unit: getDistanceUnit(unitSystem),
+      lead: true,
+      // An uncertain speed makes the carry a guess, and a swing has none.
+      cell: (shot) =>
+        isSwingSpeedShot(shot) || shot.ball_speed_source === 'unsure'
+          ? { text: null, note: '–' }
+          : shotCell('carry', shot, unitSystem),
+    },
+  ];
+}
+
 /** Everything this player hit today, club by club, with a recap at the end; every saved ball is a tap away. */
 export function SessionPanel({
   shots,
@@ -204,6 +246,7 @@ export function SessionPanel({
   initialSheet = null,
 }: SessionPanelProps) {
   const { t } = useI18n();
+  const phone = usePhone();
   const { unitSystem } = useUnitPreference();
   /** Null shows every club. */
   const [pickedClub, setPickedClub] = useState<string | null>(null);
@@ -316,74 +359,145 @@ export function SessionPanel({
     }),
   ];
 
+  const openShot = (shot: Shot) => {
+    setSelected(shot.timestamp);
+    setSheet(shot.timestamp);
+  };
+  const finishButton = (
+    <button type="button" className="page__button page__button--primary" onClick={() => setSheet(RECAP)}>
+      {t('session.finish')}
+    </button>
+  );
+  const picture = (
+    <section className="picture-page__picture" aria-label={title}>
+      <div className="session__facts">
+        <div className="session__fact">
+          <h2 className="page__title">{title}</h2>
+          <strong className="page__number">{total}</strong>{' '}
+          <span>{t(total === 1 ? 'session.ball' : 'session.balls')}</span>
+        </div>
+        {!carry ? null : (
+          <div className="session__fact">
+            <span>{t('session.middleCarry')}</span>
+            <strong className="page__number">{formatDistance(carry.yards, unitSystem)}</strong>{' '}
+            <span>
+              {getDistanceUnit(unitSystem)}
+              {carry.estimated ? ` ${t('shot.estimated')}` : ''}
+            </span>
+          </div>
+        )}
+        {speeds.length === 0 ? null : (
+          <div className="session__fact">
+            <span>{t('session.bestBall')}</span>
+            <strong className="page__number">{formatSpeed(Math.max(...speeds), unitSystem, 1)}</strong>{' '}
+            <span>{getSpeedUnit(unitSystem)}</span>
+          </div>
+        )}
+      </div>
+      <div className="session__picture">
+        {drawn > 0 ? (
+          <LandingPicture
+            landings={spots}
+            distances={distances}
+            selectedKey={selected}
+            unitSystem={unitSystem}
+            ariaLabel={
+              club === null
+                ? `${title}, ${t('session.patternShown', { count: drawn, total })}`
+                : t('bag.patternLabel', { club: title, count: drawn })
+            }
+            mixed={club === null}
+          />
+        ) : (
+          <div className="page__no-pattern">
+            <p>{t('session.noPattern')}</p>
+            <Reasons reasons={leftOut} />
+          </div>
+        )}
+        {drawn > 0 && spots.length < total ? (
+          <div className="session__shown">
+            {distances.length > 0 ? (
+              <span className="session__key">{t('session.distanceOnly', { count: distances.length })}</span>
+            ) : null}
+            {drawn < total ? <span>{t('session.patternShown', { count: drawn, total })}</span> : null}
+            <InfoButton title={t('session.leftOutTitle')}>
+              {distances.length > 0 ? <p>{t('session.hollowBalls')}</p> : null}
+              <Reasons reasons={leftOut} />
+            </InfoButton>
+          </div>
+        ) : null}
+      </div>
+    </section>
+  );
+  const sheets = (
+    <>
+      {open >= 0 ? (
+        <ShotSheet
+          key={sheet}
+          shot={everyBall[open]}
+          number={open + 1}
+          partSwing={partSwings(practiceRecords).hasShot(everyBall[open])}
+          onReplay={onReplay}
+          onClose={close}
+          onDelete={
+            everyBall[open].stored
+              ? undefined
+              : () => {
+                  onDeleteShot(everyBall[open]);
+                  close();
+                }
+          }
+        />
+      ) : null}
+      {fullSwings ? (
+        <RecapSheet
+          count={today.length}
+          recap={sessionRecap(fullSwings.pool)}
+          partSwingCount={fullSwings.partSwingCount}
+          onClose={close}
+        />
+      ) : null}
+    </>
+  );
+
+  if (phone) {
+    return (
+      <div className="panel phone-page phone-session">
+        <PanelHeader title={t('nav.session')} subtitle={profileName} actions={finishButton} />
+        <div className="phone-page__scroll phone-session__body">
+          <div className="phone-session__top">
+            {scopes}
+            <PhoneClubPills
+              tiles={clubTiles}
+              selected={listClub}
+              onSelect={setPickedClub}
+              ariaLabel={t('stats.filterByClub')}
+            />
+            {picture}
+          </div>
+          <PhoneShotList
+            key={`${showAll} ${listClub}`}
+            rows={balls}
+            columns={phoneColumns(unitSystem)}
+            ariaLabel={t('session.listLabel')}
+            byDay
+            selected={selected}
+            onOpen={openShot}
+          />
+        </div>
+        {sheets}
+      </div>
+    );
+  }
+
   return (
     <div className="panel">
       <div className="picture-page">
-        <section className="picture-page__picture" aria-label={title}>
-          <div className="session__facts">
-            <div className="session__fact">
-              <h2 className="page__title">{title}</h2>
-              <strong className="page__number">{total}</strong>{' '}
-              <span>{t(total === 1 ? 'session.ball' : 'session.balls')}</span>
-            </div>
-            {!carry ? null : (
-              <div className="session__fact">
-                <span>{t('session.middleCarry')}</span>
-                <strong className="page__number">{formatDistance(carry.yards, unitSystem)}</strong>{' '}
-                <span>
-                  {getDistanceUnit(unitSystem)}
-                  {carry.estimated ? ` ${t('shot.estimated')}` : ''}
-                </span>
-              </div>
-            )}
-            {speeds.length === 0 ? null : (
-              <div className="session__fact">
-                <span>{t('session.bestBall')}</span>
-                <strong className="page__number">{formatSpeed(Math.max(...speeds), unitSystem, 1)}</strong>{' '}
-                <span>{getSpeedUnit(unitSystem)}</span>
-              </div>
-            )}
-          </div>
-          <div className="session__picture">
-            {drawn > 0 ? (
-              <LandingPicture
-                landings={spots}
-                distances={distances}
-                selectedKey={selected}
-                unitSystem={unitSystem}
-                ariaLabel={
-                  club === null
-                    ? `${title}, ${t('session.patternShown', { count: drawn, total })}`
-                    : t('bag.patternLabel', { club: title, count: drawn })
-                }
-                mixed={club === null}
-              />
-            ) : (
-              <div className="page__no-pattern">
-                <p>{t('session.noPattern')}</p>
-                <Reasons reasons={leftOut} />
-              </div>
-            )}
-            {drawn > 0 && spots.length < total ? (
-              <div className="session__shown">
-                {distances.length > 0 ? (
-                  <span className="session__key">{t('session.distanceOnly', { count: distances.length })}</span>
-                ) : null}
-                {drawn < total ? <span>{t('session.patternShown', { count: drawn, total })}</span> : null}
-                <InfoButton title={t('session.leftOutTitle')}>
-                  {distances.length > 0 ? <p>{t('session.hollowBalls')}</p> : null}
-                  <Reasons reasons={leftOut} />
-                </InfoButton>
-              </div>
-            ) : null}
-          </div>
-        </section>
+        {picture}
         <section className="picture-page__side">
           <div className="session__top">
             {scopes}
-            <button type="button" className="page__button page__button--primary" onClick={() => setSheet(RECAP)}>
-              {t('session.finish')}
-            </button>
+            {finishButton}
           </div>
           {pickingClub ? (
             <ClubTiles
@@ -439,10 +553,7 @@ export function SessionPanel({
                         ]
                           .filter(Boolean)
                           .join(', ')}
-                        onClick={() => {
-                          setSelected(shot.timestamp);
-                          setSheet(shot.timestamp);
-                        }}
+                        onClick={() => openShot(shot)}
                       >
                         <span className="session__club">{clubText(shot)}</span>
                         <BallNumbers shot={shot} />
@@ -462,32 +573,7 @@ export function SessionPanel({
         </section>
       </div>
 
-      {open >= 0 ? (
-        <ShotSheet
-          key={sheet}
-          shot={everyBall[open]}
-          number={open + 1}
-          partSwing={partSwings(practiceRecords).hasShot(everyBall[open])}
-          onReplay={onReplay}
-          onClose={close}
-          onDelete={
-            everyBall[open].stored
-              ? undefined
-              : () => {
-                  onDeleteShot(everyBall[open]);
-                  close();
-                }
-          }
-        />
-      ) : null}
-      {fullSwings ? (
-        <RecapSheet
-          count={today.length}
-          recap={sessionRecap(fullSwings.pool)}
-          partSwingCount={fullSwings.partSwingCount}
-          onClose={close}
-        />
-      ) : null}
+      {sheets}
     </div>
   );
 }

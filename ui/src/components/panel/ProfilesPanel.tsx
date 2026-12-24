@@ -5,6 +5,8 @@ import { filterShotsByProfile, getUniqueClubs, isSwingSpeedShot } from '../../ty
 import { useI18n } from '../../i18n/useI18n';
 import { useUnitPreference } from '../../state/useUnitPreference';
 import { formatSpeed, getSpeedUnit } from '../../utils/units';
+import { useOwner } from '../../stores/useAccessStore';
+import { usePhone } from '../../utils/phone';
 import { Pager } from './Pager';
 import { PanelHeader } from './PanelHeader';
 import { metricProvenance } from './provenance';
@@ -61,7 +63,9 @@ export function ProfilesPanel({
   onAddProfile,
 }: ProfilesPanelProps) {
   const { t } = useI18n();
-  const pages = usePages(profiles, PLAYERS_PER_PAGE);
+  const phone = usePhone();
+  const owner = useOwner();
+  const pages = usePages(profiles, phone ? MAX_PROFILES : PLAYERS_PER_PAGE);
   // Active profiles cannot be removed, nor can an inactive one that still
   // has session rows — the server refuses both, which would otherwise
   // orphan shots under an id that can never be selected again.
@@ -123,26 +127,28 @@ export function ProfilesPanel({
                     ) : null}
                   </span>
                 </button>
-                <div className="profiles-panel__actions">
-                  <button
-                    type="button"
-                    className="profiles-panel__rename"
-                    aria-label={t('menu.renameProfileNamed', { name: profile.name })}
-                    onClick={() => onRenameProfile(profile)}
-                  >
-                    {t('profiles.rename')}
-                  </button>
-                  {canRemove && !selected && count === 0 ? (
+                {owner ? (
+                  <div className="profiles-panel__actions">
                     <button
                       type="button"
-                      className="profiles-panel__remove"
-                      aria-label={t('menu.removeProfile', { name: profile.name })}
-                      onClick={() => onRemoveProfile(profile.id)}
+                      className="profiles-panel__rename"
+                      aria-label={t('menu.renameProfileNamed', { name: profile.name })}
+                      onClick={() => onRenameProfile(profile)}
                     >
-                      {t('profiles.remove')}
+                      {t('profiles.rename')}
                     </button>
-                  ) : null}
-                </div>
+                    {canRemove && !selected && count === 0 ? (
+                      <button
+                        type="button"
+                        className="profiles-panel__remove"
+                        aria-label={t('menu.removeProfile', { name: profile.name })}
+                        onClick={() => onRemoveProfile(profile.id)}
+                      >
+                        {t('profiles.remove')}
+                      </button>
+                    ) : null}
+                  </div>
+                ) : null}
               </div>
             );
           })

@@ -30,6 +30,14 @@ describe('PhoneLinkView', () => {
     expect(html).toContain('aria-label="Close Open on your phone"');
   });
 
+  it('offers to pair a phone on the monitor only, once there is an address', () => {
+    const phoneScreen = <PhoneLinkView lookup={choice} onRetry={noop} onClose={noop} ownScreen={false} />;
+
+    expect(render(choice)).toContain('Make this my phone');
+    expect(render(null)).not.toContain('Make this my phone');
+    expect(renderToString(phoneScreen)).not.toContain('Make this my phone');
+  });
+
   it('shows the QR code for the chosen address and the address as text', () => {
     const html = render(choice);
 

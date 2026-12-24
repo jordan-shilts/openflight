@@ -5,6 +5,7 @@ import { changeRigSetup, refreshRigSetup, setStraightLine } from '../../services
 import { useUnitPreference } from '../../state/useUnitPreference';
 import { useRigSetupStore, type RigSetupSnapshot, type StraightResult } from '../../stores/useRigSetupStore';
 import { formatRigDistance, type UnitSystem } from '../../utils/units';
+import { PhoneHeader } from '../phone/PhoneHeader';
 import { LiveAimStep } from './AimStep';
 import { DistancesStep } from './DistancesStep';
 import { netTooClose, type RoomPart } from './roomLayout';
@@ -72,6 +73,7 @@ export function SetupPanelView({ snapshot, ...rest }: SetupPanelViewProps) {
   if (snapshot === null) {
     return (
       <div className="panel setup">
+        <PhoneHeader title={t('nav.setup')} />
         <div className="panel__body panel__body--empty">
           {rest.saveFailed ? t('setup.unavailable') : t('setup.loading')}
         </div>
@@ -116,6 +118,7 @@ function SetupFlow({
 
   return (
     <div className={`panel setup${shown === 'distances' ? ' setup--room' : ''}`}>
+      <PhoneHeader title={t('nav.setup')} />
       <h1 className="setup__hidden">
         {t('nav.setup')}: {t(overviewKey(steps, aim))}
       </h1>
