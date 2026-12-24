@@ -273,6 +273,11 @@ phone_shot_cache = PhoneShotCache()
 
 shutdown_lock = threading.Lock()
 shutdown_cleanup_started = False
+# A Shut down accepted and on its way (a double tap, or REST and socket at once,
+# must not start a second one, nor an "app" exit under a power-off).
+shutdown_requested: Optional[str] = None
+# How long a power-off waits for a swing that started after the tap.
+SWING_FINISH_WAIT_S = 15.0
 # One active hardware job plus two waiting shots is enough for normal golf
 # cadence without allowing a stuck peripheral to consume memory indefinitely.
 _SHOT_ENRICHMENT_QUEUE_CAPACITY = 2
@@ -582,6 +587,11 @@ def _power_off_after_delay(delay_s: float = 0.5) -> None:
             logger.info("[SERVER] Shutdown cleanup already started")
             return
     logger.info("[SERVER] Turning the monitor off")
+    # A swing may have started between the tap and now: let its clip and
+    # radar line be written before the recorder gets its stop.
+    deadline = time.monotonic() + SWING_FINISH_WAIT_S
+    while _swing_in_progress() and time.monotonic() < deadline:
+        time.sleep(0.2)
     recorder_was_running = system_power.recorder_running()
     _run_shutdown_step("swing recorder stop", _stop_swing_recorder)
     if not _cleanup_hardware_for_shutdown():
@@ -631,12 +641,20 @@ def _begin_shutdown(target: str | None, *, force: bool = False) -> tuple[dict, i
             "error": "swing_in_progress",
             "message": "A swing is still being measured",
         }, 409
+    if target == system_power.SYSTEM and not system_power.can_power_off():
+        return {
+            "error": "power_off_not_allowed",
+            "message": "sudo does not allow systemctl poweroff; see docs/setup/power-off.md",
+        }, 503
+    global shutdown_requested  # pylint: disable=global-statement
+    with shutdown_lock:
+        already = shutdown_requested
+        if already is None:
+            shutdown_requested = target
+    if already is not None:
+        status = "powering_off" if already == system_power.SYSTEM else "shutting_down"
+        return {"status": status, "target": already, "already": True}, 200
     if target == system_power.SYSTEM:
-        if not system_power.can_power_off():
-            return {
-                "error": "power_off_not_allowed",
-                "message": "sudo does not allow systemctl poweroff; see docs/setup/power-off.md",
-            }, 503
         threading.Thread(target=_power_off_after_delay, daemon=True).start()
         return {"status": "powering_off", "target": target}, 200
     threading.Thread(target=_shutdown_process_after_delay, daemon=True).start()
