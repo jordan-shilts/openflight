@@ -30,11 +30,24 @@ read 3 frames late lost 148 more to a departure search that started at the
 trigger. So the levels are now relative: the ball against the light's
 headroom over its mat, the spot against its ring's light frame by frame, and
 the departure watched from 6 frames before the trigger to 10 after.
+
+The check has three answers, not two (the accuracy review of 2026-12-23):
+"left", "stayed" (a resting ball still bright on its spot at the clip's end,
+and no spot emptied) and "unknown". "No spot emptied" used to overrule both
+radars whenever the clip was long enough, though often no resting ball had
+been seen at all: a dim ball under 0.4 of the mat's headroom, a ball outside
+the window (a first shot, a moved monitor), a slow chip that took more than 4
+frames to clear, or a chip's clubhead beside the ball before impact. Those
+are "unknown" now, or "left" where the check can see it: the ball's floor is
+0.2 of the headroom, and with nothing emptied in the window the whole width
+is looked at. Only "stayed" is the camera's word that no ball left.
 """
 
 from __future__ import annotations
 
 import math
+import zipfile
+import zlib
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -51,6 +64,12 @@ SPOT_ROWS = (0.4625, 0.75)
 SPOT_COLS = (0.265, 0.78)
 SPOT_LOOK_AROUND_PREVIOUS_PX = 40
 SPOT_MAX = 6  # brightest spots looked at
+# When no spot in that window emptied, these rows of the whole width are looked at
+# (``watch_spots(whole_frame=True)``): a monitor moved or turned, a ball teed far
+# to one side, a first shot with no last ball. Not the frame's top (the lamp and
+# the screen) nor its bottom edge (hands at the lens: 2026-12-19 15:28).
+WIDE_ROWS = (0.3, 0.85)
+SPOT_MAX_WHOLE = 12
 SPOT_SPACING_PX = 15
 SPOT_MIN_TOPHAT = 25.0
 BEFORE_FRAMES = 30  # the median of these is the scene before the swing
@@ -61,8 +80,13 @@ BEFORE_FRAMES = 30  # the median of these is the scene before the swing
 # is a share of that headroom, over a small absolute floor for noise
 # (stress test: an absolute 100 lost the Dec 11 strikes at 0.8x and 1.3x
 # the light, and 148 of 192 at 0.6x).
-REST_MIN_LEVEL = 40.0
-REST_MIN_HEADROOM_SHARE = 0.4  # real balls 0.62-0.97 of (255 - background)
+REST_MIN_LEVEL = 35.0
+REST_MIN_HEADROOM_SHARE = 0.2  # real balls 0.48-0.97 of (255 - background)
+# Outside the usual window (``watch_spots(whole_frame=True)``) the frame holds
+# more faint bright things that come and go (a lit board edge emptied on
+# 2026-12-06 clip 31 at level 42); a ball there must be a plain one.
+WIDE_MIN_LEVEL = 40.0
+WIDE_MIN_HEADROOM_SHARE = 0.4
 SENSOR_WHITE = 255.0
 REST_MAX_JITTER = 0.15  # of the level, before the trigger
 HIGH_LEVEL = 0.8  # of the level: the ball is still there
@@ -85,6 +109,11 @@ GONE_BY = 10
 SHARP_MAX_FRAMES = 4
 SHARP_MAX_FRAMES_HALF = 2
 END_FRAMES = 8  # the clip's last frames: the spot's median there
+# A resting ball still there: its spot at this share of its level or more at the
+# clip's end. Only that is the clip check's word that no ball left ("stayed");
+# a spot that went dark some other way, or no resting ball at all, is "unknown".
+STAYED_LEVEL = 0.8
+STAYED_LAST_FRAMES = 3  # ...and in each of the last frames: not leaving as the clip ends
 END_MAX_LEVEL = 0.3  # of the level; a club passing back over it is tolerated
 # ...and not far darker than its old surroundings: an emptied spot shows the
 # mat (real strikes down to -0.58, a shadow under the ball); a dark shoe or
@@ -131,9 +160,19 @@ class SpotDeparture:
     diameter_px: float
 
 
+LEFT, STAYED, UNKNOWN = "left", "stayed", "unknown"
+
+
 @dataclass(frozen=True)
 class StrikeCheck:
-    """One clip's verdict. ``ball`` is where a ball left from, None when none did."""
+    """One clip's verdict. ``ball`` is where a ball left from, None when none did.
+
+    ``verdict`` is "left" (a resting ball's spot emptied as a struck ball's
+    does), "stayed" (a resting ball's spot was still bright at the clip's end,
+    and nothing emptied) or "unknown" (no resting ball was seen, or its spot
+    went dark some other way: the check cannot tell). Only "stayed" is the
+    camera's word that no ball left.
+    """
 
     ball: BallSize | None
     found: BallSize | None  # what the departure search found
@@ -141,6 +180,9 @@ class StrikeCheck:
     rest_left: bool
     note: str
     watched: bool = True  # the clip was long enough to watch the spots
+    verdict: str = UNKNOWN
+    stayed_at: tuple[int, int] | None = None  # the resting ball still there
+    unclear: tuple[tuple[int, int, str], ...] = ()
 
     @property
     def left(self) -> bool:
@@ -154,6 +196,7 @@ class StrikeCheck:
 
         record = {
             "left": self.left,
+            "verdict": self.verdict,
             "ball": xy(self.ball),
             "found": xy(self.found),
             "found_by": None if self.found is None else self.found.found_by,
@@ -162,6 +205,10 @@ class StrikeCheck:
             "note": self.note,
             "watched": self.watched,
         }
+        if self.stayed_at is not None:
+            record["stayed_at"] = list(self.stayed_at)
+        if self.unclear:
+            record["unclear"] = [list(item) for item in self.unclear]
         if self.rest is not None:
             record["spot"] = {
                 "level": round(self.rest.level, 1),
@@ -198,7 +245,9 @@ def _areas(height: int, width: int, previous) -> list[tuple[int, int, int, int]]
     return areas
 
 
-def _spots(before: np.ndarray, areas, offset: tuple[int, int]) -> list[tuple[int, int]]:
+def _spots(
+    before: np.ndarray, areas, offset: tuple[int, int], most: int = 6
+) -> list[tuple[int, int]]:
     """The brightest compact spots in the areas, in the crop's own pixels."""
     tophat = ndimage.uniform_filter(before - ndimage.uniform_filter(before, 25), 5)
     window = np.full(tophat.shape, -1e9, np.float32)
@@ -210,7 +259,7 @@ def _spots(before: np.ndarray, areas, offset: tuple[int, int]) -> list[tuple[int
         window > SPOT_MIN_TOPHAT
     )
     ys, xs = np.nonzero(peaks)
-    order = np.argsort(window[ys, xs])[::-1][:SPOT_MAX]
+    order = np.argsort(window[ys, xs])[::-1][:most]
     return [(int(ys[k]), int(xs[k])) for k in order]
 
 
@@ -251,79 +300,155 @@ def _gone_by(t: int, count: int) -> int:
     return min(t + GONE_BY, count - END_FRAMES - 1)
 
 
-def spot_departure(  # pylint: disable=too-many-locals
+@dataclass(frozen=True)
+class SpotWatch:
+    """What the clip check saw of the resting-ball spots it watched.
+
+    ``departure`` is the spot that emptied as a struck ball's does. ``stayed``
+    are resting-ball spots still bright at the clip's end; ``unclear`` the ones
+    that went dark some other way (too slowly, too late, with something moving
+    over their surroundings, or covered to the end): those say nothing either way.
+    """
+
+    departure: SpotDeparture | None
+    stayed: tuple[tuple[int, int, float], ...] = ()  # (x, y, level) in the whole frame
+    unclear: tuple[tuple[int, int, str], ...] = ()  # (x, y, why)
+    spots: int = 0  # resting-ball spots watched
+
+
+def spot_departure(
     frames: np.ndarray,
     trigger_index: int,
     *,
     previous: tuple[float, float] | None = None,
 ) -> SpotDeparture | None:
     """The resting ball's spot that emptied as a struck ball's does, else None."""
+    return watch_spots(frames, trigger_index, previous=previous).departure
+
+
+def watch_spots(
+    frames: np.ndarray,
+    trigger_index: int,
+    *,
+    previous: tuple[float, float] | None = None,
+    whole_frame: bool = False,
+) -> SpotWatch:
+    """Watch the resting-ball spots in the usual window and around ``previous``
+    (or, with ``whole_frame``, in the ``WIDE_ROWS`` of the whole width)."""
     if not checkable(frames, trigger_index):
-        return None
+        return SpotWatch(None)
     _, full_height, full_width = frames.shape
-    t = trigger_index
-    areas = _areas(full_height, full_width, previous)
+    if whole_frame:
+        areas = [
+            (
+                max(RING_OUTER_PX, int(WIDE_ROWS[0] * full_height)),
+                min(full_height - RING_OUTER_PX, int(WIDE_ROWS[1] * full_height)),
+                RING_OUTER_PX,
+                full_width - RING_OUTER_PX,
+            )
+        ]
+    else:
+        areas = _areas(full_height, full_width, previous)
     top = max(0, min(a[0] for a in areas) - CROP_MARGIN_PX)
     left = max(0, min(a[2] for a in areas) - CROP_MARGIN_PX)
     bottom = min(full_height, max(a[1] for a in areas) + CROP_MARGIN_PX)
     right = min(full_width, max(a[3] for a in areas) + CROP_MARGIN_PX)
     f = frames[:, top:bottom, left:right].astype(np.float32)
     before = np.median(f[:BEFORE_FRAMES], axis=0)
-    ring = _ring()
     light = _light(f, before)
-    for y, x in _spots(before, areas, (top, left)):
+    stayed: list[tuple[int, int, float]] = []
+    unclear: list[tuple[int, int, str]] = []
+    watched = 0
+    for y, x in _spots(before, areas, (top, left), SPOT_MAX_WHOLE if whole_frame else SPOT_MAX):
         fy, fx = y + top, x + left  # in the whole frame
         if not (
             RING_OUTER_PX <= fy < full_height - RING_OUTER_PX
             and RING_OUTER_PX <= fx < full_width - RING_OUTER_PX
         ):
             continue
-        background = float(np.median(before[y - 12 : y + 13, x - 12 : x + 13]))
-        series = f[:, y - 4 : y + 5, x - 4 : x + 5].mean(axis=(1, 2)) - background
-        level = float(np.median(series[:BEFORE_FRAMES]))
-        if level < max(REST_MIN_LEVEL, REST_MIN_HEADROOM_SHARE * (SENSOR_WHITE - background)):
-            continue
-        if float(series[:BEFORE_FRAMES].std()) >= REST_MAX_JITTER * level:
-            continue
-        patch = (
-            slice(y - RING_OUTER_PX, y + RING_OUTER_PX + 1),
-            slice(x - RING_OUTER_PX, x + RING_OUTER_PX + 1),
-        )
-        ring_before = before[patch][ring]
-        series = _light_corrected(series, light, background)
-        first, last = t - GONE_FROM, _gone_by(t, len(f))
-        leaving = np.nonzero(series[first : last + 1] < LEFT_LEVEL * level)[0]
-        if not len(leaving):
-            continue
-        left_at = int(leaving[0]) + first
-        high = [i for i in range(first - 1, left_at) if series[i] >= HIGH_LEVEL * level]
-        if not high:  # it had left before the first frame watched
-            continue
-        below = np.nonzero(series[left_at : last + 1] < GONE_LEVEL * level)[0]
-        if not len(below):
-            continue
-        gone_at = int(below[0]) + left_at
-        still = [i for i in range(high[-1], gone_at) if series[i] >= HIGH_LEVEL * level]
-        sharp = gone_at - still[-1]
-        if sharp > SHARP_MAX_FRAMES and left_at - high[-1] > SHARP_MAX_FRAMES_HALF:
-            continue
-        end_level = float(np.median(series[-END_FRAMES:])) / level
-        if not END_MIN_LEVEL <= end_level <= END_MAX_LEVEL:
-            continue
-        change = max(RING_CHANGE_LEVEL, RING_CHANGE_SHARE * float(np.median(ring_before)))
-        anchor = min(t, left_at)
-        changed = max(
-            float((np.abs(f[i][patch][ring] - ring_before) > change).mean())
-            for i in range(anchor - RING_FRAMES[0], anchor - RING_FRAMES[1])
-        )
-        if changed > RING_MAX_CHANGED:
-            continue
-        end = np.median(f[-END_FRAMES:][(slice(None),) + patch], axis=0)[ring]
-        if float((np.abs(end - ring_before) > change).mean()) > RING_END_MAX_CHANGED:
-            continue
-        diameter = _diameter(before, x, y)
-        return SpotDeparture(fx, fy, level, gone_at, sharp, end_level, changed, diameter)
-    return None
+        verdict = _watch_spot(f, before, light, x, y, trigger_index, wide=whole_frame)
+        if verdict is None:
+            continue  # no resting ball there
+        watched += 1
+        if isinstance(verdict, SpotDeparture):
+            diameter = _diameter(before, x, y)
+            departure = SpotDeparture(
+                fx,
+                fy,
+                verdict.level,
+                verdict.gone_at,
+                verdict.sharp_frames,
+                verdict.end_level,
+                verdict.ring_changed,
+                diameter,
+            )
+            return SpotWatch(departure, tuple(stayed), tuple(unclear), watched)
+        kind, level = verdict
+        if kind == "stayed":
+            stayed.append((fx, fy, level))
+        else:
+            unclear.append((fx, fy, kind))
+    return SpotWatch(None, tuple(stayed), tuple(unclear), watched)
+
+
+def _watch_spot(  # pylint: disable=too-many-arguments,too-many-return-statements,too-many-locals
+    f: np.ndarray, before: np.ndarray, light: np.ndarray, x: int, y: int, t: int, *, wide=False
+):
+    """One spot: None when no resting ball sat there, a ``SpotDeparture`` (in the
+    crop's pixels, no diameter) when it left as a struck ball does, ("stayed",
+    level) when it is still bright at the clip's end, else (why, level)."""
+    background = float(np.median(before[y - 12 : y + 13, x - 12 : x + 13]))
+    series = f[:, y - 4 : y + 5, x - 4 : x + 5].mean(axis=(1, 2)) - background
+    level = float(np.median(series[:BEFORE_FRAMES]))
+    floor, share = (WIDE_MIN_LEVEL, WIDE_MIN_HEADROOM_SHARE) if wide else (
+        REST_MIN_LEVEL,
+        REST_MIN_HEADROOM_SHARE,
+    )
+    if level < max(floor, share * (SENSOR_WHITE - background)):
+        return None
+    if float(series[:BEFORE_FRAMES].std()) >= REST_MAX_JITTER * level:
+        return None
+    patch = (
+        slice(y - RING_OUTER_PX, y + RING_OUTER_PX + 1),
+        slice(x - RING_OUTER_PX, x + RING_OUTER_PX + 1),
+    )
+    ring = _ring()
+    ring_before = before[patch][ring]
+    series = _light_corrected(series, light, background)
+    end_level = float(np.median(series[-END_FRAMES:])) / level
+    still_there = float(series[-STAYED_LAST_FRAMES:].min()) >= STAYED_LEVEL * level
+    if end_level >= STAYED_LEVEL and still_there:
+        return ("stayed", level)
+    first, last = t - GONE_FROM, _gone_by(t, len(f))
+    leaving = np.nonzero(series[first : last + 1] < LEFT_LEVEL * level)[0]
+    if not len(leaving):
+        return ("not gone by the window's end", level)
+    left_at = int(leaving[0]) + first
+    high = [i for i in range(first - 1, left_at) if series[i] >= HIGH_LEVEL * level]
+    if not high:  # it had left before the first frame watched
+        return ("gone before the window", level)
+    below = np.nonzero(series[left_at : last + 1] < GONE_LEVEL * level)[0]
+    if not len(below):
+        return ("not emptied in the window", level)
+    gone_at = int(below[0]) + left_at
+    still = [i for i in range(high[-1], gone_at) if series[i] >= HIGH_LEVEL * level]
+    sharp = gone_at - still[-1]
+    if sharp > SHARP_MAX_FRAMES and left_at - high[-1] > SHARP_MAX_FRAMES_HALF:
+        return ("emptied slowly", level)
+    if not END_MIN_LEVEL <= end_level <= END_MAX_LEVEL:
+        return ("not empty at the end", level)
+    change = max(RING_CHANGE_LEVEL, RING_CHANGE_SHARE * float(np.median(ring_before)))
+    anchor = min(t, left_at)
+    changed = max(
+        float((np.abs(f[i][patch][ring] - ring_before) > change).mean())
+        for i in range(anchor - RING_FRAMES[0], anchor - RING_FRAMES[1])
+    )
+    if changed > RING_MAX_CHANGED:
+        return ("something moved beside it before", level)
+    end = np.median(f[-END_FRAMES:][(slice(None),) + patch], axis=0)[ring]
+    if float((np.abs(end - ring_before) > change).mean()) > RING_END_MAX_CHANGED:
+        return ("covered at the end", level)
+    return SpotDeparture(x, y, level, gone_at, sharp, end_level, changed, 0.0)
 
 
 def _diameter(before: np.ndarray, x: int, y: int) -> float:
@@ -349,33 +474,30 @@ def check_strike(
 
     ``previous`` is the last accepted swing's resting ball (the recorder's
     ``CameraLaunchReader.previous_ball``); its surroundings are always looked at.
+    When no spot in the usual window emptied, the whole frame is looked at too
+    (a moved monitor, a ball teed far to one side, before any ball was accepted).
     """
-    spot = spot_departure(frames, trigger_index, previous=previous)
+    watch = watch_spots(frames, trigger_index, previous=previous)
+    if watch.departure is None and checkable(frames, trigger_index):
+        wide = watch_spots(frames, trigger_index, whole_frame=True)
+        if wide.departure is not None or not watch.spots:
+            # a resting ball elsewhere that stayed says nothing of where the ball sat
+            watch = SpotWatch(
+                wide.departure,
+                watch.stayed,
+                watch.unclear or wide.unclear,
+                watch.spots + wide.spots,
+            )
+    spot = watch.departure
     found = measure_ball_before_impact(
         frames, trigger_frame_index=trigger_index, rest_row=None if spot is None else spot.y
     )
     if spot is None:
-        watched = checkable(frames, trigger_index)
-        if found is None:
-            return StrikeCheck(None, None, None, False, "no ball seen leaving", watched)
-        if not watched:
-            # every clip the recorder saves is 60 frames with the trigger at 35;
-            # another format keeps the departure search's word, as before
-            return StrikeCheck(
-                found, found, None, False, "clip too short to watch the ball's spot", False
-            )
-        return StrikeCheck(
-            None,
-            found,
-            None,
-            False,
-            f"no resting ball's spot emptied; the change at ({found.x:.0f}, {found.y:.0f})"
-            " was not a ball leaving",
-        )
+        return _not_left(frames, trigger_index, watch, found)
     if found is not None:
         apart = math.hypot(found.x - spot.x, found.y - spot.y)
         if apart <= SAME_BALL_PX and found.found_by != "loose":
-            return StrikeCheck(found, found, spot, True, "the resting ball left")
+            return StrikeCheck(found, found, spot, True, "the resting ball left", verdict=LEFT)
         note = f"the resting ball left; the change found was {apart:.0f} px from it"
     else:
         note = "the resting ball left; the departure search found no ball-shaped change"
@@ -386,7 +508,49 @@ def check_strike(
         contrast=spot.level,
         found_by="resting_ball",
     )
-    return StrikeCheck(ball, found, spot, True, note)
+    return StrikeCheck(ball, found, spot, True, note, verdict=LEFT)
+
+
+def _not_left(frames, trigger_index, watch: SpotWatch, found: BallSize | None) -> StrikeCheck:
+    """The verdict when no spot emptied as a struck ball's does."""
+    if not checkable(frames, trigger_index):
+        if found is None:
+            return StrikeCheck(None, None, None, False, "no ball seen leaving", False)
+        # every clip the recorder saves is 60 frames with the trigger at 35;
+        # another format keeps the departure search's word, as before
+        return StrikeCheck(
+            found, found, None, False, "clip too short to watch the ball's spot", False
+        )
+    change = (
+        ""
+        if found is None
+        else f"; the change at ({found.x:.0f}, {found.y:.0f}) was not a ball leaving"
+    )
+    if watch.stayed and not watch.unclear:
+        x, y, _ = watch.stayed[0]
+        return StrikeCheck(
+            None,
+            found,
+            None,
+            False,
+            f"the resting ball at ({x}, {y}) stayed{change}",
+            verdict=STAYED,
+            stayed_at=(x, y),
+        )
+    if watch.unclear:
+        x, y, why = watch.unclear[0]
+        note = f"can't tell: the spot at ({x}, {y}) went dark but {why}{change}"
+    else:
+        note = f"can't tell: no resting ball seen{change}"
+    return StrikeCheck(
+        None,
+        found,
+        None,
+        False,
+        note,
+        verdict=UNKNOWN,
+        unclear=watch.unclear,
+    )
 
 
 def check_strike_in_clip(
@@ -397,6 +561,7 @@ def check_strike_in_clip(
         with np.load(Path(clip_dir) / "frames.npz") as archive:
             frames = archive["frames"]
             trigger_index = int(archive["pre_trigger_count"]) - 1
-    except (OSError, KeyError, ValueError, EOFError):  # a clip cut short on the SD card
+    except (OSError, KeyError, ValueError, EOFError, zipfile.BadZipFile, zlib.error):
+        # a clip cut short or damaged on the SD card: the camera can't tell
         return StrikeCheck(None, None, None, False, "clip unreadable", False)
     return check_strike(frames, trigger_index, previous=previous)

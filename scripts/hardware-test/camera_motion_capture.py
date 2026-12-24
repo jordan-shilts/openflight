@@ -42,6 +42,8 @@ import time
 import traceback
 import urllib.error
 import urllib.request
+import zipfile
+import zlib
 from collections import deque
 from concurrent.futures import Future, ThreadPoolExecutor
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -402,9 +404,13 @@ def save_contact_sheet(clip_dir: Path, roi, columns: int = 4, rows: int = 3) -> 
         from PIL import Image, ImageDraw  # pylint: disable=import-outside-toplevel
     except ImportError:
         return None
-    with np.load(clip_dir / "frames.npz") as archive:
-        frames = archive["frames"]
-        trigger_index = int(archive["pre_trigger_count"]) - 1
+    try:
+        with np.load(clip_dir / "frames.npz") as archive:
+            frames = archive["frames"]
+            trigger_index = int(archive["pre_trigger_count"]) - 1
+    except (OSError, KeyError, ValueError, EOFError, zipfile.BadZipFile, zlib.error) as error:
+        print(f"clip {clip_dir.name} unreadable, no contact sheet: {error!r}")
+        return None
     peak = int(np.argmax(motion_energy(frames, roi)))
     count = columns * rows
     start = max(0, min(len(frames) - count, peak - count // 2))
@@ -1341,9 +1347,24 @@ class BallSizes:
         return None if clip is None else clip.diameter_px
 
     def left_near(self, timestamp: float, tolerance_s: float = 1.0) -> bool | None:
-        """Whether the clip triggered with this swing saw a ball leave; None without a clip."""
+        """Whether the clip triggered with this swing saw a ball leave; None without a
+        clip, or when its check could not tell (``StrikeCheck.verdict`` "unknown")."""
         clip = self.clip_near(timestamp, tolerance_s)
-        return None if clip is None else clip.diameter_px is not None
+        if clip is None or clip_verdict(clip.check) == "unknown":
+            return None
+        return clip.diameter_px is not None
+
+
+def clip_verdict(check: dict | None) -> str | None:
+    """A clip check record's verdict: "left", "stayed" or "unknown"; None without one.
+
+    A record from before the verdict was kept says only whether a ball left."""
+    if not check:
+        return None
+    verdict = check.get("verdict")
+    if verdict is not None:
+        return verdict
+    return "left" if check.get("left") else "unknown"
 
 
 def check_saved_clip(
@@ -1872,8 +1893,17 @@ class RadarWorker(threading.Thread):
         2026-11-13 it read 90 mph while a new ball was being raked into place,
         and 104 mph while the camera was being handled. The clip settles it.
         With no clip (camera off, or later than the wait), nothing is held.
+        When the clip check could not tell ("unknown": no resting ball seen, or
+        its spot went dark some other way), the older rule holds: the departure
+        search saw no ball-shaped change leave (``StrikeCheck.found``).
         """
-        return self.camera_verdict(capture, sleep=sleep, clock=clock) is False
+        verdict = self.camera_verdict(capture, sleep=sleep, clock=clock)
+        if verdict is not None:
+            return verdict is False
+        if self.clip_check_verdict(capture) != "unknown":
+            return False
+        check = getattr(self.ball_sizes.clip_near(capture.trigger_timestamp), "check", None)
+        return not (check or {}).get("found")
 
     def camera_verdict(self, capture, *, sleep=time.sleep, clock=time.monotonic) -> bool | None:
         """Whether this swing's clip saw the ball leave; None with no clip or no check."""
@@ -1923,9 +1953,9 @@ class RadarWorker(threading.Thread):
         radars' speeds. Only when the speed radar has no say on the swing (it is off)
         is its clip check enough, with a long TI track: with the
         radar's word that nothing swung, that is a waggle at address.
-        Never when the clip check watched the ball's own spot and no ball left it.
+        Never when the clip check saw the resting ball stay on its spot.
         """
-        if self.camera_verdict(capture) is False and self.spot_watched(capture):
+        if self.spot_stayed(capture):
             return None
         ops = getattr(self, "ops_club_speed", None)
         near = getattr(ops, "near", None)
@@ -2242,11 +2272,10 @@ class RadarWorker(threading.Thread):
             )
         chip = evidence is not None and getattr(evidence, "chip", False)
         short_ball = getattr(evidence, "short_ball_mph", None)
-        if not seen_leaving and self.spot_watched(capture):
-            # The ball's own spot was watched and no ball left it: the camera's
-            # track is not to overrule that. 2026-12-19 15:28 (folder
-            # 20261212_230200) clip 11: a 29.6 mph OPS "chip" and a 13-frame track
-            # with nobody hitting, only hands near the lens.
+        if self.spot_stayed(capture):
+            # The resting ball was still on its spot at the clip's end: the
+            # camera's track is not to overrule that. A clip check that could not
+            # tell ("unknown") leaves the rescues below their say.
             return None
         if short_ball is not None or (chip and not seen_leaving):
             # Round of 2026-12-19: the clip check missed four chips the OPS had read.
@@ -2291,6 +2320,28 @@ class RadarWorker(threading.Thread):
         else:
             speed, basis = self.estimated_ball_mph(club, evidence.fastest_clear_mph)
             source = "estimated"
+            # The clip check and a full swing on the OPS are not enough for an
+            # estimate: a dark club stopping over the ball after a full practice
+            # swing passes both. Unless the camera followed a ball at it, it is unsure.
+            # Not when the clip check saw the resting ball's own spot empty the way a
+            # struck ball's does ("left"): a club stopping over the ball leaves the
+            # spot dark some other way ("unknown"). Four real strikes estimated in the
+            # saved sessions were seen leaving that way but not followed in flight.
+            if (
+                self.clip_check_verdict(capture) != "left"
+                and self.camera_followed(
+                    capture,
+                    speed,
+                    record,
+                    geometry=geometry,
+                    case_pitch_deg=case_pitch_deg,
+                    case_roll_deg=case_roll_deg,
+                )
+                is None
+            ):
+                source = "unsure"
+                basis += "; the camera did not follow a ball"
+                record["unsure_hit"] = {"ball_speed_mph": round(speed, 1), "basis": basis}
         speed = round(speed, 1)
         check.update({"ball_speed_mph": speed, "ball_speed_source": source, "basis": basis})
         print(
@@ -2317,13 +2368,108 @@ class RadarWorker(threading.Thread):
             speed_mph=speed,
         )
 
-    def spot_watched(self, capture) -> bool:
-        """Whether this swing's clip check watched the resting ball's spot
-        (``strike_check``), so that its "no ball left" is its word."""
+    def unsure_unless_seen(
+        self, capture, measurement, payload: dict | None, record: dict, **rig
+    ) -> dict | None:
+        """The shot as it goes when the clip check could not tell ("unknown").
+
+        The strike check is the camera's word only when it watched a resting
+        ball: "left" or "stayed". With no resting ball seen at all (a hidden or
+        dim ball, a moved monitor, an unreadable clip, or no ball: 2026-12-19
+        15:28, hands and a phone at the lens), whatever the radars and the rescues
+        kept goes up as unsure: kept in the history, never sent to a simulator.
+        With a resting ball whose spot went dark some other way (a slow chip, a
+        club over it), the rescues keep their word. And a swing nothing kept,
+        when a radar had a ball, goes up unsure rather than vanishing.
+        """
+        if self.clip_check_verdict(capture) != "unknown":
+            return payload
+        check = getattr(self.ball_sizes.clip_near(capture.trigger_timestamp), "check", None) or {}
+        no_ball = not check.get("unclear")
+        if payload is not None:
+            if not no_ball or payload.get("ball_speed_source") == "unsure":
+                return payload
+            out = dict(payload)
+            out["ball_speed_source"] = "unsure"
+            record["unsure_hit"] = {
+                "ball_speed_mph": out.get("ball_speed_mph"),
+                "basis": "the clip check saw no resting ball",
+            }
+            print(
+                f"RADAR #{capture.sequence}: shot kept as unsure, the clip check saw no"
+                f" resting ball ({check.get('note', 'unknown')})"
+            )
+            return out
+        track = getattr(measurement, "track", None)
+        found = measurement is not None and getattr(measurement, "ball_found", False)
+        ti_ball = ball_speed(measurement) if found and track is not None else None
+        speed, basis = None, None
+        for candidate, name in (
+            (self.ops_ball_heard(capture, ti_ball), "speed radar"),
+            (ti_ball, "TI radar"),
+        ):
+            if candidate is not None and candidate >= UNSURE_MIN_MPH:
+                speed, basis = candidate, f"the {name}'s; the clip check could not tell"
+                break
+        if speed is None:
+            return None
+        speed = round(speed, 1)
+        record["unsure_hit"] = {"ball_speed_mph": speed, "basis": basis}
+        print(f"RADAR #{capture.sequence}: hit kept, speed unsure: {speed:.1f} mph ({basis})")
+        out = {"ball_speed_mph": speed, "ball_speed_source": "unsure"}
+        camera_launch = getattr(self, "camera_launch", None)
+        if camera_launch is None:
+            return out
+        return camera_launch.apply(
+            capture,
+            measurement,
+            None,
+            out,
+            rig.get("geometry"),
+            record,
+            case_pitch_deg=rig.get("case_pitch_deg"),
+            case_roll_deg=rig.get("case_roll_deg"),
+            speed_mph=speed,
+        )
+
+    def ops_ball_heard(self, capture, ti_ball: float | None) -> float | None:
+        """The OPS243's ball for this swing, a chip's included, or None; not a read
+        at a low rate under a TI ball fast enough for it to have folded."""
+        ops = getattr(self, "ops_club_speed", None)
+        evidence_for = getattr(ops, "evidence_for", None)
+        evidence = None
+        if evidence_for is not None:
+            try:
+                evidence = evidence_for(capture.trigger_timestamp, wait_s=0.0)
+            except Exception:  # pylint: disable=broad-exception-caught
+                evidence = None
+        if evidence is not None:
+            fold = getattr(evidence, "folds_above_mph", None)
+            if fold is None or ti_ball is None or ti_ball < FOLDED_TI_FRACTION * fold:
+                for speed in (
+                    getattr(evidence, "ball_mph", None),
+                    getattr(evidence, "chip_ball_mph", None),
+                    getattr(evidence, "short_ball_mph", None),
+                ):
+                    if speed is not None:
+                        return speed
+        near = getattr(ops, "near", None)
+        heard = near(capture.trigger_timestamp) if near is not None else None
+        return getattr(heard, "ball_speed_mph", None)
+
+    def clip_check_verdict(self, capture) -> str | None:
+        """This swing's clip check verdict (``strike_check``): "left", "stayed",
+        "unknown", or None with no clip check."""
         clip_near = getattr(getattr(self, "ball_sizes", None), "clip_near", None)
         clip = None if clip_near is None else clip_near(capture.trigger_timestamp)
-        check = getattr(clip, "check", None)
-        return bool(check and check.get("watched"))
+        return clip_verdict(getattr(clip, "check", None))
+
+    def spot_stayed(self, capture) -> bool:
+        """Whether this swing's clip check saw the resting ball still on its spot at
+        the clip's end, with no spot emptied: the only "no ball left" that is its
+        word. No resting ball seen, or a spot that went dark some other way, is
+        "unknown" and overrules nothing."""
+        return self.clip_check_verdict(capture) == "stayed"
 
     def folded_evidence(self, capture, evidence, record: dict, *, ti_mph=None, **rig):
         """The OPS's evidence from a dump read at a low rate, or None when it can
@@ -2533,6 +2679,15 @@ class RadarWorker(threading.Thread):
                 case_pitch_deg=case_pitch,
                 case_roll_deg=case_roll,
             )
+            payload = self.unsure_unless_seen(
+                capture,
+                None,
+                payload,
+                record,
+                geometry=geometry,
+                case_pitch_deg=case_pitch,
+                case_roll_deg=case_roll,
+            )
             if payload is not None:
                 result = self.post(capture, payload, club, record, stages.total())
         else:
@@ -2575,6 +2730,15 @@ class RadarWorker(threading.Thread):
                 payload = self.strike_without_ti(
                     capture,
                     club,
+                    record,
+                    geometry=geometry,
+                    case_pitch_deg=case_pitch,
+                    case_roll_deg=case_roll,
+                )
+                payload = self.unsure_unless_seen(
+                    capture,
+                    None,
+                    payload,
                     record,
                     geometry=geometry,
                     case_pitch_deg=case_pitch,
@@ -2686,6 +2850,15 @@ class RadarWorker(threading.Thread):
                         )
                     if "camera_strike" in record:
                         stages.lap("strike")
+                payload = self.unsure_unless_seen(
+                    capture,
+                    measurement,
+                    payload,
+                    record,
+                    geometry=geometry,
+                    case_pitch_deg=case_pitch,
+                    case_roll_deg=case_roll,
+                )
                 result = (
                     "no_ball"
                     if payload is None
@@ -3524,9 +3697,19 @@ def main(argv: list[str] | None = None) -> int:
                 continue
             saved += 1
             if ball_sizes is not None:
-                check_saved_clip(
-                    capture.path, capture.trigger_timestamp, ball_sizes, camera_launch
-                )
+                try:
+                    check_saved_clip(
+                        capture.path, capture.trigger_timestamp, ball_sizes, camera_launch
+                    )
+                except Exception as error:  # pylint: disable=broad-exception-caught
+                    # the camera loop must go on: this swing's clip check can't tell
+                    print(f"CAMERA: clip check of {Path(capture.path).name} failed: {error!r}")
+                    ball_sizes.add(
+                        capture.trigger_timestamp,
+                        None,
+                        clip_path=capture.path,
+                        check={"left": False, "verdict": "unknown", "note": "check failed"},
+                    )
             peak = save_contact_sheet(Path(capture.path), args.roi)
             sync_soon(Path(capture.path) / "sheet.jpg")
             where = "" if peak is None else f", biggest change at frame {peak:+d} from the trigger"

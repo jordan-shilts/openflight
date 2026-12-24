@@ -653,10 +653,50 @@ def test_a_vetoed_clip_tells_the_radar_worker_no_ball_left(tmp_path, monkeypatch
     monkeypatch.setattr(
         recorder,
         "check_strike_in_clip",
-        lambda path, previous=None: StrikeCheck(None, legs, None, False, "the resting ball stayed"),
+        lambda path, previous=None: StrikeCheck(
+            None, legs, None, False, "the resting ball stayed", verdict="stayed"
+        ),
     )
     sizes = recorder.BallSizes()
 
     recorder.check_saved_clip(tmp_path, 60.0, sizes, None)
 
     assert sizes.left_near(60.0) is False
+
+
+def test_a_clip_that_could_not_tell_gives_the_radar_worker_no_word(tmp_path, monkeypatch):
+    """No resting ball seen (or one whose spot went dark some other way): the
+    clip check is "unknown", which is no "no ball left"."""
+    from openflight.camera.ball_size import BallSize  # noqa: PLC0415
+    from openflight.camera.strike_check import StrikeCheck  # noqa: PLC0415
+
+    legs = BallSize(x=70.0, y=110.0, diameter_px=7.3, contrast=21.6, found_by="candidates")
+    monkeypatch.setattr(
+        recorder,
+        "check_strike_in_clip",
+        lambda path, previous=None: StrikeCheck(
+            None, legs, None, False, "can't tell", verdict="unknown"
+        ),
+    )
+    sizes = recorder.BallSizes()
+
+    recorder.check_saved_clip(tmp_path, 60.0, sizes, None)
+
+    assert sizes.left_near(60.0) is None
+    assert recorder.clip_verdict(sizes.clip_near(60.0).check) == "unknown"
+    assert recorder.clip_verdict({"left": True}) == "left"
+    assert recorder.clip_verdict({"left": False, "watched": True}) == "unknown"
+    assert recorder.clip_verdict(None) is None
+
+
+def test_a_corrupt_clip_is_checked_as_unknown_and_stops_nothing(tmp_path):
+    """Review: a clip damaged on the SD card raised BadZipFile in the clip check
+    and the contact sheet, which nothing caught, so the camera loop could stop."""
+    (tmp_path / "frames.npz").write_bytes(b"PK\x03\x04 damaged" * 64)
+    sizes = recorder.BallSizes()
+
+    check = recorder.check_saved_clip(tmp_path, 70.0, sizes, None)
+
+    assert check.verdict == "unknown"
+    assert sizes.left_near(70.0) is None
+    assert recorder.save_contact_sheet(tmp_path, None) is None

@@ -56,7 +56,8 @@ def test_a_practice_swing_beside_the_ball_is_no_strike():
 
     assert check.found is not None  # the departure search alone still takes the legs
     assert not check.left
-    assert "no resting ball's spot emptied" in check.note
+    assert check.verdict == "stayed"
+    assert check.stayed_at == pytest.approx(BALL, abs=2)
 
 
 def test_with_the_last_ball_known_the_practice_swing_is_still_no_strike():
@@ -111,6 +112,7 @@ def test_a_hand_in_front_of_the_lens_with_no_ball_is_no_strike():
     check = check_strike(frames, TRIGGER)
 
     assert not check.left
+    assert check.verdict == "unknown"  # no resting ball: the check can't say it stayed
 
 
 def _with_level(frames, levels):
@@ -167,9 +169,11 @@ def test_something_moving_beside_the_ball_before_impact_is_no_strike():
     assert not check_strike(frames, TRIGGER).left
 
 
-def test_a_ball_outside_the_usual_spot_is_found_near_the_last_one():
+def test_a_ball_outside_the_usual_spot_is_found_with_or_without_the_last_one():
     """A camera moved or a ball teed far to one side: the last accepted ball's
-    surroundings are always looked at."""
+    surroundings are always looked at, and with no spot emptied in the usual
+    window the whole width is (review item: a first shot, or a moved monitor,
+    lost every strike outside SPOT_ROWS / SPOT_COLS)."""
     far = (560.0, 150.0)
     rng = np.random.default_rng(9)
     empty = np.full((HEIGHT, WIDTH), 40.0, dtype=np.float32)
@@ -181,26 +185,42 @@ def test_a_ball_outside_the_usual_spot_is_found_near_the_last_one():
     ]
     frames = np.clip(np.rint(frames), 0, 255).astype(np.uint8)
 
-    assert not check_strike(frames, TRIGGER).left
-    check = check_strike(frames, TRIGGER, previous=(555.0, 152.0))
-    assert check.left
-    assert check.ball.x == pytest.approx(far[0], abs=1.5)
+    for previous in (None, (555.0, 152.0)):
+        check = check_strike(frames, TRIGGER, previous=previous)
+        assert check.left and check.verdict == "left"
+        assert check.ball.x == pytest.approx(far[0], abs=1.5)
 
 
 def test_no_change_at_all_is_no_strike():
     check = check_strike(scene_clip(ball_leaves=False), TRIGGER)
 
     assert not check.left and check.found is None
+    assert check.verdict == "stayed"
 
 
 def test_an_unreadable_clip_saw_no_ball(tmp_path):
-    assert not check_strike_in_clip(tmp_path).left
+    check = check_strike_in_clip(tmp_path)
+
+    assert not check.left
+    assert check.verdict == "unknown"
+
+
+def test_a_corrupt_clip_is_unknown_not_a_crash(tmp_path):
+    """A clip damaged on the SD card raised BadZipFile, which nothing caught, and
+    the recorder's camera loop could stop."""
+    (tmp_path / "frames.npz").write_bytes(b"PK\x03\x04 not a zip at all" * 40)
+
+    check = check_strike_in_clip(tmp_path)
+
+    assert not check.left and check.verdict == "unknown"
+    assert check.note == "clip unreadable"
 
 
 def test_the_record_says_what_was_checked():
     record = check_strike(scene_clip(ball_leaves=True), TRIGGER).to_record()
 
     assert record["left"] is True
+    assert record["verdict"] == "left"
     assert record["rest_left"] is True
     assert len(record["ball"]) == 3
     assert record["spot"]["sharp_frames"] <= 4
@@ -306,3 +326,104 @@ def test_a_dark_shoe_left_over_the_spot_is_no_strike():
     frames = np.clip(frames, 0, 255).astype(np.uint8)
 
     assert not check_strike(frames, TRIGGER).left
+
+
+# The accuracy review of 8d9c74e / 4a11977: "no ball left" must mean a resting
+# ball was seen to stay. Every case below was a strike the older departure search
+# posted and the spot check dropped; none of them may come out "stayed".
+
+
+def test_only_a_resting_ball_still_there_is_stayed():
+    """A ball that sat still to the end is "stayed"; a clip with no resting ball
+    in it is "unknown": the check can't say no ball left."""
+    assert check_strike(scene_clip(ball_leaves=False), TRIGGER).verdict == "stayed"
+    rng = np.random.default_rng(2)
+    empty = np.full((FRAMES, HEIGHT, WIDTH), 40.0) + rng.normal(0.0, 2.0, (FRAMES, HEIGHT, WIDTH))
+    nothing = check_strike(np.clip(np.rint(empty), 0, 255).astype(np.uint8), TRIGGER)
+    assert nothing.verdict == "unknown" and not nothing.left
+
+
+def _clubhead_through_the_ring(frames, *, level=200.0, frames_before=(8, 3)):
+    """A bright clubhead passing beside the ball, inside the ring 12-30 px around
+    it, in the frames just before impact (an 18-24 mph chip's slow club)."""
+    frames = frames.astype(np.float32)
+    x0, y0 = int(BALL[0]) - 44, int(BALL[1]) - 7
+    for step, index in enumerate(range(TRIGGER - frames_before[0], TRIGGER - frames_before[1] + 1)):
+        x = x0 + 4 * step
+        frames[index, y0 : y0 + 14, x : x + 24] = level
+    return np.clip(frames, 0, 255).astype(np.uint8)
+
+
+@pytest.mark.parametrize("seed", [5, 6])
+def test_a_slow_chip_with_its_clubhead_in_view_is_never_stayed(seed):
+    """Review item: 18 and 24 mph chips with the clubhead visible beside the ball
+    before impact were dropped: the ring rule took the club for a hand or a foot,
+    and "no spot emptied" overruled both radars. Ring motion alone can't tell."""
+    frames = _clubhead_through_the_ring(scene_clip(ball_leaves=True, seed=seed))
+
+    check = check_strike(frames, TRIGGER)
+
+    assert check.verdict == "unknown"
+    assert any("moved beside" in why for *_xy, why in check.unclear)
+
+
+@pytest.mark.parametrize("frames_to_clear", [6, 8, 10])
+def test_a_slow_low_chip_that_takes_many_frames_to_clear_is_never_stayed(frames_to_clear):
+    """Review item: a 15 mph chip at 5 degrees rolls out of its spot over more than
+    4 frames (SHARP_MAX_FRAMES); it was lost even with both radars agreeing. Its
+    spot may pass as a departure (the 0.8 -> 0.5 drop within 2 frames) or not;
+    it is never "stayed", so the radars and the camera's track keep their say
+    (the recorder tests)."""
+    fade = [1.0 - (step + 1) / frames_to_clear for step in range(frames_to_clear)]
+    levels = [1.0] * (TRIGGER + 1) + fade + [0.0] * (FRAMES - TRIGGER - 1 - frames_to_clear)
+
+    check = check_strike(_with_level(scene_clip(ball_leaves=True), levels), TRIGGER)
+
+    assert check.verdict in ("left", "unknown")
+    if frames_to_clear >= 8:
+        assert check.verdict == "unknown"
+
+
+@pytest.mark.parametrize("ball_xy", [(80.0, 160.0), (600.0, 290.0), (320.0, 140.0)])
+def test_a_ball_outside_the_usual_window_still_counts(ball_xy):
+    """Review item: a ball outside SPOT_ROWS / SPOT_COLS (a first shot, a moved
+    monitor) was lost on every shot; with no last ball there was no recovery."""
+    rng = np.random.default_rng(4)
+    empty = np.full((HEIGHT, WIDTH), 40.0, dtype=np.float32)
+    ball = disc(12.5, *ball_xy)
+    with_ball = empty * (1.0 - ball) + 210.0 * ball
+    frames = [
+        (with_ball if index <= TRIGGER else empty) + rng.normal(0.0, 2.0, empty.shape)
+        for index in range(FRAMES)
+    ]
+    frames = np.clip(np.rint(frames), 0, 255).astype(np.uint8)
+
+    check = check_strike(frames, TRIGGER)
+
+    assert check.left and check.verdict == "left"
+    assert check.ball.x == pytest.approx(ball_xy[0], abs=4)
+    assert check.ball.y == pytest.approx(ball_xy[1], abs=4)
+
+
+@pytest.mark.parametrize("mat, ball_level", [(40, 110), (40, 130), (25, 100), (90, 160)])
+def test_a_ball_not_far_above_the_mat_still_counts(mat, ball_level):
+    """Review item: a ball under about 120 levels above its mat was dropped (a dim
+    lamp: the ball no longer clips at white, so its level is a share of the mat's
+    headroom far under 0.4). The 2026-12-06 balls read 109-116 under the lamp of
+    that day; at 0.6 times its light they read about 65."""
+    check = check_strike(_plain_clip(mat=mat, ball_level=ball_level), TRIGGER)
+
+    assert check.left and check.verdict == "left"
+
+
+def test_a_dim_ball_that_stayed_is_stayed():
+    check = check_strike(_plain_clip(mat=40, ball_level=110, gone_at=FRAMES), TRIGGER)
+
+    assert check.verdict == "stayed"
+
+
+def test_a_ball_leaving_as_the_clip_ends_is_not_stayed():
+    """Only a ball still there in the clip's last frames stayed."""
+    check = check_strike(_plain_clip(mat=40, ball_level=210, gone_at=FRAMES - 2), TRIGGER)
+
+    assert check.verdict != "stayed"
