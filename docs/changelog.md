@@ -8,13 +8,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Fixed
+- **The speed radar is asked again when its answer breaks off.** On 4 of some 385 saved
+  triggers it sent a line or two and no dump, and the recorder waited four seconds for
+  the rest. It now asks once more after half a second, uses that dump only when it holds
+  the same moment, and saves the broken text (`ops243_rearm.jsonl`).
+- **The speed radar counts as started only once it says so.** With its own start on, a
+  request sent within a quarter second of starting it again was lost.
+- **The speed radar's own start needs a stronger echo** (100, was 25; still off). At 25 it
+  started on noise three times in 20 seconds with nobody there; from 50 up, never.
 - **A direction is no longer read off the club's shaft.** In the round of 2026-12-24
   three of 38 measured directions were 14 to 24 degrees off: the lamp shone off the
   shaft following through, and the flight ran up it. When the standard search fails, a
   flight with a straight line through its own point is now refused
-  (`camera/shaft_line.py`), and the ball is looked for as a lone spot instead. Two of the three now read the ball, and the third stays
-  blank. Four of that round's shots that had no direction are read as well: a ball lit
-  hard against a dark room looks up to a third wider than it is.
+  (`camera/shaft_line.py`), and the ball is looked for as a lone spot instead. Two of the
+  three now read the ball, and the third stays blank. Three of that round's shots that had
+  no direction are read as well: a ball lit hard against a dark room looks up to a third
+  wider than it is.
 - **Clean hits no longer go missing because the picture is grainy.** The camera starts
   a recording only when the hitting area was still just before. On 2026-12-24 the
   picture's own grain came to 0.12-0.24% of that area, and 0.24% was the limit, so some

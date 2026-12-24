@@ -50,6 +50,7 @@ class Port:
 
 
 class Board:
+    BROKEN_REPLY_BYTES = 1000
     last_software_trigger_timestamp = 10.0
     last_software_trigger_first_byte_timestamp = 10.07
 
@@ -57,7 +58,7 @@ class Board:
         self.serial = Port(dumps_per_pair)
         self.answer = answer
 
-    def trigger_capture(self, timeout):  # pylint: disable=unused-argument
+    def trigger_capture(self, timeout, quiet_s=None):  # pylint: disable=unused-argument
         return self.answer.decode()
 
     def rearm_internal_speed_trigger(self):
@@ -102,3 +103,16 @@ def test_a_board_that_starts_on_nothing_fails_the_still_stage(notes):
     assert start[0] == "start" and start[1]["raw"].startswith("{")  # kept to be looked at
     assert start[1]["fastest"]["mph"] == pytest.approx(120.0, abs=3.0)
     assert (first[1]["starts"], second[1]["starts"]) == (1, 0)
+
+
+@pytest.mark.parametrize(("second", "same"), [("10.000", True), ("10.700", False)])
+def test_a_broken_reply_is_kept_and_asked_for_again(notes, second, same):
+    board = Board()
+    replies = ['{"sample_time":"10.000"}', '{"sample_time":"%s"}' % second + DUMP.decode()]
+    board.trigger_capture = lambda **_: replies.pop(0)
+
+    assert not bench.ask(board, lambda stage, **row: notes.append((stage, row)), 1)
+
+    stage, row = notes[0]
+    assert stage == "broken" and row["same_moment"] is same
+    assert row["text"] == '{"sample_time":"10.000"}'

@@ -51,8 +51,8 @@ class SlowRadar(FakeRadar):
         self.post_s = post_s
         self.extra = 0.0
 
-    def trigger_capture(self, timeout=None):
-        response = super().trigger_capture(timeout)
+    def trigger_capture(self, timeout=None, quiet_s=None):
+        response = super().trigger_capture(timeout, quiet_s)
         self.extra += len(response) / self.bytes_per_second + self.post_s
         return response
 
