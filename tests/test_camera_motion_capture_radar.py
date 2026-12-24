@@ -1089,6 +1089,7 @@ CONFIG_DIR = SCRIPT.parents[2] / "config"
         ("iwr6843_l3dump_dense_36f2ms_53bin_iq8.cfg", 549_504),
         ("iwr6843_l3dump_ball_16f3ms_53bin_iq16.cfg", 488_448),
         ("iwr6843_l3dump_ball_16f3ms_53bin_iq8.cfg", 244_224),
+        ("iwr6843_l3dump_ball_16f3ms_trim_iq8.cfg", 208_512),
     ],
 )
 def test_the_wait_is_the_profiles_sample_bytes_at_the_uart_rate(name, nbytes):
@@ -1109,13 +1110,14 @@ def test_the_fast_profile_is_a_third_of_the_default_wait():
     assert fast < 2.5
 
 
-def test_the_ball_profiles_keep_the_default_profiles_flight_frames():
-    def capture_plan(name):
-        for line in (CONFIG_DIR / name).read_text().splitlines():
-            if line.startswith("phaseCaptureCfg"):
-                return [int(value) for value in line.split()[1:]]
-        raise AssertionError("no phaseCaptureCfg")
+def capture_plan(name):
+    for line in (CONFIG_DIR / name).read_text().splitlines():
+        if line.startswith("phaseCaptureCfg"):
+            return [int(value) for value in line.split()[1:]]
+    raise AssertionError("no phaseCaptureCfg")
 
+
+def test_the_ball_profiles_keep_the_default_profiles_flight_frames():
     default = capture_plan("iwr6843_l3dump_wide_24f3ms_53bin_iq16.cfg")
     for name in (
         "iwr6843_l3dump_ball_16f3ms_53bin_iq8.cfg",
@@ -1125,6 +1127,30 @@ def test_the_ball_profiles_keep_the_default_profiles_flight_frames():
         # Only the pre-trigger frame count differs; the firmware needs at least one.
         assert plan[2] == 1
         assert plan[:2] + plan[3:] == default[:2] + default[3:]
+
+
+def test_the_trimmed_profile_drops_only_bins_the_ball_search_never_reads():
+    from openflight.iwr6843.tracking import BALL_GATES_M, RANGE_SPAN_M
+
+    full_name = "iwr6843_l3dump_ball_16f3ms_53bin_iq8.cfg"
+    trim_name = "iwr6843_l3dump_ball_16f3ms_trim_iq8.cfg"
+    full, trim = capture_plan(full_name), capture_plan(trim_name)
+    first_searched = int(BALL_GATES_M[0][0] / (RANGE_SPAN_M / 128))
+
+    for start in (0, 3):  # the pre and impact windows
+        assert full[start] < trim[start] < first_searched  # one bin spare for the peak fit
+        assert trim[start] + trim[start + 1] == full[start] + full[start + 1]
+        assert trim[start + 2] == full[start + 2]
+    assert trim[6:] == full[6:]  # the flight windows
+
+    def other_commands(name):
+        return [
+            line
+            for line in (CONFIG_DIR / name).read_text().splitlines()
+            if line and not line.startswith(("%", "phaseCaptureCfg"))
+        ]
+
+    assert other_commands(trim_name) == other_commands(full_name)
 
 
 @pytest.mark.parametrize(

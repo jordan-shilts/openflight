@@ -2055,15 +2055,26 @@ class OPS243Radar:
     SAMPLE_RATE_SETS = 3
 
     def read_sample_rate(self, wait_s: float = 0.3) -> Optional[int]:
-        """The board's own sampling rate from ``S?``; None when it says nothing."""
+        """The board's own sampling rate from ``S?``; None when it says nothing.
+
+        Returns as soon as the answer is in, so asking after every re-arm keeps
+        the radar from the next swing for milliseconds, not for ``wait_s``.
+        """
         self.serial.reset_input_buffer()
         self.serial.write(b"S?")
         self.serial.flush()
-        time.sleep(wait_s)
-        waiting = self.serial.in_waiting
-        reply = self.serial.read(waiting) if waiting else b""
-        match = re.search(rb'"SamplingRate"\s*:\s*(\d+)', reply)
-        return int(match.group(1)) if match else None
+        reply = b""
+        deadline = time.monotonic() + wait_s
+        while time.monotonic() < deadline:
+            waiting = self.serial.in_waiting
+            if waiting:
+                reply += self.serial.read(waiting)
+                match = re.search(rb'"SamplingRate"\s*:\s*(\d+)\D', reply)
+                if match:
+                    return int(match.group(1))
+            else:
+                time.sleep(0.005)
+        return None
 
     def _confirm_sample_rate(self, pre_trigger_segments: int, sample_rate_ksps: int) -> None:
         """Set the rolling buffer up again until the board samples at the rate asked for."""
