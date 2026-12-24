@@ -1,14 +1,18 @@
 import type { HistoryRow } from '../../services/shotHistory';
 import type { PracticeRecord } from '../../services/practiceRecords';
 import type { Shot } from '../../types/shot';
+import { isSwingSpeedShot } from '../../types/shot';
 import type { Landing } from './DispersionChart';
 import {
+  historyProblem,
   historyValues,
   isPlayersRow,
   isSameShot,
   MIN_USUAL_SHOTS,
+  shotProblem,
   shotValues,
   usualRange,
+  type ShotProblem,
   type UsualRange,
   type UsualValues,
 } from './usualRange';
@@ -21,6 +25,18 @@ export interface PooledShot extends UsualValues {
   side: number | null;
   /** On screen now, rather than from an earlier session. */
   today: boolean;
+}
+
+/** Why a shot is not in a club's carry numbers; `noCarry` had no launch read, so its carry would be a guess. */
+export type LeftOutReason = ShotProblem | 'partSwing' | 'noCarry';
+
+/** One shot the player hit, stored or from today. */
+export interface SortedShot {
+  club: string;
+  /** Null when it counts towards the club's carry. */
+  leftOut: LeftOutReason | null;
+  /** Null when none of its values can be trusted. */
+  values: PooledShot | null;
 }
 
 export interface Player {
@@ -46,31 +62,57 @@ export function shownSide(shot: Shot, values: UsualValues): number | null {
   return values.launch_h === null ? null : (shot.trajectory?.points.at(-1)?.[2] ?? null);
 }
 
+/** Every shot of one player, oldest first, each once, with why it is left out of the carry numbers. */
+export function sortShots(
+  player: Player,
+  sessionShots: Shot[],
+  history: HistoryRow[],
+  records: PracticeRecord[] = []
+): SortedShot[] {
+  if (!player.name) {
+    return [];
+  }
+  const drill = partSwings(records);
+  const reason = (problem: ShotProblem | null, partSwing: boolean, carry: number | null | undefined) =>
+    problem ?? (partSwing ? 'partSwing' : carry == null ? 'noCarry' : null);
+  // A shot on screen stands for its stored copy.
+  const stored = history
+    .filter((row) => isPlayersRow(row, player.id, player.name) && !sessionShots.some((shot) => isSameShot(row, shot)))
+    .map((row, index): SortedShot => {
+      const values = historyValues(row);
+      const club = row.club ?? '';
+      return {
+        club,
+        leftOut: reason(historyProblem(row), drill.hasRow(row), values?.carry),
+        values: values && { ...values, key: `stored-${index}`, club, side: storedSide(row, values), today: false },
+      };
+    });
+  const shown = sessionShots
+    .filter((shot) => !isSwingSpeedShot(shot))
+    .map((shot): SortedShot => {
+      const values = shotValues(shot);
+      return {
+        club: shot.club,
+        leftOut: reason(shotProblem(shot), drill.hasShot(shot), values?.carry),
+        values: values && {
+          ...values,
+          key: shot.timestamp,
+          club: shot.club,
+          side: shownSide(shot, values),
+          today: true,
+        },
+      };
+    });
+  return [...stored, ...shown];
+}
+
 /**
  * Every shot of one player that can be trusted, oldest first, each counted
  * once. Unsure, estimated, simulated and putted ones are left out, the same as
  * for the usual ranges.
  */
 export function shotPool(player: Player, sessionShots: Shot[], history: HistoryRow[]): PooledShot[] {
-  if (!player.name) {
-    return [];
-  }
-  const stored = history.flatMap((row, index): PooledShot[] => {
-    if (!isPlayersRow(row, player.id, player.name) || !row.club || sessionShots.some((shot) => isSameShot(row, shot))) {
-      return [];
-    }
-    const values = historyValues(row);
-    return values
-      ? [{ ...values, key: `stored-${index}`, club: row.club, side: storedSide(row, values), today: false }]
-      : [];
-  });
-  const shown = sessionShots.flatMap((shot): PooledShot[] => {
-    const values = shotValues(shot);
-    return values
-      ? [{ ...values, key: shot.timestamp, club: shot.club, side: shownSide(shot, values), today: true }]
-      : [];
-  });
-  return [...stored, ...shown];
+  return sortShots(player, sessionShots, history).flatMap(({ club, values }) => (club && values ? [values] : []));
 }
 
 /** Middle value, or null for none. */
@@ -83,18 +125,9 @@ export function median(values: number[]): number | null {
   return sorted.length % 2 === 1 ? sorted[middle] : (sorted[middle - 1] + sorted[middle]) / 2;
 }
 
-/** Far enough apart that no clock or time zone mix-up explains it. */
-const OTHER_DAY_MS = 36 * 60 * 60 * 1000;
-
-function onOtherDays(first: unknown, second: unknown): boolean {
-  // NaN when either time is missing, which is not "far apart".
-  return Math.abs(Date.parse(String(first)) - Date.parse(String(second))) > OTHER_DAY_MS;
-}
-
 /**
  * Finds the wedge chart's half and three-quarter balls, which are short on purpose.
- * A stored shot goes by shot number and ball speed, like `isSameShot`; numbers
- * start over each session, so a match from another day is a different ball.
+ * A stored shot goes by shot number, ball speed and day, like `isSameShot`.
  */
 export function partSwings(records: PracticeRecord[]) {
   const timestamps = new Set<unknown>();
@@ -110,8 +143,11 @@ export function partSwings(records: PracticeRecord[]) {
       (byNumber.get(row.shot_number) ?? []).some(
         (data) =>
           typeof data.ball_speed_mph === 'number' &&
-          isSameShot(row, { shot_number: row.shot_number, ball_speed_mph: data.ball_speed_mph }) &&
-          !onOtherDays(row.shot_at, data.shot_timestamp)
+          isSameShot(row, {
+            shot_number: row.shot_number,
+            ball_speed_mph: data.ball_speed_mph,
+            timestamp: data.shot_timestamp,
+          })
       ),
   };
 }
@@ -123,15 +159,9 @@ export function fullSwingPool(
   history: HistoryRow[],
   records: PracticeRecord[]
 ): { pool: PooledShot[]; partSwingCount: number } {
-  const drill = partSwings(records);
-  const drillShots = new Set(sessionShots.filter(drill.hasShot).map((shot) => shot.timestamp));
-  // Today's shots stay in for the matching, so a stored copy of a drill ball is not counted instead.
-  const pool = shotPool(
-    player,
-    sessionShots,
-    history.filter((row) => !drill.hasRow(row))
-  ).filter((shot) => !drillShots.has(shot.key));
-  return { pool, partSwingCount: shotPool(player, sessionShots, history).length - pool.length };
+  const known = sortShots(player, sessionShots, history, records).filter(({ club, values }) => club && values);
+  const pool = known.flatMap(({ leftOut, values }) => (values && leftOut !== 'partSwing' ? [values] : []));
+  return { pool, partSwingCount: known.length - pool.length };
 }
 
 /** The shots a pattern can show: those with both a carry and a side. */
