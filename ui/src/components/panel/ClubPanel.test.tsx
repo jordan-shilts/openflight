@@ -32,16 +32,16 @@ function makeShot(overrides: Partial<Shot> = {}): Shot {
     spin_quality: 'high',
     spin_source: 'measured',
     carry_spin_adjusted: 161,
-    profile_id: 'jordan',
-    profile_name: 'Jordan',
+    profile_id: 'morgan',
+    profile_name: 'Morgan',
     ...overrides,
   };
 }
 
-function render(shots: Shot[], { profileId = 'jordan', angles = false } = {}): string {
+function render(shots: Shot[], { profileId = 'morgan', angles = false } = {}): string {
   return text(
     renderToString(
-      <ClubPanel shots={shots} profileId={profileId} profileName="Jordan" clubLabel="7 Iron" initialAngles={angles} />
+      <ClubPanel shots={shots} profileId={profileId} profileName="Morgan" clubLabel="7 Iron" initialAngles={angles} />
     )
   );
 }
