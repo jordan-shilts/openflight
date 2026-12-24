@@ -273,7 +273,11 @@ export function buildLiveMetrics(
     const provenance = metricProvenance(metric.id, shot);
     const missing = metric.value === NO_VALUE;
     const loose = !missing && isLoose(provenance) ? provenance : undefined;
-    if (!missing && !loose) return { ...metric, reason: whyCareful(metric.id, shot) ?? undefined };
+    if (!missing && !loose) {
+      const care = whyCareful(metric.id, shot);
+      // "Good read" next to a doubt would say two things at once.
+      return care ? { ...metric, reason: care, confidence: null } : metric;
+    }
     // Dots about how well it was read belong to a number that was.
     return {
       ...metric,
