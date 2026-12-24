@@ -39,6 +39,8 @@ PITCH_LIMITS_DEG = (-45.0, 45.0)
 MAX_TILT_OFFSET_DEG = 20.0
 MAX_SAMPLES = 25
 MIN_SCALE_SAMPLES = 3
+# Tape numbers whose swings are kept after the ball is moved, for Undo.
+MAX_SET_ASIDE = 5
 # The straight-line zero is the mean start line of the last few shots hit at
 # the target. Five is a hand of shots; three is the fewest worth averaging.
 MAX_STRAIGHT_SAMPLES = 5
@@ -163,6 +165,9 @@ class RigSetupStore:
         self._setups = _default_setups()
         self._radar_height_m = DEFAULT_RADAR_HEIGHT_M
         self._scale_samples: list[float] = []
+        # What earlier tape numbers taught, by distance: going back to one, as
+        # Undo does, brings its swings back.
+        self._set_aside: dict[float, list[float]] = {}
         self._pitch_samples: list[float] = []
         # Where the ball is right now. Not saved: it moves with every setup.
         self._camera_distance_m: float | None = None
@@ -196,6 +201,7 @@ class RigSetupStore:
         if _within(data.get("radar_height_m"), RADAR_HEIGHT_LIMITS_M):
             self._radar_height_m = float(data["radar_height_m"])
         self._scale_samples = self._numbers(data.get("scale_samples"))
+        self._set_aside = self._restored_set_aside(data.get("set_aside_samples"))
         self._pitch_samples = self._numbers(data.get("pitch_samples"))
         if _within(data.get("horizontal_zero_rad"), PHASE_LIMITS_RAD):
             self._horizontal_zero_rad = float(data["horizontal_zero_rad"])
@@ -234,6 +240,24 @@ class RigSetupStore:
             return []
         return [float(value) for value in values if _is_number(value)][-MAX_SAMPLES:]
 
+    def _restored_set_aside(self, saved: object) -> dict[float, list[float]]:
+        kept: dict[float, list[float]] = {}
+        for entry in saved if isinstance(saved, list) else []:
+            if not isinstance(entry, dict):
+                continue
+            distance, samples = entry.get("ball_distance_m"), self._numbers(entry.get("samples"))
+            if samples and _within(distance, BALL_DISTANCE_LIMITS_M):
+                kept[float(distance)] = samples
+        return kept
+
+    def _swap_scale_samples(self, before: float | None, after: float | None) -> None:
+        """The tape number changed: what one taught does not hold for another."""
+        if before is not None and self._scale_samples:
+            self._set_aside[before] = self._scale_samples
+        self._scale_samples = self._set_aside.pop(after, [])
+        while len(self._set_aside) > MAX_SET_ASIDE:
+            del self._set_aside[next(iter(self._set_aside))]
+
     def _save(self) -> None:
         """Write atomically; a failed save is logged and the change stays in memory."""
         payload = {
@@ -241,6 +265,10 @@ class RigSetupStore:
             "setups": {setup_id: asdict(setup) for setup_id, setup in self._setups.items()},
             "radar_height_m": self._radar_height_m,
             "scale_samples": self._scale_samples,
+            "set_aside_samples": [
+                {"ball_distance_m": distance, "samples": samples}
+                for distance, samples in self._set_aside.items()
+            ],
             "pitch_samples": self._pitch_samples,
             "horizontal_zero_rad": self._horizontal_zero_rad,
         }
@@ -349,8 +377,11 @@ class RigSetupStore:
             setup = self._setups[setup_id]
             changes: dict = {}
             if "ball_distance_m" in payload:
-                changes["ball_distance_m"] = _checked(
-                    "ball_distance_m", payload["ball_distance_m"], BALL_DISTANCE_LIMITS_M
+                distance = payload["ball_distance_m"]
+                changes["ball_distance_m"] = (
+                    None  # not measured, as it was before a first drag is undone
+                    if distance is None
+                    else _checked("ball_distance_m", distance, BALL_DISTANCE_LIMITS_M)
                 )
                 changes["auto_distance"] = False  # adjusting by hand leaves auto mode
             if "auto_distance" in payload:
@@ -371,8 +402,7 @@ class RigSetupStore:
 
             updated = replace(setup, **changes)
             if setup_id == SIMULATOR and updated.ball_distance_m != setup.ball_distance_m:
-                # A corrected tape number invalidates what the old one taught.
-                self._scale_samples = []
+                self._swap_scale_samples(setup.ball_distance_m, updated.ball_distance_m)
             if active != self._active:
                 self._camera_distance_m = None  # a different place, a different ball
                 self._pitch_deg = None

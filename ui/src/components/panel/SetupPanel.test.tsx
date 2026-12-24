@@ -40,16 +40,17 @@ function render(
   state: RigSetupSnapshot | null,
   saveFailed = false,
   unitSystem: UnitSystem = 'imperial',
-  open: Open = 'distances'
+  open: Open = 'distances',
+  openPart?: ComponentProps<typeof SetupPanelView>['openPart']
 ) {
   return renderToString(
-    <SetupPanelView snapshot={state} saveFailed={saveFailed} unitSystem={unitSystem} open={open} />
+    <SetupPanelView snapshot={state} saveFailed={saveFailed} unitSystem={unitSystem} open={open} openPart={openPart} />
   );
 }
 
 describe('SetupPanelView', () => {
   it('shows the simulator with its taped distance, in feet and inches', () => {
-    const html = render(snapshot());
+    const html = render(snapshot(), false, 'imperial', 'distances', 'ball');
 
     expect(html).toContain('Simulator');
     expect(html).toContain('Ball distance');
@@ -64,10 +65,9 @@ describe('SetupPanelView', () => {
   });
 
   it('offers Auto only on the course', () => {
-    expect(render(snapshot())).not.toContain('>Auto<');
-
-    const html = render(snapshot({ active: 'course' }));
-    expect(html).toMatch(/aria-pressed="true">Auto</);
+    const ballInHand = (state: RigSetupSnapshot) => render(state, false, 'imperial', 'distances', 'ball');
+    expect(ballInHand(snapshot())).not.toContain('>Auto<');
+    expect(ballInHand(snapshot({ active: 'course' }))).toMatch(/aria-pressed="true">Auto</);
   });
 
   it('shows a camera-measured distance as coming from the camera', () => {
@@ -75,7 +75,11 @@ describe('SetupPanelView', () => {
       snapshot({
         active: 'course',
         effective: { ball_distance_m: 2.1, distance_source: 'camera', net_distance_m: null },
-      })
+      }),
+      false,
+      'imperial',
+      'distances',
+      'ball'
     );
 
     expect(html).toContain('From camera');
@@ -114,9 +118,17 @@ describe('SetupPanelView', () => {
     expect(off).toContain('aria-label="Net distance: Off"');
   });
 
-  it('draws the net from the monitor and says what is left from ball to net', () => {
-    // 15 ft 1 in from the monitor less 4 ft 7 in to the ball.
-    expect(render(snapshot())).toContain('10 ft 6 in');
+  it('shows three numbers with nothing in hand, and minus and plus only for the one that is', () => {
+    const resting = render(snapshot());
+    for (const label of ['Ball distance: 4 ft 7 in', 'Net distance: 15 ft 1 in', 'Radar height: 6 in']) {
+      expect(resting).toContain(`aria-label="${label}"`);
+    }
+    expect(resting).not.toContain('stepper__button');
+
+    const height = render(snapshot(), false, 'imperial', 'distances', 'height');
+    expect(height.match(/stepper__button/g)).toHaveLength(2);
+    expect(height).toContain('role="group" aria-label="Radar height"');
+    expect(height).toContain('aria-label="Ball distance: 4 ft 7 in"');
   });
 
   it('does not tick a net too close to the ball to be hit into, and opens on it', () => {
@@ -126,8 +138,8 @@ describe('SetupPanelView', () => {
     });
     const html = render(close);
     expect(html).toContain('Check the net');
-    expect(html).toContain('Net too close. Measure it from the monitor');
-    expect(html).toMatch(/aria-label="Net" aria-pressed="true"[^>]*>On</);
+    expect(html).toContain('Too close. Measure from the monitor');
+    expect(html).toMatch(/aria-pressed="true">Net</);
     expect(html).toContain('role="group" aria-label="Net distance"');
   });
 
@@ -144,8 +156,9 @@ describe('SetupPanelView', () => {
   });
 
   it('says how many swings the camera still needs', () => {
-    expect(render(snapshot({ camera_ready: false, scale_samples_needed: 2 }))).toContain('to teach the camera: 2');
-    expect(render(snapshot({ active: 'course', camera_ready: false, scale_samples_needed: 3 }))).toContain(
+    const ballInHand = (state: RigSetupSnapshot) => render(state, false, 'imperial', 'distances', 'ball');
+    expect(ballInHand(snapshot({ camera_ready: false, scale_samples_needed: 2 }))).toContain('to teach the camera: 2');
+    expect(ballInHand(snapshot({ active: 'course', camera_ready: false, scale_samples_needed: 3 }))).toContain(
       'to teach the camera: 3'
     );
   });
@@ -158,7 +171,11 @@ describe('SetupPanelView', () => {
         camera_ready: false,
         scale_samples_needed: 3,
         setups: { ...base.setups, course: { ...base.setups.course, auto_distance: false } },
-      })
+      }),
+      false,
+      'imperial',
+      'distances',
+      'ball'
     );
 
     expect(html).not.toContain('teach the camera');
@@ -253,7 +270,7 @@ describe('SetupPanelView', () => {
   });
 
   describe('where it opens', () => {
-    const current = (html: string) => html.match(/aria-current="step".*?<strong>([^<]*)</)?.[1] ?? 'overview';
+    const current = (html: string) => html.match(/aria-current="step".*?<strong>([^<]*)</)?.[1];
     const set = snapshot({ straight_line: { set: true, shots: 5, shots_needed: 0 } });
 
     it('goes to the first step that needs the player', () => {
@@ -264,7 +281,7 @@ describe('SetupPanelView', () => {
 
     it('shows every value at a glance once all is done', () => {
       const html = view({ snapshot: set, aim: aim({ verdict: 'square' }) });
-      expect(current(html)).toBe('overview');
+      expect(current(html)).toBe('Distances');
       expect(html).toContain('All set');
       expect(html.match(/step-tile--done/g)).toHaveLength(5);
       for (const value of ['Simulator', '0.4°', 'Square', '4 ft 7 in', '15 ft 1 in', '6 in']) {
@@ -289,7 +306,7 @@ describe('SetupPanelView', () => {
   });
 
   it('says so when a change did not save', () => {
-    for (const open of ['place', 'level', 'aim', 'distances', 'straight', 'overview'] as const) {
+    for (const open of ['place', 'level', 'aim', 'distances', 'straight'] as const) {
       expect(render(snapshot(), true, 'imperial', open)).toContain('That change didn&#x27;t save');
     }
   });

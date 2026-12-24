@@ -1,22 +1,16 @@
 import { useState } from 'react';
+import type { MessageKey } from '../../i18n/en';
 import { useI18n } from '../../i18n/useI18n';
 import { changeRigSetup, type RigSetupChange } from '../../services/rigSetup';
 import type { RigSetupSnapshot } from '../../stores/useRigSetupStore';
-import type { MessageKey } from '../../i18n/en';
 import { formatRigDistance, rigDistanceStepMeters } from '../../utils/units';
 import { InfoButton } from './InfoButton';
-import { DEFAULT_BALL_DISTANCE_M, netTooClose, type RoomPart } from './roomLayout';
+import { RigLength } from './RigLength';
+import { DEFAULT_BALL_DISTANCE_M, netTooClose, RANGES, type RoomPart } from './roomLayout';
 import { RoomPicture } from './RoomPicture';
 import { DISTANCE_SOURCE_KEYS, roomOf, waitingForSwing } from './setupSteps';
 import type { StepProps } from './SetupSteps';
 import { Stepper } from './Stepper';
-
-// Friendly limits. The server has the final say on what it accepts.
-const RANGES: Record<RoomPart, { min: number; max: number }> = {
-  ball: { min: 0.6, max: 6 },
-  net: { min: 1, max: 15 },
-  height: { min: 0.02, max: 1.5 },
-};
 
 const NAMES: Record<RoomPart, MessageKey> = {
   ball: 'setup.ballDistance',
@@ -30,33 +24,37 @@ const FROM_WHERE: Record<RoomPart, MessageKey> = {
   height: 'setup.measureHeight',
 };
 
+/** The swings the camera learns the ball's size from: the server's MIN_SCALE_SAMPLES. */
+const SWINGS_TO_LEARN = 3;
+
 const changeOf = (part: RoomPart, metres: number): RigSetupChange => {
   if (part === 'ball') return { ball_distance_m: metres };
   return part === 'net' ? { net_distance_m: metres } : { radar_height_m: metres };
 };
 
-/** The change that puts a part back as it is now; null when there is nothing to go back to. */
-function putsBack(part: RoomPart, snapshot: RigSetupSnapshot): RigSetupChange | null {
+/**
+ * The change that puts a part back as it is now. The server brings back what the
+ * camera had learned at that ball distance too.
+ */
+function putsBack(part: RoomPart, snapshot: RigSetupSnapshot): RigSetupChange {
   const setup = snapshot.active;
-  const values = snapshot.setups[setup];
+  const { ball_distance_m, auto_distance, net_enabled, net_distance_m } = snapshot.setups[setup];
   if (part === 'height') return { radar_height_m: snapshot.radar_height_m };
-  if (part === 'net') return { setup, net_enabled: values.net_enabled, net_distance_m: values.net_distance_m };
-  const byHand = values.ball_distance_m === null ? {} : { ball_distance_m: values.ball_distance_m };
-  // On the course, back to Auto; a distance typed before it comes back too.
-  if (setup === 'course' && values.auto_distance) return { setup, ...byHand, auto_distance: true };
-  return values.ball_distance_m === null ? null : { setup, ...byHand };
+  if (part === 'net') return { setup, net_enabled, net_distance_m };
+  return { setup, ball_distance_m, auto_distance };
 }
 
 interface DistancesStepProps extends StepProps {
-  part: RoomPart;
-  onPart: (part: RoomPart) => void;
+  /** The part being set, or none: then all three are only shown. */
+  part: RoomPart | null;
+  onPart: (part: RoomPart | null) => void;
 }
 
-/** The distances, set on the picture itself: tap a part, then drag it or use minus and plus. */
-export function DistancesStep({ snapshot, unitSystem, error, foot, part, onPart }: DistancesStepProps) {
+/** The three distances, set on the picture itself: drag a part, or tap it for minus and plus. */
+export function DistancesStep({ snapshot, unitSystem, error, part, onPart }: DistancesStepProps) {
   const { t } = useI18n();
   const [preview, setPreview] = useState<{ part: RoomPart; metres: number } | null>(null);
-  const [undo, setUndo] = useState<Partial<Record<RoomPart, RigSetupChange | null>>>({});
+  const [undo, setUndo] = useState<Partial<Record<RoomPart, RigSetupChange>>>({});
   const setup = snapshot.setups[snapshot.active];
   const isCourse = snapshot.active === 'course';
   const room = roomOf(snapshot);
@@ -73,9 +71,9 @@ export function DistancesStep({ snapshot, unitSystem, error, foot, part, onPart 
     if (saved) setUndo((before) => (changed in before ? before : { ...before, [changed]: back }));
     setPreview(null);
   };
-  const back = undo[part];
+  const back = part === null ? null : undo[part];
   const takeBack = async () => {
-    if (!back || !(await changeRigSetup(back))) return;
+    if (!back || part === null || !(await changeRigSetup(back))) return;
     setUndo((before) => {
       const rest = { ...before };
       delete rest[part];
@@ -83,105 +81,114 @@ export function DistancesStep({ snapshot, unitSystem, error, foot, part, onPart 
     });
   };
 
-  let hint: string | null = null;
-  if (netTooClose(shown)) {
-    hint = t('setup.netTooClose');
-  } else if (part === 'ball' && !isCourse && setup.ball_distance_m === null) {
-    hint = t('setup.hintTapeOnce');
-  } else if (part === 'ball' && !snapshot.camera_ready && (!isCourse || setup.auto_distance)) {
-    hint = t('setup.hintTeachCamera', { count: snapshot.scale_samples_needed });
-  }
-  const words = error ?? hint ?? t(FROM_WHERE[part]);
-  const name = t(NAMES[part]);
-  const source = waitingForSwing(snapshot)
-    ? 'setup.sourceWaiting'
-    : DISTANCE_SOURCE_KEYS[snapshot.effective.distance_source];
-  const isOff = part === 'net' && !setup.net_enabled;
+  const source = t(
+    waitingForSwing(snapshot) ? 'setup.sourceWaiting' : DISTANCE_SOURCE_KEYS[snapshot.effective.distance_source]
+  );
+  /** Letting go here makes the camera learn the ball's size again: swings hit at one place do not hold for another. */
+  const relearns =
+    preview?.part === 'ball' &&
+    !isCourse &&
+    preview.metres !== setup.ball_distance_m &&
+    snapshot.scale_samples_needed < SWINGS_TO_LEARN;
+  /** The words under a number: where it is measured from, or what is still to do. */
+  const words = (of: RoomPart): string => {
+    if (of === 'net' && netTooClose(shown)) return t('setup.netTooClose');
+    if (of !== 'ball') return t(FROM_WHERE[of]);
+    if (relearns) return t('setup.hintRelearns');
+    if (!isCourse && setup.ball_distance_m === null) return t('setup.hintTapeOnce');
+    if (part !== 'ball') return shown.ball === null ? source : t(FROM_WHERE.ball);
+    if (!snapshot.camera_ready && (!isCourse || setup.auto_distance)) {
+      return t('setup.hintTeachCamera', { count: snapshot.scale_samples_needed });
+    }
+    return `${t(FROM_WHERE.ball)} · ${source}`;
+  };
+
+  const number = (of: RoomPart) => {
+    const name = t(NAMES[of]);
+    const value = shown[of];
+    const isOff = of === 'net' && value === null;
+    const text = isOff ? t('setup.off') : value === null ? '—' : format(value);
+    const isBad = of === 'net' && netTooClose(shown);
+    const small = (
+      <span className={`room__words${isBad ? ' room__words--bad' : ''}`} role={part === of ? 'status' : undefined}>
+        {words(of)}
+      </span>
+    );
+    if (part !== of) {
+      return (
+        <button type="button" className="room__pick" aria-label={`${name}: ${text}`} onClick={() => onPart(of)}>
+          <RigLength text={text} />
+          {small}
+        </button>
+      );
+    }
+    return (
+      <>
+        {isOff ? (
+          <RigLength text={text} />
+        ) : (
+          <Stepper
+            name={name}
+            decreaseLabel={t('setup.decrease', { name })}
+            increaseLabel={t('setup.increase', { name })}
+            {...RANGES[of]}
+            step={step}
+            format={(metres) => <RigLength text={format(metres)} />}
+            start={DEFAULT_BALL_DISTANCE_M}
+            value={value}
+            onPreview={(metres) => showPreview(of, metres)}
+            onCommit={(metres) => change(of, changeOf(of, metres))}
+          />
+        )}
+        {small}
+      </>
+    );
+  };
+
+  const toggle = (name: string, on: boolean, onClick: () => void) => (
+    <button type="button" className="room__button room__toggle" aria-pressed={on} onClick={onClick}>
+      {name}
+      <span className="room__switch" aria-hidden="true" />
+    </button>
+  );
 
   return (
-    <section className="setup-room" aria-label={t('setup.distances')}>
-      <div className="setup__room">
-        <RoomPicture
-          room={shown}
-          course={isCourse}
-          format={format}
-          selected={part}
-          onSelect={onPart}
-          drag={{
-            step,
-            ranges: RANGES,
-            onPreview: showPreview,
-            onDrop: (dropped, metres) => void change(dropped, changeOf(dropped, metres)),
-          }}
-        >
-          <div className="room__head">
-            <span
-              className={`room__text${error || netTooClose(shown) ? ' tone--bad' : ''}`}
-              role={error ? 'alert' : 'status'}
-            >
-              {words}
-            </span>
-            <InfoButton title={t('setup.distances')}>
-              <p>{t('setup.infoRoom')}</p>
-              <p>{t('setup.infoDistances')}</p>
-            </InfoButton>
-          </div>
-        </RoomPicture>
-      </div>
-      <div className="setup-room__bar">
-        <div className="distance-row">
-          <span className="distance-row__name">
-            {name}
-            {part === 'ball' ? <small className="distance-row__source">{t(source)}</small> : null}
-            <small className="distance-row__words">{words}</small>
-          </span>
-          {part === 'ball' && isCourse ? (
-            <button
-              type="button"
-              className="distance-row__switch"
-              aria-pressed={setup.auto_distance}
-              onClick={() => void change('ball', { auto_distance: true })}
-            >
-              {t('setup.auto')}
+    <section className="setup__room" aria-label={t('setup.distances')}>
+      <RoomPicture
+        room={shown}
+        course={isCourse}
+        step={step}
+        selected={part}
+        onSelect={onPart}
+        onPreview={showPreview}
+        onDrop={(dropped, metres) => void change(dropped, changeOf(dropped, metres))}
+        number={number}
+      >
+        <div className="room__tools">
+          {error ? (
+            <p className="room__error" role="alert">
+              {error}
+            </p>
+          ) : null}
+          {back ? (
+            <button type="button" className="room__button" onClick={() => void takeBack()}>
+              {t('setup.undo')}
             </button>
           ) : null}
-          {part === 'net' ? (
-            <button
-              type="button"
-              className="distance-row__switch"
-              aria-label={t('setup.net')}
-              aria-pressed={setup.net_enabled}
-              onClick={() => void change('net', { net_enabled: !setup.net_enabled })}
-            >
-              {t(setup.net_enabled ? 'setup.on' : 'setup.off')}
-            </button>
-          ) : null}
-          {isOff ? null : (
-            <Stepper
-              key={part}
-              name={name}
-              decreaseLabel={t('setup.decrease', { name })}
-              increaseLabel={t('setup.increase', { name })}
-              {...RANGES[part]}
-              step={step}
-              format={format}
-              start={DEFAULT_BALL_DISTANCE_M}
-              value={shown[part]}
-              onPreview={(metres) => showPreview(part, metres)}
-              onCommit={(metres) => change(part, changeOf(part, metres))}
-            />
-          )}
-          <button
-            type="button"
-            className="page__button distance-row__undo"
-            disabled={!back}
-            onClick={() => void takeBack()}
-          >
-            {t('setup.undo')}
-          </button>
+          {part === 'net'
+            ? toggle(t('setup.net'), setup.net_enabled, () => void change('net', { net_enabled: !setup.net_enabled }))
+            : null}
+          {part === 'ball' && isCourse
+            ? toggle(t('setup.auto'), setup.auto_distance, () => void change('ball', { auto_distance: true }))
+            : null}
         </div>
-        <div className="setup-step__foot">{foot}</div>
-      </div>
+        <div className="room__info">
+          <InfoButton title={t('setup.distances')}>
+            <p>{t('setup.infoRoom')}</p>
+            <p>{t('setup.infoDistances')}</p>
+          </InfoButton>
+        </div>
+      </RoomPicture>
     </section>
   );
 }

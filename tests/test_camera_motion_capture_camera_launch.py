@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import importlib.util
 import json
+from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -713,3 +714,145 @@ def test_a_clip_from_another_swing_is_never_paired(tmp_path, capsys):
     assert sizes.clip_near(100.0001).clip_path.name == "camera_x_044"
     assert sizes.clip_near(100.6) is None
     assert "not paired" in capsys.readouterr().out
+
+
+# --- the ball followed spot by spot, only for what nothing else read --------------
+
+
+def _unread_shot(tmp_path, monkeypatch, payload, *, launch=None, source=None):
+    """A swing whose flight fit saw no ball, while the spots read 9.2 up, 3.5 right."""
+    clip, speed_mps = _write_clip(tmp_path / "clip")
+    sizes = recorder.BallSizes()
+    sizes.add(100.0, 15.0, clip_path=clip, ball_xy=(380.0, 232.0))
+    aim = CameraAim.load(tmp_path / "aim.json")
+    aim.set_straight(None, 1.0, "clubs")
+    reader = recorder.CameraLaunchReader(reader_args(tmp_path), sizes, aim=aim)
+    unread = camera(accepted=False, status="ball_not_seen")
+    monkeypatch.setattr(recorder, "finish_launch", lambda *_args: unread)
+    asked = []
+
+    def spots(*_args):
+        asked.append(True)
+        return replace(camera(hla_axis=3.5, vla=9.2), method="spots")
+
+    monkeypatch.setattr(recorder, "follow_unread_launch", spots)
+    mph = speed_mps / 0.44704
+    measurement = SimpleNamespace(
+        ball_speed_corrected_mph=mph,
+        ball_speed_mph=mph,
+        corrected_speed_at=lambda _angle: pytest.fail("the speed is not the spots' to change"),
+    )
+    capture, record = SimpleNamespace(trigger_timestamp=100.2, sequence=7), {}
+    out = reader.apply(
+        capture,
+        measurement,
+        launch or SimpleNamespace(horizontal_deg=None),
+        dict(payload, ball_speed_mph=round(mph, 1)),
+        {"tee_range_m": 1.549},
+        record,
+    )
+    assert record["camera_launch"]["status"] == "ball_not_seen"  # until it is posted
+    if source is not None:
+        out["ball_speed_source"] = source
+    out = reader.fill_unread(capture, out, record)
+    assert record["camera_launch"] == out["camera_launch"]
+    return out, asked, reader, round(mph, 1)
+
+
+def test_spots_fill_a_launch_no_sensor_read(tmp_path, monkeypatch):
+    out, _asked, reader, mph = _unread_shot(tmp_path, monkeypatch, {})
+    assert out["ball_speed_mph"] == mph
+    assert (out["launch_angle_vertical"], out["launch_angle_vertical_source"]) == (9.2, "camera")
+    assert (out["launch_angle_horizontal"], out["launch_angle_horizontal_source"]) == (
+        2.5,  # 3.5 on the camera's axis, the target 1.0
+        "camera",
+    )
+    assert out["camera_launch"]["accepted"] and out["camera_launch"]["method"] == "spots"
+    assert reader.aim.radar_pairs == []
+    assert reader.previous_ball is None
+
+
+def test_spots_leave_the_radars_angles_alone(tmp_path, monkeypatch):
+    monkeypatch.setattr(CameraAim, "radar_offset_deg", lambda *_args: 0.0)
+    out, asked, _reader, _mph = _unread_shot(
+        tmp_path, monkeypatch, RADAR_PAYLOAD, launch=radar_launch()
+    )
+    assert not asked
+    assert out["launch_angle_vertical"] == 19.5
+    assert out["launch_angle_horizontal"] == pytest.approx(-4.2)
+    assert out["camera_launch"]["status"] == "ball_not_seen"
+
+
+def test_spots_fill_only_the_angle_that_is_missing():
+    payload = {"ball_speed_mph": 120.0, "launch_angle_vertical": 19.5}
+    out = recorder.fill_missing_launch(payload, camera(vla=9.2), AIM_SET)
+    assert out["launch_angle_vertical"] == 19.5
+    assert "launch_angle_vertical_source" not in out
+    assert out["launch_angle_horizontal"] == 1.5
+
+
+def test_a_moved_monitor_gets_no_sideways_from_the_spots():
+    payload = {"ball_speed_mph": 120.0}
+    assert recorder.launch_is_missing(payload, AIM_MOVED)
+    out = recorder.fill_missing_launch(payload, camera(vla=9.2), AIM_MOVED)
+    assert out["launch_angle_vertical"] == 9.2
+    assert "launch_angle_horizontal" not in out
+    assert not recorder.launch_is_missing(out, AIM_MOVED)
+
+
+@pytest.mark.parametrize("source", ["unsure", "estimated", "camera"])
+def test_spots_say_nothing_of_a_shot_no_radar_confirmed(tmp_path, monkeypatch, source):
+    """2026-12-11 #15 and #26: no strike in the clip, but something moved like a ball."""
+    out, asked, _reader, _mph = _unread_shot(tmp_path, monkeypatch, {}, source=source)
+    assert not asked
+    assert "launch_angle_vertical" not in out and "launch_angle_horizontal" not in out
+
+
+def test_a_failure_in_the_spots_never_costs_the_shot(tmp_path, monkeypatch, capsys):
+    reader = recorder.CameraLaunchReader(reader_args(tmp_path), recorder.BallSizes())
+    capture = SimpleNamespace(trigger_timestamp=100.2, sequence=7)
+    payload = {"ball_speed_mph": 120.0}
+
+    def broken(*_args):
+        raise RuntimeError("spots broke")
+
+    monkeypatch.setattr(recorder, "follow_unread_launch", broken)
+    reader._unread = (100.2, None, None, AIM_UNSET)
+    assert reader.fill_unread(capture, payload, {}) is payload
+    assert "spots broke" in capsys.readouterr().out
+
+
+def test_spots_of_another_swing_are_never_used(tmp_path, monkeypatch):
+    reader = recorder.CameraLaunchReader(reader_args(tmp_path), recorder.BallSizes())
+    monkeypatch.setattr(recorder, "follow_unread_launch", lambda *_args: pytest.fail("not asked"))
+    reader._unread = (90.0, None, None, AIM_UNSET)
+    payload = {"ball_speed_mph": 120.0}
+    capture = SimpleNamespace(trigger_timestamp=100.2, sequence=7)
+    assert reader.fill_unread(capture, payload, {}) is payload
+
+
+@pytest.mark.parametrize(
+    "radar, used",
+    [
+        ({"launch_angle_vertical": 12.0}, True),
+        ({"launch_angle_vertical": 19.5}, False),
+        ({"launch_angle_horizontal": 4.0, "launch_angle_horizontal_source": "radar"}, True),
+        ({"launch_angle_horizontal": -9.0, "launch_angle_horizontal_source": "radar"}, False),
+        # on the radar's own zero, not the camera's frame: nothing to compare
+        ({"launch_angle_horizontal": -9.0}, True),
+    ],
+)
+def test_spots_far_from_the_angle_the_radar_read_fill_nothing(tmp_path, monkeypatch, radar, used):
+    """The spots read 9.2 up and 2.5 right of the target line."""
+    reader = recorder.CameraLaunchReader(reader_args(tmp_path), recorder.BallSizes())
+    found = replace(camera(hla_axis=3.5, vla=9.2), method="spots")
+    monkeypatch.setattr(recorder, "follow_unread_launch", lambda *_args: found)
+    reader._unread = (100.2, None, None, AIM_SET)
+    payload, record = {"ball_speed_mph": 120.0, **radar}, {}
+    capture = SimpleNamespace(trigger_timestamp=100.2, sequence=7)
+    out = reader.fill_unread(capture, payload, record)
+    assert (out is not payload) == used
+    assert out.items() >= payload.items()
+    assert record["camera_spots"]["used"] == used
+    assert record["camera_spots"]["elapsed_s"] >= 0
+    assert ("camera_launch" in record) == used

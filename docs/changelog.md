@@ -16,6 +16,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   sending. On 27 recorded swings every fit is identical to the last bit.
 
 ### Added
+- **Drives and woods keep their direction when the clubhead hides them.** On
+  2026-12-23, 23 of 54 shots at 60 mph or more had no measured direction. The
+  ball is plain to see in those clips, but the search followed the far brighter
+  clubhead. When neither the search nor the radar gives a full shot its launch or
+  direction, the ball is now found frame by frame as a lone ball-sized spot,
+  bright or dark, and joined into one flight at the radar's speed
+  (`camera/spot_track.py`). It only fills in what is missing: it never proves a
+  strike, and never changes a speed or an angle already read.
 - **A ball covered or pushed by a foot is never taken for a ball struck.** On
   2026-12-19 people walked at the mat and a shoe slid over the resting ball; its
   spot went dark in two frames, the clip check said the ball left, and the TI's
@@ -40,10 +48,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   it round; pick a player, club or day. A tap on a row shows the whole shot.
 - **Setup is five steps:** Place, Level, Aim, Distances, Straight line. It opens
   on the first one that needs something.
-- **Setup's picture is the control.** Monitor, golfer, ball and net stand where
-  they are, with the distances drawn to scale. Tap a part, then drag it or use
-  minus and plus; Undo puts it back. A net too close to the ball to be hit into
+- **Setup's picture is the control.** One picture of the room holds three large
+  numbers: the radar's height, the ball and the net. Take hold of the radar, the
+  ball or the net and drag it, or tap a number for a big minus and plus; Undo
+  puts it back. The height is drawn large and moves with its number. The other
+  steps' buttons are thumb-sized too. A net too close to the ball to be hit into
   is no longer ticked: it asks to be measured from the monitor.
+- **Undo keeps what the camera learned.** Moving the ball in Setup's simulator
+  makes the camera learn its size again, and the picture now says so before you
+  let go. Undo, or going back to the same distance, brings the learned swings
+  back; before, only the distance came back.
 - **Club leads with what the monitor reads.** Club speed, ball speed and smash are
   large, each with a picture and the difference from the player's usual, over the
   last ten club speeds. Club path and the other angles are one tap away once a
@@ -51,11 +65,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Session shows each club's usual carry**, by the Bag's rules, with clubs from
   driver to putter. A ball whose side was not read is a hollow dot in a strip at
   its distance, so far more balls are in the picture.
-- **Live shows which view you are on.** One switch, Picture, Data and Flight, sits
-  in the same spot on all three with the current one filled in.
+- **Live shows which view you are on.** One switch, Picture and Data, sits in
+  the same spot on both with the current one filled in.
+- **The flight is part of the Picture**, in place of a Flight view of its own. The
+  carry and the other numbers stand in one stack on the left. The range is seen
+  from a little to the ball's left, so one line shows height, distance and side.
+  The ball flies the shot's own path at twice its real speed, with the line fading
+  out behind it, and the line then rests more quietly. Heights are drawn to one
+  scale from shot to shot, except that the camera steps in for a chip and a shot over
+  130 ft is drawn to fit. Data shows its tiles over the same range.
+- **A tap on the flight turns it to the view from above**, with your last 20 shots with
+  that club as faint lines, and another tap turns it back.
 - **Data groups what no shot has had**, such as spin axis and club path, in one
   tile, which leaves more room for the numbers that were read.
 - **Every missing or doubtful number says why** in a few words.
+- **A swing that gave no shot says why** beside Ready, such as "Radar reading too weak".
+- **A direction measured on a carried-over aim line is marked** wherever it is shown.
+- **The Club page lights only this shot's bar** in the last speeds, and none when the
+  shot had no club speed.
 - **Usual carries come from full swings.** Chips are still listed and counted.
 - **Every saved shot on every screen.** Bag, Session, Shots, Stats, Club and
   Profiles all read one shared list of the shots stored on the monitor. The Bag
@@ -265,8 +292,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 - Setup drew the net's distance from the ball, but it is measured from the
-  monitor. Both lengths now start at the monitor, and the stretch from ball to
-  net is worked out beside them.
+  monitor. Both lengths now start at the monitor.
 - **The session recap no longer gives advice from chips.** It uses full swings
   only, calls a club steady or worth work only when it stands out, and otherwise
   says so.

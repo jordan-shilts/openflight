@@ -11,33 +11,7 @@ export interface FlightPoint {
   time: number;
 }
 
-export interface FlightAxes {
-  maxDistance: number;
-  distanceStep: number;
-  maxHeight: number;
-  heightStep: number;
-}
-
-export interface ChartFrame {
-  width: number;
-  height: number;
-  left: number;
-  right: number;
-  top: number;
-  bottom: number;
-}
-
 const NICE_FACTORS = [1, 2, 2.5, 5, 10];
-const MIN_DISTANCE = 10;
-const MIN_HEIGHT = 10;
-// The tallest flight fills ~3/4 of the plot so its apex label stays inside.
-const HEIGHT_HEADROOM = 1.3;
-const MAX_DISTANCE_TICKS = 6;
-const MAX_HEIGHT_TICKS = 4;
-// A top view never zooms in past this half-width, so a near-straight shot looks straight.
-const MIN_LATERAL = 10;
-const LATERAL_HEADROOM = 1.25;
-const MAX_LATERAL_TICKS = 2;
 const ANIMATION_SPEEDUP = 2;
 const MIN_ANIMATION_MS = 1200;
 const MAX_ANIMATION_MS = 3500;
@@ -59,60 +33,9 @@ export function niceStep(span: number, maxTicks: number): number {
   return factor * magnitude;
 }
 
-/** One scale for every drawn flight, so the current shot and its ghosts compare honestly. */
-export function flightAxes(flights: FlightPoint[][]): FlightAxes {
-  let farthest = MIN_DISTANCE;
-  let highest = MIN_HEIGHT;
-  for (const flight of flights) {
-    for (const point of flight) {
-      farthest = Math.max(farthest, point.distance);
-      highest = Math.max(highest, point.height);
-    }
-  }
-  const heightSpan = highest * HEIGHT_HEADROOM;
-  const distanceStep = niceStep(farthest, MAX_DISTANCE_TICKS);
-  const heightStep = niceStep(heightSpan, MAX_HEIGHT_TICKS);
-  return {
-    maxDistance: Math.ceil(farthest / distanceStep) * distanceStep,
-    distanceStep,
-    maxHeight: Math.ceil(heightSpan / heightStep) * heightStep,
-    heightStep,
-  };
-}
-
 export function axisTicks(max: number, step: number): number[] {
   const count = Math.round(max / step);
   return Array.from({ length: count + 1 }, (_, index) => Number((index * step).toFixed(6)));
-}
-
-export function formatTick(value: number): string {
-  return Number.isInteger(value) ? String(value) : value.toFixed(1);
-}
-
-export function projectX(distance: number, axes: FlightAxes, frame: ChartFrame): number {
-  return frame.left + (distance / axes.maxDistance) * (frame.width - frame.left - frame.right);
-}
-
-export function projectY(height: number, axes: FlightAxes, frame: ChartFrame): number {
-  return frame.height - frame.bottom - (height / axes.maxHeight) * (frame.height - frame.top - frame.bottom);
-}
-
-export function polylinePoints(points: FlightPoint[], axes: FlightAxes, frame: ChartFrame): string {
-  return points
-    .map(
-      (point) => `${projectX(point.distance, axes, frame).toFixed(1)},${projectY(point.height, axes, frame).toFixed(1)}`
-    )
-    .join(' ');
-}
-
-export function areaPoints(points: FlightPoint[], axes: FlightAxes, frame: ChartFrame): string {
-  if (points.length === 0) {
-    return '';
-  }
-  const ground = projectY(0, axes, frame).toFixed(1);
-  const first = projectX(points[0].distance, axes, frame).toFixed(1);
-  const last = projectX(points[points.length - 1].distance, axes, frame).toFixed(1);
-  return `${polylinePoints(points, axes, frame)} ${last},${ground} ${first},${ground}`;
 }
 
 export function flownBy(points: FlightPoint[], time: number): FlightPoint[] {
@@ -133,34 +56,6 @@ export function flownBy(points: FlightPoint[], time: number): FlightPoint[] {
     break;
   }
   return flown;
-}
-
-/** Half-width of the top view: one symmetric scale for every drawn flight. */
-export function lateralExtent(flights: FlightPoint[][]): number {
-  let widest = 0;
-  for (const flight of flights) {
-    for (const point of flight) {
-      widest = Math.max(widest, Math.abs(point.lateral));
-    }
-  }
-  const span = Math.max(MIN_LATERAL, widest * LATERAL_HEADROOM);
-  const step = niceStep(span, MAX_LATERAL_TICKS);
-  return Math.ceil(span / step) * step;
-}
-
-/** Top view: the target line runs along the middle and right of it is drawn below. */
-export function projectLateral(lateral: number, extent: number, frame: ChartFrame): number {
-  const half = (frame.height - frame.top - frame.bottom) / 2;
-  return frame.top + half + (lateral / extent) * half;
-}
-
-export function topViewPoints(points: FlightPoint[], axes: FlightAxes, extent: number, frame: ChartFrame): string {
-  return points
-    .map(
-      (point) =>
-        `${projectX(point.distance, axes, frame).toFixed(1)},${projectLateral(point.lateral, extent, frame).toFixed(1)}`
-    )
-    .join(' ');
 }
 
 export function apexPoint(points: FlightPoint[]): FlightPoint | null {

@@ -1,44 +1,75 @@
+import { t } from '../../i18n';
 import type { UnitSystem } from '../../utils/units';
 import { convertDistanceFromYards } from '../../utils/units';
-import { drawBackdrop, type SceneView } from './rangeDrawing';
+import { drawBackdrop, type SceneView, type TurningView } from './rangeDrawing';
 
 const MAX_PIXEL_RATIO = 2;
 
-let cachedBackdrop: { key: string; canvas: HTMLCanvasElement } | null = null;
+/** Both views of the range, so that turning between them draws neither again. */
+const MAX_BACKDROPS = 2;
+const backdrops = new Map<string, HTMLCanvasElement>();
 
-/** The range without the ball, kept between shots: it only changes with the size, zoom or units. */
-function backdrop(view: SceneView, ratio: number, unitSystem: UnitSystem): HTMLCanvasElement {
+/** The range without the ball, kept between shots: it only changes with the size, view or units. */
+function backdrop(view: SceneView, ratio: number, unitSystem: UnitSystem, labels: boolean): HTMLCanvasElement {
   const fontReady = document.fonts.check('600 16px Outfit');
-  const key = [view.width, view.height, view.rem, view.scale, ratio, unitSystem, fontReady].join();
-  if (cachedBackdrop?.key !== key) {
-    const canvas = document.createElement('canvas');
+  const { width, height, foot, rem, scale, above } = view;
+  const key = [
+    width,
+    height,
+    foot,
+    rem,
+    scale,
+    above?.along,
+    above?.across,
+    above && t('flight.leftShort'),
+    ratio,
+    unitSystem,
+    labels,
+    fontReady,
+  ].join();
+  let canvas = backdrops.get(key);
+  // Put back last, so the one dropped is the one longest unused.
+  backdrops.delete(key);
+  if (!canvas) {
+    canvas = document.createElement('canvas');
     canvas.width = Math.round(view.width * ratio);
-    canvas.height = Math.round(view.height * ratio);
+    canvas.height = Math.round((view.height + view.foot) * ratio);
     const ctx = canvas.getContext('2d');
     if (ctx) {
       ctx.scale(ratio, ratio);
-      drawBackdrop(ctx, view, 1 / convertDistanceFromYards(1, unitSystem));
+      drawBackdrop(ctx, view, 1 / convertDistanceFromYards(1, unitSystem), labels);
     }
-    cachedBackdrop = { key, canvas };
+    for (const oldest of backdrops.keys()) {
+      if (backdrops.size < MAX_BACKDROPS) break;
+      backdrops.delete(oldest);
+    }
   }
-  return cachedBackdrop.canvas;
+  backdrops.set(key, canvas);
+  return canvas;
 }
 
 /** Sizes the canvas and paints the empty range on it, ready to draw a flight in CSS pixels. */
 export function paintBackdrop(
   canvas: HTMLCanvasElement,
   ctx: CanvasRenderingContext2D,
-  view: SceneView,
-  unitSystem: UnitSystem
+  view: SceneView | TurningView,
+  unitSystem: UnitSystem,
+  /** Off where tiles or a chart lie over the numbers on the grass. */
+  labels = true
 ) {
   const ratio = Math.min(MAX_PIXEL_RATIO, window.devicePixelRatio || 1);
   const width = Math.round(view.width * ratio);
-  const height = Math.round(view.height * ratio);
+  const height = Math.round((view.height + view.foot) * ratio);
   if (canvas.width !== width || canvas.height !== height) {
     canvas.width = width;
     canvas.height = height;
   }
   ctx.setTransform(1, 0, 0, 1, 0, 0);
-  ctx.drawImage(backdrop(view, ratio, unitSystem), 0, 0);
+  if ('from' in view) {
+    ctx.drawImage(backdrop(view.from, ratio, unitSystem, labels), 0, 0);
+    ctx.globalAlpha = view.share;
+  }
+  ctx.drawImage(backdrop(view, ratio, unitSystem, labels), 0, 0);
+  ctx.globalAlpha = 1;
   ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
 }

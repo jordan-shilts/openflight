@@ -22,7 +22,7 @@ const PLACES: { id: RigSetupId; name: 'setup.simulator' | 'setup.course' }[] = [
   { id: 'course', name: 'setup.course' },
 ];
 
-export function PlaceStep({ snapshot, error, foot }: StepProps) {
+export function PlaceStep({ snapshot, error }: StepProps) {
   const { t } = useI18n();
   const isCourse = snapshot.active === 'course';
   return (
@@ -49,12 +49,11 @@ export function PlaceStep({ snapshot, error, foot }: StepProps) {
       detail={t(isCourse ? 'setup.courseDetail' : 'setup.simulatorDetail')}
       info={<p>{t('setup.infoPlace')}</p>}
       error={error}
-      foot={foot}
     />
   );
 }
 
-export function LevelStep({ aim, error, foot }: StepProps) {
+export function LevelStep({ aim, error }: StepProps) {
   const { t } = useI18n();
   const reading = aim.kind === 'report' ? levelReading(aim.report, t) : null;
   return (
@@ -67,7 +66,6 @@ export function LevelStep({ aim, error, foot }: StepProps) {
       detail={reading ? reading.raise : squareDetail(aim, t)}
       info={<p>{t('setup.infoLevel')}</p>}
       error={error}
-      foot={foot}
     >
       {reading && reading.parts.length > 0 ? (
         <ul className="level-parts">
@@ -87,7 +85,7 @@ interface StraightStepProps extends StepProps {
   onClear: () => void;
 }
 
-export function StraightStep({ snapshot, aim, error, foot, result, onSet, onClear }: StraightStepProps) {
+export function StraightStep({ snapshot, aim, error, result, onSet, onClear }: StraightStepProps) {
   const { t } = useI18n();
   const holds = straightHolds(snapshot, aim);
   const { set, ready, counts, needed, total } = straightProgress(snapshot, aim);
@@ -107,7 +105,6 @@ export function StraightStep({ snapshot, aim, error, foot, result, onSet, onClea
       detail={detail}
       info={<p>{t('setup.infoStraight')}</p>}
       error={error ?? failure}
-      foot={foot}
     >
       <div className="straight-dots" role="img" aria-label={t('setup.straightProgress', { count: done, total })}>
         {Array.from({ length: total }, (_, index) => (
