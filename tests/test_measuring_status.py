@@ -1,5 +1,6 @@
 """The kiosk's ready/measuring status for the camera-triggered radar recorder."""
 
+import json
 from types import SimpleNamespace
 
 import pytest
@@ -329,3 +330,109 @@ def test_the_speed_radar_flag_must_be_a_boolean():
     assert "speed_radar_ok" not in parse_report({"state": "ready"})
     with pytest.raises(ValueError, match="speed_radar_ok"):
         parse_report({"state": "ready", "speed_radar_ok": "no"})
+
+
+# -- a swing the radars could not measure -----------------------------------
+
+
+def test_a_missed_swing_reaches_the_screen_and_the_session_log(kiosk, monkeypatch):
+    """A swing made while the radars still read out the last one is never
+    dropped without a word: the screen says it was missed, the log keeps why."""
+    logged = []
+    monkeypatch.setattr(
+        server_module,
+        "get_session_logger",
+        lambda: SimpleNamespace(log_swing_missed=logged.append),
+    )
+
+    response = post(
+        {"state": "ready", "result": "missed", "reason": "the TI radar was still reading"}
+    )
+
+    assert response.status_code == 200
+    assert kiosk == [
+        (
+            "measuring_status",
+            {"state": "ready", "result": "missed", "reason": "the TI radar was still reading"},
+        )
+    ]
+    assert logged == ["the TI radar was still reading"]
+
+
+def test_a_missed_swing_without_a_session_log_is_still_shown(kiosk, monkeypatch):
+    monkeypatch.setattr(server_module, "get_session_logger", lambda: None)
+
+    assert post({"state": "ready", "result": "missed"}).status_code == 200
+    assert kiosk[-1][1]["result"] == "missed"
+
+
+def test_the_session_log_keeps_a_missed_swing(tmp_path):
+    from openflight.session_logger import SessionLogger
+
+    session = SessionLogger(log_dir=tmp_path)
+    session.start_session()
+    session.log_swing_missed("the TI radar was still reading")
+    session.end_session()
+
+    entries = [
+        json.loads(line)
+        for path in tmp_path.rglob("*.jsonl")
+        for line in path.read_text().splitlines()
+    ]
+    missed = [entry for entry in entries if entry["type"] == "swing_missed"]
+    assert missed and missed[0]["reason"] == "the TI radar was still reading"
+
+
+# -- Ready before the result, and the speed radar still re-arming ---------------
+
+
+def test_a_ready_before_the_result_says_it_is_pending(status):
+    tracker, changes, _now = status
+    tracker.report("measuring", expected_s=2.9)
+    tracker.report("ready", pending=True)
+    tracker.report("ready")  # a heartbeat leaves it pending
+    tracker.report("ready", result="no_ball")
+
+    assert changes[1:] == [
+        {"state": "ready", "pending": True},
+        {"state": "ready", "result": "no_ball"},
+    ]
+    assert tracker.snapshot() == {"state": "ready"}
+
+
+def test_ready_says_when_the_speed_radar_has_not_rearmed(status):
+    tracker, changes, _now = status
+    tracker.report("measuring", expected_s=2.9)
+    tracker.report("ready", pending=True, speed_radar_ready=False)
+    tracker.report("ready", speed_radar_ready=False)  # no news
+    tracker.report("ready", speed_radar_ready=True)
+
+    assert changes[1:] == [
+        {"state": "ready", "pending": True, "speed_radar_ready": False},
+        {"state": "ready", "pending": True},
+    ]
+
+
+@pytest.mark.parametrize(
+    ("payload", "message"),
+    [
+        ({"state": "ready", "pending": "yes"}, "pending must be true or false"),
+        ({"state": "measuring", "pending": True}, "pending only comes with state ready"),
+        ({"state": "ready", "pending": True, "result": "shot"}, "still to come"),
+        ({"state": "ready", "speed_radar_ready": 1}, "speed_radar_ready must be"),
+    ],
+)
+def test_bad_ready_flags_are_refused(payload, message):
+    with pytest.raises(ValueError, match=message):
+        parse_report(payload)
+
+
+def test_the_flags_pass_through_the_endpoint(kiosk):
+    post({"state": "measuring", "expected_s": 2.9})
+    response = post({"state": "ready", "pending": True, "speed_radar_ready": False})
+
+    assert response.status_code == 200
+    assert kiosk[-1] == (
+        "measuring_status",
+        {"state": "ready", "pending": True, "speed_radar_ready": False},
+    )

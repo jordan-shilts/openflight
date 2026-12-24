@@ -8,8 +8,11 @@ import { useShotStore } from './useShotStore';
  */
 export type MeasuringState = 'offline' | 'ready' | 'measuring' | 'no_radar';
 
-/** What the recorder says when a wait gave no shot. */
-type MeasuringMiss = 'no_ball' | 'failed';
+/**
+ * What the recorder says when a wait gave no shot. `missed`: a swing came while
+ * the radars were still reading out the one before, and nothing could measure it.
+ */
+type MeasuringMiss = 'no_ball' | 'failed' | 'missed';
 
 /** How the last wait ended, when that is worth telling the golfer. `not_shown` is this screen's own finding. */
 export type MeasuringNotice = MeasuringMiss | 'not_shown';
@@ -22,8 +25,14 @@ export interface MeasuringStatusMessage {
   /** Seconds already gone when this was sent; non-zero for a screen that joined mid-wait. */
   elapsed_s?: number;
   result?: 'shot' | MeasuringMiss;
+  /** Why a swing was missed, in the recorder's words (kept in the session log). */
+  reason?: string;
+  /** Ready before the last swing's result: the wait's outcome is still to come. */
+  pending?: boolean;
   /** Sent as false while the OPS243 speed radar does not answer. */
   speed_radar_ok?: boolean;
+  /** Sent as false on Ready while the OPS243 has not re-armed after the last swing. */
+  speed_radar_ready?: boolean;
 }
 
 /** The recorder posts a shot before it reports ready; this is slack for a late event. */
@@ -44,6 +53,8 @@ interface MeasuringStoreState {
   shotIsOld: boolean;
   /** The speed radar does not answer: hits can be missed until it does. */
   speedRadarOff: boolean;
+  /** Ready, but the speed radar has not re-armed: a swing now gets no club speed. */
+  speedRadarArming: boolean;
   ingest: (message: MeasuringStatusMessage) => void;
   /** A shot reached this screen. */
   shotArrived: () => void;
@@ -76,7 +87,10 @@ export const useMeasuringStore = create<MeasuringStoreState>((set, get) => {
   };
 
   const endWait = (result: 'shot' | MeasuringMiss) => {
-    if (shotThisWait) {
+    if (result === 'missed') {
+      // Another swing, made during this one's readout: told even with this one's shot on screen.
+      set({ notice: 'missed' });
+    } else if (shotThisWait) {
       // The shot is on screen: whatever failed after it is not the golfer's news.
       shotThisWait = false;
     } else if (result !== 'shot') {
@@ -100,6 +114,7 @@ export const useMeasuringStore = create<MeasuringStoreState>((set, get) => {
     notice: null,
     shotIsOld: false,
     speedRadarOff: false,
+    speedRadarArming: false,
     ingest: (message) => {
       const previous = get().state;
       if (message.state === 'offline') {
@@ -107,7 +122,11 @@ export const useMeasuringStore = create<MeasuringStoreState>((set, get) => {
         waitCutOff = previous === 'measuring';
         return;
       }
-      set({ recorderSeen: true, speedRadarOff: message.speed_radar_ok === false });
+      set({
+        recorderSeen: true,
+        speedRadarOff: message.speed_radar_ok === false,
+        speedRadarArming: message.state === 'ready' && message.speed_radar_ready === false,
+      });
       if (message.state === 'measuring') {
         clearGraceTimer();
         // The server repeats the current state to every screen whenever one
@@ -126,6 +145,8 @@ export const useMeasuringStore = create<MeasuringStoreState>((set, get) => {
       if (message.result) {
         clearGraceTimer();
         endWait(message.result);
+      } else if (message.pending) {
+        // Ready for the next swing; how this one ended is still to come.
       } else if (waitCutOff || previous === 'measuring') {
         // No word on how the wait ended: the recorder restarted, and the swing is lost.
         endWait('failed');
@@ -145,7 +166,14 @@ export const useMeasuringStore = create<MeasuringStoreState>((set, get) => {
     goOffline: () => {
       clearGraceTimer();
       waitCutOff = false;
-      set({ state: 'offline', expectedS: null, elapsedS: 0, notice: null, speedRadarOff: false });
+      set({
+        state: 'offline',
+        expectedS: null,
+        elapsedS: 0,
+        notice: null,
+        speedRadarOff: false,
+        speedRadarArming: false,
+      });
     },
   };
 });

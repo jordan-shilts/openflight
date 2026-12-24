@@ -478,6 +478,14 @@ class SessionLogger:
             "sim_problem", {"target": target, "shot_number": shot_number, "problem": problem}
         )
 
+    def log_swing_missed(self, reason: Optional[str]):
+        """Log a swing the recorder could not measure: it came while the radars
+        were still reading out the one before (``measuring_status.MISSED``)."""
+        if not self.enabled:
+            return
+
+        self._write_entry("swing_missed", {"reason": reason})
+
     def log_sim_status(
         self,
         target: str,

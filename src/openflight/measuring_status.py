@@ -1,10 +1,15 @@
 """Whether the swing recorder is ready for a swing or still reading the radar.
 
-The camera-triggered recorder takes about seven seconds to pull a radar dump
-over UART, and a swing made in that window is not measured. It reports
+The camera-triggered recorder takes a few seconds to pull a radar dump over
+UART, and a swing made in that window gets no TI reading: the camera and the
+speed radar measure it if they can, and otherwise the recorder reports it as
+"missed", with why. It reports
 "measuring" when a swing freezes the radar and "ready" when it can take the
 next one, so the kiosk can say so ("no_radar" while it waits for a radar
-that does not answer). The recorder repeats its state every few
+that does not answer). A "ready" can come before the last swing's result,
+marked ``pending``: everything can take a swing, and the result follows.
+``speed_radar_ready`` false on a "ready" says the OPS243 has not re-armed
+yet, so a swing now gets no club speed. The recorder repeats its state every few
 seconds; when it goes quiet the status falls back to "offline", so the screen
 never shows Ready for a recorder that has stopped.
 """
@@ -24,7 +29,11 @@ MEASURING = "measuring"
 NO_RADAR = "no_radar"
 STATES = (OFFLINE, READY, MEASURING, NO_RADAR)
 # What the last wait ended with; sent once, alongside the "ready" that follows it.
-RESULTS = ("shot", "no_ball", "failed")
+# "missed": a swing came while the radars were still reading out the one
+# before, and nothing could measure it; the recorder says why (``reason``).
+MISSED = "missed"
+RESULTS = ("shot", "no_ball", "failed", MISSED)
+MAX_REASON_CHARS = 200
 STALE_AFTER_S = 30.0
 MAX_EXPECTED_S = 60.0
 
@@ -52,6 +61,24 @@ def parse_report(payload) -> dict:
             raise ValueError(f"expected_s must be a number up to {MAX_EXPECTED_S:g}")
         expected_s = float(expected_s)
     report = {"state": state, "result": result, "expected_s": expected_s}
+    reason = payload.get("reason")
+    if reason is not None:
+        if not isinstance(reason, str):
+            raise ValueError("reason must be text")
+        if result is None:
+            raise ValueError("reason only comes with a result")
+        report["reason"] = reason.strip()[:MAX_REASON_CHARS] or None
+    for flag in ("pending", "speed_radar_ready"):
+        value = payload.get(flag)
+        if value is None:
+            continue
+        if not isinstance(value, bool):
+            raise ValueError(f"{flag} must be true or false")
+        if state != READY:
+            raise ValueError(f"{flag} only comes with state ready")
+        report[flag] = value
+    if report.get("pending") and result is not None:
+        raise ValueError("pending means the result is still to come")
     speed_radar_ok = payload.get("speed_radar_ok")
     if speed_radar_ok is not None:
         if not isinstance(speed_radar_ok, bool):
@@ -79,6 +106,10 @@ class MeasuringStatus:
         self._state = OFFLINE
         # False once the recorder says the OPS243 does not answer.
         self._speed_radar_ok = True
+        # False while the OPS243 is still re-arming after the last swing.
+        self._speed_radar_ready = True
+        # The last "ready" came before its swing's result.
+        self._pending = False
         self._expected_s: float | None = None
         self._started: float | None = None
         self._timer: threading.Timer | None = None
@@ -95,6 +126,9 @@ class MeasuringStatus:
         expected_s: float | None = None,
         result: str | None = None,
         speed_radar_ok: bool = True,
+        reason: str | None = None,
+        pending: bool = False,
+        speed_radar_ready: bool = True,
     ) -> dict:
         """Record what the recorder said; tell the screen only when it is news.
 
@@ -103,16 +137,25 @@ class MeasuringStatus:
         """
         with self._lock:
             moved = state != self._state or result is not None
-            changed = moved or speed_radar_ok != self._speed_radar_ok
+            changed = (
+                moved
+                or speed_radar_ok != self._speed_radar_ok
+                or speed_radar_ready != self._speed_radar_ready
+            )
             self._speed_radar_ok = speed_radar_ok
+            self._speed_radar_ready = speed_radar_ready
             if moved:
                 self._state = state
+                # A heartbeat leaves it: only a new state or a result moves it on.
+                self._pending = pending and state == READY and result is None
                 self._expected_s = expected_s if state == MEASURING else None
                 self._started = self._clock() if state == MEASURING else None
             self._restart_timer(state)
             payload = self._payload()
         if result is not None:
             payload["result"] = result
+            if reason:
+                payload["reason"] = reason
         if changed:
             self._on_change(payload)
         return payload
@@ -126,6 +169,11 @@ class MeasuringStatus:
         payload: dict = {"state": self._state}
         if not self._speed_radar_ok and self._state != OFFLINE:
             payload["speed_radar_ok"] = False
+        if self._state == READY:
+            if self._pending:
+                payload["pending"] = True
+            if not self._speed_radar_ready:
+                payload["speed_radar_ready"] = False
         if self._state == MEASURING:
             payload["expected_s"] = self._expected_s
             payload["elapsed_s"] = round(max(0.0, self._clock() - (self._started or 0.0)), 2)

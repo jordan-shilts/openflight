@@ -22,11 +22,14 @@ export interface MeasuringBannerViewProps {
   game?: string | null;
   /** The OPS243 speed radar does not answer. */
   speedRadarOff?: boolean;
+  /** The OPS243 has not re-armed after the last swing yet. */
+  speedRadarArming?: boolean;
 }
 
 const NOTICE_KEYS = {
   no_ball: 'measuring.noBall',
   failed: 'measuring.failed',
+  missed: 'measuring.missed',
   not_shown: 'measuring.notShown',
 } as const;
 
@@ -66,6 +69,7 @@ export function MeasuringBannerView({
   notice,
   game,
   speedRadarOff = false,
+  speedRadarArming = false,
 }: MeasuringBannerViewProps) {
   const { t } = useI18n();
   if (state === 'offline') {
@@ -121,6 +125,18 @@ export function MeasuringBannerView({
     );
   }
 
+  // Not a plain Ready: a swing now still gets the camera and the TI, but no club speed.
+  if (speedRadarArming) {
+    return (
+      <FaultRow
+        word={t('measuring.speedRadarNotReady')}
+        notice={noticeTag}
+        detail={t('measuring.speedRadarNotReadyDetail')}
+        game={gameTag}
+      />
+    );
+  }
+
   return (
     <div className="measuring-banner measuring-banner--ready" role="status" aria-live="polite">
       <span className="measuring-banner__label">{t('live.ready')}</span>
@@ -138,6 +154,7 @@ export function MeasuringBanner() {
   const waitId = useMeasuringStore((store) => store.waitId);
   const notice = useMeasuringStore((store) => store.notice);
   const speedRadarOff = useMeasuringStore((store) => store.speedRadarOff);
+  const speedRadarArming = useMeasuringStore((store) => store.speedRadarArming);
   const connected = useSystemStore((store) => store.connected);
   const simStatuses = useSystemStore((store) => store.simStatuses);
   const sims = Object.values(simStatuses);
@@ -153,6 +170,7 @@ export function MeasuringBanner() {
       notice={notice}
       game={game}
       speedRadarOff={speedRadarOff}
+      speedRadarArming={speedRadarArming}
     />
   );
 }
