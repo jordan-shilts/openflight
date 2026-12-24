@@ -29,7 +29,7 @@ import { ShotSheet } from './ShotSheet';
 import { fullSwingPool, landings, median, partSwings, shotPool, type PooledShot } from './shotPool';
 import { shotStats, sideShort, sideText } from './shotReadout';
 import { clubFullText, clubLabel, clubName, clubText, shotCell } from './shotTable';
-import { isSimulatedShot, MIN_USUAL_SHOTS } from './usualRange';
+import { isFullSwing, isSimulatedShot, MIN_USUAL_SHOTS } from './usualRange';
 import { usePages, useRowsThatFit } from './usePages';
 import './SessionPanel.css';
 
@@ -49,9 +49,10 @@ interface SessionPanelProps {
 const SHOT_ROW_REM = 1.9;
 const SHOT_ROWS = 6;
 
-/** Too few balls say nothing about a club's distance. */
+/** From full swings, as in the Bag: chips say nothing about a club's distance, and neither do too few balls. */
 function middleCarry(pool: PooledShot[]): number | null {
-  return pool.length >= MIN_USUAL_SHOTS ? median(pool.flatMap((shot) => shot.carry ?? [])) : null;
+  const full = pool.filter((shot) => isFullSwing(shot.club, shot.ball_speed));
+  return full.length >= MIN_USUAL_SHOTS ? median(full.flatMap((shot) => shot.carry ?? [])) : null;
 }
 
 /** Any other sheet is the shot with this timestamp. */

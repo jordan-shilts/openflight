@@ -65,6 +65,14 @@ const five = (club: string, overrides: Partial<Shot> = {}) =>
   Array.from({ length: 5 }, (_, index) => shot(`${club}-${index}`, { club, ...overrides }));
 
 describe('SessionPanel', () => {
+  it('takes the middle carry from full swings, and none from chips alone', () => {
+    const chip = { ball_speed_mph: 40, carry_spin_adjusted: 30 };
+    const chips = five('gw', chip).map((ball) => ({ ...ball, timestamp: `chip-${ball.timestamp}` }));
+    const full = five('gw', { ball_speed_mph: 84, carry_spin_adjusted: 100 });
+    expect(render([...full, ...chips])).toMatch(/middle carry<\/span>.*?>100</);
+    expect(render(chips)).not.toContain('middle carry');
+  });
+
   it('lists only this player’s balls, newest first, and pictures the most hit club', () => {
     const html = render([
       shot('a'),
