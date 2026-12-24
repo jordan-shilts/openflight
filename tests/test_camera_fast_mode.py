@@ -18,6 +18,7 @@ from openflight.camera.capture_runtime import (
     FAST_MODE_ROWS,
     CameraCaptureRuntime,
     CameraCaptureSettings,
+    FrameGap,
 )
 
 REPO = Path(__file__).parents[1]
@@ -225,7 +226,49 @@ def test_missed_frames_are_counted(tmp_path):
 
     rate = runtime.frame_rate()
     assert rate["frames"] == 5 and rate["gaps"] == 1
+    (gap,) = runtime.frame_gaps()
+    assert gap.frames_lost == 1 and gap.sensor_timestamp_ns == 1 + 4 * 2_171_000
     assert rate["fps"] == pytest.approx(4 / (5 * 2.171e-3))
+
+
+def test_a_gap_says_how_far_behind_the_program_was(tmp_path):
+    runtime = runtime_for(tmp_path)
+    ms = 1_000_000
+    runtime._count_frame(10 * ms, 12 * ms)
+    runtime._count_frame(12 * ms, 30 * ms)  # held up 18 ms: the buffers ran out
+    runtime._count_frame(20 * ms, 31 * ms)
+
+    (gap,) = runtime.frame_gaps()
+    assert (gap.late_before_ms, gap.late_after_ms) == (18.0, 11.0)
+    assert gap.frames_lost == 3
+
+
+def test_the_fast_mode_gets_at_least_the_slack_the_usual_one_has(tmp_path, monkeypatch):
+    usual, fast = CameraCaptureSettings(fps=230.0), CameraCaptureSettings(sensor_rows=ROWS)
+    assert usual.camera_buffers == 8
+    assert fast.camera_buffers / 460.0 > usual.camera_buffers / 230.0
+    assert fast.camera_buffers <= 32  # the kernel's limit for one video queue
+
+    runtime = runtime_for(tmp_path)
+    camera = set_up(runtime, set(), monkeypatch)  # no such mode: back to the full picture
+    assert [c["buffer_count"] for c in camera.configured] == [fast.camera_buffers, 8]
+    runtime.stop()
+
+
+def test_the_check_says_what_ran_when_frames_went_missing():
+    check = load_script("camera_fast_mode_check")
+    ms = 1_000_000
+    gaps = [FrameGap(1000 * ms, 2, 17.0, 20.0), FrameGap(9000 * ms, 1, 3.0, 3.0)]
+
+    told = check.explain_gaps(gaps, 0, [(900 * ms, 990 * ms)], [(8990 * ms, 9001 * ms)])
+
+    assert [(g["at_s"], g["lost"], g["saving"], g["gc"]) for g in told] == [
+        (1.0, 2, True, False),
+        (9.0, 1, False, True),
+    ]
+    line = check.gap_summary({"gaps": 2, "gap_list": told})
+    assert "2 gaps, 3 frames: 1 while saving a clip, 1 in a garbage collection" in line
+    assert check.gap_summary({"gaps": 0, "gap_list": []}) == "no gaps"
 
 
 def test_the_black_rows_do_not_make_the_picture_look_dark():

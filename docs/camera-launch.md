@@ -137,7 +137,7 @@ at once; threads were slower). The answers are identical to the one-go fit:
 ## Fast mode (off until proven)
 
 `--fps 480 --camera-rows 36,240` reads rows 36 to 275 of the 640x400 picture, which the
-sensor can do at about 460 frames a second, twice today's 230. **Not measured on the
+sensor can do at about 460 frames a second, twice today's 230. **Not steady on the
 rig yet, and not for play yet:** the clip check (`strike_check.py`, `ball_size.py`)
 counts frames at 230 a second and must learn the faster rate first.
 
@@ -146,6 +146,10 @@ counts frames at 230 a second and must learn the faster rate first.
 - The shutter does not have to change: 1250 us fits in a 2.17 ms frame. So the
   picture is no darker, and the ball no less blurred.
 - The ball trigger sees every second frame, the rate its rules were tuned at.
+- The camera gets 24 frame buffers instead of 8. Eight cover a 35 ms hold-up at 230 a
+  second but only 17 ms at 460. The first run on the rig (2026-12-24, 8 buffers)
+  delivered 459 a second but missed 90 of 139,066 frames. No missed frame is
+  acceptable: a clip missing two in a row early in the flight reads as `frames_dropped`.
 - Clips hold twice the frames, so each takes twice the disk space (about 31 MB).
 - Calibrate the camera (`camera_self_calibrate.py`) with the full picture.
 - Rows 36 to 275 hold the patch that shows whether the camera moved since it was

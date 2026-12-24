@@ -16,12 +16,18 @@ PASS or FAIL for each of:
     uv run --no-project --python /usr/bin/python3 python \\
         scripts/hardware-test/camera_fast_mode_check.py --rotate-180
 
+A missed frame is listed with when it happened, how late its neighbours reached this
+program, and what was running (a clip being saved, Python's garbage collector).
+``--probe-seconds 60`` first runs the fast mode with the usual few camera buffers,
+with and without clips, to show where frames go missing. Those runs are not judged.
+
 The clips and result.json stay on this machine. The exit code is 0 only on PASS.
 """
 
 from __future__ import annotations
 
 import argparse
+import gc
 import json
 import queue
 import sys
@@ -38,6 +44,7 @@ sys.path.insert(0, str(REPO_ROOT / "src"))
 from openflight.camera.ball_leaves_trigger import BallLeavesTrigger  # noqa: E402
 from openflight.camera.capture_runtime import (  # noqa: E402
     FAST_MODE_ROWS,
+    FULL_FRAME_BUFFERS,
     CameraCaptureRuntime,
     CameraCaptureSettings,
 )
@@ -179,6 +186,12 @@ def parse_args(argv=None) -> argparse.Namespace:
     parser.add_argument("--min-fps", type=float, default=455.0, help="Rate to accept")
     parser.add_argument("--seconds", type=float, default=300.0)
     parser.add_argument("--usual-seconds", type=float, default=30.0)
+    parser.add_argument(
+        "--probe-seconds",
+        type=float,
+        default=0.0,
+        help="Also run this long with the usual few buffers, to find lost frames",
+    )
     parser.add_argument("--clip-every-s", type=float, default=10.0)
     parser.add_argument("--exposure-us", type=int, default=1250)
     parser.add_argument("--gain", type=float, default=16.0)
@@ -187,32 +200,101 @@ def parse_args(argv=None) -> argparse.Namespace:
     return parser.parse_args(argv)
 
 
-def run_fast(args, outdir: Path, common: dict, usual: np.ndarray) -> dict:
+class PauseLog:
+    """When Python's garbage collector held everything up, as (start_ns, end_ns)."""
+
+    def __init__(self):
+        self.pauses: list[tuple[int, int]] = []
+        self._started = 0
+
+    def __call__(self, phase, _info) -> None:
+        now = time.monotonic_ns()
+        if phase == "start":
+            self._started = now
+        elif now - self._started > 1_000_000:
+            self.pauses.append((self._started, now))
+
+
+def explain_gaps(gaps, started_ns: int, saving, pauses) -> list[dict]:
+    """Each gap with its time in the run and what ran in the 50 ms up to its end."""
+
+    def during(spans, end_ns):
+        return any(a <= end_ns and b >= end_ns - 50_000_000 for a, b in spans)
+
+    return [
+        {
+            "at_s": round((g.sensor_timestamp_ns - started_ns) / 1e9, 3),
+            "lost": g.frames_lost,
+            "late_before_ms": round(g.late_before_ms, 1),
+            "late_after_ms": round(g.late_after_ms, 1),
+            "saving": during(saving, g.sensor_timestamp_ns),
+            "gc": during(pauses, g.sensor_timestamp_ns),
+        }
+        for g in gaps
+    ]
+
+
+def gap_summary(result: dict) -> str:
+    """One line on where a run's frames went missing."""
+    gaps = result["gap_list"]
+    if not gaps:
+        return "no gaps"
+    late = sorted(g["late_before_ms"] for g in gaps)
+    return (
+        f"{result['gaps']} gaps, {sum(g['lost'] for g in gaps)} frames: "
+        f"{sum(g['saving'] for g in gaps)} while saving a clip, "
+        f"{sum(g['gc'] for g in gaps)} in a garbage collection, "
+        f"{sum(g['at_s'] < 5 for g in gaps)} in the first 5 s; the frame before was "
+        f"{late[len(late) // 2]:.0f} ms late (median), {late[-1]:.0f} at most"
+    )
+
+
+def run_fast(
+    args,
+    outdir: Path,
+    common: dict,
+    usual: np.ndarray,
+    *,
+    seconds: float,
+    buffers: int | None = None,
+    save_clips: bool = True,
+) -> dict:
     """Run the fast mode for the asked time and say what happened."""
     load = TriggerLoad()
     runtime = CameraCaptureRuntime(
         output_dir=outdir,
         settings=CameraCaptureSettings(
-            fps=args.fps, post_ms=100.0, sensor_rows=(args.first_row, args.rows), **common
+            fps=args.fps,
+            post_ms=100.0,
+            sensor_rows=(args.first_row, args.rows),
+            buffer_count=buffers,
+            **common,
         ),
         use_gpio_trigger=False,
         frame_listener=load.listen,
         listener_fps=TRIGGER_FPS,
     )
-    clips, asked = [], 0
+    clips, asked, saving = [], 0, []
+    pauses = PauseLog()
     load.start()
+    started_ns = time.monotonic_ns()
+    gc.callbacks.append(pauses)
     runtime.start()
     try:
         if runtime.full_frame_reason is not None:
             return {"full_frame_reason": runtime.full_frame_reason}
         shift = picture_shift(usual, mean_picture(runtime), runtime.settings.sensor_rows)
-        end = time.monotonic() + args.seconds
+        end = time.monotonic() + seconds
         while time.monotonic() < end:
             time.sleep(min(args.clip_every_s, max(0.0, end - time.monotonic())))
+            if not save_clips:
+                continue
+            asked_ns = time.monotonic_ns()
             if not runtime.notify_trigger():
                 continue
             asked += 1
             clip = runtime.capture_for_shot(None, timeout_s=5.0)
+            saving.append((asked_ns, time.monotonic_ns()))
             if clip is not None:
                 clips.append(
                     {
@@ -223,12 +305,16 @@ def run_fast(args, outdir: Path, common: dict, usual: np.ndarray) -> dict:
                     }
                 )
         rate = runtime.frame_rate()
+        gaps = runtime.frame_gaps()
     finally:
+        gc.callbacks.remove(pauses)
         runtime.stop()
         load.stopping.set()
     return {
         "full_frame_reason": None,
         **rate,
+        "buffers": runtime.settings.camera_buffers,
+        "gap_list": explain_gaps(gaps, started_ns, saving, pauses.pauses),
         "trigger_seen": load.seen,
         "trigger_dropped": load.dropped,
         "clips_asked": asked,
@@ -261,10 +347,32 @@ def main(argv=None) -> int:
         usual_rate = usual_runtime.frame_rate()
     finally:
         usual_runtime.stop()
-    result = {"usual": usual_rate, **run_fast(args, outdir, common, usual)}
+    probes = []
+    if args.probe_seconds > 0:
+        for save_clips in (True, False):
+            probe = run_fast(
+                args,
+                outdir,
+                common,
+                usual,
+                seconds=args.probe_seconds,
+                buffers=FULL_FRAME_BUFFERS,
+                save_clips=save_clips,
+            )
+            probes.append({"save_clips": save_clips, **probe})
+            if probe["full_frame_reason"] is None:
+                kind = "with" if save_clips else "without"
+                print(f"probe {probe['buffers']} buffers, {kind} clips: {gap_summary(probe)}")
+    result = {
+        "usual": usual_rate,
+        "probes": probes,
+        **run_fast(args, outdir, common, usual, seconds=args.seconds),
+    }
     checks = judge(result, min_fps=args.min_fps)
     for name, passed, seen in checks:
         print(f"{'PASS' if passed else 'FAIL'}  {name}: {seen}")
+    if result["full_frame_reason"] is None:
+        print(f"{result['buffers']} buffers: {gap_summary(result)}")
     passed = all(ok for _name, ok, _seen in checks)
     (outdir / "result.json").write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
     print(f"{'PASS' if passed else 'FAIL'}: details in {outdir / 'result.json'}")

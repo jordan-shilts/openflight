@@ -9,6 +9,7 @@ import queue
 import sys
 import threading
 import time
+from collections import deque
 from dataclasses import dataclass, replace
 from datetime import datetime
 from pathlib import Path
@@ -48,6 +49,12 @@ FRAME_GAP_RATIO = 1.5
 # The fast mode's (first row, rows). They hold the ball, the mat below it and
 # aim.SCENE_ROWS, the patch that shows whether the camera moved since it was aimed.
 FAST_MODE_ROWS = (36, 240)
+# Frames the camera can fill while this program is held up. Eight last 35 ms at 230 a
+# second but only 17 ms at 460, and on 2026-12-24 that lost 90 of 139,066 frames.
+FULL_FRAME_BUFFERS = 8
+FAST_MODE_BUFFERS = 24
+# Gaps kept for ``frame_gaps``; the count goes on after that.
+MAX_GAPS_KEPT = 1000
 
 
 def vertical_crop_limits(width: int, height: int) -> dict[str, int] | None:
@@ -85,6 +92,8 @@ class CameraCaptureSettings:
     # picture at ``full_frame_fps`` instead.
     sensor_rows: tuple[int, int] | None = None
     full_frame_fps: float = 240.0
+    # Camera buffers; None takes the usual number for the mode.
+    buffer_count: int | None = None
 
     def __post_init__(self) -> None:
         if self.sensor_rows is None:
@@ -101,6 +110,13 @@ class CameraCaptureSettings:
     def sensor_height(self) -> int:
         """Rows the sensor sends."""
         return self.height if self.sensor_rows is None else self.sensor_rows[1]
+
+    @property
+    def camera_buffers(self) -> int:
+        """How many frames the camera may have waiting."""
+        if self.buffer_count is not None:
+            return self.buffer_count
+        return FULL_FRAME_BUFFERS if self.sensor_rows is None else FAST_MODE_BUFFERS
 
     @property
     def strip_offset(self) -> int:
@@ -121,6 +137,19 @@ class CameraCaptureSettings:
     def post_frames(self) -> int:
         """Frames retained after the sound trigger."""
         return math.ceil(self.post_ms * self.fps / 1000.0)
+
+
+@dataclass(frozen=True)
+class FrameGap:
+    """Frames the camera never delivered, and how late its neighbours arrived.
+
+    A late frame before the gap means this program was behind and the buffers ran
+    out; an early one means the frame was lost before it got here."""
+
+    sensor_timestamp_ns: int
+    frames_lost: int
+    late_before_ms: float
+    late_after_ms: float
 
 
 @dataclass(frozen=True)
@@ -310,7 +339,7 @@ class CameraCaptureRuntime:
                 "AnalogueGain": self.settings.gain,
                 "FrameDurationLimits": (frame_duration_us, frame_duration_us),
             },
-            buffer_count=8,
+            buffer_count=self.settings.camera_buffers,
             display=None,
             encode=None,
         )
@@ -354,7 +383,9 @@ class CameraCaptureRuntime:
             reason,
         )
         self.full_frame_reason = reason
-        self.settings = replace(self.settings, sensor_rows=None, fps=self.settings.full_frame_fps)
+        self.settings = replace(
+            self.settings, sensor_rows=None, fps=self.settings.full_frame_fps, buffer_count=None
+        )
         self._auto_exposure_policy = AutoExposurePolicy(fps=self.settings.fps)
         self._ring = TriggeredFrameBuffer(self.settings.pre_frames, self.settings.post_frames)
 
@@ -363,14 +394,21 @@ class CameraCaptureRuntime:
         self._frame_gaps = 0
         self._first_sensor_ns: int | None = None
         self._last_sensor_ns: int | None = None
+        self._last_late_ms = 0.0
+        self._gaps_kept: deque[FrameGap] = deque(maxlen=MAX_GAPS_KEPT)
 
-    def _count_frame(self, sensor_ns: int) -> None:
+    def _count_frame(self, sensor_ns: int, host_ns: int) -> None:
         """Keep the delivered rate and the frames missed since the camera started."""
+        late_ms = (host_ns - sensor_ns) / 1e6
         if self._last_sensor_ns is None:
             self._first_sensor_ns = sensor_ns
         elif sensor_ns - self._last_sensor_ns > FRAME_GAP_RATIO * 1e9 / self.settings.fps:
             self._frame_gaps += 1
+            step_ns = sensor_ns - self._last_sensor_ns
+            lost = max(1, round(step_ns * self.settings.fps / 1e9) - 1)
+            self._gaps_kept.append(FrameGap(sensor_ns, lost, self._last_late_ms, late_ms))
         self._last_sensor_ns = sensor_ns
+        self._last_late_ms = late_ms
         self._frames_seen += 1
 
     def frame_rate(self) -> dict:
@@ -380,6 +418,10 @@ class CameraCaptureRuntime:
         if first is not None and last is not None and last > first:
             fps = (self._frames_seen - 1) / ((last - first) / 1e9)
         return {"frames": self._frames_seen, "fps": fps, "gaps": self._frame_gaps}
+
+    def frame_gaps(self) -> list[FrameGap]:
+        """The latest gaps in the camera's frames, oldest first."""
+        return list(self._gaps_kept)
 
     @property
     def listener_every(self) -> int:
@@ -849,11 +891,12 @@ class CameraCaptureRuntime:
                     self.settings.mirror_horizontal,
                 )
             sensor_ns = int(metadata["SensorTimestamp"])
-            self._count_frame(sensor_ns)
+            host_ns = time.monotonic_ns()
+            self._count_frame(sensor_ns, host_ns)
             frame = CameraFrame(
                 image=self._full_height(image),
                 sensor_timestamp_ns=sensor_ns,
-                host_timestamp_ns=time.monotonic_ns(),
+                host_timestamp_ns=host_ns,
                 exposure_us=int(metadata.get("ExposureTime", 0)),
                 analogue_gain=float(metadata.get("AnalogueGain", 0.0)),
             )
