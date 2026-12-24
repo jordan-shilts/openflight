@@ -32,7 +32,10 @@ def test_a_ti_line_slower_than_the_club_gives_way_to_the_ops_ball(monkeypatch):
 
 
 def test_an_ops_ball_under_its_club_never_beats_the_ti(monkeypatch):
-    assert pick_ball(ops_capture(monkeypatch, 75.3, 112.5, trusted=False), 154.0, club="driver") is None
+    assert (
+        pick_ball(ops_capture(monkeypatch, 75.3, 112.5, trusted=False), 154.0, club="driver")
+        is None
+    )
 
 
 def test_two_physical_balls_keep_the_ti(monkeypatch):
@@ -59,7 +62,10 @@ def test_a_low_ti_line_under_an_agreeing_ops_ball_gives_way(monkeypatch):
 
 @pytest.mark.parametrize("quality, ti", [("ok", 130.7), ("low", 133.9), ("low", 136.0)])
 def test_a_good_or_close_ti_line_is_kept(monkeypatch, quality, ti):
-    assert pick_ball(ops_capture(monkeypatch, 134.9, 93.5), ti, club="5-wood", ti_quality=quality) is None
+    assert (
+        pick_ball(ops_capture(monkeypatch, 134.9, 93.5), ti, club="5-wood", ti_quality=quality)
+        is None
+    )
 
 
 def test_no_ops_capture_or_no_club_changes_nothing(monkeypatch):
@@ -151,3 +157,42 @@ def test_radars_the_club_cannot_settle_make_the_hit_unsure(monkeypatch):
     pick = pick_ball(ops_capture(monkeypatch, 200.0, 90.0), 230.0, club="7-iron")
 
     assert pick is not None and pick.reason == "unsure"
+
+
+def swing_capture(monkeypatch, ball, club, fastest):
+    monkeypatch.setattr(ocs, "swing_evidence", lambda _capture: SwingEvidence(34, fastest, ball))
+    return OPSCapture(0.0, "ok", ball_speed_mph=ball, club_speed_mph=club)
+
+
+@pytest.mark.parametrize(
+    ("name", "ball", "club", "fastest", "ti"),
+    [
+        ("driver", 165.7, 81.9, 108.4, 70.2),
+        ("driver", 164.9, 79.4, 107.7, 62.4),
+        ("driver", 157.3, 88.8, 111.0, 71.7),
+        ("3-wood", 152.9, 83.5, 102.4, 63.6),
+    ],
+)
+def test_a_club_read_too_slow_does_not_doubt_a_real_strike(
+    monkeypatch, name, ball, club, fastest, ti
+):
+    """2026-12-23 #26, #56, #77, #83: the TI's line was clutter."""
+    pick = pick_ball(swing_capture(monkeypatch, ball, club, fastest), ti, club=name)
+
+    assert pick.reason == "smash" and pick.ball_mph == ball
+    assert pick.club_mph == fastest
+
+
+@pytest.mark.parametrize(
+    ("ball", "club", "fastest", "ti"),
+    [
+        (165.7, 81.9, 160.0, 70.2),  # the fastest reading is the ball's own line
+        (165.7, 81.9, 90.0, 70.2),  # still no strike off it
+        (165.7, 81.9, None, 70.2),
+        (130.0, 75.0, 100.0, 155.0),  # the TI's could be the strike too
+    ],
+)
+def test_the_fastest_reading_settles_nothing_it_should_not(monkeypatch, ball, club, fastest, ti):
+    pick = pick_ball(swing_capture(monkeypatch, ball, club, fastest), ti, club="driver")
+
+    assert pick.reason == "unsure"

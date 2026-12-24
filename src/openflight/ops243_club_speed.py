@@ -612,6 +612,11 @@ def unseen_ti_ball(capture: Optional[OPSCapture], ti_ball_mph: Optional[float]) 
     return own
 
 
+# The OPS's club pick can be a slow part of the swing: four woods of 2026-12-23
+# (#26, #56, #77, #83) read 79-89 mph beside a clear 102-111, so a 153-166 mph
+# ball looked like smash 1.8-2.1. The fastest clear reading stands for the club
+# when the ball is this much faster than it: nearer, it is the ball's own line.
+FASTEST_CLUB_MIN_SMASH = 1.2
 # Which radar's ball goes up when the TI and the OPS disagree (``pick_ball``).
 # Garage round 2026-12-23 #42 (seq 65), a 6-iron: the TI posted 79.4 mph off a
 # clutter line the Net cap had cut at 2.77 m, the OPS read the ball at 114.2 off
@@ -680,7 +685,10 @@ def pick_ball(  # pylint: disable=too-many-return-statements
     * the two disagree (``ball_tolerance_mph``): the OPS's wins when its ball is
       physical against the OPS's club (``physical_smash``) and the TI's is not,
       or the TI's line ended at the Net cap (``ti_capped``: it was cut there);
-    * they disagree and neither ball is physical against the club: it can't be
+    * they disagree and neither ball is physical against the club, but the OPS's
+      is, and the TI's is not, against the fastest thing the OPS saw clearly
+      below its ball (FASTEST_CLUB_MIN_SMASH): the OPS's wins;
+    * they disagree and neither ball is physical against either: it can't be
       settled, and the pick's reason is "unsure" (the hit is kept as unsure,
       never sent to a simulator, not posted at either number);
     * they agree, but the TI's line is of quality "low" and LOW_TI_UNDER_MPH or
@@ -732,6 +740,13 @@ def pick_ball(  # pylint: disable=too-many-return-statements
     if ops_physical and ti_capped:
         return pick("capped")
     if not ops_physical and not ti_physical:
+        fastest = evidence.fastest_clear_mph
+        if fastest is not None and fastest > club_mph:
+            by_fastest, ti_by_fastest = ops_ball / fastest, ti_ball_mph / fastest
+            if FASTEST_CLUB_MIN_SMASH <= by_fastest <= high and not low <= ti_by_fastest <= high:
+                return BallPick(
+                    ops_ball, "smash", ops_ball, ti_ball_mph, fastest, by_fastest, ti_by_fastest
+                )
         return pick("unsure")
     return None
 
