@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- **The camera reads the ball's flight in under half the time, with the same
+  answers.** The search now rules out most of the grid with a rough float32 pass
+  and scores exactly only the cells that could still win (`camera/flight_search.py`);
+  each blob map is made once per clip, most of them while the radar is still
+  sending. On 27 recorded swings every fit is identical to the last bit.
+
 ### Added
 - **A ball covered or pushed by a foot is never taken for a ball struck.** On
   2026-12-19 people walked at the mat and a shoe slid over the resting ball; its

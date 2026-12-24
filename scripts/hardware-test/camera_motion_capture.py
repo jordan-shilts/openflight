@@ -92,6 +92,7 @@ from openflight.camera.flight_fit import (  # noqa: E402
     finish_launch_without_speed,
     load_clip,
     prepare_launch,
+    warm_launch,
 )
 from openflight.camera.motion_trigger import (  # noqa: E402
     MotionTrigger,
@@ -957,10 +958,21 @@ class CameraLaunchReader:
         future = self._preparer.submit(
             self._prepare_clip, path, ball_xy, self.previous_ball, departure_index
         )
+        # Then, while the radar still reads out, the maps the harder searches use.
+        self._preparer.submit(self._warm, future)
         with self._prepared_lock:
             self._prepared[path] = future
             while len(self._prepared) > PREPARED_KEEP:
                 self._prepared.pop(next(iter(self._prepared)))
+
+    @staticmethod
+    def _warm(future: Future) -> None:
+        """``warm_launch`` on a clip just prepared. A failure costs only time:
+        the search makes what is missing."""
+        try:
+            warm_launch(future.result())
+        except Exception as error:  # pylint: disable=broad-exception-caught
+            print(f"CAMERA: getting a clip's maps ready ahead failed: {error!r}")
 
     def _prepare_clip(
         self,
