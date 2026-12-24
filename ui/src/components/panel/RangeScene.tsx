@@ -8,7 +8,7 @@ import type { UnitSystem } from '../../utils/units';
 import { convertHeightFromFeet, getHeightUnit } from '../../utils/units';
 import { apexPoint, flightAnimationMs, flightTimeAt, flownBy } from './flightChart';
 import { carryProvenance, isLoose } from './provenance';
-import { paintBackdrop } from './rangeBackdrop';
+import { canvasBox, paintBackdrop } from './rangeBackdrop';
 import { drawFlight, liftToScale, project, rangeView, smoothFlight, toRangePoints } from './rangeDrawing';
 
 interface RangeSceneProps {
@@ -114,7 +114,7 @@ export function RangeScene({
   const top = apex && project(view, apex.distance, apex.height, apex.lateral);
   return (
     <div ref={holderRef} className="shot-view__range">
-      <canvas ref={canvasRef} style={{ height: view.height + view.foot }} aria-hidden="true" />
+      <canvas ref={canvasRef} style={canvasBox(view)} aria-hidden="true" />
       {trajectory && apex && top ? (
         <span
           className="shot-view__apex"

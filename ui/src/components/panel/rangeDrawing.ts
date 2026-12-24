@@ -24,6 +24,8 @@ export interface SceneView {
   portrait: boolean;
   /** How far the grass runs on below the scene, under the numbers and the tabs. */
   foot: number;
+  /** How far the sky runs on above the scene, behind a phone's names and alerts. */
+  head: number;
 }
 
 export interface ScreenPoint {
@@ -36,6 +38,7 @@ export interface SceneSize {
   height: number;
   rem: number;
   foot?: number;
+  head?: number;
 }
 
 const FEET_PER_YARD = 3;
@@ -97,6 +100,7 @@ export function rangeView(size: SceneSize, yards = Infinity): SceneView {
     scale,
     portrait,
     foot: size.foot ?? 0,
+    head: size.head ?? 0,
   };
 }
 
@@ -183,14 +187,14 @@ function drawSky(ctx: CanvasRenderingContext2D, view: SceneView): void {
   sky.addColorStop(0.86, '#dca27c');
   sky.addColorStop(1, '#f6c793');
   ctx.fillStyle = sky;
-  ctx.fillRect(0, 0, width, horizon + 2);
+  ctx.fillRect(0, -view.head, width, view.head + horizon + 2);
 
   const sunX = view.centerX + width * 0.06;
   const glow = ctx.createRadialGradient(sunX, horizon, 4, sunX, horizon, height * 0.5);
   glow.addColorStop(0, 'rgba(255,232,190,0.85)');
   glow.addColorStop(1, 'rgba(255,220,170,0)');
   ctx.fillStyle = glow;
-  ctx.fillRect(0, 0, width, horizon);
+  ctx.fillRect(0, -view.head, width, view.head + horizon);
 
   const random = seeded(5);
   const ridge = (rise: number, lift: number, color: string, steps: number) => {
@@ -328,7 +332,7 @@ export function drawBackdrop(
   shade.addColorStop(0, 'rgba(11,32,39,0.84)');
   shade.addColorStop(1, 'rgba(11,32,39,0)');
   ctx.fillStyle = shade;
-  ctx.fillRect(0, 0, view.width, view.height + view.foot);
+  ctx.fillRect(0, -view.head, view.width, view.head + view.height + view.foot);
   if (view.foot > 0) {
     // Dusk settles over the near grass, where the small numbers and the tabs stand.
     const from = view.height * (view.portrait ? 1 : 0.8) - (view.portrait ? view.foot * 0.2 : 0);

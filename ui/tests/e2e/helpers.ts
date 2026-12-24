@@ -142,7 +142,7 @@ export async function textOnEveryPage(scope: Locator, items: Locator): Promise<s
 
 /** Live opens on the Shot screen; the ten-tile table is one tap away. */
 export async function openDataView(page: Page) {
-  await page.locator('.panel-header').getByRole('button', { name: 'Data', exact: true }).click();
+  await page.locator('.live-view-toggle').getByRole('button', { name: 'Data', exact: true }).click();
 }
 
 /** Production kiosk sizes the Live grid must fit. */

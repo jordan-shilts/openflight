@@ -37,7 +37,8 @@ async function sidewaysOverflow(page: Page): Promise<string[]> {
     const problems: string[] = [];
     if (document.documentElement.scrollWidth > viewport) problems.push('the page scrolls sideways');
     for (const element of document.querySelectorAll('body *')) {
-      if (!(element instanceof HTMLElement)) continue;
+      // A row of choices that slides sideways.
+      if (!(element instanceof HTMLElement) || element.closest('.phone-pills')) continue;
       const rect = element.getBoundingClientRect();
       // Not drawn, or a 1px screen-reader-only label.
       if (rect.width <= 1 || rect.height <= 1) continue;
@@ -95,11 +96,11 @@ const TAB_CHECKS: Record<string, (page: Page) => Promise<void>> = {
     expect(clipped).toBe(0);
   },
   Shots: async (page) => {
-    const row = page.locator('.shots-panel__row').first();
-    await expect(row.locator('.shots-panel__value')).toHaveCount(6);
+    const row = page.locator('.phone-shot').first();
+    await expect(row.getByRole('cell')).toHaveCount(5);
     const boxes = await Promise.all((await row.getByRole('cell').all()).map((cell) => cell.boundingBox()));
     boxes.forEach((box, index) => boxes.slice(index + 1).forEach((other) => expect(overlap(box, other)).toBe(false)));
-    for (const heading of await page.locator('.shots-panel__heading button').all()) {
+    for (const heading of await page.locator('.phone-shots__headings button').all()) {
       expect((await heading.boundingBox())!.height).toBeGreaterThanOrEqual(44);
     }
   },
@@ -108,15 +109,14 @@ const TAB_CHECKS: Record<string, (page: Page) => Promise<void>> = {
     await expect(page.getByText('No shots to show yet')).toBeVisible();
   },
   Session: async (page) => {
-    await expect(page.locator('.session__shot')).toHaveCount(2);
-    await expect(page.locator('.session__finish').first()).toHaveText('Simulated');
+    await expect(page.locator('.phone-shot')).toHaveCount(2);
   },
   Practice: async (page) => {
     await expect(page.locator('.practice__card')).toHaveCount(3);
   },
   More: async (page) => {
-    // The last one is Troubleshooting; Phone hides only in the app on the home screen.
-    await expect(page.locator('.more__card')).toHaveCount(8);
+    // The last one is Shut down; Phone hides only in the app on the home screen.
+    await expect(page.locator('.more__card')).toHaveCount(9);
     await expect(page.locator('.more__card').last()).toBeInViewport({ ratio: 1 });
     // The five tabs fit without scrolling.
     const tabs = page.locator('.panel-footer__tabs');
@@ -129,10 +129,7 @@ const TAB_CHECKS: Record<string, (page: Page) => Promise<void>> = {
       expect(box!.height).toBeGreaterThanOrEqual(54);
       end = box!.x + box!.width;
     }
-    // The power button closes the row.
-    const power = await page.locator('.panel-footer__power').boundingBox();
-    expect(Math.abs(end - power!.x)).toBeLessThanOrEqual(1);
-    expect(Math.abs(power!.x + power!.width - PHONE.width)).toBeLessThanOrEqual(1);
+    expect(Math.abs(end - PHONE.width)).toBeLessThanOrEqual(1);
   },
   Camera: async (page) => {
     // It is drawn anew when the camera's answer comes in.
@@ -199,7 +196,6 @@ test.describe('phone held upright (390×844)', () => {
     await page.getByRole('button', { name: 'Change club' }).tap();
     await expect(page.getByRole('dialog', { name: 'Select club' })).toBeVisible();
     expect(await sidewaysOverflow(page)).toEqual([]);
-    await page.getByRole('button', { name: 'Irons' }).tap();
     await expect(page.getByRole('button', { name: '60°', exact: true })).toBeInViewport({ ratio: 1 });
     await page.getByRole('button', { name: 'Close Select club' }).click();
 

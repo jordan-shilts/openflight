@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef } from 'react';
 import { useRangeSize } from './useRangeSize';
 import { useUnitPreference } from '../../state/useUnitPreference';
-import { paintBackdrop } from './rangeBackdrop';
+import { canvasBox, paintBackdrop } from './rangeBackdrop';
 import { rangeView } from './rangeDrawing';
 import './EmptyRange.css';
 
@@ -21,7 +21,7 @@ export function EmptyRange({ labels = false }: { labels?: boolean }) {
   }, [view, unitSystem, labels]);
   return (
     <div ref={holderRef} className="empty-range" aria-hidden="true">
-      <canvas ref={canvasRef} style={{ height: view.height + view.foot }} />
+      <canvas ref={canvasRef} style={canvasBox(view)} />
     </div>
   );
 }
