@@ -1,5 +1,5 @@
 import { test, type Page } from '@playwright/test';
-import { expect, gotoApp, resetSession, setClub, withControlSocket } from './helpers';
+import { expect, gotoApp, openView, resetSession, setClub, withControlSocket } from './helpers';
 
 /** A browser voice that writes down what it says; the test browser has none of its own. */
 async function giveVoice(page: Page, voices: number) {
@@ -24,8 +24,7 @@ const said = (page: Page) => page.evaluate(() => (window as unknown as { said: s
 async function openSound(page: Page) {
   await gotoApp(page);
   await page.getByRole('button', { name: 'Close Select club' }).click();
-  await page.locator('.panel-footer__tabs').getByRole('button', { name: 'More' }).click();
-  await page.locator('.more__card').last().click();
+  await openView(page, 'Settings');
 }
 
 test('says each shot once it is switched on, also after a reload', async ({ page }) => {

@@ -616,6 +616,11 @@
   max-width: 100%;
 }
 
+.live-panel__grid .metric-card__confidence .metric-card__confidence-label {
+  font-size: 0.6rem;
+  letter-spacing: 0.02em;
+}
+
 .live-panel__grid .metric-card__value-row {
   width: 100%;
   min-width: 0;

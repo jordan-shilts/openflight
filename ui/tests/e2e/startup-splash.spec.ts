@@ -24,7 +24,7 @@ const failedStatus = {
   ),
   error: {
     recovery: 'Press RESET on the TI board, then relaunch OpenFlight.',
-    log_path: '/home/pacinoj/openflight_sessions/terminal_logs/latest.log',
+    log_path: '/home/pi/openflight_sessions/terminal_logs/latest.log',
   },
 };
 

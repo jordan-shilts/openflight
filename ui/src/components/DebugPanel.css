@@ -437,3 +437,11 @@
     grid-auto-flow: row;
   }
 }
+
+/* Beside each other: a kiosk is wide, and nothing here scrolls. */
+@media (orientation: landscape) {
+  .debug-panel__controls {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}

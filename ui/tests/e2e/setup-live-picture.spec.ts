@@ -1,5 +1,5 @@
 import { test } from '@playwright/test';
-import { expect, gotoApp, KIOSK_VIEWPORTS, openView } from './helpers';
+import { aimPicture, aimReading, expect, gotoApp, KIOSK_VIEWPORTS, openView } from './helpers';
 
 /**
  * Setup's live camera picture. The mock server has no swing recorder, so the
@@ -8,37 +8,6 @@ import { expect, gotoApp, KIOSK_VIEWPORTS, openView } from './helpers';
  */
 const PHONE_PORTRAIT = { width: 390, height: 844 };
 
-const picture = (ballX: number) =>
-  `<svg xmlns="http://www.w3.org/2000/svg" width="640" height="400"><rect width="640" height="400" fill="#444"/>` +
-  `<rect y="190" width="640" height="210" fill="#5c5c5c"/><circle cx="${ballX}" cy="230" r="7" fill="#fff"/></svg>`;
-
-const reading = (ballX: number) => ({
-  status: 'set',
-  verdict: ballX === 320 ? 'behind_ball' : 'slide',
-  usable: true,
-  bump_deg: 0,
-  turn_deg: 0,
-  turn_direction: 'left',
-  scene_match: null,
-  target_yaw_deg: null,
-  ball_line: { ball_seen: true, used: true, slide_in: 2.6, slide_direction: 'right' },
-  swings: { count: 0, needed: 3, median_hla_axis_deg: null, kept: 0 },
-  level: { pitch_deg: 0, roll_deg: 0, pitch_change_deg: 0.1, roll_change_deg: 0, calibrated: true },
-  view: {
-    width: 640,
-    height: 400,
-    guide: [
-      [320, 5],
-      [320, 395],
-    ],
-    line: [
-      [ballX, 5],
-      [ballX, 395],
-    ],
-    ball: { x: ballX, y: 230, diameter: 14 },
-  },
-});
-
 for (const viewport of [...KIOSK_VIEWPORTS, PHONE_PORTRAIT]) {
   test.describe(`live picture at ${viewport.width}×${viewport.height}`, () => {
     test.use({ hasTouch: true, viewport });
@@ -46,10 +15,10 @@ for (const viewport of [...KIOSK_VIEWPORTS, PHONE_PORTRAIT]) {
     test('shows the ball coming onto the line, and stops asking when Setup closes', async ({ page }) => {
       let ballX = 344;
       let pictures = 0;
-      await page.route('**/api/camera-aim', (route) => route.fulfill({ json: reading(ballX) }));
+      await page.route('**/api/camera-aim', (route) => route.fulfill({ json: aimReading(ballX) }));
       await page.route('**/api/camera/preview.jpg**', (route) => {
         pictures += 1;
-        return route.fulfill({ contentType: 'image/svg+xml', body: picture(ballX) });
+        return route.fulfill({ contentType: 'image/svg+xml', body: aimPicture(ballX) });
       });
       await gotoApp(page);
       await page.getByRole('button', { name: 'Close Select club' }).click();

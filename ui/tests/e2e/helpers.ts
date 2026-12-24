@@ -1,4 +1,4 @@
-import { expect, type Page } from '@playwright/test';
+import { expect, type Locator, type Page } from '@playwright/test';
 import { io, type Socket } from 'socket.io-client';
 
 const UI_URL = 'http://127.0.0.1:5173';
@@ -123,6 +123,21 @@ export async function openView(page: Page, name: string) {
     await card('Troubleshooting').click();
   }
   await card(name).click();
+}
+
+/** Turns every page with the page buttons, as a finger would, and returns the text of each item in order. */
+export async function textOnEveryPage(scope: Locator, items: Locator): Promise<string[]> {
+  const next = scope.getByRole('button', { name: 'Next page' });
+  const previous = scope.getByRole('button', { name: 'Previous page' });
+  await expect(previous).toBeDisabled();
+  const found: string[] = [];
+  for (let page = 1; ; page += 1) {
+    await expect(scope.locator('.pager__place')).toHaveText(new RegExp(`^Page ${page} of `));
+    for (const item of await items.all()) await expect(item).toBeInViewport({ ratio: 0.99 });
+    found.push(...(await items.allTextContents()));
+    if (await next.isDisabled()) return found;
+    await next.click();
+  }
 }
 
 /** Live opens on the Shot screen; the ten-tile table is one tap away. */
@@ -259,5 +274,38 @@ export async function overflowingLiveMetricMetadata(page: Page): Promise<string[
     return overflows;
   });
 }
+
+/** A stand-in for the recorder's camera picture, with the ball at `ballX`. */
+export const aimPicture = (ballX: number) =>
+  `<svg xmlns="http://www.w3.org/2000/svg" width="640" height="400"><rect width="640" height="400" fill="#444"/>` +
+  `<rect y="190" width="640" height="210" fill="#5c5c5c"/><circle cx="${ballX}" cy="230" r="7" fill="#fff"/></svg>`;
+
+/** The aim reading that goes with it: lined up when the ball is at 320. */
+export const aimReading = (ballX: number) => ({
+  status: 'set',
+  verdict: ballX === 320 ? 'behind_ball' : 'slide',
+  usable: true,
+  bump_deg: 0,
+  turn_deg: 0,
+  turn_direction: 'left',
+  scene_match: null,
+  target_yaw_deg: null,
+  ball_line: { ball_seen: true, used: true, slide_in: 2.6, slide_direction: 'right' },
+  swings: { count: 0, needed: 3, median_hla_axis_deg: null, kept: 0 },
+  level: { pitch_deg: 0, roll_deg: 0, pitch_change_deg: 0.1, roll_change_deg: 0, calibrated: true },
+  view: {
+    width: 640,
+    height: 400,
+    guide: [
+      [320, 5],
+      [320, 395],
+    ],
+    line: [
+      [ballX, 5],
+      [ballX, 395],
+    ],
+    ball: { x: ballX, y: 230, diameter: 14 },
+  },
+});
 
 export { expect };

@@ -2,6 +2,13 @@
   position: relative;
 }
 
+/* Beats the card's own display: no use once the app is on the phone itself. */
+@media (display-mode: standalone) {
+  .more__card.phone-link-button {
+    display: none;
+  }
+}
+
 .more__cards {
   position: relative;
   flex: 1;

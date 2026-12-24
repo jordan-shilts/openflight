@@ -47,8 +47,11 @@ const MIN_ROW_PX = 44;
 /** How many rows of at least `rowRem` fit in the element; `fallback` before it is measured and on an upright phone. */
 export function useRowsThatFit(ref: RefObject<HTMLElement | null>, rowRem: number, fallback: number): number {
   const [rows, setRows] = useState(fallback);
+  const [element, setElement] = useState<HTMLElement | null>(null);
+  // After every render: a list can appear later than its screen, or be replaced.
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- a ref does not tell when it changes; the same element redraws nothing
+  useLayoutEffect(() => setElement(ref.current));
   useLayoutEffect(() => {
-    const element = ref.current;
     if (!element) return undefined;
     const measure = () => {
       const rem = parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
@@ -58,6 +61,6 @@ export function useRowsThatFit(ref: RefObject<HTMLElement | null>, rowRem: numbe
     const observer = new ResizeObserver(measure);
     observer.observe(element);
     return () => observer.disconnect();
-  }, [ref, rowRem, fallback]);
+  }, [element, rowRem, fallback]);
   return rows;
 }

@@ -1,4 +1,5 @@
 import { test } from '@playwright/test';
+import { BAG_CLUB_IDS, getClubLabel } from '../../src/data/clubs';
 import {
   expect,
   gotoApp,
@@ -10,16 +11,12 @@ import {
   waitForEvent,
   withControlSocket,
   openView,
+  textOnEveryPage,
 } from './helpers';
 
 /** Dismiss the club picker that opens on every load, keeping the default club. */
 async function dismissPicker(page: import('@playwright/test').Page) {
   await page.getByRole('button', { name: 'Close Select club' }).click();
-}
-
-/** Open the footer menu sheet (units / theme / system / shut down). */
-async function openMenu(page: import('@playwright/test').Page) {
-  await page.getByRole('button', { name: 'Open menu' }).click();
 }
 
 test.beforeEach(async () => {
@@ -93,11 +90,14 @@ test('renders live shot data and mock-mode simulate flow', async ({ page }) => {
   await expect(page.locator('.live-panel__spotlight')).toHaveCount(0);
 });
 
-test('keeps shutdown visible and asks for confirmation', async ({ page }) => {
+test('keeps shutdown on the Settings page and asks for confirmation', async ({ page }) => {
   await gotoApp(page);
   await dismissPicker(page);
 
-  await page.getByRole('button', { name: 'Shut down' }).click();
+  await openView(page, 'Settings');
+  const shutDown = page.getByRole('button', { name: 'Shut down' });
+  await expect(shutDown).toBeInViewport({ ratio: 1 });
+  await shutDown.click();
 
   await expect(page.getByRole('dialog', { name: 'Shut down OpenFlight?' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Shut Down', exact: true })).toBeVisible();
@@ -158,44 +158,42 @@ test('switches between primary navigation views', async ({ page }) => {
   await gotoApp(page);
   await dismissPicker(page);
 
-  await expect(page.locator('.panel-footer__units')).toHaveText('mph / yds');
-  await expect(page.locator('.panel-footer__count')).toHaveCount(0);
-  await expect(page.getByRole('button', { name: 'Session' })).toContainText('2');
+  const tabs = page.locator('.panel-footer__tabs').getByRole('button');
+  await expect(tabs).toHaveText([/^Live$/, /^Practice$/, /^Bag$/, /^Session2$/, /^More$/]);
+  await expect(tabs.first()).toHaveAttribute('aria-pressed', 'true');
 
   await openView(page, 'Profiles');
   await expect(page.getByRole('region', { name: 'Profiles' })).toBeVisible();
   await expect(page.locator('.panel-header').getByRole('button', { name: 'Add profile' })).toBeVisible();
-  await expect(page.locator('.panel-footer__units')).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Simulate shot' })).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Change club' })).toHaveCount(0);
 
   await openView(page, 'Stats');
   await expect(page.getByText('Avg ball')).toBeVisible();
   await expect(page.locator('.panel-header').getByRole('button', { name: 'Clear session' })).toBeVisible();
-  await expect(page.locator('.panel-footer__units')).toHaveText('mph / yds');
-  await expect(page.locator('.panel-footer__count')).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Simulate shot' })).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Change club' })).toHaveCount(0);
 
   await openView(page, 'Shots');
   await expect(page.locator('.shots-panel__row')).toHaveCount(2);
   await expect(page.getByText('7-iron')).toBeVisible();
-  await expect(page.locator('.panel-footer__units')).toHaveText('mph / yds');
-  await expect(page.locator('.panel-footer__count')).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Simulate shot' })).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Change club' })).toHaveCount(0);
 
   await openView(page, 'Camera');
   await expect(page.getByRole('heading', { name: 'Camera Not Available' })).toBeVisible();
-  await expect(page.locator('.panel-footer__units')).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Simulate shot' })).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Change club' })).toHaveCount(0);
+
+  await openView(page, 'Settings');
+  await expect(page.getByRole('group', { name: 'Display units' })).toBeVisible();
+  await expect(tabs.last()).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByRole('button', { name: 'Simulate shot' })).toHaveCount(0);
 
   await openView(page, 'Debug');
   await expect(page.getByRole('heading', { name: 'System Status' })).toBeVisible();
   await expect(page.getByText('mock')).toBeVisible();
   await expect(page.locator('.panel-header').getByRole('button', { name: 'Record' })).toBeVisible();
-  await expect(page.locator('.panel-footer__units')).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Simulate shot' })).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Change club' })).toHaveCount(0);
 
@@ -203,8 +201,6 @@ test('switches between primary navigation views', async ({ page }) => {
   await expect(page.getByRole('button', { name: 'Simulate shot' })).toBeVisible();
   await expect(page.locator('.panel-header').getByRole('button', { name: 'Change club' })).toBeVisible();
   await expect(page.locator('.panel-footer').getByRole('button', { name: 'Change club' })).toHaveCount(0);
-  await expect(page.locator('.panel-footer__units')).toHaveText('mph / yds');
-  await expect(page.locator('.panel-footer__count')).toHaveCount(0);
 });
 
 test('selecting a profile opens Live and does not offer delete on the active profile', async ({ page }) => {
@@ -221,7 +217,7 @@ test('selecting a profile opens Live and does not offer delete on the active pro
 
   await page.locator('.profiles-panel__card').filter({ hasText: 'Profile 1' }).click();
   await expect(page.locator('.panel-header__title')).toHaveText('Live');
-  await expect(page.locator('.panel-header__subtitle')).toHaveText('Profile 1');
+  await expect(page.locator('.panel-header__subtitle')).toHaveText('Saving as Profile 1');
 });
 
 test('does not allow deleting a profile that still has shots', async ({ page }) => {
@@ -298,7 +294,7 @@ test('confirms before clearing and only removes that profile, then returns to Li
     .click();
 
   await expect(page.locator('.panel-header__title')).toHaveText('Live');
-  await expect(page.locator('.panel-header__subtitle')).toHaveText('Alex');
+  await expect(page.locator('.panel-header__subtitle')).toHaveText('Saving as Alex');
   await expect(page.getByText('Ready', { exact: true })).toBeVisible();
 
   await openView(page, 'Profiles');
@@ -457,7 +453,7 @@ test('renaming a profile keeps its shots', async ({ page }) => {
   await expect(page.locator('.shots-panel__profile-name')).toHaveText('Range');
 });
 
-test('scrolls the shots list by dragging on a row', async ({ page }) => {
+test('reaches every shot in the list with the page buttons', async ({ page }) => {
   await page.setViewportSize({ width: 1024, height: 600 });
 
   await withControlSocket(async (socket) => {
@@ -471,25 +467,19 @@ test('scrolls the shots list by dragging on a row', async ({ page }) => {
   await openView(page, 'Shots');
 
   const list = page.getByRole('region', { name: 'Recorded shots' });
-  await expect(list.locator('.shots-panel__row')).toHaveCount(16);
-
-  const before = await list.evaluate((node) => node.scrollTop);
-  const box = await list.boundingBox();
-  expect(box).toBeTruthy();
-
-  await page.mouse.move(box!.x + box!.width / 2, box!.y + 180);
-  await page.mouse.down();
-  await page.mouse.move(box!.x + box!.width / 2, box!.y + 40, { steps: 12 });
-  await page.mouse.up();
-
-  await expect.poll(async () => list.evaluate((node) => node.scrollTop)).toBeGreaterThan(before);
+  const numbers = await textOnEveryPage(page.locator('.shots-panel'), list.locator('.shots-panel__index'));
+  expect(numbers).toEqual(Array.from({ length: 16 }, (_, index) => String(16 - index)));
+  // Turning pages opens nothing.
   await expect(page.locator('.shots-panel__validation')).toHaveCount(0);
+
+  await page.getByRole('button', { name: 'Previous page' }).click();
+  await expect(list.locator('.shots-panel__index').last()).not.toHaveText('1');
 });
 
-test('scrolls stats club chips by dragging without changing the filter', async ({ page }) => {
+test('reaches every stats club with the page buttons without changing the filter', async ({ page }) => {
   await page.setViewportSize({ width: 1024, height: 600 });
 
-  const clubs = ['driver', '3-wood', '5-wood', '4-iron', '5-iron', '6-iron', '7-iron', '8-iron', '9-iron', 'pw', 'sw'];
+  const clubs = BAG_CLUB_IDS.slice(0, 16);
   await withControlSocket(async (socket) => {
     for (const club of clubs) {
       await setClub(socket, club);
@@ -501,21 +491,16 @@ test('scrolls stats club chips by dragging without changing the filter', async (
   await dismissPicker(page);
   await openView(page, 'Stats');
 
-  const chips = page.getByRole('group', { name: 'Filter by club' });
-  const scroller = chips.locator('.stats-panel__chip-scroll');
-  const activeBefore = await chips.locator('.panel-chip--active').innerText();
-  const before = await scroller.evaluate((node) => node.scrollLeft);
-  const box = await scroller.boundingBox();
-  expect(box).toBeTruthy();
+  const tiles = page.getByRole('group', { name: 'Filter by club' });
+  const shots = page.locator('.stats-panel__grid .metric-card').first();
+  await expect(shots).toContainText('1');
+  const names = await textOnEveryPage(tiles, tiles.locator('.club-tile__name'));
+  expect([...names].sort()).toEqual(['All', ...clubs.map(getClubLabel)].sort());
+  await expect(shots.locator('.metric-card__value')).toHaveText('1');
 
-  await page.mouse.move(box!.x + box!.width - 40, box!.y + box!.height / 2);
-  await page.mouse.down();
-  await page.mouse.move(box!.x + 40, box!.y + box!.height / 2, { steps: 12 });
-  await page.mouse.up();
-
-  await expect.poll(async () => scroller.evaluate((node) => node.scrollLeft)).toBeGreaterThan(before);
-  await expect(chips.locator('.panel-chip--active')).toHaveText(activeBefore);
-  await expect(chips.getByRole('button', { name: /All \(/ })).toBeVisible();
+  await tiles.getByRole('button', { name: 'Previous page' }).click();
+  await tiles.getByRole('button', { name: 'All (16)' }).click();
+  await expect(shots.locator('.metric-card__value')).toHaveText('16');
 });
 
 test('expands a shot row to reveal its validation fields', async ({ page }) => {
@@ -555,10 +540,10 @@ test.describe('shots list on a touchscreen', () => {
   });
 });
 
-test.describe('stats club chips on a touchscreen', () => {
+test.describe('stats club tiles on a touchscreen', () => {
   test.use({ hasTouch: true, viewport: { width: 1024, height: 600 } });
 
-  test('taps a club chip to filter', async ({ page }) => {
+  test('taps a club tile to filter', async ({ page }) => {
     await withControlSocket(async (socket) => {
       await setClub(socket, 'driver');
       await simulateShot(socket);
@@ -570,10 +555,10 @@ test.describe('stats club chips on a touchscreen', () => {
     await dismissPicker(page);
     await openView(page, 'Stats');
 
-    await expect(page.getByRole('button', { name: '7-IRON (1)' })).toHaveAttribute('aria-pressed', 'true');
-    await page.getByRole('button', { name: 'DRIVER (1)' }).tap();
-    await expect(page.getByRole('button', { name: 'DRIVER (1)' })).toHaveAttribute('aria-pressed', 'true');
-    await expect(page.getByRole('button', { name: '7-IRON (1)' })).toHaveAttribute('aria-pressed', 'false');
+    await expect(page.getByRole('button', { name: '7 Iron, 1' })).toHaveAttribute('aria-pressed', 'true');
+    await page.getByRole('button', { name: 'Driver, 1' }).tap();
+    await expect(page.getByRole('button', { name: 'Driver, 1' })).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.getByRole('button', { name: '7 Iron, 1' })).toHaveAttribute('aria-pressed', 'false');
     await expect(page.locator('.stats-panel__grid .metric-card').first()).toContainText('1');
   });
 });
@@ -645,7 +630,7 @@ test('refreshes the display camera preview at supported kiosk sizes', async ({ p
   expect(previewRequests).toBeGreaterThanOrEqual(2);
 });
 
-test('unit toggle in the menu sheet updates displayed units', async ({ page }) => {
+test('unit switch on the Settings page updates displayed units', async ({ page }) => {
   await withControlSocket(async (socket) => {
     await simulateShot(socket);
   });
@@ -661,25 +646,25 @@ test('unit toggle in the menu sheet updates displayed units', async ({ page }) =
 
   const imperialSpeed = await page.locator('.metric-card--selected .metric-card__value').textContent();
 
-  await openMenu(page);
-  await page.getByRole('button', { name: 'KMH / M' }).click();
-  await page.getByRole('button', { name: 'Close menu' }).click();
+  await openView(page, 'Settings');
+  await page.getByRole('button', { name: 'Meters, km/h' }).click();
+  await openView(page, 'Live');
 
   await expect(page.locator('.metric-card--selected .metric-card__unit')).toHaveText('km/h');
   await expect(page.locator('.metric-card').filter({ hasText: 'Carry' }).locator('.metric-card__unit')).toHaveText('m');
   await expect(page.locator('.metric-card--selected .metric-card__value')).not.toHaveText(imperialSpeed ?? '');
 });
 
-test('tabbing to a menu segmented control shows a real keyboard focus ring, not a tap ring', async ({ page }) => {
+test('tabbing to a Settings switch shows a real keyboard focus ring, not a tap ring', async ({ page }) => {
   await gotoApp(page);
   await dismissPicker(page);
   await page.setViewportSize(KIOSK_VIEWPORTS[0]); // 800x400 — the tightest kiosk height
 
-  await openMenu(page);
+  await openView(page, 'Settings');
 
   const unitsGroup = page.getByRole('group', { name: 'Display units' });
-  const imperialButton = unitsGroup.getByRole('button', { name: 'MPH / YDS' });
-  const metricButton = unitsGroup.getByRole('button', { name: 'KMH / M' });
+  const imperialButton = unitsGroup.getByRole('button', { name: 'Yards, mph' });
+  const metricButton = unitsGroup.getByRole('button', { name: 'Meters, km/h' });
 
   // Bonus, near-zero-cost confirmation of the touch-target fix in a real
   // browser, reusing this test's setup instead of a dedicated spec.

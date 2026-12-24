@@ -32,18 +32,27 @@ test.beforeEach(async () => {
   });
 });
 
-for (const viewport of [...KIOSK_VIEWPORTS, { width: 390, height: 844 }]) {
+/** Each size fills a wedge square of its own: the balls stay on the server, also when a test fails. */
+const WEDGE_SQUARES = [
+  { nth: 9, name: '60° half' },
+  { nth: 10, name: '60° three-quarter' },
+  { nth: 11, name: '60° full' },
+  { nth: 6, name: '56° half' },
+];
+
+for (const [place, viewport] of [...KIOSK_VIEWPORTS, { width: 390, height: 844 }].entries()) {
+  const wedge = WEDGE_SQUARES[place];
   test.describe(`practice at ${viewport.width}×${viewport.height}`, () => {
     test.use({ hasTouch: true, viewport });
 
     test('hits a wedge ball on the Shot screen and takes a deleted one out again', async ({ page }) => {
       await openCard(page, 'Wedge chart');
-      const square = page.locator('.wedge__square').nth(9);
+      const square = page.locator('.wedge__square').nth(wedge.nth);
       await square.click();
       const before = await square.getAttribute('aria-label');
       expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
 
-      await page.getByRole('button', { name: 'Hit 60° half' }).click();
+      await page.getByRole('button', { name: `Hit ${wedge.name}` }).click();
       await expect(page.locator('.drill-banner')).toContainText('Ball 1 of 3');
       await hitBall(page);
       await expect(page.locator('.shot-view__sentence')).toContainText('That counts.');

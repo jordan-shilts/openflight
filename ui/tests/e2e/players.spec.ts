@@ -1,5 +1,6 @@
 import { test, type Page } from '@playwright/test';
 import type { Socket } from 'socket.io-client';
+import { MAX_PROFILES } from '../../src/types/profile';
 import {
   expect,
   gotoApp,
@@ -13,6 +14,7 @@ import {
   waitForEvent,
   withControlSocket,
   openView,
+  textOnEveryPage,
 } from './helpers';
 
 interface ProfilesSnapshot {
@@ -50,10 +52,22 @@ test.beforeEach(async () => {
   });
 });
 
-test.describe('player strip', () => {
+const switchButton = (page: Page) =>
+  page.locator('.panel-header').getByRole('button', { name: 'Switch profile', exact: true });
+const savingAs = (page: Page) => page.locator('.panel-header__subtitle');
+
+/** Opens the player picker from the Live header. */
+async function openPlayers(page: Page) {
+  await switchButton(page).click();
+  const picker = page.getByRole('dialog', { name: 'Switch profile' });
+  await expect(picker).toBeVisible();
+  return picker;
+}
+
+test.describe('switching players', () => {
   test.use({ viewport: { width: 1024, height: 600 } });
 
-  test('stays hidden for a single profile', async ({ page }) => {
+  test('is not offered with a single profile', async ({ page }) => {
     await withControlSocket(async (socket) => {
       await simulateShot(socket);
     });
@@ -63,12 +77,12 @@ test.describe('player strip', () => {
 
     await openDataView(page);
     await expect(page.locator('.live-panel__grid .metric-card')).toHaveCount(10);
-    await expect(page.locator('.player-strip')).toHaveCount(0);
+    await expect(switchButton(page)).toHaveCount(0);
   });
 
-  test('switches the active profile with one tap and stays on Live', async ({ page }) => {
+  test('switches the active profile and stays on Live', async ({ page }) => {
     await withControlSocket(async (socket) => {
-      await addProfile(socket, 'Alex');
+      await addProfile(socket, 'Morgan');
       await simulateShot(socket);
       await activate(socket, 'Profile 1');
     });
@@ -76,100 +90,97 @@ test.describe('player strip', () => {
     await gotoApp(page);
     await dismissPicker(page);
 
-    const strip = page.getByRole('group', { name: 'Switch profile' });
-    await expect(strip.getByRole('button', { name: 'Profile 1 0' })).toHaveAttribute('aria-pressed', 'true');
-    await strip.getByRole('button', { name: 'Alex 1' }).click();
+    await expect(savingAs(page)).toHaveText('Saving as Profile 1');
+    let picker = await openPlayers(page);
+    await expect(picker.getByRole('button', { name: 'Profile 1 (0)' })).toHaveAttribute('aria-pressed', 'true');
+    await picker.getByRole('button', { name: 'Morgan (1)' }).click();
+    await expect(picker).toBeHidden();
 
-    await expect(strip.getByRole('button', { name: 'Alex 1' })).toHaveAttribute('aria-pressed', 'true');
-    await expect(strip.getByRole('button', { name: 'Profile 1 0' })).toHaveAttribute('aria-pressed', 'false');
     await expect(page.locator('.panel-header__title')).toHaveText('Live');
-    await expect(page.locator('.panel-header__subtitle')).toHaveText('Alex');
+    await expect(savingAs(page)).toHaveText('Saving as Morgan');
     await openDataView(page);
     await expect(page.locator('.live-panel__grid .metric-card')).toHaveCount(10);
+
+    picker = await openPlayers(page);
+    await expect(picker.getByRole('button', { name: 'Morgan (1)' })).toHaveAttribute('aria-pressed', 'true');
+    await expect(picker.getByRole('button', { name: 'Profile 1 (0)' })).toHaveAttribute('aria-pressed', 'false');
   });
 
-  test('opens the add-profile dialog from the + chip', async ({ page }) => {
+  test('opens the add-profile dialog from the picker', async ({ page }) => {
     await withControlSocket(async (socket) => {
-      await addProfile(socket, 'Alex');
+      await addProfile(socket, 'Morgan');
     });
 
     await gotoApp(page);
     await dismissPicker(page);
-    await page.getByRole('group', { name: 'Switch profile' }).getByRole('button', { name: 'Add profile' }).click();
+    await (await openPlayers(page)).getByRole('button', { name: '+ Add profile' }).click();
 
+    await expect(page.getByRole('dialog', { name: 'Switch profile' })).toBeHidden();
     await expect(page.getByRole('dialog', { name: 'Add profile' })).toBeVisible();
   });
 
-  test('scrolls by dragging without switching profiles', async ({ page }) => {
+  test('keeps the player when the picker is closed', async ({ page }) => {
     await withControlSocket(async (socket) => {
-      for (const name of ['Alexandra Long', 'Benjamin Long', 'Charlotte Long', 'Dominique Long', 'Evangeline Long']) {
-        await addProfile(socket, name);
-      }
+      await addProfile(socket, 'Morgan');
       await activate(socket, 'Profile 1');
     });
 
     await gotoApp(page);
     await dismissPicker(page);
-
-    const scroller = page.locator('.player-strip__scroll');
-    const box = await scroller.boundingBox();
-    expect(box).toBeTruthy();
-    expect(await scroller.evaluate((node) => node.scrollWidth > node.clientWidth)).toBe(true);
-
-    await page.mouse.move(box!.x + box!.width - 40, box!.y + box!.height / 2);
-    await page.mouse.down();
-    await page.mouse.move(box!.x + 40, box!.y + box!.height / 2, { steps: 12 });
-    await page.mouse.up();
-
-    await expect.poll(async () => scroller.evaluate((node) => node.scrollLeft)).toBeGreaterThan(0);
-    await expect(page.locator('.panel-header__subtitle')).toHaveText('Profile 1');
-    await expect(page.getByRole('button', { name: 'Add profile' })).toBeVisible();
+    const picker = await openPlayers(page);
+    await picker.getByRole('button', { name: 'Close Switch profile' }).click();
+    await expect(picker).toBeHidden();
+    await expect(savingAs(page)).toHaveText('Saving as Profile 1');
   });
 });
 
 for (const viewport of KIOSK_VIEWPORTS) {
-  test.describe(`player strip at ${viewport.width}×${viewport.height}`, () => {
+  test.describe(`players at ${viewport.width}×${viewport.height}`, () => {
     test.use({ hasTouch: true, viewport });
 
-    test('leaves every live tile readable', async ({ page }) => {
+    test('the switch button leaves every live tile readable', async ({ page }) => {
       await withControlSocket(async (socket) => {
-        await addProfile(socket, 'Alex');
+        await addProfile(socket, 'Morgan');
         await simulateShot(socket);
       });
 
       await gotoApp(page);
       await dismissPicker(page);
 
-      await expect(page.locator('.player-strip')).toBeVisible();
+      await expect(switchButton(page)).toBeInViewport({ ratio: 1 });
       await openDataView(page);
       await expect(page.locator('.live-panel__grid .metric-card')).toHaveCount(10);
       expect(await overflowingLiveMetricValues(page)).toEqual([]);
       expect(await overflowingLiveMetricMetadata(page)).toEqual([]);
 
-      const title = await page.locator('.panel-header__title').boundingBox();
-      const strip = await page.locator('.player-strip').boundingBox();
-      const sharesTitleRow = strip!.y < title!.y + title!.height;
-      expect(sharesTitleRow).toBe(viewport.height <= 640);
+      const title = (await page.locator('.panel-header__title').boundingBox())!;
+      const button = (await switchButton(page).boundingBox())!;
+      expect(button.y).toBeLessThan(title.y + title.height);
+      expect(button.height).toBeGreaterThanOrEqual(44);
+    });
+
+    test('a full roster is in reach in the picker and on the pages of Profiles', async ({ page }) => {
+      const names = Array.from({ length: MAX_PROFILES - 1 }, (_, index) => `Taylor ${index + 1}`);
+      await withControlSocket(async (socket) => {
+        for (const name of names) await addProfile(socket, name);
+        await activate(socket, 'Profile 1');
+      });
+
+      await gotoApp(page);
+      await dismissPicker(page);
+      const picker = await openPlayers(page);
+      const options = picker.locator('.picker-overlay__option');
+      await expect(options).toHaveCount(MAX_PROFILES); // no room to add another
+      for (const option of await options.all()) await expect(option).toBeInViewport({ ratio: 1 });
+      await options.last().tap();
+      await expect(savingAs(page)).toHaveText(`Saving as ${names[names.length - 1]}`);
+
+      await openView(page, 'Profiles');
+      const panel = page.locator('.panel');
+      expect(await textOnEveryPage(panel, panel.locator('.profiles-panel__name'))).toEqual(['Profile 1', ...names]);
     });
   });
 }
-
-test.describe('player strip on a touchscreen', () => {
-  test.use({ hasTouch: true, viewport: { width: 1024, height: 600 } });
-
-  test('taps a chip to switch', async ({ page }) => {
-    await withControlSocket(async (socket) => {
-      await addProfile(socket, 'Alex');
-      await activate(socket, 'Profile 1');
-    });
-
-    await gotoApp(page);
-    await dismissPicker(page);
-    await page.getByRole('button', { name: 'Alex 0' }).tap();
-
-    await expect(page.locator('.panel-header__subtitle')).toHaveText('Alex');
-  });
-});
 
 test.describe('stats leaderboard', () => {
   test.use({ viewport: { width: 1024, height: 600 } });
@@ -177,7 +188,7 @@ test.describe('stats leaderboard', () => {
   test('compares every profile and returns to Just me', async ({ page }) => {
     await withControlSocket(async (socket) => {
       await simulateShot(socket);
-      await addProfile(socket, 'Alex');
+      await addProfile(socket, 'Morgan');
       await simulateShot(socket);
       await addProfile(socket, 'Guest');
       await activate(socket, 'Profile 1');
