@@ -10,6 +10,8 @@ import type { PowerStatus } from '../../types/power';
 interface PanelFooterProps {
   currentView: PanelView;
   onChangeView: (view: PanelView) => void;
+  /** Asks first: this only opens the confirmation. */
+  onShutdown: () => void;
   shotCount: number;
   debugRecording: boolean;
   /** Before the tabs while Launch Daddy mode is active. */
@@ -22,12 +24,13 @@ interface PanelFooterProps {
 }
 
 /**
- * Bottom bar: five tabs of the same width, and the battery when there is one.
- * The other screens, units and shutting down sit behind More, which also closes them.
+ * Bottom bar: five tabs of the same width, the battery when there is one, and the power button.
+ * The other screens and units sit behind More, which also closes them.
  */
 export function PanelFooter({
   currentView,
   onChangeView,
+  onShutdown,
   shotCount,
   debugRecording,
   brand,
@@ -66,6 +69,9 @@ export function PanelFooter({
         options={options}
       />
       {powerStatus ? <PowerExperience status={powerStatus} variant="chrome" /> : null}
+      <button type="button" className="panel-footer__power" onClick={onShutdown} aria-label={t('menu.shutdown')}>
+        <PanelIcon name="power" />
+      </button>
     </div>
   );
 }

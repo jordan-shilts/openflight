@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Shot } from '../../types/shot';
-import { clubCounts, finishText, leftOutReasons, mostHitClub, shotDetail } from './sessionShots';
+import { clubCounts, finishText, leftOutReasons, shotDetail } from './sessionShots';
 
 const shot = (overrides: Partial<Shot> = {}) =>
   ({
@@ -40,15 +40,12 @@ const detail = (overrides?: Partial<Shot>) =>
   Object.fromEntries(shotDetail(shot(overrides), 'imperial').map((row) => [row.id, [row.value, row.how]]));
 
 describe('session clubs', () => {
-  it('goes by the club on each shot; the first wins a tie', () => {
+  it('goes by the club on each shot', () => {
     const shots = [shot({ club: 'pw' }), shot(), shot({ club: 'pw' }), shot()];
     expect([...clubCounts(shots)]).toEqual([
       ['pw', 2],
       ['7-iron', 2],
     ]);
-    expect(mostHitClub(shots)).toBe('pw');
-    expect(mostHitClub([...shots, shot()])).toBe('7-iron');
-    expect(mostHitClub([])).toBeNull();
   });
 });
 

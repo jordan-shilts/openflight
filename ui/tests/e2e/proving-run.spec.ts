@@ -18,7 +18,6 @@ async function hitBall(page: Page, ballSpeed = 140) {
 
 async function openRun(page: Page) {
   await gotoApp(page);
-  await page.getByRole('button', { name: 'Close Select club' }).click();
   await openView(page, 'Practice');
   await page.locator('.practice__card', { hasText: 'Proving run' }).click();
 }
@@ -104,7 +103,6 @@ test('comes back by itself after a reload, with every mark', async ({ page }) =>
 
   await page.reload();
   await expect(banner(page)).toContainText(`${number + 1} of`);
-  await page.getByRole('button', { name: 'Close Select club' }).click();
   await openView(page, 'Practice');
   await page.locator('.practice__card', { hasText: 'Proving run' }).click();
   await expect(page.getByRole('button', { name: 'Wrong 1' })).toBeVisible();

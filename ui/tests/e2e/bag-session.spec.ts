@@ -42,7 +42,6 @@ async function open(page: Page, tab: string, shots: unknown[] = STORED_SHOTS) {
     })
   );
   await gotoApp(page);
-  await page.getByRole('button', { name: 'Close Select club' }).click();
   await openView(page, tab);
 }
 

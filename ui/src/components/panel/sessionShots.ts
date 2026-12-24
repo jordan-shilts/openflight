@@ -27,14 +27,6 @@ export function clubCounts(shots: Array<{ club: string }>): Map<string, number> 
   return counts;
 }
 
-/** The most hit club; the first one hit wins a tie. */
-export function mostHitClub(shots: Array<{ club: string }>): string | null {
-  return [...clubCounts(shots)].reduce<[string | null, number]>(
-    (best, club) => (club[1] > best[1] ? club : best),
-    [null, 0]
-  )[0];
-}
-
 /** Why this ball has no place in the landing picture; null when it has one. */
 export function whyNoFinish(shot: Shot): string | null {
   if (isSimulatedShot(shot)) return t('session.simulated');

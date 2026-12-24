@@ -144,7 +144,7 @@ function AppContent() {
   // Open on every app load so the user confirms their club before the first
   // shot; dismissing keeps the default. The /display route returns early below,
   // so this never appears in the passive TV view.
-  const [pickerOpen, setPickerOpen] = useState(true);
+  const [pickerOpen, setPickerOpen] = useState(false);
   const [playerPickerOpen, setPlayerPickerOpen] = useState(false);
   const [profileDialog, setProfileDialog] = useState<{ mode: 'add' | 'rename'; target: Profile | null } | null>(null);
   const [profileDialogName, setProfileDialogName] = useState('');
@@ -307,6 +307,11 @@ function AppContent() {
     } catch {
       setShutdownState('error');
     }
+  };
+
+  const askShutdown = () => {
+    setShutdownState('confirm');
+    setShowShutdown(true);
   };
 
   const closeShutdown = () => {
@@ -559,10 +564,7 @@ function AppContent() {
         {currentView === 'settings' && (
           <SettingsPanel
             shotCount={everyShot.length}
-            onShutdown={() => {
-              setShutdownState('confirm');
-              setShowShutdown(true);
-            }}
+            onShutdown={askShutdown}
             onOpenPhoneLink={() => setPhoneLinkOpen(true)}
           />
         )}
@@ -652,6 +654,7 @@ function AppContent() {
       <PanelFooter
         currentView={currentView}
         onChangeView={setCurrentView}
+        onShutdown={askShutdown}
         shotCount={filterShotsByProfile(everyShot, activeProfileId).length}
         debugRecording={debugMode}
         brand={isLaunchDaddyMode ? <LaunchDaddyBrand /> : undefined}

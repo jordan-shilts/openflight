@@ -56,9 +56,8 @@ the address alone.
     1. Open the link in **Chrome**.
     2. Tap the **⋮** menu, then **Add to Home screen**.
 
-Every screen fits a phone held upright. **More** holds Setup, Profiles,
-Shots, Stats and Club, with Camera and Debug under **Troubleshooting**. The menu, with **Shut down**, is there too,
-under **Units and language**: a phone held upright has no buttons for them at the bottom.
+Every screen fits a phone held upright. **More** holds Setup, Settings, Players,
+Shots, Stats and Club, with Camera and Debug under **Troubleshooting**. The power button at the bottom right shuts OpenFlight down after asking, as does **Shut down** in **Settings**.
 
 ![Live's Shot screen on a phone held upright](images/shot-screen-phone.png){ width="320" }
 ![Live's Flight view on a phone held upright](images/phone-flight-view.png){ width="320" }
@@ -66,7 +65,7 @@ under **Units and language**: a phone held upright has no buttons for them at th
 ## Let it say the result
 
 A phone set down by the mat can read each shot out while its screen is on. Tap **More**, then
-**Units and language**, and turn on **Speak shots here**. See
+**Settings**, and turn on **Speak shots**. See
 [Hear the result](shot-screen.md#hear-the-result).
 
 ## Limits
