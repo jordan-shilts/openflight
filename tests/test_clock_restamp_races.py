@@ -301,7 +301,7 @@ def test_the_recorder_writes_mono_with_each_row():
     source = (
         Path(__file__).resolve().parents[1] / "scripts/hardware-test/camera_motion_capture.py"
     ).read_text()
-    assert '"mono": mono_at(capture.trigger_timestamp),' in source
+    assert '"mono": trigger_mono(capture),' in source
 
 
 # --- across a daylight-saving change ----------------------------------------------------------

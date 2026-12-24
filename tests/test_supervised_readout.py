@@ -344,13 +344,15 @@ def test_only_a_swing_in_the_readout_is_called_missed(tmp_path, monkeypatch, cap
     assert posted == []
 
 
-def test_a_low_rate_dump_next_to_a_ti_ball_is_compared_not_crashed(tmp_path, monkeypatch):
-    """The fraction it compares with had been removed: every such swing was lost."""
+def test_a_low_rate_dump_next_to_a_ti_ball_gives_way_and_never_crashes(tmp_path, monkeypatch):
+    """It once crashed here, losing the swing. A low-rate read may have folded, so
+    the TI's own ball stands in for it; with no TI ball it is still a hit heard."""
     worker, _posted = _worker(tmp_path, monkeypatch, NearOps(33.0), None, left=True)
     worker.ops_club_speed.evidence = SimpleNamespace(folds_above_mph=69.5, ball_mph=33.2)
 
-    assert worker.ops_ball_heard(ti_offline_capture(), 34.0) == 33.2
-    assert worker.ops_ball_heard(ti_offline_capture(), 110.0) == 33.0  # ``near``'s own read
+    assert worker.ops_ball_heard(ti_offline_capture(), 34.0) is None
+    assert worker.ops_ball_heard(ti_offline_capture(), 110.0) is None
+    assert worker.ops_ball_heard(ti_offline_capture(), None) == 33.2
 
 
 # -- the recorder's own wiring -------------------------------------------------

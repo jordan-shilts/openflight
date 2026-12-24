@@ -112,7 +112,6 @@ from openflight.clock_sync import ClockGuard, RecorderClockNotes, mono_at  # noq
 from openflight.clubs.physics import get_club_physics  # noqa: E402
 from openflight.durable import sync_soon, wait_for_sync  # noqa: E402
 from openflight.ops243_club_speed import (  # noqa: E402
-    FOLDED_TI_SHARE,
     ball_tolerance_mph,
     club_type_of,
     physical_smash,
