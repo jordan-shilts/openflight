@@ -3324,7 +3324,8 @@ class RadarWorker(threading.Thread):
         so a confident TI line alone is one radar's word too. So an "unknown" is
         kept only on one of:
 
-        * a clip the camera could not watch (damaged or too short): it has no word;
+        * a clip the camera could not watch (damaged, too short or too dark to show a
+          ball): it has no word;
         * both radars on the same ball;
         * a ball-shaped change on the spot that went dark (``ball_left_a_doubted_spot``);
         * a ball at rest whose spot went dark, and the camera following the ball from

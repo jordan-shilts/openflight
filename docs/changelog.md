@@ -15,7 +15,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   ball seen leaving, both radars on the same ball, or the camera following the
   ball off its spot. Without it no shot is shown, saved or counted, and what the
   radar read stays in the recorder's `radar.jsonl` (`unconfirmed_reading`). A clip
-  the camera could not watch still shows the reading as unsure.
+  the camera could not watch, or too dark to show a ball, still shows the reading
+  as unsure.
 
 ### Changed
 - **Every phone screen is redrawn, upright and sideways.** Live fills the phone
