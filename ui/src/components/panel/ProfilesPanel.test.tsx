@@ -36,7 +36,7 @@ function render(overrides: Partial<Parameters<typeof ProfilesPanel>[0]> = {}) {
 
 describe('ProfilesPanel', () => {
   it('renders every profile with its shot count', () => {
-    const html = render();
+    const html = render().replace(/<\/?strong[^>]*>/g, '');
 
     expect(html).toContain('Home');
     expect(html).toContain('Range');

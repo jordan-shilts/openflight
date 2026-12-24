@@ -73,7 +73,7 @@
 .camera-feed__status {
   padding: 0.3rem 0.6rem;
   border-radius: var(--tile-radius);
-  background: rgba(11, 32, 39, 0.86);
+  background: rgba(17, 26, 21, 0.86);
   color: #fffdf4;
   font-weight: 600;
   font-size: 0.75rem;

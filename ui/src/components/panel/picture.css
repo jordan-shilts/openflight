@@ -258,13 +258,31 @@
 }
 
 /* The number stands clear of the bar along the bottom. */
-.club-tile:has(> .bag__track) {
+.club-tile:has(> .club-tile__track) {
   padding-bottom: 0.3rem;
 }
 
 .club-tile__name {
   font-weight: 700;
   font-size: 0.75rem;
+}
+
+/* Name and distance on top, the balls below them. */
+.club-tile--counted {
+  display: grid;
+  grid-template-columns: auto auto;
+  align-content: center;
+  text-align: left;
+}
+
+.club-tile--counted .page__number {
+  font-size: 1.3rem;
+}
+
+.club-tile__count {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-direction: column;
 }
 
 .club-tile__value {
@@ -281,6 +299,33 @@
   font-weight: 500;
   font-size: 0.6rem;
   line-height: 1.1;
+}
+
+/* A club's distance on one scale for the whole bag. */
+.club-tile__track {
+  position: absolute;
+  inset: auto var(--gap-in) 0.3rem;
+  height: 0.2rem;
+  border-radius: 999px;
+  background: color-mix(in srgb, currentColor 16%, transparent);
+}
+
+.club-tile__band {
+  position: absolute;
+  inset-block: 0;
+  min-width: 4px;
+  border-radius: 999px;
+  background: currentColor;
+  opacity: 0.6;
+}
+
+.club-tile__tick {
+  position: absolute;
+  inset-block: -0.08rem;
+  width: 3px;
+  margin-left: -1.5px;
+  border-radius: 2px;
+  background: currentColor;
 }
 
 .pager {
@@ -459,7 +504,7 @@
   }
 
   .panel:has(> .live-panel__body--shot) .panel-action--secondary {
-    background: rgba(11, 32, 39, 0.8);
+    background: rgba(17, 26, 21, 0.8);
     color: inherit;
   }
 

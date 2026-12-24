@@ -48,6 +48,7 @@
 .session__shown {
   display: flex;
   align-items: center;
+  gap: var(--gap-in);
   height: 2rem;
   padding-left: var(--gap);
   font-weight: 600;
@@ -94,6 +95,17 @@
   margin: 0;
   font-size: 1.3rem;
   text-align: right;
+}
+
+/* The same hollow ball as in the picture. */
+.session__key::before {
+  content: '';
+  display: inline-block;
+  width: 0.55em;
+  height: 0.55em;
+  margin-right: 0.4em;
+  border: 2px solid var(--color-text);
+  border-radius: 50%;
 }
 
 /* ---- today or everything, and the end ---- */
