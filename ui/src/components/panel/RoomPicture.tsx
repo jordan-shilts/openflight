@@ -190,7 +190,7 @@ export function RoomPicture({ room, course, format, selected, onSelect, drag, ch
         />
         <circle className="setup-drawing__lens" cx={front - 0.45 * rem} cy={lensY} r={0.25 * rem} />
         <path
-          className="room-picture__length"
+          className="room-picture__length room-picture__length--up"
           data-selected={selected === 'height' || undefined}
           d={`M${1.6 * rem} ${lensY}V${ground}M${1.6 * rem - tick} ${lensY}h${2 * tick}M${1.6 * rem - tick} ${ground}h${2 * tick}`}
         />

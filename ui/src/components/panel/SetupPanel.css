@@ -592,6 +592,11 @@
   stroke-width: 3;
 }
 
+/* Against the wall, not the grass. */
+.room-picture__length--up {
+  stroke: var(--color-text);
+}
+
 .room-picture__drop,
 .room-picture__gap {
   fill: none;
@@ -637,7 +642,7 @@
   stroke: var(--color-accent);
 }
 
-.room-picture .room-picture__length[data-selected] {
+.room-picture .room-picture__length[data-selected]:not(.room-picture__length--up) {
   stroke: #ffd400;
 }
 
