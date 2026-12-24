@@ -526,7 +526,7 @@ html[data-phone='upright'] .shot-view .shot-view__sentence {
 /* A small phone, or a notice above: number, words and replay still each have their place. */
 @container (max-height: 27rem) {
   html[data-phone='upright'] .shot-view .shot-view__hero {
-    padding-top: 3.2rem;
+    padding-top: 3.7rem;
   }
 
   html[data-phone='upright'] .shot-view__big .shot-view__digits {
@@ -578,7 +578,7 @@ html[data-phone='upright'] .shot-view__label {
 }
 
 html[data-phone='upright'] .shot-view__value .shot-view__digits {
-  font-size: 2.1rem;
+  font-size: 1.75rem;
 }
 
 html[data-phone='upright'] .shot-view__unit {
