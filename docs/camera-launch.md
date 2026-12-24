@@ -95,7 +95,11 @@ Each swing prints one `CAMERA #n:` line in
   `ball_not_seen` (fewer than 7 frames saw the ball), `ball_stayed` (the tee
   spot never went dark: the clip missed the strike), `frames_dropped`,
   `edge_of_search` (impact outside -6..+10 ms of the trigger, or a start line
-  beyond +-25 deg / launch beyond -4..50 deg), `no_resting_ball`.
+  beyond +-25 deg / launch beyond -4..50 deg), `no_resting_ball`,
+  `follows_the_shaft` (a bright straight line runs through the flight's own point in
+  more than 2 frames: it is the club following through, not the ball). Only the wider
+  second search is refused so: the standard one needs stronger evidence, and a ball it
+  reads can fly in front of the shaft.
 
 When the camera misses but the radar read a sideways, the radar's reading is
 carried into the target frame by its offset from the camera, learned over the
@@ -116,6 +120,9 @@ one flight at the radar's speed. `method` is then `spots`.
   a speed or a radar angle, or teaches the aim or the radar's offset.
 - It is refused when the radar read the other angle more than 6 deg from the spots',
   when the spots' own speed is not known to 40%, or when they are wider than a ball.
+  A ball lit hard in a dark room blooms: up to 1.35 widths is let through over 7 or
+  more frames, when the spots' own speed is within 12% of the radar's.
+- It is refused when its path runs up the club's shaft, as above.
 - `camera_spots` in the swing's record has its reading, how far the radar stood from
   it, and the time it took.
 - Still unread: a ball hit down into the mat that bounces (its path does not start
@@ -157,19 +164,41 @@ numpy's temporaries in the CPU caches (2x faster on the Pi than the whole grid
 at once; threads were slower). The answers are identical to the one-go fit:
 346 of 346 fits on the 2026-11-19 clips, field for field.
 
-## 300 fps test
+## Fast mode (off until proven)
 
-The fit's window is in time (53 ms after the trigger), so a faster camera fits
-more frames with no code change. Exposure (1250 us) fits inside a 3.3 ms frame.
+`--fps 480 --camera-rows 36,240` reads rows 36 to 275 of the 640x400 picture, which the
+sensor can do at about 460 frames a second, twice today's 230. **Not steady on the
+rig yet, and not for play yet:** the clip check (`strike_check.py`, `ball_size.py`)
+counts frames at 230 a second and must learn the faster rate first.
 
-1. Light the mat as for play; no swing needed at first.
-2. Add `--fps 300` to the recorder's ExecStart, restart, and check the
-   `--calibrate` lines in live-service.log: about 300 fps delivered and
-   `dropped` not climbing. Then check `Camera armed at ... 300 fps requested`.
-3. Hit 10 balls. Each `clip n:` line should say about 300 fps and `gaps 0`;
-   `CAMERA #n` should read `ok` on full swings with more frames (about 16).
-4. Revert to 240 if frames drop or the ball-leaves trigger misfires (it was
-   tuned at 230 fps).
+- Frames keep their 640x400 shape, with the unread rows black. Pixel positions, the
+  lens, the calibration and the aim line stay as they are.
+- The shutter does not have to change: 1250 us fits in a 2.17 ms frame. So the
+  picture is no darker, and the ball no less blurred.
+- The ball trigger sees every second frame, the rate its rules were tuned at.
+- No missed frame is acceptable: a clip missing two in a row early in the flight reads
+  as `frames_dropped`. Two queues were too short for 460 on the rig on 2026-12-24. The
+  camera's 8 frame buffers last 35 ms at 230 a second but 17 ms at 460: 90 of 139,066
+  frames were missed. With 24, it was 14 of 139,275. libcamera also keeps only 2 jobs
+  ready for the sensor, 4 ms at 460, so `libcamera-fast.yaml` asks for 16. That has not
+  run on the rig yet.
+- Clips hold twice the frames, so each takes twice the disk space (about 31 MB).
+- Calibrate the camera (`camera_self_calibrate.py`) with the full picture.
+- Rows 36 to 275 hold the patch that shows whether the camera moved since it was
+  aimed (`SCENE_ROWS` in `aim.py`). With a black edge inside it, the aim is lost.
+- Without the driver, or if it does not put the strip where it was asked, the
+  recorder says so and runs the full picture at 240.
+
+**Why not `--fps 300` with the full picture?** It needs no driver, but it gives only
+about a quarter more frames, and 288 is not a whole multiple of the trigger's 230.
+
+To check it on the rig, with nobody hitting:
+
+1. `scripts/setup/install_ov9281_high_speed_driver.sh`, then reboot. A kernel update
+   removes the driver again; `--restore` and a reboot undo it.
+2. Stop the recorder and run `scripts/hardware-test/camera_fast_mode_check.py
+   --rotate-180`. It prints PASS or FAIL for the usual picture, the fast rate, missed frames, the clips and
+   where the picture sits. Start the recorder again.
 
 ## Deploy checklist (needs the go-ahead)
 

@@ -8,6 +8,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Fixed
+- **A direction is no longer read off the club's shaft.** In the round of 2026-12-24
+  three of 38 measured directions were 14 to 24 degrees off: the lamp shone off the
+  shaft following through, and the flight ran up it. When the standard search fails, a
+  flight with a straight line through its own point is now refused
+  (`camera/shaft_line.py`), and the ball is looked for as a lone spot instead. Two of the three now read the ball, and the third stays
+  blank. Four of that round's shots that had no direction are read as well: a ball lit
+  hard against a dark room looks up to a third wider than it is.
 - **Clean hits no longer go missing because the picture is grainy.** The camera starts
   a recording only when the hitting area was still just before. On 2026-12-24 the
   picture's own grain came to 0.12-0.24% of that area, and 0.24% was the limit, so some
@@ -95,6 +102,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   sending. On 27 recorded swings every fit is identical to the last bit.
 
 ### Added
+- **A faster camera mode, off by default.** `--fps 480 --camera-rows 36,240` reads
+  240 of the picture's 400 rows, so the OV9281 can run at about 460 frames a second
+  instead of 230 with the same shutter time. Frames keep their full size with the
+  unread rows black, so the calibration and the aim still hold, and the ball trigger
+  keeps the rate it was tuned at. It needs the OpenFlight camera driver; without it
+  the recorder runs as before. `scripts/hardware-test/camera_fast_mode_check.py`
+  says whether a rig runs it steadily. Not yet proven on real swings.
 - **The speed radar can start a recording too** (`--ops243-self-trigger`, off until
   its bench test passes, firmware 1.3.2 or later): a second way in for swings the camera
   misses. A practice swing starts one as well, and shows nothing: the camera must see

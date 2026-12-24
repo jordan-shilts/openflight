@@ -114,8 +114,8 @@ rpicam-hello --list-cameras
 ```
 
 The standard Raspberry Pi driver should list the stock OV9281 modes. The
-OpenFlight high-speed driver additionally lists `640x200`, `640x100`, and
-`320x200` raw modes.
+OpenFlight high-speed driver additionally lists `640x240`, `640x200`, `640x100`,
+and `320x200` raw modes.
 
 ## High-Speed Driver
 
@@ -147,6 +147,12 @@ also grants members of the `video` group access to the live vertical sensor
 position control. Kernel upgrades require rebuilding the module for the new
 kernel before the custom modes are available again.
 
+Raspberry Pi's package archive lists only its newest kernel source. If the Pi runs
+an older kernel, the installer uses a pinned copy of that kernel's `ov9282.c` from
+`raspberrypi/linux`, checked by its SHA-256, for the kernels it knows (6.18.50).
+For any other kernel, update the kernel or set `OPENFLIGHT_KERNEL_SOURCE` to its
+stock `ov9282.c` or source tree.
+
 Restore the stock module with:
 
 ```bash
@@ -165,6 +171,7 @@ Measured modes on the test Pi 5:
 | Mode | Purpose | Observed cadence |
 |---|---|---:|
 | `640x400` | Full-field setup and baseline capture | about `288 FPS` |
+| `640x240` | The swing recorder's fast mode (`--camera-rows`) | about `460 FPS` expected, not yet measured |
 | `640x200` | Wide impact strip | about `536 FPS` |
 | `320x200` | Dense impact and early-flight capture | about `576 FPS` |
 | `640x100` | Timing experiment only; vertically fragile | not recommended |

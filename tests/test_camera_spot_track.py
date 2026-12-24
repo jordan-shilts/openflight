@@ -125,13 +125,33 @@ def test_too_few_frames_are_refused():
     "limits, status",
     [
         (TrackLimits(max_speed_sigma=0.001), "speed_unknown"),
-        (TrackLimits(max_width_ratio=0.5), "too_wide"),
+        (TrackLimits(max_width_ratio=0.5, max_bloom_ratio=0.5), "too_wide"),
     ],
 )
 def test_a_speed_not_known_or_spots_too_wide_are_refused(limits, status):
     track = follow_spots(drive(), STAMPS, TRIGGER, BALL, CAMERA, DRIVE_MPS, limits=limits)
     assert not track.accepted
     assert track.status == status
+
+
+@pytest.mark.parametrize(
+    ("ratio", "sigma", "read"),
+    [(1.0, 0.05, True), (1.1, 0.05, True), (1.2, 0.05, False), (1.0, 0.2, False)],
+)
+def test_a_ball_that_blooms_is_read_only_at_the_radars_speed(monkeypatch, ratio, sigma, read):
+    """Any width counts as blooming here; the drive is seen in more than 7 frames."""
+    monkeypatch.setattr(spot_track, "_own_speed", lambda *_args: (ratio, sigma))
+    limits = TrackLimits(max_width_ratio=0.5)
+    track = follow_spots(drive(), STAMPS, TRIGGER, BALL, CAMERA, DRIVE_MPS, limits=limits)
+    assert track.accepted is read
+    if not read:
+        assert track.status == "too_wide"
+
+
+def test_a_ball_that_blooms_needs_more_frames():
+    limits = TrackLimits(max_width_ratio=0.5, bloom_min_frames=99)
+    track = follow_spots(drive(), STAMPS, TRIGGER, BALL, CAMERA, DRIVE_MPS, limits=limits)
+    assert track.status == "too_wide"
 
 
 @pytest.mark.parametrize("second_sigma", [0.1, 5.0], ids=["speed known", "speed unknown"])
