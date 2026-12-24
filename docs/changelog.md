@@ -8,6 +8,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Changed
+- **Every phone screen is redrawn, upright and sideways.** Live fills the phone
+  with the flight, the carry and five numbers, and the row that says when the
+  monitor is ready is always in sight. Shots and balls are one long list to
+  scroll, buttons are the size of a thumb, small windows come up from the bottom,
+  and a page inside More has an arrow back. Sideways the tabs stand along the
+  left edge. The touchscreen looks as it did. See
+  [Use It on Your Phone](using/phone.md#hold-it-upright-or-sideways).
 - **The camera reads the ball's flight faster, with the same answers.** On the
   monitor a usual shot gains a few hundredths of a second and the slowest about
   half a second. The search now rules out most of the grid with a rough float32 pass

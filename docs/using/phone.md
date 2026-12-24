@@ -91,10 +91,23 @@ To make a phone yours:
     1. Open the link in **Chrome**.
     2. Tap the **⋮** menu, then **Add to Home screen**.
 
-Every screen fits a phone held upright. **More** holds Setup, Settings, Players,
-Shots, Stats and Club, with Camera and Debug under **Troubleshooting**. The power button at the bottom right shuts OpenFlight down after asking, as does **Shut down** in **Settings**.
+## Hold it upright or sideways
 
-![Live's Shot screen on a phone held upright](images/shot-screen-phone.png){ width="320" }
+Turn the phone and the screen follows: upright the tabs are along the bottom,
+sideways along the left edge. Both work in the dark and the light theme.
+
+![Live on a phone held upright: the carry, the ball's flight and five numbers](images/shot-screen-phone.png){ width="320" }
+
+![Live on a phone held sideways, with the tabs along the left edge](images/shot-screen-phone-sideways.png)
+
+- **Live** has the club at the top right and who is hitting beside it. The row
+  below says when the monitor is ready, and what is wrong when it is not.
+  **Picture** and **Data** switch between the flight and every number.
+- **Practice**, **Bag** and **Session** work as on the touchscreen. Lists are as
+  long as they need to be, so scroll them. Tap a ball to open it.
+- **More** has Shots, Stats, Club, Players, Settings and Setup, with Camera and
+  Debug under **Troubleshooting**. The arrow at the top left goes one page back.
+  **Shut down** is the last row, and asks first.
 
 ## Let it say the result
 
