@@ -3,6 +3,7 @@ import Logo from '../../logo/Logo';
 import { useDragScroll } from '../../hooks/useDragScroll';
 import { tabOverflow, type TabOverflow } from './tabOverflow';
 import { TabBar } from '../ui/TabBar';
+import { PanelIcon } from './icons';
 import { MAIN_VIEWS, tabFor, type PanelView } from './views';
 import { useI18n } from '../../i18n/useI18n';
 import { useUnitPreference } from '../../state/useUnitPreference';
@@ -88,18 +89,20 @@ export function PanelFooter({
     .join(' ');
   const options = MAIN_VIEWS.map((id) => {
     const label = t(`nav.${id}`);
+    const icon = <PanelIcon name={id} />;
     switch (id) {
       case 'session':
-        return { id, label, badge: shotCount > 0 ? <span className="nav__badge">{shotCount}</span> : undefined };
+        return { id, label, icon, badge: shotCount > 0 ? <span className="nav__badge">{shotCount}</span> : undefined };
       case 'more':
         return {
           id,
           label,
+          icon,
           extraClassName: debugRecording ? 'nav__button--recording' : undefined,
           badge: debugRecording ? <span className="nav__recording-dot" /> : undefined,
         };
       default:
-        return { id, label };
+        return { id, label, icon };
     }
   });
 
