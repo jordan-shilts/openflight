@@ -142,7 +142,7 @@ export const fr: Messages = {
   'live.switchProfile': 'Changer de profil',
   'live.savingAs': 'Enregistré pour {name}',
   'simPlayer.standIn': '{game} indique {sim}. Les coups sont enregistrés pour {name}.',
-  'simPlayer.unknown': '{sim}, joueur de {game}, n\'est pas un profil ici. Les coups sont enregistrés pour {name}.',
+  'simPlayer.unknown': "{sim}, joueur de {game}, n'est pas un profil ici. Les coups sont enregistrés pour {name}.",
   'simPlayer.add': 'Ajouter {sim}',
   'simPlayer.noName': 'pas de nom de joueur',
   'live.showShot': 'Coup',
