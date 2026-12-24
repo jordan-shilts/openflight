@@ -305,11 +305,11 @@ def test_ball_sizes_keep_the_clip_and_answer_by_time(tmp_path):
     sizes = recorder.BallSizes()
     sizes.add(10.0, None, clip_path=tmp_path / "a")
     sizes.add(20.0, 14.0, clip_path=tmp_path / "b", ball_xy=(1.0, 2.0))
-    assert sizes.clip_near(19.6).clip_path == tmp_path / "b"
-    assert sizes.clip_near(19.6).ball_xy == (1.0, 2.0)
+    assert sizes.clip_near(19.9).clip_path == tmp_path / "b"
+    assert sizes.clip_near(19.9).ball_xy == (1.0, 2.0)
     assert sizes.left_near(10.2) is False
-    assert sizes.left_near(20.3) is True
-    assert sizes.near(20.3) == 14.0
+    assert sizes.left_near(20.1) is True
+    assert sizes.near(20.1) == 14.0
     assert sizes.clip_near(40.0) is None
     assert sizes.left_near(40.0) is None
 
@@ -702,3 +702,14 @@ def test_a_corrupt_clip_is_checked_as_unknown_and_stops_nothing(tmp_path):
     assert check.verdict == "unknown"
     assert sizes.left_near(70.0) is None
     assert recorder.save_contact_sheet(tmp_path, None) is None
+
+
+def test_a_clip_from_another_swing_is_never_paired(tmp_path, capsys):
+    """2026-12-19: a trigger the TI did not take left a clip, and from swing 43 on the
+    clip numbers ran one ahead of the radar's. Clip and capture share the trigger
+    time, so only that pairs them; a clip 0.6 s off belongs to another swing."""
+    sizes = recorder.BallSizes()
+    sizes.add(100.0, 15.0, clip_path=tmp_path / "camera_x_044")
+    assert sizes.clip_near(100.0001).clip_path.name == "camera_x_044"
+    assert sizes.clip_near(100.6) is None
+    assert "not paired" in capsys.readouterr().out

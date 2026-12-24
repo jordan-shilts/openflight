@@ -1180,6 +1180,8 @@ class CameraLaunchReader:
         if clip is None or clip.clip_path is None:
             record["camera_launch"] = "no clip"
             return payload
+        # the folder this swing's fit came from: its number can differ from the swing's
+        record["camera_clip"] = clip.clip_path.name
         try:
             speed_mps = (speed_mph if speed_mph is not None else ball_speed(measurement)) * 0.44704
             prepared, aim, geometry = self._swing_inputs(
@@ -1416,6 +1418,13 @@ class ClipBall(NamedTuple):
     check: dict | None = None  # the clip check's record (StrikeCheck.to_record)
 
 
+# A clip and a radar capture of one swing carry the same trigger time; the
+# camera's clip numbers can run ahead of the radar's (``BallSizes.clip_near``).
+CLIP_PAIR_S = 0.25
+# Clips this close that are not within CLIP_PAIR_S are reported as refused.
+CLIP_NEAR_S = 1.0
+
+
 class BallSizes:
     """Per-clip ball results by trigger time, from the camera loop to the radar worker."""
 
@@ -1442,24 +1451,41 @@ class BallSizes:
         with self._lock:
             self._items.append(item)
 
-    def clip_near(self, timestamp: float, tolerance_s: float = 1.0) -> ClipBall | None:
-        """The clip triggered closest to ``timestamp``, within the tolerance."""
+    def clip_near(self, timestamp: float, tolerance_s: float = CLIP_PAIR_S) -> ClipBall | None:
+        """The clip triggered with this swing: the closest within ``tolerance_s``.
+
+        The camera and the radar stamp a swing with the same trigger time (to
+        0.1 ms in every session through 2026-12-23), but number it separately:
+        a trigger the TI did not take still leaves a clip, so from then on the
+        clip numbers run ahead of the radar's (2026-12-19 from swing 43). Only
+        the time pairs them. A clip near the swing but not at it is another
+        swing's: it is refused and the refusal printed, never fitted.
+        """
         with self._lock:
             items = [
                 item
                 for item in self._items
-                if abs(item.trigger_timestamp - timestamp) <= tolerance_s
+                if abs(item.trigger_timestamp - timestamp) <= max(tolerance_s, CLIP_NEAR_S)
             ]
         if not items:
             return None
-        return min(items, key=lambda item: abs(item.trigger_timestamp - timestamp))
+        best = min(items, key=lambda item: abs(item.trigger_timestamp - timestamp))
+        off_s = best.trigger_timestamp - timestamp
+        if abs(off_s) > tolerance_s:
+            name = None if best.clip_path is None else best.clip_path.name
+            print(
+                f"CAMERA: clip {name} was triggered {off_s:+.3f} s from this swing;"
+                " not paired with it"
+            )
+            return None
+        return best
 
-    def near(self, timestamp: float, tolerance_s: float = 1.0) -> float | None:
+    def near(self, timestamp: float, tolerance_s: float = CLIP_PAIR_S) -> float | None:
         """The width from the clip triggered closest to ``timestamp``, if any."""
         clip = self.clip_near(timestamp, tolerance_s)
         return None if clip is None else clip.diameter_px
 
-    def left_near(self, timestamp: float, tolerance_s: float = 1.0) -> bool | None:
+    def left_near(self, timestamp: float, tolerance_s: float = CLIP_PAIR_S) -> bool | None:
         """Whether the clip triggered with this swing saw a ball leave; None without a
         clip, or when its check could not tell (``StrikeCheck.verdict`` "unknown")."""
         clip = self.clip_near(timestamp, tolerance_s)

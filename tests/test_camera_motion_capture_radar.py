@@ -504,7 +504,8 @@ def test_ball_widths_are_matched_to_the_swing_by_trigger_time():
     sizes.add(120.0, None)
 
     assert sizes.near(100.1) == 14.0
-    assert sizes.near(109.5) == 15.0
+    assert sizes.near(109.9) == 15.0
+    assert sizes.near(109.5) is None  # 0.5 s off: another swing's clip
     assert sizes.near(120.0) is None  # that clip saw no ball leave
     assert sizes.near(150.0) is None  # no clip near this swing
     assert recorder.BallSizes().near(1.0) is None
@@ -1133,7 +1134,7 @@ def test_the_clip_says_whether_a_ball_left_or_there_was_no_clip():
     sizes.add(100.0, 14.0)
     sizes.add(120.0, None)
 
-    assert sizes.left_near(100.3) is True
+    assert sizes.left_near(100.1) is True
     assert sizes.left_near(120.0) is False
     assert sizes.left_near(150.0) is None
 
