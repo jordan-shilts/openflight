@@ -38,12 +38,18 @@ IP address because a `.local` name does not resolve on every network; the
     1. Open the link in **Chrome**.
     2. Tap the **⋮** menu, then **Add to Home screen**.
 
-Every screen fits a phone held upright. **More** holds Shots, Stats, Club,
-Camera, Setup, Profiles and Debug. The menu, with **Shut down**, is there too,
+Every screen fits a phone held upright. **More** holds Setup, Profiles,
+Shots, Stats and Club, with Camera and Debug under **Troubleshooting**. The menu, with **Shut down**, is there too,
 under **Units and language**: a phone held upright has no buttons for them at the bottom.
 
 ![Live's Shot screen on a phone held upright](images/shot-screen-phone.png){ width="320" }
 ![Live's Flight view on a phone held upright](images/phone-flight-view.png){ width="320" }
+
+## Let it say the result
+
+A phone set down by the mat can read each shot out while its screen is on. Tap **More**, then
+**Units and language**, and turn on **Speak shots here**. See
+[Hear the result](shot-screen.md#hear-the-result).
 
 ## Limits
 
