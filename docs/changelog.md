@@ -208,6 +208,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   [Electron Kiosk Shell](electron-kiosk-shell.md#browser-local-state-breaking-on-first-electron-launch).
 
 ### Fixed
+- **The session recap no longer gives advice from chips.** It uses full swings
+  only, calls a club steady or worth work only when it stands out, and otherwise
+  says so.
 - **Stopping the kiosk with systemd ends the session log properly.** It used to
   end on the spot, with no line for a shot still waiting for the simulator.
 - **A slow simulator no longer gets the same shot again.** A reply that took
