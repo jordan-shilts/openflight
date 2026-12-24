@@ -41,6 +41,10 @@ CameraCaptureStream = Literal["raw", "main-y"]
 RASPBERRY_PI_DIST_PACKAGES = Path("/usr/lib/python3/dist-packages")
 OV9281_VERTICAL_OFFSET_PATH = Path("/sys/module/ov9282/parameters/strip_y_offset")
 AUTO_EXPOSURE_STARTUP_SETTLE_S = 0.3
+# The driver centres a 640-wide strip on the sensor's 400 output rows at offset 0.
+SENSOR_OUTPUT_ROWS = 400
+# A step between frames this many times the usual one means a frame was missed.
+FRAME_GAP_RATIO = 1.5
 
 
 def vertical_crop_limits(width: int, height: int) -> dict[str, int] | None:
@@ -71,6 +75,39 @@ class CameraCaptureSettings:
     match_tolerance_s: float = 0.75
     auto_exposure: bool = True
     auto_exposure_state_path: Path | None = None
+    # Read only these rows of the picture, (first, count) as the clips store them,
+    # so the sensor can run faster. Frames keep their full height with the other
+    # rows black, so every pixel position, the lens and the aim stay as calibrated.
+    # Needs the OpenFlight OV9281 driver; without it the camera runs the full
+    # picture at ``full_frame_fps`` instead.
+    sensor_rows: tuple[int, int] | None = None
+    full_frame_fps: float = 240.0
+
+    def __post_init__(self) -> None:
+        if self.sensor_rows is None:
+            return
+        first, count = self.sensor_rows
+        if first < 0 or count <= 0 or first + count > self.height:
+            raise ValueError("sensor_rows must be first,count rows inside the picture")
+        if self.width != 640 or self.height != SENSOR_OUTPUT_ROWS:
+            raise ValueError("sensor_rows needs the 640x400 picture")
+        if self.stream != "raw":
+            raise ValueError("sensor_rows needs the raw stream")
+
+    @property
+    def sensor_height(self) -> int:
+        """Rows the sensor sends."""
+        return self.height if self.sensor_rows is None else self.sensor_rows[1]
+
+    @property
+    def strip_offset(self) -> int:
+        """The driver's strip_y_offset that puts ``sensor_rows`` in view."""
+        if self.sensor_rows is None:
+            return 0
+        first, count = self.sensor_rows
+        if self.rotate_180:  # the camera hangs upside down: its rows run the other way
+            first = self.height - first - count
+        return first - (self.height - count) // 2
 
     @property
     def pre_frames(self) -> int:
@@ -146,12 +183,18 @@ class CameraCaptureRuntime:
         use_gpio_trigger: bool = True,
         vertical_offset_path: str | Path = OV9281_VERTICAL_OFFSET_PATH,
         frame_listener: Callable[[CameraFrame], None] | None = None,
+        listener_fps: float | None = None,
     ):
         """``frame_listener`` sees every buffered frame on the camera thread, so it
-        must be quick (hand the frame to a queue). A software trigger, such as a
+        must be quick (hand the frame to a queue). With ``listener_fps`` it sees
+        every n-th frame, as near that rate as a whole n gets: a trigger tuned at
+        240 keeps its cadence when the camera runs at 480. A software trigger, such as a
         motion detector standing in for the sound trigger, calls notify_trigger().
         """
         self._frame_listener = frame_listener
+        self._listener_fps = listener_fps
+        self.full_frame_reason: str | None = None
+        self._reset_frame_count()
         self.output_dir = Path(output_dir).expanduser()
         self.settings = settings or CameraCaptureSettings()
         self._button_factory = button_factory
@@ -209,21 +252,21 @@ class CameraCaptureRuntime:
 
         self.output_dir.mkdir(parents=True, exist_ok=True)
         self._camera = Picamera2()
-        frame_duration_us = round(1_000_000 / self.settings.fps)
-        config = self._camera.create_video_configuration(
-            main={"size": (self.settings.width, self.settings.height), "format": "YUV420"},
-            raw={"size": (self.settings.width, self.settings.height), "format": "R8"},
-            controls={
-                "AeEnable": False,
-                "ExposureTime": self.settings.exposure_us,
-                "AnalogueGain": self.settings.gain,
-                "FrameDurationLimits": (frame_duration_us, frame_duration_us),
-            },
-            buffer_count=8,
-            display=None,
-            encode=None,
-        )
-        self._camera.configure(config)
+        if self.settings.sensor_rows is not None:
+            problem = self._aim_sensor_rows()
+            if problem is not None:
+                self._use_full_frame(problem)
+        self._configure_camera()
+        if self.settings.sensor_rows is not None:
+            wanted = (self.settings.width, self.settings.sensor_height)
+            got = tuple(self._camera.camera_configuration()["raw"]["size"])
+            if got != wanted:
+                self._use_full_frame(
+                    f"the camera driver has no {wanted[0]}x{wanted[1]} mode (it offered "
+                    f"{got[0]}x{got[1]})"
+                )
+                self._configure_camera()
+        self._reset_frame_count()
         if self.settings.scaler_crop is not None:
             self._camera.set_controls({"ScalerCrop": self.settings.scaler_crop})
         self._camera.post_callback = self._on_frame
@@ -254,6 +297,90 @@ class CameraCaptureRuntime:
             self.settings.pre_frames,
             self.settings.post_frames,
         )
+
+    def _configure_camera(self) -> None:
+        """Set the camera up for the current settings."""
+        size = (self.settings.width, self.settings.sensor_height)
+        frame_duration_us = round(1_000_000 / self.settings.fps)
+        config = self._camera.create_video_configuration(
+            main={"size": size, "format": "YUV420"},
+            raw={"size": size, "format": "R8"},
+            controls={
+                "AeEnable": False,
+                "ExposureTime": self.settings.exposure_us,
+                "AnalogueGain": self.settings.gain,
+                "FrameDurationLimits": (frame_duration_us, frame_duration_us),
+            },
+            buffer_count=8,
+            display=None,
+            encode=None,
+        )
+        self._camera.configure(config)
+
+    def _aim_sensor_rows(self) -> str | None:
+        """Point the driver's strip at ``sensor_rows``; why it can't, or None.
+
+        The value is read back: a strip somewhere else would shift every angle."""
+        offset = self.settings.strip_offset
+        try:
+            if int(self._vertical_offset_path.read_text(encoding="ascii")) != offset:
+                self._vertical_offset_path.write_text(f"{offset}\n", encoding="ascii")
+            if int(self._vertical_offset_path.read_text(encoding="ascii")) != offset:
+                return "the camera driver did not keep the picture's position"
+        except (OSError, ValueError) as error:
+            return f"the fast camera driver is not ready ({error})"
+        return None
+
+    def _use_full_frame(self, reason: str) -> None:
+        """Run the whole picture at its usual rate: slower beats not recording."""
+        logger.warning(
+            "[CAMERA] Fast mode off, running the full picture at %.0f fps: %s",
+            self.settings.full_frame_fps,
+            reason,
+        )
+        self.full_frame_reason = reason
+        self.settings = replace(self.settings, sensor_rows=None, fps=self.settings.full_frame_fps)
+        self._auto_exposure_policy = AutoExposurePolicy(fps=self.settings.fps)
+        self._ring = TriggeredFrameBuffer(self.settings.pre_frames, self.settings.post_frames)
+
+    def _reset_frame_count(self) -> None:
+        self._frames_seen = 0
+        self._frame_gaps = 0
+        self._first_sensor_ns: int | None = None
+        self._last_sensor_ns: int | None = None
+
+    def _count_frame(self, sensor_ns: int) -> None:
+        """Keep the delivered rate and the frames missed since the camera started."""
+        if self._last_sensor_ns is None:
+            self._first_sensor_ns = sensor_ns
+        elif sensor_ns - self._last_sensor_ns > FRAME_GAP_RATIO * 1e9 / self.settings.fps:
+            self._frame_gaps += 1
+        self._last_sensor_ns = sensor_ns
+        self._frames_seen += 1
+
+    def frame_rate(self) -> dict:
+        """Frames delivered since the start, their rate, and the gaps between them."""
+        first, last = self._first_sensor_ns, self._last_sensor_ns
+        fps = 0.0
+        if first is not None and last is not None and last > first:
+            fps = (self._frames_seen - 1) / ((last - first) / 1e9)
+        return {"frames": self._frames_seen, "fps": fps, "gaps": self._frame_gaps}
+
+    @property
+    def listener_every(self) -> int:
+        """The frame listener sees one frame in this many."""
+        if self._listener_fps is None:
+            return 1
+        return max(1, round(self.settings.fps / self._listener_fps))
+
+    def _full_height(self, image: np.ndarray) -> np.ndarray:
+        """A strip put back at its rows of the full picture, black elsewhere."""
+        if self.settings.sensor_rows is None:
+            return image
+        first, count = self.settings.sensor_rows
+        full = np.zeros((self.settings.height, self.settings.width), dtype=np.uint8)
+        full[first : first + count] = image
+        return full
 
     def stop(self) -> None:
         """Stop camera capture and release hardware resources."""
@@ -325,7 +452,7 @@ class CameraCaptureRuntime:
         """Rate exposure in the center-lower hitting zone of the latest frame."""
         frame = self._ring.latest_frame
         image = frame.image if frame is not None else np.asarray([])
-        return measure_exposure(image).to_dict()
+        return measure_exposure(image, self.settings.sensor_rows).to_dict()
 
     @property
     def camera_analysis_eligible(self) -> bool:
@@ -600,6 +727,7 @@ class CameraCaptureRuntime:
             frame = self._ring.latest_frame
             observation = measure_exposure(
                 frame.image if frame is not None else np.asarray([]),
+                self.settings.sensor_rows,
             )
             decision = self._auto_exposure_policy.evaluate(
                 observation,
@@ -701,19 +829,21 @@ class CameraCaptureRuntime:
                 image = unpack_r8_frame(
                     request.make_array("raw"),
                     self.settings.width,
-                    self.settings.height,
+                    self.settings.sensor_height,
                     self.settings.rotate_180,
                     self.settings.mirror_horizontal,
                 )
+            sensor_ns = int(metadata["SensorTimestamp"])
+            self._count_frame(sensor_ns)
             frame = CameraFrame(
-                image=image,
-                sensor_timestamp_ns=int(metadata["SensorTimestamp"]),
+                image=self._full_height(image),
+                sensor_timestamp_ns=sensor_ns,
                 host_timestamp_ns=time.monotonic_ns(),
                 exposure_us=int(metadata.get("ExposureTime", 0)),
                 analogue_gain=float(metadata.get("AnalogueGain", 0.0)),
             )
             self._ring.add_frame(frame)
-            if self._frame_listener is not None:
+            if self._frame_listener is not None and self._frames_seen % self.listener_every == 0:
                 self._frame_listener(frame)
             capture = self._ring.pop_capture()
             if capture is not None:
@@ -832,6 +962,7 @@ class CameraCaptureRuntime:
                     "mirror_horizontal": self.settings.mirror_horizontal,
                     "roll_correction_deg": self.settings.roll_correction_deg,
                     "scaler_crop": self.settings.scaler_crop,
+                    "sensor_rows": self.settings.sensor_rows,
                     "auto_exposure": self.settings.auto_exposure,
                 },
                 "auto_exposure": auto_exposure or self.auto_exposure_status(),

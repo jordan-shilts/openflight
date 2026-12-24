@@ -125,8 +125,13 @@ def exposure_steps_for_fps(fps: float) -> tuple[ExposureStep, ...]:
     return steps
 
 
-def measure_exposure(image: np.ndarray) -> ExposureObservation:
-    """Rate exposure in the center-lower hitting zone of one grayscale frame."""
+def measure_exposure(
+    image: np.ndarray, live_rows: tuple[int, int] | None = None
+) -> ExposureObservation:
+    """Rate exposure in the center-lower hitting zone of one grayscale frame.
+
+    ``live_rows`` (first, count) are the rows the sensor read, when not all of
+    them: the black rest of the frame says nothing about the light."""
     pixels = np.asarray(image)
     if pixels.ndim != 2 or not pixels.size:
         return ExposureObservation(
@@ -137,8 +142,11 @@ def measure_exposure(image: np.ndarray) -> ExposureObservation:
         )
 
     height, width = pixels.shape
+    top, bottom = round(height * 0.45), round(height * 0.9)
+    if live_rows is not None:
+        top, bottom = max(top, live_rows[0]), min(bottom, sum(live_rows))
     region = pixels[
-        round(height * 0.45) : round(height * 0.9),
+        top : max(top, bottom),
         round(width * 0.2) : round(width * 0.8),
     ]
     if not region.size:

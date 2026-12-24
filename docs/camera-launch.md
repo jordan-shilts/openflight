@@ -130,19 +130,33 @@ numpy's temporaries in the CPU caches (2x faster on the Pi than the whole grid
 at once; threads were slower). The answers are identical to the one-go fit:
 346 of 346 fits on the 2026-11-19 clips, field for field.
 
-## 300 fps test
+## Fast mode (off until proven)
 
-The fit's window is in time (53 ms after the trigger), so a faster camera fits
-more frames with no code change. Exposure (1250 us) fits inside a 3.3 ms frame.
+`--fps 480 --camera-rows 32,240` reads rows 32 to 271 of the 640x400 picture, which the
+sensor can do at about 460 frames a second, twice today's 230. **Not measured on the
+rig yet, and not for play yet:** the clip check (`strike_check.py`, `ball_size.py`)
+counts frames at 230 a second and must learn the faster rate first.
 
-1. Light the mat as for play; no swing needed at first.
-2. Add `--fps 300` to the recorder's ExecStart, restart, and check the
-   `--calibrate` lines in live-service.log: about 300 fps delivered and
-   `dropped` not climbing. Then check `Camera armed at ... 300 fps requested`.
-3. Hit 10 balls. Each `clip n:` line should say about 300 fps and `gaps 0`;
-   `CAMERA #n` should read `ok` on full swings with more frames (about 16).
-4. Revert to 240 if frames drop or the ball-leaves trigger misfires (it was
-   tuned at 230 fps).
+- Frames keep their 640x400 shape, with the unread rows black. Pixel positions, the
+  lens, the calibration and the aim line stay as they are.
+- The shutter does not have to change: 1250 us fits in a 2.17 ms frame. So the
+  picture is no darker, and the ball no less blurred.
+- The ball trigger sees every second frame, the rate its rules were tuned at.
+- Clips hold twice the frames, so each takes twice the disk space (about 31 MB).
+- Calibrate the camera (`camera_self_calibrate.py`) with the full picture.
+- Without the driver, or if it does not put the strip where it was asked, the
+  recorder says so and runs the full picture at 240.
+
+**Why not `--fps 300` with the full picture?** It needs no driver, but it gives only
+about a quarter more frames, and 288 is not a whole multiple of the trigger's 230.
+
+To check it on the rig, with nobody hitting:
+
+1. `scripts/setup/install_ov9281_high_speed_driver.sh`, then reboot. A kernel update
+   removes the driver again; `--restore` and a reboot undo it.
+2. Stop the recorder and run `scripts/hardware-test/camera_fast_mode_check.py
+   --rotate-180`. It prints PASS or FAIL for the rate, missed frames, the clips and
+   where the picture sits. Start the recorder again.
 
 ## Deploy checklist (needs the go-ahead)
 
