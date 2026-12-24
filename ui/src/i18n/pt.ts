@@ -143,7 +143,7 @@ export const pt: Messages = {
   'measuring.failed': 'Tacada não lida',
   'measuring.missed': 'Tacada perdida',
   'measuring.speedRadarNotReady': 'Radar de velocidade não pronto',
-  'measuring.speedRadarNotReadyDetail': 'Uma tacada agora fica sem velocidade do taco. Aguarde um momento',
+  'measuring.speedRadarNotReadyDetail': 'Ainda sem velocidade do taco. Aguarde um momento',
   'measuring.notShown': 'Tacada medida, mas não chegou à tela',
   'measuring.notMeasuring': 'Sem medição',
   'measuring.recorderStopped': 'O gravador parou',

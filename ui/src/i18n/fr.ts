@@ -145,7 +145,7 @@ export const fr: Messages = {
   'measuring.failed': 'Coup non lu',
   'measuring.missed': 'Coup manqué',
   'measuring.speedRadarNotReady': 'Radar de vitesse pas prêt',
-  'measuring.speedRadarNotReadyDetail': 'Un coup maintenant n’aura pas de vitesse de club. Attendez un instant',
+  'measuring.speedRadarNotReadyDetail': 'Vitesse de club pas encore lue. Attendez un instant',
   'measuring.notShown': 'Coup mesuré, mais il n’est pas arrivé à l’écran',
   'measuring.notMeasuring': 'Pas de mesure',
   'measuring.recorderStopped': 'L’enregistreur s’est arrêté',

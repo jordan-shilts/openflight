@@ -483,6 +483,57 @@
     display: none;
   }
 
+  /* Long words of its own wrap or shrink; they never push the buttons off the screen. */
+  .panel:has(> .live-panel__body--shot):has(> .measuring-banner--fault, > .measuring-banner .measuring-banner__notice) {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .panel:has(> .live-panel__body--shot) > .measuring-banner--fault {
+    justify-self: start;
+    align-content: center;
+    gap: 0 0.6rem;
+    padding-block: 0;
+    max-width: calc(100% - var(--gap));
+  }
+
+  /* A fault, an alert and a drill at once: the drill's row gives up its height, so the shot stays on screen. */
+  .panel:has(> .measuring-banner--fault, > .measuring-banner .measuring-banner__notice):has(
+      > :is(.sim-problem, .aim-banner, .sim-player)
+    )
+    .shot-view
+    .drill-banner--choices {
+    flex-wrap: nowrap;
+    padding-block: 0.25rem;
+  }
+
+  .panel:has(> .measuring-banner--fault, > .measuring-banner .measuring-banner__notice):has(
+      > :is(.sim-problem, .aim-banner, .sim-player)
+    )
+    .shot-view
+    .drill-banner--choices
+    :is(small, strong) {
+    font-size: 0.75rem;
+    line-height: 1.1;
+  }
+
+  .panel:has(> .measuring-banner--fault, > .measuring-banner .measuring-banner__notice):has(
+      > :is(.sim-problem, .aim-banner, .sim-player)
+    )
+    .shot-view
+    .drill-banner--choices
+    strong {
+    font-size: 1.4rem;
+  }
+
+  .panel:has(> .measuring-banner--fault, > .measuring-banner .measuring-banner__notice):has(
+      > :is(.sim-problem, .aim-banner, .sim-player)
+    )
+    .shot-view
+    .drill-banner--choices
+    button {
+    min-height: var(--tile);
+  }
+
   .panel:has(> .live-panel__body--shot) > .measuring-banner .measuring-banner__label,
   .panel:has(> .live-panel__body--shot) > .measuring-banner .measuring-banner__notice {
     font-size: 1.75rem;
@@ -491,6 +542,22 @@
   .panel:has(> .live-panel__body--shot) > .measuring-banner .measuring-banner__notice--not_shown,
   .panel:has(> .live-panel__body--shot) > .measuring-banner .measuring-banner__detail {
     font-size: 0.8333rem;
+  }
+
+  .panel:has(> .live-panel__body--shot)
+    > .measuring-banner--fault
+    :is(.measuring-banner__label, .measuring-banner__notice) {
+    font-size: 1.3rem;
+    line-height: 1;
+    white-space: nowrap;
+  }
+
+  /* What to do about it, on its own line below. */
+  .panel:has(> .live-panel__body--shot) > .measuring-banner--fault .measuring-banner__detail {
+    flex: 1 1 100%;
+    order: 1;
+    font-size: 0.7rem;
+    line-height: 1.1;
   }
 
   .panel:has(> .live-panel__body--shot) > :is(.sim-problem, .aim-banner, .sim-player) {
@@ -534,8 +601,11 @@
     margin-top: var(--gap-in);
   }
 
-  /* An alert then takes the place of the names in the header: a third row would leave no room for the number. */
-  .panel:has(> .live-panel__body--shot):has(.drill-banner--choices) > :is(.sim-problem, .aim-banner, .sim-player) {
+  /* An alert then takes the place of the names in the header: a third row would leave no room for the number. A fault needs that place itself. */
+  .panel:has(> .live-panel__body--shot):has(.drill-banner--choices):not(
+      :has(> .measuring-banner--fault, > .measuring-banner .measuring-banner__notice)
+    )
+    > :is(.sim-problem, .aim-banner, .sim-player) {
     grid-area: 1 / 2;
     justify-self: start;
     align-self: start;

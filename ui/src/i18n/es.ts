@@ -143,7 +143,7 @@ export const es: Messages = {
   'measuring.failed': 'Golpe no leído',
   'measuring.missed': 'Golpe perdido',
   'measuring.speedRadarNotReady': 'Radar de velocidad no listo',
-  'measuring.speedRadarNotReadyDetail': 'Un golpe ahora no tendrá velocidad del palo. Espera un momento',
+  'measuring.speedRadarNotReadyDetail': 'Aún no se mide la velocidad del palo. Espera un momento',
   'measuring.notShown': 'Golpe medido, pero no llegó a la pantalla',
   'measuring.notMeasuring': 'Sin medir',
   'measuring.recorderStopped': 'La grabadora se detuvo',
