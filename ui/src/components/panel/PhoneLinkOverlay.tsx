@@ -3,6 +3,7 @@ import { useI18n } from '../../i18n/useI18n';
 import { fetchPhoneLink } from '../../services/phoneLink';
 import { choosePhoneLink, type PhoneLink, type PhoneLinkChoice } from '../../utils/phoneLink';
 import { QrCode } from '../ui/QrCode';
+import { EmptyState } from './EmptyState';
 import { PanelAction } from './PanelAction';
 import './PhoneLinkOverlay.css';
 
@@ -48,12 +49,9 @@ export function PhoneLinkView({ lookup, onRetry, onClose }: PhoneLinkViewProps) 
     body = <p className="phone-link__status">{t('phone.loading')}</p>;
   } else if (lookup === null) {
     body = (
-      <div className="phone-link__status" role="alert">
-        <p>{t('phone.unavailable')}</p>
-        <PanelAction variant="secondary" onClick={onRetry}>
-          {t('phone.retry')}
-        </PanelAction>
-      </div>
+      <EmptyState icon="phone" title={t('phone.unavailable')} detail={t('phone.unavailableDetail')}>
+        <PanelAction onClick={onRetry}>{t('phone.retry')}</PanelAction>
+      </EmptyState>
     );
   } else {
     const { primary, alternates } = lookup;

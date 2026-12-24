@@ -1,7 +1,7 @@
 # Turning the Monitor Off
 
 The footer power icon and **Menu → Shut down** open *Turn off the monitor?*.
-**Turn Off** stops the swing recorder (so its last clip and `radar.jsonl` line
+**Turn off** stops the swing recorder (so its last clip and `radar.jsonl` line
 are on the card), stops OpenFlight's own hardware, syncs the card and powers
 the Pi off. Unplug only after the light next to the Pi 5's power button turns
 from green to red; a clean power-off takes about 5 seconds on the Pi.
@@ -34,7 +34,7 @@ sudo -n -l /usr/bin/systemctl poweroff && echo "power-off allowed"
 ```
 
 Without it the dialog says the monitor is not set up to turn itself off and
-offers **Close App** instead.
+offers **Close app** instead.
 
 ## Where it closes the app only
 

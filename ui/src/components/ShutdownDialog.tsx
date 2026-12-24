@@ -89,7 +89,7 @@ export function ShutdownDialog({
 
         <div className="shutdown-dialog__buttons">
           <button type="button" className="shutdown-dialog__cancel" onClick={onSleep} disabled={hasError}>
-            Sleep Screen
+            {t('shutdown.sleep')}
           </button>
 
           {offerCloseApp ? (

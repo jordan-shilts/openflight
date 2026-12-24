@@ -70,7 +70,7 @@ describe('PhoneLinkView', () => {
   });
 
   it('says it only works on this Wi-Fi and that anyone on it can open it', () => {
-    expect(render(choice)).toContain('Works on this Wi-Fi only. Anyone on it can open the app.');
+    expect(render(choice)).toContain('Only on this Wi-Fi, for anyone on it.');
   });
 
   it('says it is looking while the server has not answered', () => {
@@ -83,9 +83,9 @@ describe('PhoneLinkView', () => {
   it('explains and offers a retry when no phone could reach the kiosk', () => {
     const html = render(null);
 
-    expect(html).toContain('role="alert"');
-    expect(html).toContain('No address found that a phone can reach.');
-    expect(html).toMatch(/panel-action--secondary[^>]*>Try again</);
+    expect(html).toContain('role="status"');
+    expect(html).toContain('No Wi-Fi address found');
+    expect(html).toMatch(/panel-action--primary[^>]*>Try again</);
     expect(html).not.toContain('qr-code');
   });
 

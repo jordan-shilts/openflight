@@ -8,10 +8,9 @@ const low = { low: true, free_gb: 18, swings_left: 1104 };
 const plenty = { low: false, free_gb: 60, swings_left: 3680 };
 
 describe('StorageAlertView', () => {
-  it('says how many swings still fit and what to do, with a way to dismiss it', () => {
+  it('says how many swings still fit, with a way to dismiss it', () => {
     const html = renderToString(<StorageAlertView status={low} dismissedAtGb={null} />);
-    expect(html).toContain('Room for about 1104 swings.');
-    expect(html).toContain('Turn on the computer that collects the recordings.');
+    expect(html).toContain('Room for about 1104 swings');
     expect(html).toContain('Dismiss</button>');
   });
 

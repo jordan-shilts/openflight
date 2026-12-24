@@ -158,7 +158,7 @@ describe('MeasuringBannerView', () => {
 
     expect(html).toContain('measuring-banner--measuring');
     expect(html).toContain('Measuring');
-    expect(html).toContain('Wait for Ready before the next swing');
+    expect(html).toContain('Wait for Ready');
     expect(html).toContain('--measuring-from:0.000');
     expect(html).toContain('--measuring-duration:7.30s');
   });

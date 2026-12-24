@@ -1,0 +1,724 @@
+/*
+ * The kiosk's look: a picture beside even tiles, five tabs along the bottom.
+ * One gap around and between everything (--gap) and one inside a group
+ * (--gap-in), so edges line up from screen to screen. Nothing scrolls here:
+ * tests/e2e/no-scroll.spec.ts holds every screen to that. Upright phones keep
+ * their own column layout.
+ */
+:root {
+  --gap: 1rem;
+  --gap-in: 0.6667rem;
+  --tile: 2.6667rem;
+  --tile-radius: 0.5rem;
+  --setting-label: 5.5rem;
+}
+
+.panel-icon {
+  width: 1.1rem;
+  height: 1.1rem;
+  flex-shrink: 0;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.panel-app .panel-action,
+.panel-app .page__button {
+  height: var(--tile);
+  min-height: var(--tile);
+  padding: 0 var(--gap);
+  border: 0;
+  border-radius: var(--tile-radius);
+  font-size: 0.75rem;
+  letter-spacing: 0;
+  line-height: 1.15;
+  text-transform: none;
+}
+
+.panel-app .panel-action--secondary,
+.panel-app .page__button:not([aria-pressed='true'], .page__button--primary) {
+  background: var(--color-surface);
+}
+
+.panel-app .page__button[aria-pressed='true'] {
+  background: var(--color-accent-block);
+  color: var(--color-accent-fg);
+}
+
+.panel-app .panel-action--danger,
+.panel-app .page__button--danger:not([aria-pressed='true']) {
+  background: #8c2a24;
+  color: #ffffff;
+}
+
+.panel-app .page__button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.panel-app .segmented-control {
+  gap: 0;
+  height: var(--tile);
+  padding: 0;
+  border-radius: var(--tile-radius);
+  background: var(--color-surface);
+}
+
+.panel-app .segmented-control__button {
+  min-height: 0;
+  padding: 0 0.3rem;
+  border-radius: var(--tile-radius);
+  color: var(--color-text);
+  font-size: 0.75rem;
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+.panel-app .segmented-control__button--active {
+  color: var(--color-accent-fg);
+}
+
+/* ---- half picture, half tiles ---- */
+.picture-page {
+  flex: 1;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  min-height: 0;
+}
+
+.picture-page__picture,
+.picture-page__side {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+
+.picture-page__picture--drawing {
+  gap: var(--gap-in);
+  padding: var(--gap);
+  background: var(--color-picture);
+}
+
+.picture-page__title {
+  margin: 0;
+  font-weight: 700;
+  font-size: 1.3333rem;
+  line-height: 1;
+}
+
+.picture-page__side {
+  gap: var(--gap-in);
+  padding: var(--gap);
+}
+
+.picture-page__side--rows {
+  justify-content: space-between;
+}
+
+.picture-page__foot {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  min-height: var(--tile);
+  padding: 0.4rem var(--gap);
+}
+
+/* The numbers over a picture: a big one, then two in words. */
+.picture-facts {
+  display: grid;
+  grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr);
+  align-items: center;
+  gap: var(--gap);
+  min-height: 5.6667rem;
+  padding: var(--gap-in) var(--gap);
+}
+
+.picture-facts .page__title {
+  font-size: 0.9167rem;
+}
+
+.picture-facts__main {
+  font-weight: 600;
+  font-size: 0.75rem;
+}
+
+.picture-facts__main .page__number {
+  font-size: 3rem;
+}
+
+.picture-facts dl {
+  display: grid;
+  gap: 0.35rem;
+  margin: 0;
+}
+
+.picture-facts dt {
+  color: var(--color-text-muted);
+  font-size: 0.6667rem;
+  line-height: 1.2;
+}
+
+.picture-facts dd {
+  margin: 0;
+  font-weight: 700;
+  font-size: 0.875rem;
+  line-height: 1.2;
+}
+
+.landing-picture {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+}
+
+.landing-picture .dispersion {
+  position: absolute;
+  inset: 0;
+  height: 100%;
+}
+
+.picture-page__picture > .page__no-pattern {
+  flex: 1;
+  display: grid;
+  place-items: center;
+  padding: var(--gap);
+  border: 0;
+  border-radius: 0;
+  background: var(--page-grass);
+  color: var(--page-ball);
+  text-align: center;
+}
+
+.dispersion__turf {
+  fill: var(--page-grass);
+}
+
+/* ---- tiles and rows ---- */
+.switch-row {
+  display: grid;
+  grid-auto-columns: minmax(0, 1fr);
+  grid-auto-flow: column;
+  gap: var(--gap-in);
+}
+
+.panel-app .switch-row .page__button {
+  padding: 0 0.3rem;
+}
+
+.setting-row {
+  display: grid;
+  grid-template-columns: var(--setting-label) minmax(0, 1fr);
+  align-items: center;
+  gap: var(--gap-in);
+  min-height: var(--tile);
+}
+
+.setting-row__title {
+  font-weight: 600;
+  font-size: 0.75rem;
+  line-height: 1.2;
+}
+
+.club-tiles {
+  flex: 1;
+  display: grid;
+  grid-template-columns: repeat(var(--club-columns), minmax(0, 1fr));
+  grid-template-rows: repeat(var(--club-rows), minmax(0, 1fr));
+  gap: var(--gap-in);
+  min-height: 0;
+}
+
+.club-tiles > .pager {
+  grid-column: 1 / -1;
+}
+
+.club-tile {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.2rem;
+  min-width: 0;
+  min-height: 0;
+  padding: 0 var(--gap-in);
+  border: 0;
+  border-radius: var(--tile-radius);
+  background: var(--color-surface);
+  color: var(--color-text);
+  font-family: inherit;
+  cursor: pointer;
+}
+
+.club-tile[aria-pressed='true'] {
+  background: var(--color-accent-block);
+  color: var(--color-accent-fg);
+}
+
+/* The number stands clear of the bar along the bottom. */
+.club-tile:has(> .bag__track) {
+  padding-bottom: 0.3rem;
+}
+
+.club-tile__name {
+  font-weight: 700;
+  font-size: 0.75rem;
+}
+
+.club-tile__value {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+}
+
+.club-tile__value .page__number {
+  font-size: 1.4167rem;
+}
+
+.club-tile small {
+  font-weight: 500;
+  font-size: 0.6rem;
+  line-height: 1.1;
+}
+
+.pager {
+  display: grid;
+  grid-template-columns: var(--tile) minmax(0, 1fr) var(--tile);
+  align-items: center;
+  gap: var(--gap-in);
+}
+
+.pager:has(> :nth-child(4)) {
+  grid-template-columns: var(--tile) minmax(0, 1fr) var(--tile) minmax(0, 1fr);
+}
+
+.pager__place {
+  font-weight: 600;
+  font-size: 0.75rem;
+  line-height: 1.2;
+  text-align: center;
+}
+
+.panel-app .pager__step {
+  padding: 0;
+  font-size: 1.3333rem;
+}
+
+.panel-app .pager .page__button:last-child:not(.pager__step) {
+  padding: 0 0.3rem;
+}
+
+@media (max-height: 520px) and (orientation: landscape) {
+  :root {
+    --gap: 0.8rem;
+    --gap-in: 0.5rem;
+  }
+
+  .picture-facts {
+    min-height: 4.4rem;
+  }
+
+  .picture-facts__main .page__number {
+    font-size: 2.2rem;
+  }
+}
+
+/* 800x400: a finger needs 44px of what little height there is. */
+@media (max-height: 440px) and (orientation: landscape) {
+  :root {
+    --tile: 2.5rem;
+    --gap: 0.6rem;
+    --gap-in: 0.4rem;
+  }
+}
+
+/* An upright phone puts the halves below each other and may scroll. */
+@media (orientation: portrait) {
+  .panel-app {
+    --panel-control-height: var(--tile);
+    --panel-header-pad: var(--gap-in);
+  }
+
+  .panel-header {
+    background: var(--color-bg);
+  }
+
+  .panel-header:not(:has(.live-view-toggle)) {
+    padding-inline: var(--gap);
+  }
+
+  .panel__body {
+    border-top: 0;
+  }
+
+  .panel-header__title {
+    font-size: 1.1rem;
+    letter-spacing: 0;
+    text-transform: none;
+  }
+
+  .panel-header__subtitle,
+  .panel-header__club {
+    font-size: 0.8125rem;
+    letter-spacing: 0;
+    text-transform: none;
+  }
+
+  .picture-page {
+    display: block;
+    overflow-y: auto;
+  }
+
+  .landing-picture {
+    flex: none;
+    height: 16rem;
+  }
+
+  .room-picture {
+    flex: none;
+  }
+
+  .picture-page__side--rows {
+    gap: var(--gap);
+  }
+
+  .club-tiles {
+    grid-auto-rows: 3.2rem;
+    grid-template-rows: none;
+  }
+}
+
+@media (orientation: landscape) {
+  /* A long name gives way, never the club. */
+  .panel-header:has(.live-view-toggle) .panel-header__club {
+    flex-shrink: 0;
+  }
+
+  /* ---- a screen's name and its buttons ---- */
+  .panel-app {
+    --panel-control-height: var(--tile);
+    --panel-header-pad: var(--gap-in);
+  }
+
+  .panel-header {
+    padding-inline: var(--gap);
+    background: transparent;
+  }
+
+  .panel-header__title {
+    font-size: 1.3333rem;
+    letter-spacing: 0;
+    text-transform: none;
+  }
+
+  .panel-header__subtitle,
+  .panel-header__club {
+    font-size: 0.8333rem;
+    letter-spacing: 0;
+    text-transform: none;
+  }
+
+  .panel-header__actions {
+    gap: var(--gap-in);
+  }
+
+  .panel__body {
+    border-top: 0;
+  }
+
+  /* ---- Live, Shot screen: the range fills the screen, everything stands on it ---- */
+  .panel:has(> .live-panel__body--shot) {
+    display: grid;
+    grid-template: auto auto minmax(0, 1fr) / auto minmax(0, 1fr);
+    color: #fffdf4;
+  }
+
+  .panel > .live-panel__body--shot {
+    grid-area: 1 / 1 / -1 / -1;
+  }
+
+  .panel:has(> .live-panel__body--shot) > .panel-header {
+    grid-area: 1 / 2;
+    z-index: 2;
+    padding: var(--gap) var(--gap) 0;
+  }
+
+  .panel:has(> .live-panel__body--shot) .panel-header__title,
+  .panel:has(> .live-panel__body--shot) .panel-header__status + .panel-header__divider {
+    display: none;
+  }
+
+  .panel:has(> .live-panel__body--shot) :is(.panel-header__subtitle, .panel-header__club) {
+    color: inherit;
+  }
+
+  .panel:has(> .live-panel__body--shot) .panel-header__dot--connected {
+    background: #4ade80;
+  }
+
+  .panel:has(> .live-panel__body--shot) .panel-action--secondary {
+    background: rgba(11, 32, 39, 0.8);
+    color: inherit;
+  }
+
+  /* Its row pushes the range down, so the header stands on the page and not on the sky. */
+  .panel:has(> .live-panel__body--shot):has(.drill-banner--choices) {
+    color: var(--color-text);
+  }
+
+  .panel:has(> .live-panel__body--shot):has(.drill-banner--choices) .panel-action--secondary {
+    background: var(--color-surface);
+  }
+
+  .panel:has(> .live-panel__body--shot) > .measuring-banner {
+    grid-area: 1 / 1;
+    z-index: 2;
+    height: var(--tile);
+    min-height: 0;
+    margin: var(--gap) 0 0 var(--gap);
+    padding: 0 var(--gap);
+    border-radius: var(--tile-radius);
+  }
+
+  /* What went wrong, or how long to wait, needs the words more than the club's name does. */
+  .panel:has(> .live-panel__body--shot):has(
+      > :is(.measuring-banner--fault, .measuring-banner--measuring),
+      > .measuring-banner .measuring-banner__notice
+    )
+    .panel-header__identity {
+    display: none;
+  }
+
+  /* Long words of its own wrap or shrink; they never push the buttons off the screen. */
+  .panel:has(> .live-panel__body--shot):has(
+      > :is(.measuring-banner--fault, .measuring-banner--measuring),
+      > .measuring-banner .measuring-banner__notice
+    ) {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .panel:has(> .live-panel__body--shot) > .measuring-banner--fault {
+    justify-self: start;
+    align-content: center;
+    gap: 0 0.6rem;
+    padding-block: 0;
+    max-width: calc(100% - var(--gap));
+  }
+
+  /* A fault, an alert and a drill at once: the drill's row gives up its height, so the shot stays on screen. */
+  .panel:has(> .measuring-banner--fault, > .measuring-banner .measuring-banner__notice):has(
+      > :is(.sim-problem, .aim-banner, .sim-player)
+    )
+    .shot-view
+    .drill-banner--choices {
+    flex-wrap: nowrap;
+    padding-block: 0.25rem;
+  }
+
+  .panel:has(> .measuring-banner--fault, > .measuring-banner .measuring-banner__notice):has(
+      > :is(.sim-problem, .aim-banner, .sim-player)
+    )
+    .shot-view
+    .drill-banner--choices
+    :is(small, strong) {
+    font-size: 0.75rem;
+    line-height: 1.1;
+  }
+
+  .panel:has(> .measuring-banner--fault, > .measuring-banner .measuring-banner__notice):has(
+      > :is(.sim-problem, .aim-banner, .sim-player)
+    )
+    .shot-view
+    .drill-banner--choices
+    strong {
+    font-size: 1.4rem;
+  }
+
+  .panel:has(> .measuring-banner--fault, > .measuring-banner .measuring-banner__notice):has(
+      > :is(.sim-problem, .aim-banner, .sim-player)
+    )
+    .shot-view
+    .drill-banner--choices
+    button {
+    min-height: var(--tile);
+  }
+
+  .panel:has(> .live-panel__body--shot) > .measuring-banner .measuring-banner__label,
+  .panel:has(> .live-panel__body--shot) > .measuring-banner .measuring-banner__notice {
+    font-size: 1.75rem;
+  }
+
+  .panel:has(> .live-panel__body--shot) > .measuring-banner .measuring-banner__notice--not_shown,
+  .panel:has(> .live-panel__body--shot) > .measuring-banner .measuring-banner__detail {
+    font-size: 0.8333rem;
+  }
+
+  .panel:has(> .live-panel__body--shot)
+    > .measuring-banner--fault
+    :is(.measuring-banner__label, .measuring-banner__notice) {
+    font-size: 1.3rem;
+    line-height: 1;
+    white-space: nowrap;
+  }
+
+  /* What to do about it, on its own line below. */
+  .panel:has(> .live-panel__body--shot) > .measuring-banner--fault .measuring-banner__detail {
+    flex: 1 1 100%;
+    order: 1;
+    font-size: 0.7rem;
+    line-height: 1.1;
+  }
+
+  .panel:has(> .live-panel__body--shot) > :is(.sim-problem, .aim-banner, .sim-player) {
+    grid-area: 2 / 1 / 3 / -1;
+    justify-self: end;
+    z-index: 2;
+    width: auto;
+    max-width: 50%;
+    min-height: var(--tile);
+    margin: var(--gap-in) var(--gap) 0 0;
+    border: 0;
+    border-radius: var(--tile-radius);
+  }
+
+  /* The game's name over the shot it missed, so the box stays two lines high. */
+  .panel:has(> .live-panel__body--shot) > .sim-problem {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    grid-template-areas: 'dot label more' 'dot detail more';
+    align-content: center;
+  }
+
+  .sim-problem__dot {
+    grid-area: dot;
+  }
+
+  .sim-problem__label {
+    grid-area: label;
+  }
+
+  .sim-problem__detail {
+    grid-area: detail;
+  }
+
+  .sim-problem__more {
+    grid-area: more;
+  }
+
+  /* On Data and Flight an alert takes the place of the names in the header: its own row would crush the picture. */
+  .panel:has(> .live-panel__body:not(.live-panel__body--shot)) {
+    position: relative;
+  }
+
+  .panel:has(> .live-panel__body:not(.live-panel__body--shot)) > :is(.sim-problem, .aim-banner, .sim-player) {
+    position: absolute;
+    top: var(--gap-in);
+    left: var(--gap);
+    z-index: 2;
+    width: auto;
+    max-width: calc(100% - 14rem);
+    height: var(--tile);
+    min-height: 0;
+    border: 0;
+    border-radius: var(--tile-radius);
+  }
+
+  .panel:has(> .live-panel__body:not(.live-panel__body--shot)):has(> :is(.sim-problem, .aim-banner, .sim-player))
+    .panel-header__identity {
+    visibility: hidden;
+  }
+
+  /* A drill that asks something needs its own row, so nothing lies over it. */
+  .panel:has(> .live-panel__body--shot):has(.drill-banner--choices) > .live-panel__body--shot {
+    grid-row: 3;
+    margin-top: var(--gap-in);
+  }
+
+  /* An alert then takes the place of the names in the header: a third row would leave no room for the number. A fault needs that place itself. */
+  .panel:has(> .live-panel__body--shot):has(.drill-banner--choices):not(
+      :has(> .measuring-banner--fault, > .measuring-banner .measuring-banner__notice)
+    )
+    > :is(.sim-problem, .aim-banner, .sim-player) {
+    grid-area: 1 / 2;
+    justify-self: start;
+    align-self: start;
+    max-width: calc(100% - 14rem);
+    margin: var(--gap) 0 0 var(--gap);
+  }
+
+  .panel:has(> .live-panel__body--shot):has(.drill-banner--choices):has(> :is(.sim-problem, .aim-banner, .sim-player))
+    .panel-header__identity {
+    visibility: hidden;
+  }
+
+  .shot-view .drill-banner:not(.drill-banner--choices) {
+    top: calc(var(--gap) + var(--tile) + var(--gap-in));
+    right: var(--gap);
+  }
+
+  /* Mock mode: the range runs under the header here, so below its buttons. */
+  .panel-app .panel-app__main:has(.shot-view):not(:has(.drill-banner)) .simulate-bubble {
+    top: calc(anchor(top) + var(--gap) + var(--tile) + var(--gap-in));
+  }
+
+  .panel-app
+    .panel-app__main:has(.shot-view):has(.panel > :is(.sim-problem, .aim-banner, .sim-player)):not(:has(.drill-banner))
+    .simulate-bubble {
+    top: calc(anchor(top) + var(--gap) + 2 * var(--tile) + 4 * var(--gap-in));
+  }
+
+  /* Mock mode: beside the drill's card, never on its Stop button. */
+  .panel-app .panel-app__main:has(.shot-view .drill-banner:not(.drill-banner--choices)) .simulate-bubble {
+    top: calc(anchor(top) + 12px);
+    right: 35vw;
+  }
+
+  .panel:has(> :is(.sim-problem, .aim-banner, .sim-player)) .shot-view .drill-banner:not(.drill-banner--choices) {
+    top: calc(var(--gap) + 2 * var(--tile) + 2 * var(--gap-in));
+  }
+
+  .shot-view__hero {
+    inset-block: calc(var(--gap) + var(--tile)) 0;
+    padding-left: var(--gap);
+  }
+
+  .shot-view:has(.drill-banner--choices) .shot-view__hero {
+    inset-block: 0;
+  }
+
+  /* The question's row can take two lines; the number gives up the room. */
+  .shot-view:has(.drill-banner--choices) .shot-view__big .shot-view__digits {
+    font-size: clamp(2.5rem, 50cqh, 16rem);
+  }
+
+  .shot-view__big .shot-view__digits {
+    font-size: clamp(4rem, min(58cqh, 27cqw), 16rem);
+  }
+
+  .shot-view .shot-view__sentence {
+    font-size: clamp(0.8rem, 7cqh, 0.9167rem);
+  }
+
+  .shot-view__replay {
+    right: var(--gap);
+    bottom: var(--gap-in);
+    border-radius: var(--tile-radius);
+  }
+
+  .shot-view .shot-view__stat {
+    min-height: 20vh;
+    padding: var(--gap-in) var(--gap-in) 0.5rem var(--gap);
+  }
+
+  .shot-view__label {
+    font-size: 0.75rem;
+  }
+
+  .shot-view__usual {
+    left: var(--gap);
+    right: var(--gap);
+    bottom: 0.5rem;
+  }
+}

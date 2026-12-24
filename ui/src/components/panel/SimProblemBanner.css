@@ -36,7 +36,7 @@
 .sim-problem__label {
   flex-shrink: 0;
   color: var(--color-danger);
-  font-size: 0.9375rem;
+  font-size: 0.8333rem;
   font-weight: 700;
 }
 
@@ -47,7 +47,7 @@
 
 .sim-problem__detail {
   min-width: 0;
-  font-size: 0.8125rem;
+  font-size: 0.75rem;
   overflow-wrap: anywhere;
 }
 

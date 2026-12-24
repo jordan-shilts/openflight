@@ -12,10 +12,10 @@ describe('ShutdownDialog on the Pi (turns the monitor off)', () => {
     // A Pi 5's LED turns from green to red once the OS has halted.
     expect(html).toContain('turns red');
     expect(html).not.toContain('green light to stop');
-    expect(html).toContain('>Turn Off</button>');
+    expect(html).toContain('>Turn off</button>');
     expect(html).toContain('>Cancel</button>');
     expect(html).toContain('aria-describedby="shutdown-dialog-detail"');
-    expect(html).not.toContain('Close App');
+    expect(html).not.toContain('Close app');
   });
 
   it('keeps saying not to unplug while it powers off', () => {
@@ -24,7 +24,7 @@ describe('ShutdownDialog on the Pi (turns the monitor off)', () => {
     expect(html).toContain('Turning off the monitor…');
     expect(html).toContain('Don’t unplug yet');
     expect(html).toContain('aria-label="Turning off the monitor"');
-    expect(html).not.toContain('>Turn Off</button>');
+    expect(html).not.toContain('>Turn off</button>');
     expect(html).not.toContain('>Cancel</button>');
   });
 
@@ -34,7 +34,7 @@ describe('ShutdownDialog on the Pi (turns the monitor off)', () => {
     );
 
     expect(html).toContain('A swing is still being measured');
-    expect(html).toMatch(/<button[^>]*disabled=""[^>]*>Turn Off<\/button>/);
+    expect(html).toMatch(/<button[^>]*disabled=""[^>]*>Turn off<\/button>/);
     expect(html).toContain('>Cancel</button>');
   });
 
@@ -45,7 +45,7 @@ describe('ShutdownDialog on the Pi (turns the monitor off)', () => {
 
     expect(html).toContain('Could not start shutdown');
     expect(html).toContain('A swing is still being measured');
-    expect(html).toContain('>Try Again</button>');
+    expect(html).toContain('>Try again</button>');
   });
 
   it('offers to close the app only when power-off is not set up', () => {
@@ -61,8 +61,8 @@ describe('ShutdownDialog on the Pi (turns the monitor off)', () => {
     );
 
     expect(html).toContain('not set up to turn itself off');
-    expect(html).toContain('>Close App</button>');
-    expect(html).toContain('>Try Again</button>');
+    expect(html).toContain('>Close app</button>');
+    expect(html).toContain('>Try again</button>');
   });
 });
 
@@ -72,8 +72,8 @@ describe('ShutdownDialog on a development machine (closes the app only)', () => 
 
     expect(html).toContain('Close OpenFlight?');
     expect(html).toContain('This computer stays on.');
-    expect(html).toContain('>Close App</button>');
-    expect(html).not.toContain('Turn Off');
+    expect(html).toContain('>Close app</button>');
+    expect(html).not.toContain('Turn off');
   });
 
   it('defaults to the app-only wording for an older server', () => {
@@ -90,7 +90,7 @@ describe('ShutdownDialog on a development machine (closes the app only)', () => 
     expect(html).toContain('role="dialog"');
     expect(html).toContain('aria-modal="true"');
     expect(html).toContain('aria-label="Shutting down OpenFlight"');
-    expect(html).not.toContain('>Close App</button>');
+    expect(html).not.toContain('>Close app</button>');
     expect(html).not.toContain('>Cancel</button>');
   });
 
@@ -100,8 +100,8 @@ describe('ShutdownDialog on a development machine (closes the app only)', () => 
     expect(html).toContain('Could not start shutdown');
     expect(html).toContain('Check the server and try again.');
     expect(html).toContain('aria-labelledby="shutdown-dialog-title"');
-    expect(html).toContain('>Try Again</button>');
+    expect(html).toContain('>Try again</button>');
     expect(html).toContain('>Cancel</button>');
-    expect(html).not.toContain('>Close App</button>');
+    expect(html).not.toContain('>Close app</button>');
   });
 });

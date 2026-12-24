@@ -1,6 +1,7 @@
 import { useEffect } from 'react';
 import { useI18n } from '../i18n/useI18n';
 import { useClockStore } from '../stores/useClockStore';
+import './ClockNotice.css';
 
 const SHOW_MS = 8000;
 

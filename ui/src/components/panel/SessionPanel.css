@@ -1,248 +1,283 @@
-.session__top {
+/* The Session page: one club's picture beside the list of balls. The halves themselves are in picture.css. */
+
+/* ---- the club in three numbers ---- */
+.session__facts {
+  display: grid;
+  grid-auto-columns: auto;
+  grid-auto-flow: column;
+  align-items: end;
+  justify-content: space-between;
+  gap: var(--gap);
+  padding: var(--gap);
+}
+
+.session__fact {
+  font-weight: 600;
+  font-size: 0.75rem;
+  line-height: 1;
+}
+
+.session__fact > :first-child {
+  display: block;
+  margin-bottom: 0.45rem;
+}
+
+.session__fact > span:first-child {
+  color: var(--color-text-muted);
+  font-weight: 500;
+  font-size: 0.7rem;
+}
+
+.session__fact .page__title {
+  font-size: 1rem;
+  line-height: 1;
+}
+
+.session__fact .page__number {
+  font-size: 2.2rem;
+}
+
+.session__picture {
+  position: relative;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.session__shown {
   display: flex;
   align-items: center;
-  gap: 0.75rem;
+  height: 2rem;
+  padding-left: var(--gap);
+  font-weight: 600;
+  font-size: 0.7rem;
 }
 
-.session__top .page__title {
-  flex: none;
-}
-
-.session__chips {
-  display: flex;
+.session__picture > .page__no-pattern {
   flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--gap-in);
+  padding: var(--gap);
+  border: 0;
+  border-radius: 0;
+  background: var(--page-grass);
+  color: var(--page-ball);
+  font-size: 0.8333rem;
+  text-align: center;
+}
+
+.page__no-pattern p {
+  margin: 0;
+  font-weight: 700;
+}
+
+.session__reasons {
+  display: grid;
   gap: 0.4rem;
-  min-width: 0;
-  overflow-x: auto;
-  scrollbar-width: none;
-  touch-action: none;
+  margin: 0;
 }
 
-.session__chips::-webkit-scrollbar {
-  display: none;
+.session__reasons > div {
+  display: flex;
+  flex-direction: row-reverse;
+  align-items: baseline;
+  justify-content: flex-end;
+  gap: 0.6rem;
 }
 
-.session__chips .page__button {
-  flex: none;
-  /* The scroller would cut off a ring drawn outside. */
-  outline-offset: -3px;
+.session__reasons dd {
+  min-width: 1.6rem;
+  margin: 0;
+  font-size: 1.3rem;
+  text-align: right;
 }
 
-.session__chips small {
-  margin-left: 0.2rem;
-  font-weight: 400;
+/* ---- today or everything, and the end ---- */
+.session__top {
+  display: grid;
+  grid-template-columns: minmax(0, 1.7fr) minmax(0, 1fr);
+  gap: var(--gap-in);
 }
 
-/* The pattern stays in view while the list scrolls. */
-.session__pattern {
-  position: sticky;
-  top: 0;
+/* One switch, quieter than the yellow button beside it. */
+.session__scope {
+  display: grid;
+  grid-auto-columns: minmax(0, 1fr);
+  grid-auto-flow: column;
+  border-radius: var(--tile-radius);
+  background: var(--color-surface);
 }
 
-.session__pattern .dispersion {
-  max-height: 48vh;
+.panel-app :is(.session__scope, .session__top) .page__button {
+  padding: 0 0.4rem;
 }
 
-.session__pattern .page__note {
-  margin-top: 0.4rem;
+.panel-app .session__scope .page__button[aria-pressed='true'] {
+  background: var(--color-text);
+  color: var(--color-bg);
+}
+
+/* ---- the balls ---- */
+.session__headings,
+.panel-app .session__shot {
+  display: grid;
+  grid-template-columns: 2.5rem minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.15fr) 3.4rem;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.session__headings {
+  margin-bottom: calc(-0.5 * var(--gap-in));
+  color: var(--color-text-muted);
+  font-weight: 600;
+  font-size: 0.6667rem;
+  line-height: 1;
+}
+
+.session__headings small {
+  font-weight: 500;
+  font-size: 0.625rem;
+}
+
+.session__headings > :last-child {
+  text-align: right;
 }
 
 .session__list {
+  display: grid;
+  flex: 1;
+  grid-template-rows: repeat(var(--rows), minmax(0, 1fr));
+  min-height: 0;
   margin: 0;
   padding: 0;
+  overflow: hidden;
   list-style: none;
 }
 
-.session__shot {
-  display: grid;
-  grid-template-columns: 1.4rem minmax(0, 1fr) minmax(0, 0.9fr) minmax(0, 1fr);
-  align-items: center;
-  gap: 0.4rem;
+.panel-app .session__shot {
   width: 100%;
-  min-height: 3rem;
-  padding: 0.2rem 0.5rem;
+  height: 100%;
+  min-height: 44px;
+  padding: 0;
   border: 0;
   border-bottom: 1px solid var(--color-border-soft);
   background: none;
   color: var(--color-text);
   font-family: inherit;
-  font-size: 0.75rem;
+  font-weight: 600;
+  font-size: 0.7rem;
   text-align: left;
   cursor: pointer;
 }
 
-.session__shot[aria-pressed='true'] {
-  background: color-mix(in srgb, var(--color-text) 11%, transparent);
+/* The page buttons below already end the list. */
+.session__list li:last-child .session__shot {
+  border-bottom-color: transparent;
 }
 
-.session__shot small {
-  display: block;
-  color: var(--color-text-muted);
-  font-size: 0.625rem;
+.panel-app .session__shot[aria-pressed='true'] {
+  color: var(--color-accent);
 }
 
-.session__number {
-  color: var(--color-text-muted);
-}
-
-.session__carry .page__number {
-  font-size: 1.375rem;
-}
-
-.session__finish {
-  text-align: right;
-}
-
-.session-sheet {
-  position: fixed;
-  inset: 0;
-  z-index: 35;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: max(0.75rem, env(safe-area-inset-top)) 0.75rem max(0.75rem, env(safe-area-inset-bottom));
-}
-
-.session-sheet__scrim {
-  position: absolute;
-  inset: 0;
-  border: 0;
-  background: var(--color-scrim);
-  cursor: pointer;
-}
-
-.session-sheet__box {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  gap: 0.5rem;
-  box-sizing: border-box;
-  width: min(36rem, 100%);
-  max-height: 100%;
-  padding: 0.9rem 1rem;
-  border: 1px solid var(--color-border);
-  border-radius: 0.6rem;
+[data-theme='light'] .session__shot[aria-pressed='true'] {
   background: var(--color-surface);
   color: var(--color-text);
 }
 
-.session-sheet__body {
-  min-height: 0;
-  overflow-y: auto;
-  touch-action: none;
-}
-
-.session-sheet__body button {
-  touch-action: none;
-}
-
-.session-sheet__body > .page__note {
-  margin-bottom: 0.4rem;
-}
-
-.session-sheet__values {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  column-gap: 1.5rem;
-  margin: 0;
-}
-
-.session-sheet__values > div {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.5rem;
-  min-height: 2rem;
-  border-bottom: 1px solid var(--color-border-soft);
-  font-size: 0.75rem;
-}
-
-.session-sheet__values small {
-  display: block;
-  color: var(--color-text-muted);
-  font-size: 0.625rem;
-}
-
-.session-sheet__values dd {
-  margin: 0;
+.session__club {
   font-weight: 700;
-  text-align: right;
+  font-size: 0.8333rem;
 }
 
-.session-sheet__values .session-sheet__missing {
+.session__finish--wide {
+  grid-column: span 2;
+}
+
+/* The carry is the number of the row; the speed only backs it up. */
+.session__speed .shot-cell .page__number {
+  font-weight: 600;
+  font-size: 1.05rem;
+}
+
+.session__when {
   color: var(--color-text-muted);
-  font-weight: 400;
-}
-
-/* Stays in reach however long the values are. */
-.session-sheet__actions {
-  position: sticky;
-  bottom: 0;
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.6rem;
-  padding-top: 0.6rem;
-  background: var(--color-surface);
-}
-
-.session-sheet__actions .page__note {
-  flex: 1 1 12rem;
-}
-
-.session-sheet__actions .panel-action {
-  min-height: 2.75rem;
+  font-weight: 500;
+  text-align: right;
 }
 
 .session-recap {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 0.75rem;
-  margin-bottom: 0.6rem;
+  gap: var(--gap);
+  margin-bottom: 0.4rem;
 }
 
 /* The same turf as the patterns, in both themes. */
 .session-recap__card {
-  padding: 0.8rem 1rem;
-  border-radius: 0.6rem;
+  display: flex;
+  overflow: hidden;
+  min-height: 9.5rem;
+  border-radius: var(--tile-radius);
   background: var(--page-turf);
   color: var(--page-ball);
 }
 
-.session-recap__card h3,
-.session-recap__card p {
+.session-recap__card > div {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 0.6rem;
+  padding: var(--gap);
+}
+
+.session-recap__card :is(h3, p) {
   margin: 0;
+  font-size: 0.8333rem;
+  line-height: 1.25;
+}
+
+.session-recap__card h3 {
   font-weight: 500;
-  font-size: 0.8125rem;
-  line-height: 1.35;
+}
+
+.session-recap__card p {
+  font-weight: 700;
 }
 
 .session-recap__card .page__number {
-  display: block;
-  margin: 0.3rem 0;
-  font-size: 3rem;
+  font-size: 3.4rem;
+}
+
+.session-recap__card .dispersion {
+  flex: none;
+  width: 45%;
+  height: auto;
+}
+
+.session-recap__card .dispersion__turf {
+  fill: none;
+}
+
+@media (max-height: 520px) and (orientation: landscape) {
+  .session__facts {
+    padding-block: var(--gap-in);
+  }
+
+  .session__fact .page__number {
+    font-size: 1.8rem;
+  }
+
+  .session-recap__card {
+    min-height: 8rem;
+  }
 }
 
 @media (max-width: 640px) and (orientation: portrait) {
-  .session__top {
-    flex-direction: column;
-    align-items: stretch;
-    gap: 0.5rem;
-  }
-
-  .session__chips {
-    flex: none;
-  }
-
-  .session__pattern {
-    position: static;
-  }
-
-  .session__pattern .dispersion {
-    max-height: none;
-  }
-
-  .session-sheet__values,
   .session-recap {
     grid-template-columns: minmax(0, 1fr);
   }

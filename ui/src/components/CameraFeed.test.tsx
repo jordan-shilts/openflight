@@ -61,8 +61,8 @@ describe('CameraFeed', () => {
     expect(html).toContain('Automatic exposure');
     expect(html).toContain('calibrates once at startup');
     expect(html).not.toContain('checks every 5 seconds');
-    expect(html).toContain('Auto exposure');
-    expect(html).toContain('camera-feed__exposure-quality');
+    // Its sections take turns, so none of them has to scroll.
+    expect(html.match(/<section[^>]*hidden/g)).toHaveLength(3);
     expect(html).toContain('Camera analysis active');
     expect(html).toContain('Impact median');
     expect(html).toContain('Motion blur risk');
@@ -102,7 +102,7 @@ describe('CameraFeed', () => {
 
     expect(html).toContain('Lighting needed');
     expect(html).toContain('Radar fallback active');
-    expect(html).toContain('Preview and raw clips continue recording');
+    expect(html).toContain('Clips are still saved');
     expect(html).toContain('Armed');
   });
 

@@ -5,6 +5,7 @@
  */
 :root {
   --page-turf: #28523f;
+  --page-grass: #2f7a4c;
   --page-ball: #fffdf4;
   --page-mark: #ff7352;
   --page-sand: #f3bd8c;
@@ -234,6 +235,8 @@
 
 .dispersion__shot {
   fill: var(--page-ball);
+  /* Tells balls that landed on each other apart. */
+  stroke: rgba(11, 32, 39, 0.6);
 }
 
 .dispersion__shot--selected {
@@ -279,8 +282,8 @@
 .drill-banner--choices strong {
   font-family: var(--font-number);
   font-weight: 700;
-  font-size: 2.4rem;
-  line-height: 0.95;
+  font-size: 1.9rem;
+  line-height: 1;
 }
 
 .panel-app .drill-banner--choices button {
@@ -332,9 +335,9 @@
 
 /* What that row takes from the range on an 800x400 screen comes out of the big number. */
 @container (max-height: 170px) {
-  .shot-view__big .shot-view__digits,
-  .shot-view__big .shot-view__digits--long {
-    font-size: 4rem;
+  .shot-view .shot-view__big .shot-view__digits,
+  .shot-view .shot-view__big .shot-view__digits--long {
+    font-size: 3.2rem;
   }
 
   .shot-view .shot-view__sentence {
@@ -342,24 +345,48 @@
   }
 }
 
-@container (max-height: 125px) {
-  .shot-view__big .shot-view__digits,
-  .shot-view__big .shot-view__digits--long {
-    font-size: 3rem;
+@container (max-height: 130px) {
+  .shot-view .shot-view__big .shot-view__digits,
+  .shot-view .shot-view__big .shot-view__digits--long {
+    font-size: 2.2rem;
   }
 }
 
 /* The instruction took two lines. */
 @container (max-height: 108px) {
-  .shot-view__big .shot-view__digits,
-  .shot-view__big .shot-view__digits--long {
-    font-size: 2.25rem;
+  .shot-view .shot-view__big .shot-view__digits,
+  .shot-view .shot-view__big .shot-view__digits--long {
+    font-size: 1.75rem;
+  }
+}
+
+/* A fault, an alert and a drill at once: the number and its unit on one line. */
+@container (max-height: 85px) {
+  .shot-view .shot-view__hero {
+    flex-direction: row;
+    align-items: center;
+    justify-content: flex-start;
+  }
+
+  .shot-view .shot-view__big {
+    display: flex;
+    align-items: center;
+    align-self: center;
+    gap: 0.6rem;
+  }
+
+  .shot-view .shot-view__big .shot-view__caption {
+    margin-top: 0;
+  }
+
+  .shot-view .shot-view__sentence {
+    display: none;
   }
 }
 
 @media (max-height: 440px) {
   .drill-banner--choices strong {
-    font-size: 2rem;
+    font-size: 1.6rem;
   }
 }
 

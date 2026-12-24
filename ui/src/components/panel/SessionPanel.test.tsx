@@ -56,6 +56,7 @@ const render = (
       profileName="Morgan"
       practiceRecords={practiceRecords}
       onDeleteShot={() => {}}
+      onReplay={() => {}}
       initialSheet={initialSheet}
     />
   ).replace(/<!-- -->/g, '');
@@ -64,17 +65,18 @@ const five = (club: string, overrides: Partial<Shot> = {}) =>
   Array.from({ length: 5 }, (_, index) => shot(`${club}-${index}`, { club, ...overrides }));
 
 describe('SessionPanel', () => {
-  it('lists only this player’s balls, newest first, for the most hit club', () => {
+  it('lists only this player’s balls, newest first, and pictures the most hit club', () => {
     const html = render([
       shot('a'),
       shot('b', { club: 'pw' }),
       shot('c'),
       shot('d', { profile_id: 'taylor', profile_name: 'Taylor' }),
     ]);
-    expect(html).toContain('Balls today: 3');
-    const numbers = [...html.matchAll(/session__number">(\d+)</g)].map((match) => match[1]);
-    expect(numbers).toEqual(['3', '1']);
-    expect(html).toMatch(/aria-pressed="true" aria-label="7 Iron, 2"/);
+    expect(html).toContain('Today <small>3</small>');
+    const numbers = [...html.matchAll(/aria-label="Ball (\d+), /g)].map((match) => match[1]);
+    expect(numbers).toEqual(['3', '2', '1']);
+    expect(html).toContain('<h2 class="page__title">7 Iron</h2>');
+    expect(html).toMatch(/7 Iron<\/h2><strong class="page__number">2</);
   });
 
   it('keeps an unsure ball in the list, labelled, without a carry or a place in the pattern', () => {
@@ -84,15 +86,17 @@ describe('SessionPanel', () => {
       shot('c', { launch_angle_horizontal: null }),
     ]);
     expect(html.match(/class="session__shot"/g)).toHaveLength(3);
-    expect(html).toContain('Unsure read');
-    expect(html).toContain('Not read');
+    expect(html).toContain('Speed not confirmed');
+    expect(html).toContain('Direction not seen');
     expect(html.match(/class="dispersion__shot/g)).toHaveLength(1);
-    expect(html).toContain('In the pattern: 1 of 3.');
-    expect(html.match(/<strong class="page__number">145/g)).toHaveLength(2);
+    expect(html).toContain('1 of 3 shown');
+    expect(html.match(/<span class="page__number">145/g)).toHaveLength(2);
   });
 
   it('says why there is no pattern', () => {
-    expect(render([shot('a', { ball_speed_source: 'unsure' })])).toContain('No pattern yet.');
+    const html = render([shot('a', { ball_speed_source: 'unsure' })]);
+    expect(html).toContain('No landing spots yet');
+    expect(html).toContain('<dt>Speed not confirmed</dt><dd class="page__number">1</dd>');
   });
 
   it('opens a ball with its values, a way to delete it, and marks it in the pattern', () => {
@@ -104,10 +108,10 @@ describe('SessionPanel', () => {
   });
 
   it('explains balls that count nowhere', () => {
-    expect(render([shot('a', { ball_speed_source: 'unsure' })], 'a')).toContain('its speed is not certain');
-    expect(render([shot('a', { launch_angle_vertical_source: 'mock' })], 'a')).toContain('came from the test button');
+    expect(render([shot('a', { ball_speed_source: 'unsure' })], 'a')).toContain('Speed not confirmed</strong>');
+    expect(render([shot('a', { launch_angle_vertical_source: 'mock' })], 'a')).toContain('Simulated, not counted');
     const record: PracticeRecord = { id: 'r', profile_id: 'morgan', kind: 'wedge_ball', data: { shot_timestamp: 'a' } };
-    expect(render([shot('a')], 'a', [record])).toContain('A wedge chart ball with a part swing.');
+    expect(render([shot('a')], 'a', [record])).toContain('Wedge chart part swing, not counted');
   });
 
   it('closes the sheet of a ball that is gone', () => {
@@ -122,15 +126,15 @@ describe('SessionPanel', () => {
     const html = render([...wild, ...steady], 'recap');
     expect(html).toMatch(/Steadiest club<\/h3><strong class="page__number">PW</);
     expect(html).toMatch(/Work on next<\/h3><strong class="page__number">7i</);
-    expect(html).toContain('Its middle shot finished 6 yds right.');
+    expect(html).toContain('Middle ball 6 yds right');
     expect(html).toContain('Keep hitting');
-    expect(html).toContain('Nothing was cleared.');
+    expect(html).toContain('aria-label="About Balls today: 10"');
   });
 
   it('admits it when there is too little to say', () => {
     const html = render([shot('a')], 'recap');
-    expect(html).toContain('Too few balls to say.');
-    expect(html).toContain('Too few directions read to say.');
+    expect(html).toContain('Needs 5 full balls with 2 clubs');
+    expect(html).toContain('Needs 5 directions with one club');
   });
 
   it('leaves wedge chart balls out of the recap, and names no club for balls on line', () => {
@@ -147,9 +151,9 @@ describe('SessionPanel', () => {
       ],
     } as Shot['trajectory'];
     const html = render([...five('lw'), ...five('7-iron', { trajectory: straight })], 'recap', records);
-    expect(html).toContain('left out too: 5.');
-    expect(html).toContain('Too few balls to say.');
-    expect(html).toContain('No club misses to one side.');
+    expect(html).toContain('Wedge chart balls left out: 5');
+    expect(html).toContain('Needs 5 full balls with 2 clubs');
+    expect(html).toContain('No club misses to one side');
   });
 
   it('still counts the balls hit before the monitor restarted', () => {
@@ -181,14 +185,13 @@ describe('SessionPanel', () => {
       stored({ shot_number: 1, ball_speed_mph: 104.02 }),
     ];
     const html = render([shot('a')], null, [], history);
-    expect(html).toContain('Balls today: 3');
-    expect(html).toMatch(/aria-label="7 Iron, 2"/);
-    expect(html.match(/class="session__shot"/g)).toHaveLength(2);
+    expect(html).toContain('Today <small>3</small>');
+    expect(html.match(/class="session__shot"/g)).toHaveLength(3);
     expect(html.match(/class="dispersion__shot/g)).toHaveLength(2);
     // Everything saved is one tap away, those of other days included.
     expect(html).toContain('All shots <small>5</small>');
     // Right after the restart nothing is on screen yet.
-    expect(render([], null, [], history.slice(0, 2))).toContain('Balls today: 2');
+    expect(render([], null, [], history.slice(0, 2))).toContain('Today <small>2</small>');
   });
 
   it('shows every saved ball on a day without any, and cannot delete those', () => {
@@ -205,9 +208,9 @@ describe('SessionPanel', () => {
       launch_source: 'camera',
     } as HistoryRow;
     const html = render([], old.shot_at, [], [old]);
-    expect(html).toContain('Balls saved: 1');
+    expect(html).toContain('All shots <small>1</small>');
     expect(html).toContain('Today <small>0</small>');
-    expect(html).toContain('2 yds right');
+    expect(html).toContain('>2 R<');
     expect(html).toContain('role="dialog"');
     expect(html).not.toContain('>Delete</button>');
   });
@@ -216,7 +219,14 @@ describe('SessionPanel', () => {
     expect(render([])).toContain('No balls yet');
     expect(
       renderToString(
-        <SessionPanel shots={[shot('a')]} profileId="" profileName="" practiceRecords={[]} onDeleteShot={() => {}} />
+        <SessionPanel
+          shots={[shot('a')]}
+          profileId=""
+          profileName=""
+          practiceRecords={[]}
+          onDeleteShot={() => {}}
+          onReplay={() => {}}
+        />
       )
     ).toContain('No player picked');
   });

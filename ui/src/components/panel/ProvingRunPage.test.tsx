@@ -41,8 +41,8 @@ describe('ProvingRunPage', () => {
     expect(html).toContain('3 balls and checks');
     expect(html).toContain('Hit a drive');
     expect(html).toContain('>Start<');
-    expect(html).toContain('Simulated shots and other players’ shots never count.');
-    expect(html).not.toContain('Earlier runs');
+    expect(html).toContain('About Proving run');
+    expect(html).not.toContain('>Earlier ');
   });
 
   it('waits for the saved runs before it offers to start', () => {
@@ -55,30 +55,30 @@ describe('ProvingRunPage', () => {
     const { records } = finished(['missed']);
     const html = render(records);
     expect(html).toContain('2 of 3');
-    expect(html).toContain('Then check: It has a direction.');
+    expect(html).toContain('<span>Check</span> It has a direction');
     expect(html).toContain('>Continue<');
-    expect(html).toContain('Undo last mark');
-    expect(html).toContain('Skip this step');
-    expect(html.match(/role="img"/g)).toHaveLength(3);
+    expect(html).toContain('>Undo<');
+    expect(html).toContain('Skip step');
+    expect(html.match(/role="img"/g)).toHaveLength(6);
   });
 
   it('lets a passed over shot be marked, and says when it was unsure', () => {
     const kept = recorder();
     kept.save(shotEvent(kept.run(), shown(1, { club: '7-iron', ball_speed_source: 'unsure' })));
     kept.save(shotEvent(kept.run(), shown(2)));
-    const html = render(kept.records);
-    expect(html).toContain('Still to mark');
+    expect(render(kept.records)).toContain('0 of 2 right, 2 to mark');
+    const html = render(kept.records, { initialView: 'toMark' });
+    expect(html).toContain('To mark <small>2</small>');
     expect(html).toContain('Shot 1, 7 Iron, 140 mph (unsure)');
     expect(html).toContain('Shot 2, Driver, 140 mph<');
-    expect(html).toContain('0 of 2 right, 2 to mark');
   });
 
   it('gives an honest result when every ball was right', () => {
     const html = render(finished(['right', 'right', 'right']).records);
     expect(html).toContain('3 of 3 right');
     expect(html).toContain('2 of 2 right');
-    expect(html).toContain('Everything was right on the day. That is good evidence, not a promise');
-    expect(html).not.toContain('What went wrong');
+    expect(html).toContain('All right on the day');
+    expect(html).not.toContain('>Wrong <');
     expect(html).toContain('>New run<');
   });
 
@@ -87,21 +87,21 @@ describe('ProvingRunPage', () => {
     kept.save(reasonEvent(kept.run(), ballPlaces(kept.run())[1], 'carry'));
     const html = render(kept.records);
     expect(html).toContain('1 of 3 right');
-    expect(html).toContain('Not everything was right on the day.');
+    expect(html).not.toContain('All right on the day');
     expect(html).toContain('1. Hit a drive');
     expect(html).toContain('It showed nothing.');
     expect(html).toContain('Shot 2, Driver');
-    expect(html).toMatch(/aria-pressed="true"[^>]*>Carry</);
+    expect(html).toContain('>Carry</button>');
   });
 
   it('names what failed in a step without a swing, and asks for no shot reason', () => {
     const kept = recorder(CHECK_LIST);
     kept.save(markEvent(kept.run(), ballInPlay(kept.run())!, 'wrong'));
-    const html = render(kept.records, { list: CHECK_LIST });
-    const wrong = html.slice(html.indexOf('What went wrong'));
+    const html = render(kept.records, { list: CHECK_LIST, initialView: 'wentWrong' });
+    const wrong = html.slice(html.indexOf('>Wrong <'));
     expect(wrong).toContain('1. Reload the screen');
     expect(wrong).toContain('It is all there');
-    expect(wrong).not.toContain('What was wrong?');
+    expect(wrong).not.toContain('Add reason');
   });
 
   it('does not call a run with skipped balls a full pass', () => {
@@ -110,26 +110,26 @@ describe('ProvingRunPage', () => {
     kept.save(markEvent(kept.run(), ballInPlay(kept.run())!, 'right'));
     const html = render(kept.records);
     expect(html).toContain('1 of 3 right, 2 skipped');
-    expect(html).toContain('but some steps were skipped');
+    expect(html).toContain('Right on the day, with steps skipped');
   });
 
   it('shows a run of an older list as past and starts a new one', () => {
-    const html = render(finished(['missed']).records, { list: { ...LIST, version: 'v2' } });
+    const html = render(finished(['missed']).records, { list: { ...LIST, version: 'v2' }, initialView: 'past' });
     expect(html).toContain('>Start<');
-    expect(html).toContain('Earlier runs');
+    expect(html).toContain('>Earlier <');
     expect(html).toContain('0 of 3 right');
     expect(html).toContain('Not finished');
     expect(html).toContain('List v1');
   });
 
   it('does not start over another drill', () => {
-    const html = render([], { blocked: 'Finish or stop the running drill first.' });
-    expect(html).toContain('Finish or stop the running drill first.');
+    const html = render([], { blocked: 'Stop the running drill first.' });
+    expect(html).toContain('Stop the running drill first.');
     expect(html).toMatch(/<button[^>]*disabled=""[^>]*>Start</);
   });
 
   it('says when marks still wait to be saved', () => {
-    expect(render([], { waiting: 2 })).toContain('2 results are waiting to be saved.');
+    expect(render([], { waiting: 2 })).toContain('2 results waiting to be saved.');
   });
 
   it('speaks the chosen language, with English where the list has no other', () => {

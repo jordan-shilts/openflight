@@ -1,10 +1,5 @@
-import { Fragment, type HTMLAttributes, type ReactNode, type Ref } from 'react';
+import type { ReactNode } from 'react';
 import './TabBar.css';
-
-/** Extra attributes for the <nav>, e.g. a ref and drag-scroll handlers when it overflows. */
-export type TabBarNavProps = Omit<HTMLAttributes<HTMLElement>, 'className' | 'aria-label'> & {
-  ref?: Ref<HTMLElement>;
-};
 
 export function TabBar<T extends string>({
   value,
@@ -12,8 +7,6 @@ export function TabBar<T extends string>({
   onChange,
   className,
   ariaLabel,
-  separator,
-  navProps,
 }: {
   value: T;
   options: ReadonlyArray<{
@@ -27,13 +20,10 @@ export function TabBar<T extends string>({
   /** Extra class on the <nav>, so a host layout can restyle the bar in place. */
   className?: string;
   ariaLabel?: string;
-  /** Hairline (or other) separator rendered between items. */
-  separator?: ReactNode;
-  navProps?: TabBarNavProps;
 }) {
   return (
-    <nav {...navProps} className={className ? `nav ${className}` : 'nav'} aria-label={ariaLabel}>
-      {options.map((option, index) => {
+    <nav className={className ? `nav ${className}` : 'nav'} aria-label={ariaLabel}>
+      {options.map((option) => {
         const active = option.id === value;
         const classes = ['nav__button'];
         if (active) {
@@ -44,19 +34,17 @@ export function TabBar<T extends string>({
         }
 
         return (
-          <Fragment key={option.id}>
-            {index > 0 ? separator : null}
-            <button
-              type="button"
-              className={classes.join(' ')}
-              aria-pressed={active}
-              onClick={() => onChange(option.id)}
-            >
-              {option.icon ? option.icon : null}
-              <span>{option.label}</span>
-              {option.badge ? option.badge : null}
-            </button>
-          </Fragment>
+          <button
+            key={option.id}
+            type="button"
+            className={classes.join(' ')}
+            aria-pressed={active}
+            onClick={() => onChange(option.id)}
+          >
+            {option.icon ? option.icon : null}
+            <span>{option.label}</span>
+            {option.badge ? option.badge : null}
+          </button>
         );
       })}
     </nav>

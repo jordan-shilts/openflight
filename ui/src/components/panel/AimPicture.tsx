@@ -1,12 +1,14 @@
+import type { CSSProperties } from 'react';
 import { useI18n } from '../../i18n/useI18n';
-import type { CameraAimReport } from '../../services/cameraAim';
-import { pictureHint, type SquareTone } from './squareLevel';
+import type { CameraAimView } from '../../services/cameraAim';
+import type { SquareTone } from './squareLevel';
 
 interface AimPictureProps {
   /** The newest camera picture (an object URL). */
   src: string;
-  report: CameraAimReport;
-  /** The card's colour, so the line turns green when the words do. */
+  /** What to draw over it; null from a recorder that sends no lines. */
+  view: CameraAimView | null;
+  /** The words' colour, so the line turns green when they do. */
   tone: SquareTone;
 }
 
@@ -15,21 +17,23 @@ const points = (line: [number, number][]) => line.map(([x, y]) => `${x},${y}`).j
 /** A resting ball is a few pixels wide: ring it with room to see the ball inside. */
 const BALL_RING_MIN_RADIUS = 12;
 
+/** The camera's own shape, for a recorder that does not say. */
+const DEFAULT_RATIO = 640 / 400;
+
 /**
  * The live camera picture with the line to meet (dashed) and where things are
  * now (solid, and a ring on the spot taken for the ball).
  */
-export function AimPicture({ src, report, tone }: AimPictureProps) {
+export function AimPicture({ src, view, tone }: AimPictureProps) {
   const { t } = useI18n();
-  const { view } = report;
-  const hint = pictureHint(report, tone, t);
+  const ratio = view ? view.width / view.height : DEFAULT_RATIO;
   return (
-    <figure className="aim-picture">
-      <div className="aim-picture__frame">
+    <div className="aim-picture">
+      <div className="aim-picture__frame" style={{ '--picture-ratio': ratio } as CSSProperties}>
         <img src={src} alt={t('square.picture')} draggable={false} />
         {view ? (
           <svg
-            className={`aim-picture__overlay square-level__line--${tone}`}
+            className={`aim-picture__overlay tone--${tone}`}
             viewBox={`0 0 ${view.width} ${view.height}`}
             aria-hidden="true"
           >
@@ -41,7 +45,6 @@ export function AimPicture({ src, report, tone }: AimPictureProps) {
           </svg>
         ) : null}
       </div>
-      {hint ? <figcaption className="aim-picture__hint">{hint}</figcaption> : null}
-    </figure>
+    </div>
   );
 }

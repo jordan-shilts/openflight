@@ -6,6 +6,7 @@ import { usePracticePageStore } from '../../stores/usePracticePageStore';
 import { usePracticeStore } from '../../stores/usePracticeStore';
 import type { UnitSystem } from '../../utils/units';
 import { formatDistance, getDistanceUnit } from '../../utils/units';
+import { InfoButton } from './InfoButton';
 import { PracticeNotes } from './PracticeNotes';
 import type { PracticePageProps } from './practicePages';
 import { distanceText, squareName, SWING_LABELS } from './practiceText';
@@ -43,20 +44,58 @@ interface WedgeChartProps {
   asking?: 'last' | 'all' | null;
 }
 
-function holeText(chart: SquareSummary[], unitSystem: UnitSystem, t: ReturnType<typeof useI18n>['t']): string {
+/** Balls hit so far of the three a square needs. */
+function BallDots({ count }: { count: number }) {
+  return (
+    <span className="wedge__dots" aria-hidden="true">
+      {Array.from({ length: FILL_BALLS }, (_, index) => (
+        <i key={index} className={index < count ? 'wedge__dot wedge__dot--hit' : 'wedge__dot'} />
+      ))}
+    </span>
+  );
+}
+
+/** Every filled number on one line, with the widest gap between two of them marked. */
+function GapLine({ chart, unitSystem }: { chart: SquareSummary[]; unitSystem: UnitSystem }) {
+  const { t } = useI18n();
   const hole = widestHole(chart);
-  if (!hole) return t('wedge.holeNeedsTwo');
-  const low = formatDistance(hole.from.median, unitSystem, 0);
-  const high = formatDistance(hole.to.median, unitSystem, 0);
-  const unit = getDistanceUnit(unitSystem);
-  if (Number(high) - Number(low) <= WIDE_HOLE) return t('wedge.noHole', { distance: WIDE_HOLE, unit });
-  return t('wedge.hole', {
-    low,
-    high,
-    unit,
-    from: squareName(hole.from.square),
-    to: squareName(hole.to.square),
-  });
+  if (!hole) {
+    return (
+      <div className="wedge__gap">
+        <strong>{t('wedge.widest')}</strong>
+        <span className="page__note">{t('wedge.gapLater')}</span>
+      </div>
+    );
+  }
+  const carries = chart.flatMap(({ filled, median }) => (filled && median !== null ? [median] : []));
+  const low = Math.min(...carries);
+  const span = Math.max(...carries) - low || 1;
+  const at = (yards: number) => `${((yards - low) / span) * 100}%`;
+  const shown = (yards: number) => formatDistance(yards, unitSystem, 0);
+  // From the two numbers on the squares, so the sum is right on screen.
+  const width = Number(shown(hole.to.median)) - Number(shown(hole.from.median));
+  return (
+    <div className="wedge__gap">
+      <strong>
+        {t('wedge.widest')} {width} {getDistanceUnit(unitSystem)}
+      </strong>
+      <span className="page__note">
+        {t('wedge.gapEnds', {
+          from: `${squareName(hole.from.square)} ${shown(hole.from.median)}`,
+          to: `${squareName(hole.to.square)} ${shown(hole.to.median)}`,
+        })}
+      </span>
+      <span className="wedge__line" aria-hidden="true">
+        <span
+          className={width > WIDE_HOLE ? 'wedge__hole wedge__hole--wide' : 'wedge__hole'}
+          style={{ left: at(hole.from.median), right: `calc(100% - ${at(hole.to.median)})` }}
+        />
+        {carries.map((carry, index) => (
+          <i key={index} style={{ left: at(carry) }} />
+        ))}
+      </span>
+    </div>
+  );
 }
 
 /** Three wedges and the pitching wedge by three swings: the middle carry of each. */
@@ -89,6 +128,9 @@ export function WedgeChart({
           high: formatDistance(entry.high, unitSystem, 0),
         });
   const progress = (entry: SquareSummary) => t('wedge.ballsOf', { count: entry.count, total: FILL_BALLS });
+
+  const ballsText = ({ count }: SquareSummary) =>
+    count > RECENT_BALLS ? t('wedge.latest', { recent: RECENT_BALLS, count }) : t('wedge.balls', { count });
 
   const takeOut = () => {
     onTakeOut(asking === 'last' && last ? last.id : null);
@@ -128,42 +170,45 @@ export function WedgeChart({
                   onChooseSquare(entry.square);
                 }}
               >
-                <span className="page__number wedge__carry">
-                  {entry.median === null ? '–' : formatDistance(entry.median, unitSystem, 0)}
-                </span>
-                <small>{entry.filled ? range(entry) : progress(entry)}</small>
+                {entry.median === null ? null : (
+                  <span className="page__number wedge__carry">{formatDistance(entry.median, unitSystem, 0)}</span>
+                )}
+                {entry.filled ? <small>{range(entry)}</small> : <BallDots count={entry.count} />}
               </button>
             )),
         ])}
       </div>
 
       <div className="practice__side">
-        <h3 className="page__title">{name}</h3>
-        <p className="page__note">
-          {chosen && chosen.median !== null
-            ? [
-                t('wedge.middle', { carry: distanceText(chosen.median, unitSystem) }),
-                chosen.filled ? null : t('wedge.needsMore', { count: FILL_BALLS - chosen.count }),
-                chosen.count > RECENT_BALLS
-                  ? t('wedge.latestOf', { recent: RECENT_BALLS, count: chosen.count })
-                  : chosen.filled
-                    ? t('wedge.fromBalls', { count: chosen.count })
-                    : null,
-              ]
-                .filter((part) => part !== null)
-                .join(' ')
-            : t('wedge.empty')}
-        </p>
+        <div className="practice__head">
+          <h3 className="page__title">{name}</h3>
+          <InfoButton title={t('wedge.title')}>{t('wedge.about', { recent: RECENT_BALLS })}</InfoButton>
+        </div>
+        <div className="wedge__chosen">
+          {chosen && chosen.median !== null ? (
+            <>
+              <span className="page__number">{formatDistance(chosen.median, unitSystem, 0)}</span>
+              <span>
+                {getDistanceUnit(unitSystem)} {t('wedge.middleCarry')}
+                <small>
+                  {chosen.filled ? `${range(chosen)}, ${ballsText(chosen)}` : <BallDots count={chosen.count} />}
+                </small>
+              </span>
+            </>
+          ) : (
+            <BallDots count={0} />
+          )}
+        </div>
         {asking ? (
           <>
             <p className="practice__question">
               {asking === 'last' && last
-                ? t('wedge.askLast', { square: name, carry: distanceText(last.carry, unitSystem) })
+                ? t('wedge.askLast', { carry: distanceText(last.carry, unitSystem) })
                 : t('wedge.askAll', { square: name })}
             </p>
-            <div className="page__row">
+            <div className="practice__buttons">
               <button type="button" className="page__button page__button--primary" onClick={takeOut}>
-                {asking === 'last' ? t('wedge.takeOut') : t('wedge.startAgainConfirm')}
+                {asking === 'last' ? t('wedge.takeOut') : t('wedge.startAgain')}
               </button>
               <button type="button" className="page__button" onClick={() => setAsking(null)}>
                 {t('wedge.keep')}
@@ -172,7 +217,7 @@ export function WedgeChart({
           </>
         ) : (
           <>
-            <div className="page__row">
+            <div className="practice__buttons">
               <button
                 type="button"
                 className="page__button page__button--primary practice__start"
@@ -183,8 +228,8 @@ export function WedgeChart({
               </button>
             </div>
             {last ? (
-              <div className="page__row">
-                <button type="button" className="page__button" onClick={() => setAsking('last')}>
+              <div className="practice__buttons">
+                <button type="button" className="page__button wedge__out" onClick={() => setAsking('last')}>
                   {t('wedge.removeLast')}
                 </button>
                 <button type="button" className="page__button" onClick={() => setAsking('all')}>
@@ -194,9 +239,9 @@ export function WedgeChart({
             ) : null}
           </>
         )}
-        {blocked ? <p className="page__note">{blocked}</p> : null}
-        <p className="practice__fact">{holeText(chart, unitSystem, t)}</p>
+        {blocked ? <p className="practice__alert">{blocked}</p> : null}
         <PracticeNotes waiting={waiting} refused={refused} loadFailed={loadFailed} />
+        <GapLine chart={chart} unitSystem={unitSystem} />
       </div>
     </div>
   );

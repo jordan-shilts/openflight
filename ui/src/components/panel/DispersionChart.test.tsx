@@ -62,4 +62,17 @@ describe('DispersionChart', () => {
     expect(render([at('a', 140, 0)])).toMatch(/\d+ yds</);
     expect(render([at('a', 140, 0)], null, 'metric')).toMatch(/\d+ m</);
   });
+
+  it('gives chips and full shots with one club some width, and says how wide it is', () => {
+    const [chip, full] = dots(render([at('chip', 12, -1), at('full', 100, 3)]));
+    expect(full.x - chip.x).toBeGreaterThan(20);
+    const html = render([at('chip', 12, -1), at('full', 100, 3)]);
+    expect(html).toMatch(/>\d+ L</);
+    expect(html).toMatch(/>\d+ R</);
+  });
+
+  it('keeps a club hit dead straight on the line', () => {
+    const straight = dots(render([at('a', 140, 0.2), at('b', 150, -0.2)]));
+    expect(Math.abs(straight[0].x - straight[1].x)).toBeLessThan(20);
+  });
 });

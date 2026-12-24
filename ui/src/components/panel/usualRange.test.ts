@@ -154,3 +154,18 @@ describe('the bar', () => {
     expect([left, width, mark]).toEqual([50, 0, 50]);
   });
 });
+
+describe('full swings only', () => {
+  const full = Array.from({ length: 5 }, (_, index) => row({ shot_number: index + 1 }));
+  const chips = Array.from({ length: 6 }, (_, index) =>
+    row({ shot_number: index + 10, ball_speed_mph: 40, carry_yards: 30 })
+  );
+
+  it('leaves chips out of the usual, as the Bag does', () => {
+    expect(usualRanges(shot(), [], [...full, ...chips]).carry?.median).toBe(140);
+  });
+
+  it('does not measure a chip against full swings', () => {
+    expect(usualRanges(shot({ ball_speed_mph: 40 }), [], full)).toEqual({});
+  });
+});

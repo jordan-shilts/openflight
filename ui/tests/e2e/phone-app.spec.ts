@@ -13,8 +13,6 @@ import {
 const PHONE = { width: 390, height: 844 };
 /** An iPhone's notch and home indicator, as env(safe-area-inset-*) reports them. */
 const SAFE_AREA = { top: 47, bottom: 34, left: 0, right: 0 };
-/** Rows that scroll sideways by design; everything else has to fit the screen. */
-const SIDEWAYS_SCROLLERS = '.panel-footer__tabs, .panel-chips';
 const PHONE_URL = 'http://192.168.1.23:8080';
 
 async function dismissPicker(page: Page) {
@@ -30,13 +28,6 @@ function tabOf(label: string): string {
   return ['Live', 'Practice', 'Bag', 'Session'].includes(label) ? label : 'More';
 }
 
-/** The phone has no menu button in the footer; the menu is a card on More. */
-async function openMenu(page: Page) {
-  await openTab(page, 'More');
-  await expect(page.locator('.panel-footer__menu, .panel-footer__power').first()).toBeHidden();
-  await page.locator('.more__card').last().tap();
-}
-
 async function openTab(page: Page, label: string) {
   await openView(page, label);
   await expect(footerTab(page, tabOf(label))).toHaveAttribute('aria-pressed', 'true');
@@ -45,12 +36,12 @@ async function openTab(page: Page, label: string) {
 /** Anything pushed off the sides of the screen, or cut off inside a box that clips it. */
 async function sidewaysOverflow(page: Page): Promise<string[]> {
   await page.evaluate(() => document.fonts.ready);
-  return page.evaluate((scrollers) => {
+  return page.evaluate(() => {
     const viewport = document.documentElement.clientWidth;
     const problems: string[] = [];
     if (document.documentElement.scrollWidth > viewport) problems.push('the page scrolls sideways');
     for (const element of document.querySelectorAll('body *')) {
-      if (!(element instanceof HTMLElement) || element.closest(scrollers)) continue;
+      if (!(element instanceof HTMLElement)) continue;
       const rect = element.getBoundingClientRect();
       // Not drawn, or a 1px screen-reader-only label.
       if (rect.width <= 1 || rect.height <= 1) continue;
@@ -67,7 +58,7 @@ async function sidewaysOverflow(page: Page): Promise<string[]> {
       }
     }
     return problems;
-  }, SIDEWAYS_SCROLLERS);
+  });
 }
 
 function overlap(a: { x: number; y: number; width: number; height: number } | null, b: typeof a): boolean {
@@ -77,6 +68,12 @@ function overlap(a: { x: number; y: number; width: number; height: number } | nu
 
 /** What each tab used to get wrong on a phone, checked on top of the shared rules. */
 const TAB_CHECKS: Record<string, (page: Page) => Promise<void>> = {
+  Settings: async (page) => {
+    await expect(page.locator('.setting-row')).toHaveCount(4);
+    for (const control of await page.locator('.picture-page__side').getByRole('button').all()) {
+      expect((await control.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+    }
+  },
   Live: async (page) => {
     await expect(page.locator('.shot-view__stat')).toHaveCount(5);
   },
@@ -103,14 +100,12 @@ const TAB_CHECKS: Record<string, (page: Page) => Promise<void>> = {
   },
   Shots: async (page) => {
     const row = page.locator('.shots-panel__row').first();
-    const remove = await row.locator('.shots-panel__delete').boundingBox();
-    expect(remove?.height).toBeGreaterThanOrEqual(44);
-    const values = row.locator('.shots-panel__value');
-    await expect(values).toHaveCount(5);
-    for (const value of await values.all()) {
-      expect(overlap(await value.boundingBox(), remove)).toBe(false);
+    await expect(row.locator('.shots-panel__value')).toHaveCount(6);
+    const boxes = await Promise.all((await row.getByRole('cell').all()).map((cell) => cell.boundingBox()));
+    boxes.forEach((box, index) => boxes.slice(index + 1).forEach((other) => expect(overlap(box, other)).toBe(false)));
+    for (const heading of await page.locator('.shots-panel__heading button').all()) {
+      expect((await heading.boundingBox())!.height).toBeGreaterThanOrEqual(44);
     }
-    expect(overlap(await row.locator('.shots-panel__profile-club').boundingBox(), remove)).toBe(false);
   },
   Bag: async (page) => {
     // Only simulated shots here, and those never count.
@@ -124,7 +119,8 @@ const TAB_CHECKS: Record<string, (page: Page) => Promise<void>> = {
     await expect(page.locator('.practice__card')).toHaveCount(3);
   },
   More: async (page) => {
-    await expect(page.locator('.more__card')).toHaveCount(7);
+    // The last one is Troubleshooting; Phone hides only in the app on the home screen.
+    await expect(page.locator('.more__card')).toHaveCount(8);
     await expect(page.locator('.more__card').last()).toBeInViewport({ ratio: 1 });
     // The five tabs fit without scrolling.
     const tabs = page.locator('.panel-footer__tabs');
@@ -140,28 +136,33 @@ const TAB_CHECKS: Record<string, (page: Page) => Promise<void>> = {
     expect(Math.abs(end - PHONE.width)).toBeLessThanOrEqual(1);
   },
   Camera: async (page) => {
-    const message = await page.locator('.camera-feed__message p').boundingBox();
+    // It is drawn anew when the camera's answer comes in.
+    await expect(page.locator('.empty-state__detail')).toBeVisible();
+    const message = await page.locator('.empty-state__detail').boundingBox();
     expect(message!.x).toBeGreaterThanOrEqual(12);
     expect(message!.x + message!.width).toBeLessThanOrEqual(PHONE.width - 12);
   },
   Setup: async (page) => {
-    const rows = page.locator('.setup-panel__row');
-    await expect(rows).toHaveCount(4);
+    await page.locator('.step-tile', { hasText: 'Distances' }).tap();
+    const rows = page.locator('.distance-row');
+    await expect(rows).toHaveCount(3);
     for (const row of await rows.all()) {
-      const label = row.locator('.setup-panel__label');
+      const label = row.locator('.distance-row__name');
       expect(await label.evaluate((node) => node.scrollWidth <= node.clientWidth)).toBe(true);
       for (const control of await row.locator('button').all()) {
         expect(overlap(await label.boundingBox(), await control.boundingBox())).toBe(false);
       }
     }
   },
-  Profiles: async (page) => {
+  Players: async (page) => {
     const name = page.locator('.profiles-panel__name').first();
     await expect(name).toHaveText('Profile 1');
     expect(await name.evaluate((node) => node.scrollWidth <= node.clientWidth)).toBe(true);
   },
   Debug: async (page) => {
-    await expect(page.getByText('Diagnostics')).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'System status' })).toBeVisible();
+    await page.getByRole('button', { name: 'Tuning' }).tap();
+    await expect(page.getByRole('heading', { name: 'Radar tuning' })).toBeVisible();
   },
 };
 
@@ -195,7 +196,7 @@ test.describe('phone held upright (390×844)', () => {
     });
   }
 
-  test('keeps the club picker, menu and shutdown dialog inside the screen', async ({ page }) => {
+  test('keeps the club picker, Settings and shutdown dialog inside the screen', async ({ page }) => {
     await gotoApp(page);
     await expect(page.getByRole('dialog', { name: 'Select club' })).toBeVisible();
     expect(await sidewaysOverflow(page)).toEqual([]);
@@ -203,22 +204,34 @@ test.describe('phone held upright (390×844)', () => {
     await expect(page.getByRole('button', { name: '60°', exact: true })).toBeInViewport({ ratio: 1 });
     await dismissPicker(page);
 
-    await openMenu(page);
-    await expect(page.getByRole('dialog', { name: 'Menu' })).toBeInViewport({ ratio: 1 });
+    await openTab(page, 'Settings');
     expect(await sidewaysOverflow(page)).toEqual([]);
-    await page.getByRole('dialog', { name: 'Menu' }).getByRole('button', { name: 'Shut down' }).tap();
+    await page.getByRole('button', { name: 'Shut down' }).tap();
 
     await expect(page.getByRole('dialog', { name: 'Close OpenFlight?' })).toBeVisible();
     expect(await sidewaysOverflow(page)).toEqual([]);
     await expect(page.getByRole('button', { name: 'Cancel' })).toBeInViewport({ ratio: 1 });
   });
 
-  test('does not offer "Open on your phone" when it already is the phone', async ({ page }) => {
+  test('does not offer "Open on your phone" once it is the app on the phone', async ({ page }) => {
     await gotoApp(page);
     await dismissPicker(page);
-    await openMenu(page);
+    // The browser cannot pretend to be the installed app, so that app's own rules are switched on.
+    const switchedOn = await page.evaluate(() => {
+      const rules = [...document.styleSheets].flatMap((sheet) => [...sheet.cssRules]);
+      const standalone = rules.filter(
+        (rule) => rule instanceof CSSMediaRule && rule.conditionText.includes('display-mode: standalone')
+      ) as CSSMediaRule[];
+      for (const rule of standalone) rule.media.mediaText = 'all';
+      return standalone.length;
+    });
+    expect(switchedOn).toBeGreaterThan(0);
 
-    await expect(page.getByRole('dialog', { name: 'Menu' })).toBeVisible();
+    await openTab(page, 'More');
+    await expect(page.locator('.more__card', { hasText: 'Troubleshooting' })).toBeVisible();
+    await expect(page.locator('.more__card', { hasText: 'Phone' })).toBeHidden();
+    await openTab(page, 'Settings');
+    await expect(page.getByRole('button', { name: 'Shut down' })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Open on your phone' })).toBeHidden();
   });
 
@@ -239,6 +252,7 @@ test.describe('phone held upright (390×844)', () => {
     expect(footer!.y + footer!.height).toBe(PHONE.height);
 
     await openTab(page, 'Setup');
+    await page.locator('.step-tile', { hasText: 'Place' }).tap();
     const location = page.getByRole('group', { name: 'Location' });
     await expect(location).toBeVisible();
     expect((await location.boundingBox())!.y).toBeGreaterThanOrEqual(SAFE_AREA.top);
@@ -249,7 +263,7 @@ for (const viewport of KIOSK_VIEWPORTS) {
   test.describe(`open on your phone at ${viewport.width}×${viewport.height}`, () => {
     test.use({ hasTouch: true, viewport });
 
-    test('is in the menu and shows a QR code for the address the server reports', async ({ page }) => {
+    test('is on More and in Settings, and shows a QR code for the address the server reports', async ({ page }) => {
       await page.route('**/api/phone-link', (route) =>
         route.fulfill({
           json: {
@@ -265,13 +279,11 @@ for (const viewport of KIOSK_VIEWPORTS) {
       await gotoApp(page);
       await dismissPicker(page);
 
-      await page.getByRole('button', { name: 'Open menu' }).tap();
-      const menu = page.getByRole('dialog', { name: 'Menu' });
-      await expect(menu.getByRole('button', { name: 'Shut down' })).toBeInViewport({ ratio: 1 });
-      await expect(menu.getByLabel('Language')).toBeInViewport({ ratio: 1 });
-      expect(await menu.evaluate((sheet) => sheet.scrollHeight <= sheet.clientHeight)).toBe(true);
-      await menu.getByRole('button', { name: 'Open on your phone' }).tap();
-      await expect(menu).toBeHidden();
+      await openView(page, 'Settings');
+      await expect(page.getByRole('button', { name: 'Shut down' })).toBeInViewport({ ratio: 1 });
+      await expect(page.getByLabel('Language')).toBeInViewport({ ratio: 1 });
+      await expect(page.getByRole('button', { name: 'Open on your phone' })).toBeInViewport({ ratio: 1 });
+      await openView(page, 'Phone');
 
       const screen = page.getByRole('dialog', { name: 'Open on your phone' });
       const code = screen.getByRole('img', { name: `QR code for ${PHONE_URL}` });
@@ -283,12 +295,12 @@ for (const viewport of KIOSK_VIEWPORTS) {
       await expect(screen.getByText(PHONE_URL, { exact: true })).toBeInViewport({ ratio: 1 });
       await expect(screen.getByText('http://openflight.local:8080')).toBeInViewport({ ratio: 1 });
       await expect(screen.getByRole('listitem')).toHaveCount(3);
-      await expect(screen.getByText('Works on this Wi-Fi only.')).toBeInViewport({ ratio: 1 });
+      await expect(screen.getByText('Only on this Wi-Fi, for anyone on it.')).toBeInViewport({ ratio: 1 });
       expect(overlap(box, await screen.locator('.phone-link__guide').boundingBox())).toBe(false);
 
       await screen.getByRole('button', { name: 'Close Open on your phone' }).tap();
       await expect(screen).toBeHidden();
-      await expect(page.locator('.shot-view, .live-panel__empty').first()).toBeVisible();
+      await expect(page.locator('.more__cards')).toBeVisible();
     });
   });
 }
@@ -297,17 +309,17 @@ test('says so, and retries, when no phone can reach the server', async ({ page }
   // The E2E backend listens on loopback only, which is exactly that case.
   await gotoApp(page);
   await dismissPicker(page);
-  await page.getByRole('button', { name: 'Open menu' }).click();
+  await openView(page, 'Settings');
   await page.getByRole('button', { name: 'Open on your phone' }).click();
 
   const screen = page.getByRole('dialog', { name: 'Open on your phone' });
-  await expect(screen.getByRole('alert')).toContainText('No address found that a phone can reach.');
+  await expect(screen.getByRole('status')).toContainText('No Wi-Fi address found');
   await expect(screen.locator('.qr-code')).toHaveCount(0);
 
   const asked = page.waitForResponse('**/api/phone-link');
   await screen.getByRole('button', { name: 'Try again' }).click();
   expect((await (await asked).json()).available).toBe(false);
-  await expect(screen.getByRole('alert')).toBeVisible();
+  await expect(screen.getByRole('status')).toContainText('No Wi-Fi address found');
 });
 
 test('can be added to a phone home screen: manifest, icons and head tags', async ({ page }) => {
@@ -316,7 +328,7 @@ test('can be added to a phone home screen: manifest, icons and head tags', async
   await expect(page.locator('link[rel="manifest"]')).toHaveAttribute('href', '/manifest.webmanifest');
   await expect(page.locator('link[rel="apple-touch-icon"]')).toHaveAttribute('href', '/icons/apple-touch-icon.png');
   await expect(page.locator('meta[name="viewport"]')).toHaveAttribute('content', /viewport-fit=cover/);
-  await expect(page.locator('meta[name="theme-color"]')).toHaveAttribute('content', '#16181a');
+  await expect(page.locator('meta[name="theme-color"]')).toHaveAttribute('content', '#0b2027');
   await expect(page.locator('meta[name="apple-mobile-web-app-capable"]')).toHaveAttribute('content', 'yes');
   await expect(page.locator('meta[name="mobile-web-app-capable"]')).toHaveAttribute('content', 'yes');
   await expect(page.locator('meta[name="apple-mobile-web-app-title"]')).toHaveAttribute('content', 'OpenFlight');

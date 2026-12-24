@@ -1,9 +1,11 @@
 import { useEffect, useState, type CSSProperties } from 'react';
-import { useCameraPointerDragScroll } from '../hooks/useCameraPointerDragScroll';
 import type { CameraAutoExposureStatus, CameraCaptureSettings } from '../stores/useCameraStore';
 import { verticalViewTargets } from '../utils/cameraView';
 import { previewFailureMessage, previewSource, previewUrl } from '../utils/cameraPreview';
 import { getServerOrigin } from '../utils/serverOrigin';
+import { useI18n } from '../i18n/useI18n';
+import { EmptyState } from './panel/EmptyState';
+import { PanelAction } from './panel/PanelAction';
 import './CameraFeed.css';
 
 interface CameraFeedProps {
@@ -43,7 +45,17 @@ const AUTO_EXPOSURE_LABELS: Record<CameraAutoExposureStatus['status'], string> =
   unavailable: 'Waiting',
 };
 
+const SETTING_SECTIONS = [
+  { id: 'view', label: 'View' },
+  { id: 'exposure', label: 'Light' },
+  { id: 'ball', label: 'Ball' },
+  { id: 'capture', label: 'Capture' },
+] as const;
+
+type SettingSection = (typeof SETTING_SECTIONS)[number]['id'];
+
 function CaptureSettingsPanel({ settings, exposureQuality, error, onUpdate }: CaptureSettingsPanelProps) {
+  const [section, setSection] = useState<SettingSection>('view');
   const verticalOffset = settings.vertical_offset_px ?? 0;
   const verticalMin = settings.vertical_offset_min_px ?? verticalOffset;
   const verticalMax = settings.vertical_offset_max_px ?? verticalOffset;
@@ -60,17 +72,28 @@ function CaptureSettingsPanel({ settings, exposureQuality, error, onUpdate }: Ca
   return (
     <aside className="camera-settings">
       <div className="camera-settings__heading">
-        <div>
-          <span className="camera-settings__eyebrow">Capture controls</span>
-          <h3>Camera setup</h3>
-        </div>
+        <h3>Camera setup</h3>
         <span className={`camera-settings__armed ${settings.armed ? 'camera-settings__armed--ready' : ''}`}>
           {settings.armed ? 'Armed' : settings.running ? 'Filling' : 'Offline'}
         </span>
       </div>
 
+      <div className="switch-row" role="group" aria-label="Camera setup">
+        {SETTING_SECTIONS.map(({ id, label }) => (
+          <button
+            key={id}
+            type="button"
+            className="page__button"
+            aria-pressed={id === section}
+            onClick={() => setSection(id)}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+
       <div className="camera-settings__controls">
-        <section className="camera-settings__section">
+        <section className="camera-settings__section" hidden={section !== 'view'}>
           <div className="camera-settings__section-title">
             <span>Sensor view</span>
             <small>real 320 × 200 crop</small>
@@ -78,6 +101,7 @@ function CaptureSettingsPanel({ settings, exposureQuality, error, onUpdate }: Ca
           <div className="camera-settings__view-controls">
             <button
               type="button"
+              className="page__button"
               disabled={!settings.raw_crop_adjustable || viewUpOffset < verticalMin || viewUpOffset > verticalMax}
               onClick={() => onUpdate({ vertical_offset_px: viewUpOffset })}
             >
@@ -86,18 +110,17 @@ function CaptureSettingsPanel({ settings, exposureQuality, error, onUpdate }: Ca
             <output>{`${verticalOffset > 0 ? '+' : ''}${verticalOffset} px`}</output>
             <button
               type="button"
+              className="page__button"
               disabled={!settings.raw_crop_adjustable || viewDownOffset < verticalMin || viewDownOffset > verticalMax}
               onClick={() => onUpdate({ vertical_offset_px: viewDownOffset })}
             >
               View down
             </button>
           </div>
-          <p className="camera-settings__note">
-            Moves the captured sensor window by 10 pixels and briefly rearms the rolling buffer.
-          </p>
+          <p className="camera-settings__note">Moves 10 pixels and pauses recording for a moment.</p>
         </section>
 
-        <section className="camera-settings__section">
+        <section className="camera-settings__section" hidden={section !== 'exposure'}>
           <div className="camera-settings__section-title">
             <span>Automatic exposure</span>
             <small>calibrates once at startup</small>
@@ -135,29 +158,25 @@ function CaptureSettingsPanel({ settings, exposureQuality, error, onUpdate }: Ca
             <strong>{autoExposure?.analysis_eligible ? 'Camera analysis active' : 'Radar fallback active'}</strong>
             <span>
               {autoExposure?.analysis_eligible
-                ? 'Camera-assisted aim, club path, and attack angle are eligible.'
-                : 'Preview and raw clips continue recording; camera-derived metrics are withheld.'}
+                ? 'Aim, club path and attack angle come from the camera.'
+                : 'Clips are still saved; camera numbers are left out.'}
             </span>
           </div>
           <p className="camera-settings__note">
-            Motion blur risk: <strong>{autoExposure?.motion_blur_risk ?? 'checking'}</strong>. Add or redirect light if
-            the camera reaches its limit.
+            Motion blur risk: <strong>{autoExposure?.motion_blur_risk ?? 'checking'}</strong>
           </p>
         </section>
 
-        <section className="camera-settings__section">
+        <section className="camera-settings__section" hidden={section !== 'ball'}>
           <div className="camera-settings__section-title">
             <span>Ball placement guide</span>
             <small>fixed recommendation</small>
           </div>
           <div className="camera-settings__ball-guide-position">50% across · 78% down</div>
-          <p className="camera-settings__note">
-            Adjust the physical setup or sensor view until the center of the ball sits on the +. This leaves room above
-            the ball for club and launch tracking.
-          </p>
+          <p className="camera-settings__note">Move the monitor or the view until the ball sits on the +.</p>
         </section>
 
-        <section className="camera-settings__section camera-settings__section--summary">
+        <section className="camera-settings__section" hidden={section !== 'capture'}>
           <div className="camera-settings__section-title">
             <span>Capture</span>
             <small>restart required to change</small>
@@ -206,7 +225,9 @@ function CaptureSettingsPanel({ settings, exposureQuality, error, onUpdate }: Ca
  * owns the camera; when it cannot send one, the server's reason is shown.
  */
 export function CameraFeed({ captureSettings, captureSettingsError, onUpdateCaptureSettings }: CameraFeedProps) {
-  useCameraPointerDragScroll();
+  const { t } = useI18n();
+  /** Counts the presses of Try again; each one starts asking anew. */
+  const [attempt, setAttempt] = useState(0);
   const [previewState, setPreviewState] = useState<PreviewState>('checking');
   const [previewSrc, setPreviewSrc] = useState<string | null>(null);
   const [lastUpdated, setLastUpdated] = useState<Date | null>(null);
@@ -272,32 +293,16 @@ export function CameraFeed({ captureSettings, captureSettingsError, onUpdateCapt
       if (timer) clearInterval(timer);
       if (objectUrl) URL.revokeObjectURL(objectUrl);
     };
-  }, []);
+  }, [attempt]);
 
   if (previewState === 'available' || previewState === 'checking') {
     return (
-      <div className="camera-feed camera-feed--capture">
-        <div className="camera-feed__header">
-          <div>
-            <span className="camera-feed__eyebrow">High-speed capture</span>
-            <h2 className="camera-feed__title">Camera alignment</h2>
-          </div>
-          <div className="camera-feed__header-status">
-            <span
-              className={`camera-feed__exposure-quality camera-feed__exposure-quality--${exposureQuality?.status ?? 'checking'}`}
-              title={exposureQuality?.message ?? 'Analyzing the impact area'}
-            >
-              Auto exposure:{' '}
-              {exposureQuality?.auto_exposure ? AUTO_EXPOSURE_LABELS[exposureQuality.auto_exposure.status] : 'checking'}
-            </span>
-            {lastUpdated && <span className="camera-feed__timestamp">preview {lastUpdated.toLocaleTimeString()}</span>}
-          </div>
-        </div>
+      <div className={`camera-feed camera-feed--${source}`}>
         <div className="camera-feed__workspace">
           <div className="camera-feed__preview-column">
             {previewSrc && !waitingMessage ? (
               <div className="camera-feed__stream" style={crosshairStyle}>
-                <img src={previewSrc} alt="Camera preview" className="camera-feed__video" />
+                <img src={previewSrc} alt={t('camera.picture')} className="camera-feed__video" />
                 <svg
                   className="camera-feed__crosshair"
                   viewBox="0 0 100 100"
@@ -324,15 +329,27 @@ export function CameraFeed({ captureSettings, captureSettingsError, onUpdateCapt
                 <div className="camera-feed__center-cross" aria-hidden="true" />
                 <div className="camera-feed__overlay">
                   <div className="camera-feed__status">
-                    {source === 'recorder' ? 'Live from the swing recorder' : 'Rolling buffer remains armed'}
+                    {t(source === 'recorder' ? 'camera.fromRecorder' : 'camera.stillRecording')}
                   </div>
+                  <div
+                    className={`camera-feed__status camera-feed__exposure-quality--${exposureQuality?.status ?? 'checking'}`}
+                    title={exposureQuality?.message}
+                  >
+                    {t('camera.light', {
+                      state: t(`camera.light.${exposureQuality?.auto_exposure?.status ?? 'unavailable'}`),
+                    })}
+                  </div>
+                  {lastUpdated && (
+                    <div className="camera-feed__status camera-feed__timestamp">{lastUpdated.toLocaleTimeString()}</div>
+                  )}
                 </div>
               </div>
             ) : (
-              <div className="camera-feed__message camera-feed__message--preview" role="status">
-                <h3>{waitingMessage ? 'No camera picture' : 'Waiting for camera'}</h3>
-                <p>{waitingMessage ?? 'Fetching the first preview from the capture runtime'}</p>
-              </div>
+              <EmptyState
+                icon="camera"
+                title={t(waitingMessage ? 'camera.noPicture' : 'camera.waiting')}
+                detail={waitingMessage ?? undefined}
+              />
             )}
           </div>
           {source === 'server' && (
@@ -350,10 +367,16 @@ export function CameraFeed({ captureSettings, captureSettingsError, onUpdateCapt
 
   return (
     <div className="camera-feed camera-feed--unavailable">
-      <div className="camera-feed__message">
-        <h3>Camera Not Available</h3>
-        <p>Start the server with --camera-capture to enable previews.</p>
-      </div>
+      <EmptyState icon="camera" title={t('camera.noPicture')} detail={t('camera.off')}>
+        <PanelAction
+          onClick={() => {
+            setPreviewState('checking');
+            setAttempt((current) => current + 1);
+          }}
+        >
+          {t('replay.tryAgain')}
+        </PanelAction>
+      </EmptyState>
     </div>
   );
 }
