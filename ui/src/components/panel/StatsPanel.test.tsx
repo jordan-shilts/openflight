@@ -96,7 +96,14 @@ describe('StatsPanel', () => {
     const html = render([makeShot(), makeShot({ ball_speed_mph: 96, timestamp: 'b' })]);
 
     expect(html).toContain('stats-panel__grid--of-6');
-    for (const label of ['Shots', 'Avg ball', 'Max ball', 'Avg carry', 'Avg club', 'Avg smash']) {
+    for (const label of [
+      'Shots',
+      'Average ball speed',
+      'Fastest ball',
+      'Average carry',
+      'Average club speed',
+      'Average smash',
+    ]) {
       expect(html).toContain(`>${label}<`);
     }
     expect(html).toContain('metric-card__value">93.0<'); // avg of 90 and 96
@@ -118,9 +125,9 @@ describe('StatsPanel', () => {
       makeShot({ club: 'putter', carry_spin_adjusted: 0, roll_distance_ft: 12, timestamp: 'b' }),
     ]);
 
-    expect(html).toContain('>Avg carry<');
+    expect(html).toContain('>Average carry<');
     expect(html).toContain('metric-card__value">200<');
-    expect(html).not.toContain('>Avg roll<');
+    expect(html).not.toContain('>Average roll<');
   });
 
   it('shows Avg roll in feet instead of Avg carry for the Putter filter', () => {
@@ -130,8 +137,8 @@ describe('StatsPanel', () => {
 
     expect(html).toContain('aria-label="Putter, 2"');
     expect(html).toContain('stats-panel__grid--of-6');
-    expect(html).toContain('>Avg roll<');
-    expect(html).not.toContain('>Avg carry<');
+    expect(html).toContain('>Average roll<');
+    expect(html).not.toContain('>Average carry<');
     expect(html).toMatch(/metric-card__value">16<[\s\S]*?metric-card__unit[^>]*>ft</);
   });
 
@@ -140,8 +147,9 @@ describe('StatsPanel', () => {
     const html = render([makeShot({ club_speed_mph: null, smash_factor: null })]);
 
     expect(html).toContain('stats-panel__grid--of-6');
-    expect(html).toContain('>Avg club<');
+    expect(html).toContain('>Average club speed<');
     expect(html).toContain('metric-card__value">—<');
+    expect(html.match(/>None read</g)).toHaveLength(2);
   });
 
   it('renders four tiles for a swing-speed session', () => {
@@ -279,7 +287,14 @@ describe('StatsPanel', () => {
 
       expect(header(html)).toContain('panel-header__subtitle">Leaderboard<');
       expect(header(html)).toContain('>Just me<');
-      expect(headings).toEqual(['Profile', 'Shots', 'Avg ball', 'Max ball', 'Avg carry', 'Longest']);
+      expect(headings).toEqual([
+        'Player',
+        'Shots',
+        'Average ball speed',
+        'Fastest ball',
+        'Average carry',
+        'Longest carry',
+      ]);
       expect(html.match(/<tr class="stats-leaderboard__row/g)).toHaveLength(3);
       expect(html).not.toContain('stats-panel__grid');
     });
@@ -325,7 +340,7 @@ describe('StatsPanel', () => {
       expect(leaderboardRow(html, 'James')).toContain('aria-current="true"');
       expect(leaderboardRow(html, 'Alex')).not.toContain('stats-leaderboard__row--active');
       expect(leaderboardRow(html, 'Guest')).toContain('stats-leaderboard__row--empty');
-      expect(leaderboardRow(html, 'Guest')).toContain('>—<');
+      expect(leaderboardRow(html, 'Guest')).toContain('>No shots yet<');
       expect(leaderboardRow(html, 'Alex')).not.toContain('stats-leaderboard__row--empty');
     });
 

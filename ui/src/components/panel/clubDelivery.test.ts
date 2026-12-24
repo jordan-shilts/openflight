@@ -51,8 +51,8 @@ describe('selectClubPath', () => {
       })
     );
 
-    expect(path).toMatchObject({ value: 3.1, source: 'experimental', note: 'camera fused', confidence: 'medium' });
-    expect(path.confidenceLabel).toBe('experimental');
+    expect(path).toMatchObject({ value: 3.1, source: 'experimental', note: 'From the camera', confidence: 'medium' });
+    expect(path.confidenceLabel).toBe('Experimental');
   });
 
   it('drops the radar-only estimate once camera fusion was attempted and rejected', () => {
@@ -64,7 +64,7 @@ describe('selectClubPath', () => {
       })
     );
 
-    expect(path).toMatchObject({ value: null, source: 'experimental', note: 'rejected: lighting quality' });
+    expect(path).toMatchObject({ value: null, source: 'experimental' });
   });
 
   it('uses the radar-only estimate when fusion never ran', () => {
@@ -72,7 +72,7 @@ describe('selectClubPath', () => {
       makeShot({ club_path_deg: null, experimental_club_path_deg: 1.8, experimental_club_path_status: null })
     );
 
-    expect(path).toMatchObject({ value: 1.8, source: 'experimental', note: 'candidate', confidence: 'experimental' });
+    expect(path).toMatchObject({ value: 1.8, source: 'experimental', confidence: 'experimental' });
   });
 
   it('is empty, not experimental, when nothing measured it', () => {
@@ -152,17 +152,17 @@ describe('buildClubDelivery', () => {
 
     expect(delivery.clubPath.value).toBe(2.5);
     expect(delivery.attackAngle.value).toBe(-4.0);
-    expect(delivery.faceAngle).toMatchObject({ value: null, note: 'needs measured launch' });
-    expect(delivery.dynamicLoft).toMatchObject({ value: null, note: 'needs measured launch' });
+    expect(delivery.faceAngle).toMatchObject({ value: null, needs: 'launch_h' });
+    expect(delivery.dynamicLoft).toMatchObject({ value: null, needs: 'launch_v' });
     expect(delivery.spinLoft.value).toBeNull();
   });
 
   it('says which delivery input is missing', () => {
     const delivery = buildClubDelivery(makeShot({ club_path_deg: null, club_angle_deg: null }));
 
-    expect(delivery.faceAngle).toMatchObject({ value: null, note: 'needs club path' });
-    expect(delivery.faceToPath).toMatchObject({ value: null, note: 'needs club path' });
-    expect(delivery.dynamicLoft).toMatchObject({ value: null, note: 'needs attack angle' });
+    expect(delivery.faceAngle).toMatchObject({ value: null, needs: 'club_path' });
+    expect(delivery.faceToPath).toMatchObject({ value: null, needs: 'club_path' });
+    expect(delivery.dynamicLoft).toMatchObject({ value: null, needs: 'club_aoa' });
   });
 
   it('handles a missing launch angle', () => {

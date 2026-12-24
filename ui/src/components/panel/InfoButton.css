@@ -36,3 +36,7 @@
 .info-button__detail p {
   margin: 0 0 0.5rem;
 }
+
+.info-button__detail + .session-sheet__actions > .page__button {
+  min-width: 8rem;
+}

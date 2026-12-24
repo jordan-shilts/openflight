@@ -16,6 +16,7 @@ import { socketService } from './services/socketService';
 import { DebugPanel } from './components/DebugPanel';
 import { DisplayMode } from './components/DisplayMode';
 import { SimShotBadges } from './components/SimShotBadges';
+import { PanelIcon } from './components/panel/icons';
 import { ShotProcessingArea } from './components/ShotProcessingArea';
 import { ADD_PLAYER, playerSections } from './components/panel/playerSections';
 import { AppAlert } from './components/panel/AppAlert';
@@ -137,6 +138,7 @@ function AppContent() {
   const [selectedTrainingImplement, setSelectedTrainingImplement] = useState('driver');
   const [phoneLinkOpen, setPhoneLinkOpen] = useState(false);
   const [showShutdown, setShowShutdown] = useState(false);
+  const [sleepFailed, setSleepFailed] = useState(false);
   const [shutdownState, setShutdownState] = useState<ShutdownState>('confirm');
   // Open on every app load so the user confirms their club before the first
   // shot; dismissing keeps the default. The /display route returns early below,
@@ -290,7 +292,7 @@ function AppContent() {
       await sleepScreen();
     } catch (error) {
       console.error('Unable to put screen to sleep:', error);
-      window.alert('Unable to put screen to sleep.');
+      setSleepFailed(true);
     }
   };
 
@@ -333,8 +335,16 @@ function AppContent() {
   const liveHeaderActions = (
     <>
       {profiles.length > 1 ? (
-        <PanelAction variant="secondary" onClick={() => setPlayerPickerOpen(true)}>
-          {t('live.switchProfile')}
+        <PanelAction
+          variant="secondary"
+          className="switch-player"
+          aria-label={t('live.switchProfile')}
+          onClick={() => setPlayerPickerOpen(true)}
+        >
+          <span className="switch-player__icon">
+            <PanelIcon name="profiles" />
+          </span>
+          <span className="switch-player__label">{t('live.switchProfile')}</span>
         </PanelAction>
       ) : null}
       {isSwingSpeedMode ? null : <LiveViewToggle view={liveView} onChange={setLiveView} />}
@@ -392,6 +402,13 @@ function AppContent() {
               onDismiss={dismissIWR6843Alert}
             />
           ) : null}
+          {sleepFailed ? (
+            <AppAlert
+              title={t('app.sleepFailed')}
+              detail={t('app.sleepFailedDetail')}
+              onDismiss={() => setSleepFailed(false)}
+            />
+          ) : null}
           {deletionNotSaved ? (
             <AppAlert
               title={t('app.deletionNotSaved')}
@@ -417,10 +434,7 @@ function AppContent() {
                 headerAction={liveHeaderActions}
                 statusBanner={
                   <>
-                    <LiveAlert
-                      profileName={activeProfileName}
-                      onAddPlayer={(name) => socketService.addProfile(name)}
-                    />
+                    <LiveAlert profileName={activeProfileName} onAddPlayer={(name) => socketService.addProfile(name)} />
                     <MeasuringBanner />
                   </>
                 }
@@ -564,6 +578,7 @@ function AppContent() {
                 onReinitializeRadar={() => socketService.reinitializeRadar()}
                 triggerDiagnostics={triggerDiagnostics}
                 triggerStatus={triggerStatus}
+                lastShot={shots.at(-1) ?? null}
               />
             </div>
           </div>

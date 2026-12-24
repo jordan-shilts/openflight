@@ -17,10 +17,10 @@ describe('SettingsPanel', () => {
   it('has units, theme, language, sound, the phone link and shutting down on one screen', () => {
     const html = render();
 
-    for (const name of ['Display units', 'Theme', 'Language', 'Speak shots here']) {
+    for (const name of ['Display units', 'Theme', 'Language', 'Speak shots']) {
       expect(html).toContain(`aria-label="${name}"`);
     }
-    expect(html).toContain('>Test sound<');
+    expect(html).toContain('>Test<');
     expect(html).toContain('>Open on your phone<');
     expect(html).toContain('>Shut down<');
   });

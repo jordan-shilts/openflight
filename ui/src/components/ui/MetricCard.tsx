@@ -66,9 +66,7 @@ export function MetricCard({
   const meta = (
     <>
       {notes ? <span className="metric-card__subtext metric-card__confidence-label">{notes}</span> : null}
-      {reason ? (
-        <span className="metric-card__reason">{[word, reason].filter(Boolean).join(': ')}</span>
-      ) : null}
+      {reason ? <span className="metric-card__reason">{[word, reason].filter(Boolean).join(': ')}</span> : null}
       {showConfidence ? (
         <div className={`metric-card__confidence metric-card__confidence--${confidence}`}>
           {confidence !== 'experimental' ? (

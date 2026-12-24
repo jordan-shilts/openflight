@@ -105,7 +105,7 @@ describe('SessionPanel', () => {
   });
 
   it('explains balls that count nowhere', () => {
-    expect(render([shot('a', { ball_speed_source: 'unsure' })], 'a')).toContain('its speed is not certain');
+    expect(render([shot('a', { ball_speed_source: 'unsure' })], 'a')).toContain('Saved here, not sent to the game.');
     expect(render([shot('a', { launch_angle_vertical_source: 'mock' })], 'a')).toContain('came from the test button');
     const record: PracticeRecord = { id: 'r', profile_id: 'morgan', kind: 'wedge_ball', data: { shot_timestamp: 'a' } };
     expect(render([shot('a')], 'a', [record])).toContain('A wedge chart ball with a part swing.');

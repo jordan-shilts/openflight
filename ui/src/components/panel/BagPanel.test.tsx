@@ -37,7 +37,7 @@ describe('BagPanel', () => {
   it('shows a band and median per club, and the widest gap in words', () => {
     const html = render([...rows('7-iron', 150), ...rows('8-iron', 138), ...rows('pw', 110)]);
     expect(html.match(/class="bag__band"/g)).toHaveLength(3);
-    expect(html).toContain('Widest gap: 28 yds between 8 Iron and Pitching Wedge.');
+    expect(html).toContain('Widest gap: 8i to PW, 28 yds.');
   });
 
   it('describes the most hit club: middle, spread, side and count', () => {
@@ -55,22 +55,18 @@ describe('BagPanel', () => {
   it('makes no claim from two shots', () => {
     const html = render([...rows('7-iron', 150), ...rows('8-iron', 120, 2)]);
     expect(html).toContain('2 of 5 shots so far');
-    expect(html).toContain('Hit 5 shots with two neighbouring clubs');
+    expect(html).toContain('Gaps show after 5 shots with two clubs.');
     expect(html).not.toContain('Widest gap');
   });
 
   it('names overlapping clubs', () => {
-    expect(render([...rows('7-iron', 150), ...rows('8-iron', 148)])).toContain(
-      '7 Iron and 8 Iron carry about the same distance.'
-    );
-    expect(render([...rows('7-iron', 140), ...rows('8-iron', 150)])).toContain(
-      '8 Iron carries 10 yds farther than 7 Iron.'
-    );
+    expect(render([...rows('7-iron', 150), ...rows('8-iron', 148)])).toContain('7i and 8i carry the same.');
+    expect(render([...rows('7-iron', 140), ...rows('8-iron', 150)])).toContain('8i carries 10 yds farther than 7i.');
   });
 
   it('explains a club whose directions were not read, or only some', () => {
     const none = render(rows('7-iron', 150, 5, { launch_h_deg: null }));
-    expect(none).toContain('the direction of these shots was not read');
+    expect(none).toContain('The direction of these shots was not read');
     expect(none).not.toContain('class="dispersion"');
     const some = render([...rows('7-iron', 150), ...rows('7-iron', 151, 2, { launch_h_deg: null })], {
       initialSheet: true,
@@ -87,7 +83,15 @@ describe('BagPanel', () => {
     };
     const html = render(rows('lw', 60, 6), { practiceRecords: [record], initialSheet: true });
     expect(html).toContain('Shots counted: 5.');
-    expect(html).toContain('Left out: wedge chart part swings (1).');
+    expect(html).toContain('Left out: part swings (1).');
+  });
+
+  it('leaves chips out of the usual carry, but counts and names them', () => {
+    const chips = rows('7-iron', 30, 6, { ball_speed_mph: 40 });
+    const html = render([...rows('7-iron', 150), ...chips], { initialSheet: true });
+    expect(html).toContain('<strong class="page__number">150</strong> yds');
+    expect(html).toContain('11 shots saved: 5 counted, 6 left out.');
+    expect(html).toContain('Left out: part swings (6).');
   });
 
   it('counts shots without a known club instead of dropping them silently', () => {

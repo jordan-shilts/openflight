@@ -122,7 +122,7 @@ describe('ShotView', () => {
 
   it('puts carry where the pinned number was, and moves no other', () => {
     const labels = [...render(makeShot(), { pinned: 'launch_v' }).matchAll(/shot-view__label">([^<]+)/g)];
-    expect(labels.map(([, label]) => label)).toEqual(['Ball speed', 'Club speed', 'Carry', 'Start direction', 'Spin']);
+    expect(labels.map(([, label]) => label)).toEqual(['Ball speed', 'Club speed', 'Carry', 'Direction', 'Spin']);
   });
 
   it('compares with the player’s usual and says where it finished', () => {
@@ -145,7 +145,7 @@ describe('ShotView', () => {
     const html = render(makeShot());
 
     expect(plain(stat(html, 'Ball speed'))).toContain('Your usual: 101 to 107');
-    expect(plain(stat(html, 'Start direction'))).toContain('Your usual: 3.2° left to 3.2° right');
+    expect(plain(stat(html, 'Direction'))).toContain('Your usual: 3.2° left to 3.2° right');
     expect(stat(html, 'Spin')).not.toContain('shot-view__usual');
   });
 
@@ -162,11 +162,10 @@ describe('ShotView', () => {
   it('says what was not read instead of showing a zero', () => {
     const html = render(makeShot({ launch_angle_horizontal: null, club_speed_mph: null }));
 
-    // One small box for all of them, so the numbers that were read get the room.
-    expect(plain(html.split('shot-view__not-read"')[1])).toMatch(/^>? ?Not read ?Club speed, Start direction/);
-    expect(html).toContain('shot-view__strip--of-3');
-    expect(html.match(/shot-view__stat"/g)).toHaveLength(3);
-    expect(render(makeShot())).not.toContain('shot-view__not-read');
+    expect(plain(stat(html, 'Club speed'))).toContain('Club not seen');
+    expect(plain(stat(html, 'Direction'))).toContain('Direction not seen');
+    expect(plain(stat(html, 'Direction'))).not.toMatch(/\d/);
+    expect(render(makeShot())).not.toContain('Club not seen');
     expect(sentence(html)).toContain('Direction was not read.');
   });
 
@@ -175,7 +174,7 @@ describe('ShotView', () => {
 
     expect(hero(html)).toContain('Unsure read');
     expect(hero(html)).not.toContain('145');
-    expect(sentence(html)).toContain('was not sent to the game');
+    expect(sentence(html)).toContain('Speed not confirmed. Saved here, not sent to the game.');
     expect(plain(stat(html, 'Ball speed'))).toContain('unsure 107.4');
     expect(html).not.toContain('shot-view__usual');
     expect(html).not.toContain('Replay flight');
@@ -266,17 +265,17 @@ describe('ShotView', () => {
   it('trusts a camera direction whose height had to be estimated', () => {
     const html = render(makeShot({ angle_source: 'estimated', launch_angle_vertical_source: 'estimated' }));
     expect(sentence(html)).toContain('Finished 7 yds right.');
-    expect(stat(html, 'Start direction')).not.toContain('estimated');
+    expect(stat(html, 'Direction')).not.toContain('estimated');
     expect(stat(html, 'Launch')).toContain('estimated');
   });
 
   it('never passes off a direction read before the monitor was aimed', () => {
     const html = render(makeShot({ camera_launch: { aim_status: 'unset' } }));
-    expect(sentence(html)).toContain('The monitor was not aimed, so left or right is not known.');
+    expect(sentence(html)).toContain('Left or right not known: camera not aimed.');
     expect(sentence(html)).not.toContain('Finished');
-    expect(stat(html, 'Start direction')).toMatch(/not aimed.*shot-view__digits--outlined/s);
+    expect(stat(html, 'Direction')).toMatch(/not aimed.*shot-view__digits--outlined/s);
     const turned = render(makeShot({ camera_launch: { aim_status: 'moved' }, launch_angle_horizontal: null }));
-    expect(sentence(turned)).toContain('The monitor was not aimed');
+    expect(sentence(turned)).toContain('camera not aimed');
   });
 
   it('names an experimental club path and a simulated shot for what they are', () => {

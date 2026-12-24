@@ -1,0 +1,46 @@
+.empty-state {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--gap-in);
+  min-height: 0;
+  padding: var(--gap);
+  text-align: center;
+}
+
+.empty-state__sign {
+  display: grid;
+  place-items: center;
+  width: min(7rem, 26vh);
+  aspect-ratio: 1;
+  margin-bottom: var(--gap-in);
+  border-radius: 50%;
+  background: var(--color-surface);
+  color: var(--color-accent);
+}
+
+.empty-state__sign .panel-icon {
+  width: 52%;
+  height: 52%;
+}
+
+.empty-state__title {
+  margin: 0;
+  font-weight: 700;
+  font-size: 1.3333rem;
+  line-height: 1.2;
+}
+
+.empty-state__detail {
+  max-width: 26rem;
+  margin: 0;
+  color: var(--color-text-muted);
+  font-size: 0.875rem;
+  line-height: 1.35;
+}
+
+.empty-state .panel-action {
+  margin-top: var(--gap-in);
+}

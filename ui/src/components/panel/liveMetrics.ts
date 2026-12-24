@@ -302,7 +302,16 @@ export function pinSelectedMetric(metrics: LiveMetric[], selectedId: string | nu
 }
 
 /** What a tile shows of a metric. */
-export function metricCardProps({ label, value, unit, subtext, loose, reason, confidence, confidenceLabel }: Omit<LiveMetric, 'id'>) {
+export function metricCardProps({
+  label,
+  value,
+  unit,
+  subtext,
+  loose,
+  reason,
+  confidence,
+  confidenceLabel,
+}: Omit<LiveMetric, 'id'>) {
   return { label, value, unit, subtext, loose, reason, confidence, confidenceLabel };
 }
 

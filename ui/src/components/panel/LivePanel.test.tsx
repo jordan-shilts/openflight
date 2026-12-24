@@ -110,7 +110,7 @@ describe('LivePanel', () => {
     expect(html).not.toContain('live-panel__hero');
     expect(html).toContain('live-panel__grid--of-10');
     expect(html.match(/metric-card--interactive/g)).toHaveLength(10);
-    expect(html).toContain('>Club AoA<');
+    expect(html).toContain('>Attack angle<');
     expect(tileLabels(html)[0]).toBe('Ball speed');
   });
 
@@ -151,7 +151,7 @@ describe('LivePanel', () => {
     const html = render(makeShot({ angle_source: 'estimated', spin_source: 'calculated' }));
 
     expect(html.match(/metric-card__value--outlined/g)?.length).toBeGreaterThanOrEqual(3);
-    expect(html).toContain('>estimated<');
+    expect(html).toContain('estimated: Launch not seen');
     expect(html).not.toContain('>radar<');
   });
 
@@ -268,7 +268,7 @@ describe('LivePanel', () => {
     const html = render(radarOnly);
 
     expect(html).toContain('live-panel__grid--of-5');
-    expect(tileLabels(html)).toEqual(['Ball speed', 'Carry', 'V. launch', 'H. launch', 'Spin']);
+    expect(tileLabels(html)).toEqual(['Ball speed', 'Carry', 'Launch', 'Direction', 'Spin']);
     expect(html).not.toContain('Club speed');
   });
 
@@ -342,20 +342,17 @@ describe('LivePanel', () => {
       expect(html).toContain('test-banner');
     });
 
-    it('shows the state large before the first swing', () => {
+    it('says once, before the first swing, that it will show here', () => {
       const word = (html: string) => html.match(/live-panel__empty-title">([^<]*)</)?.[1];
       const html = renderWithBanner(null);
 
-      expect(word(html)).toBe('Ready');
-      expect(html).toContain('Your first swing will show here');
-      expect(word(renderWithBanner(null, 'metrics', { state: 'measuring' }))).toBe('Measuring');
+      expect(word(html)).toBe('Your first swing will show here');
     });
 
     it('never says Ready there once the recorder stopped', () => {
       const html = renderWithBanner(null, 'metrics', { state: 'offline' });
 
-      expect(html).toContain('Not measuring');
-      expect(html).not.toContain('live-panel__empty-title">Ready');
+      expect(html).not.toContain('live-panel__empty-title');
       expect(html).not.toContain('Your first swing');
     });
 

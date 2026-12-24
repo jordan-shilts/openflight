@@ -122,7 +122,7 @@ export function MorePanel({
 
   const line = lineWords(aim);
   const details: Record<(typeof MORE_VIEWS)[number], string> = {
-    setup: t(line),
+    setup: t(line === 'more.lineUnknown' ? 'more.setup' : line),
     settings: `${t(unitSystem === 'metric' ? 'more.meters' : 'more.yards')} · ${t(
       theme === 'light' ? 'menu.themeLight' : 'menu.themeDark'
     )}`,
@@ -161,7 +161,7 @@ export function MorePanel({
               ? `${checkName(problem)}: ${t(problem.words, { count: problem.count ?? 0 })}`
               : checks.every((check) => check.tone === 'ok')
                 ? t('checks.allGood')
-                : t('checks.title')
+                : t('checks.noProblem')
           }
           fault={problem !== undefined}
           recording={debugRecording}

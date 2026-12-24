@@ -3,6 +3,9 @@ import type { CameraAutoExposureStatus, CameraCaptureSettings } from '../stores/
 import { verticalViewTargets } from '../utils/cameraView';
 import { previewFailureMessage, previewSource, previewUrl } from '../utils/cameraPreview';
 import { getServerOrigin } from '../utils/serverOrigin';
+import { useI18n } from '../i18n/useI18n';
+import { EmptyState } from './panel/EmptyState';
+import { PanelAction } from './panel/PanelAction';
 import './CameraFeed.css';
 
 interface CameraFeedProps {
@@ -114,9 +117,7 @@ function CaptureSettingsPanel({ settings, exposureQuality, error, onUpdate }: Ca
               View down
             </button>
           </div>
-          <p className="camera-settings__note">
-            Moves the captured sensor window by 10 pixels and briefly rearms the rolling buffer.
-          </p>
+          <p className="camera-settings__note">Moves 10 pixels and pauses recording for a moment.</p>
         </section>
 
         <section className="camera-settings__section" hidden={section !== 'exposure'}>
@@ -157,13 +158,12 @@ function CaptureSettingsPanel({ settings, exposureQuality, error, onUpdate }: Ca
             <strong>{autoExposure?.analysis_eligible ? 'Camera analysis active' : 'Radar fallback active'}</strong>
             <span>
               {autoExposure?.analysis_eligible
-                ? 'Camera-assisted aim, club path, and attack angle are eligible.'
-                : 'Preview and raw clips continue recording; camera-derived metrics are withheld.'}
+                ? 'Aim, club path and attack angle come from the camera.'
+                : 'Clips are still saved; camera numbers are left out.'}
             </span>
           </div>
           <p className="camera-settings__note">
-            Motion blur risk: <strong>{autoExposure?.motion_blur_risk ?? 'checking'}</strong>. Add or redirect light if
-            the camera reaches its limit.
+            Motion blur risk: <strong>{autoExposure?.motion_blur_risk ?? 'checking'}</strong>
           </p>
         </section>
 
@@ -173,10 +173,7 @@ function CaptureSettingsPanel({ settings, exposureQuality, error, onUpdate }: Ca
             <small>fixed recommendation</small>
           </div>
           <div className="camera-settings__ball-guide-position">50% across · 78% down</div>
-          <p className="camera-settings__note">
-            Adjust the physical setup or sensor view until the center of the ball sits on the +. This leaves room above
-            the ball for club and launch tracking.
-          </p>
+          <p className="camera-settings__note">Move the monitor or the view until the ball sits on the +.</p>
         </section>
 
         <section className="camera-settings__section" hidden={section !== 'capture'}>
@@ -228,6 +225,9 @@ function CaptureSettingsPanel({ settings, exposureQuality, error, onUpdate }: Ca
  * owns the camera; when it cannot send one, the server's reason is shown.
  */
 export function CameraFeed({ captureSettings, captureSettingsError, onUpdateCaptureSettings }: CameraFeedProps) {
+  const { t } = useI18n();
+  /** Counts the presses of Try again; each one starts asking anew. */
+  const [attempt, setAttempt] = useState(0);
   const [previewState, setPreviewState] = useState<PreviewState>('checking');
   const [previewSrc, setPreviewSrc] = useState<string | null>(null);
   const [lastUpdated, setLastUpdated] = useState<Date | null>(null);
@@ -293,7 +293,7 @@ export function CameraFeed({ captureSettings, captureSettingsError, onUpdateCapt
       if (timer) clearInterval(timer);
       if (objectUrl) URL.revokeObjectURL(objectUrl);
     };
-  }, []);
+  }, [attempt]);
 
   if (previewState === 'available' || previewState === 'checking') {
     return (
@@ -302,7 +302,7 @@ export function CameraFeed({ captureSettings, captureSettingsError, onUpdateCapt
           <div className="camera-feed__preview-column">
             {previewSrc && !waitingMessage ? (
               <div className="camera-feed__stream" style={crosshairStyle}>
-                <img src={previewSrc} alt="Camera preview" className="camera-feed__video" />
+                <img src={previewSrc} alt={t('camera.picture')} className="camera-feed__video" />
                 <svg
                   className="camera-feed__crosshair"
                   viewBox="0 0 100 100"
@@ -329,29 +329,27 @@ export function CameraFeed({ captureSettings, captureSettingsError, onUpdateCapt
                 <div className="camera-feed__center-cross" aria-hidden="true" />
                 <div className="camera-feed__overlay">
                   <div className="camera-feed__status">
-                    {source === 'recorder' ? 'Live from the swing recorder' : 'Rolling buffer remains armed'}
+                    {t(source === 'recorder' ? 'camera.fromRecorder' : 'camera.stillRecording')}
                   </div>
                   <div
                     className={`camera-feed__status camera-feed__exposure-quality--${exposureQuality?.status ?? 'checking'}`}
-                    title={exposureQuality?.message ?? 'Analyzing the impact area'}
+                    title={exposureQuality?.message}
                   >
-                    Auto exposure:{' '}
-                    {exposureQuality?.auto_exposure
-                      ? AUTO_EXPOSURE_LABELS[exposureQuality.auto_exposure.status]
-                      : 'checking'}
+                    {t('camera.light', {
+                      state: t(`camera.light.${exposureQuality?.auto_exposure?.status ?? 'unavailable'}`),
+                    })}
                   </div>
                   {lastUpdated && (
-                    <div className="camera-feed__status camera-feed__timestamp">
-                      preview {lastUpdated.toLocaleTimeString()}
-                    </div>
+                    <div className="camera-feed__status camera-feed__timestamp">{lastUpdated.toLocaleTimeString()}</div>
                   )}
                 </div>
               </div>
             ) : (
-              <div className="camera-feed__message camera-feed__message--preview" role="status">
-                <h3>{waitingMessage ? 'No camera picture' : 'Waiting for camera'}</h3>
-                <p>{waitingMessage ?? 'Fetching the first preview from the capture runtime'}</p>
-              </div>
+              <EmptyState
+                icon="camera"
+                title={t(waitingMessage ? 'camera.noPicture' : 'camera.waiting')}
+                detail={waitingMessage ?? undefined}
+              />
             )}
           </div>
           {source === 'server' && (
@@ -369,10 +367,16 @@ export function CameraFeed({ captureSettings, captureSettingsError, onUpdateCapt
 
   return (
     <div className="camera-feed camera-feed--unavailable">
-      <div className="camera-feed__message">
-        <h3>Camera Not Available</h3>
-        <p>Start the server with --camera-capture to enable previews.</p>
-      </div>
+      <EmptyState icon="camera" title={t('camera.noPicture')} detail={t('camera.off')}>
+        <PanelAction
+          onClick={() => {
+            setPreviewState('checking');
+            setAttempt((current) => current + 1);
+          }}
+        >
+          {t('replay.tryAgain')}
+        </PanelAction>
+      </EmptyState>
     </div>
   );
 }

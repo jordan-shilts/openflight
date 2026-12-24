@@ -74,7 +74,7 @@ describe('ShotsPanel', () => {
   it('renders the seven columns the mockup draws', () => {
     const html = render([makeShot()]);
 
-    for (const column of ['Shot', 'Profile', 'Ball', 'Club', 'Launch', 'Spin', 'Carry']) {
+    for (const column of ['Shot', 'Player', 'Ball', 'Club', 'Launch', 'Spin', 'Carry']) {
       expect(html).toContain(`>${column}<`);
     }
   });

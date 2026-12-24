@@ -26,15 +26,15 @@ describe('ProfileNameDialog', () => {
   it('titles itself for the add mode', () => {
     const html = render();
 
-    expect(html).toContain('aria-label="Add profile"');
-    expect(html).toContain('>Add profile<');
+    expect(html).toContain('aria-label="Add player"');
+    expect(html).toContain('>Add player<');
   });
 
   it('titles itself for the rename mode', () => {
     const html = render({ mode: 'rename', name: 'Home' });
 
-    expect(html).toContain('aria-label="Rename profile"');
-    expect(html).toContain('>Rename profile<');
+    expect(html).toContain('aria-label="Rename player"');
+    expect(html).toContain('>Rename player<');
   });
 
   it('caps the name at 40 characters', () => {

@@ -99,7 +99,11 @@ export function DisplayMode({ connected, captureSettings, latestShot, shots }: D
         <div className="display-mode__shot-panel">
           <div className="display-mode__eyebrow">{t('display.eyebrow')}</div>
           <h1 className="display-mode__title">
-            {isSwingSpeedSession ? t('display.swingSpeed') : latestShot ? getClubName(latestShot.club) : t('live.ready')}
+            {isSwingSpeedSession
+              ? t('display.swingSpeed')
+              : latestShot
+                ? getClubName(latestShot.club)
+                : t('live.ready')}
           </h1>
           <div className="display-mode__primary-grid">
             {toMetricCard(metrics[0], true)}

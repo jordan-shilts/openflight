@@ -108,12 +108,7 @@ export function LivePanel({
     metrics.map((metric) => `${metric.value}:${metric.unit ?? ''}`).join('|')
   );
   const header = (
-    <PanelHeader
-      title={t('nav.live')}
-      subtitle={profileName || undefined}
-      club={clubLabel}
-      actions={headerAction}
-    />
+    <PanelHeader title={t('nav.live')} subtitle={profileName || undefined} club={clubLabel} actions={headerAction} />
   );
 
   if (!selected) {

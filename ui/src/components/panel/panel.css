@@ -64,14 +64,12 @@
 
 .panel__empty-title {
   font-weight: 700;
-  font-size: 0.9375rem;
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
+  font-size: 1.1667rem;
 }
 
 .panel__empty-detail {
   font-weight: 500;
-  font-size: 0.6875rem;
+  font-size: 0.8333rem;
   color: var(--color-text-muted);
 }
 
@@ -360,6 +358,7 @@
 .shutdown-dialog p {
   margin: 0 0 1.5rem;
   color: var(--color-text);
+  font-weight: 700;
   font-size: 1.125rem;
 }
 
@@ -375,9 +374,9 @@
 }
 
 .shutdown-dialog__buttons {
-  display: flex;
-  justify-content: center;
-  gap: 0.75rem;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(9rem, 1fr));
+  gap: var(--gap-in);
 }
 
 .shutdown-dialog__confirm,
@@ -808,6 +807,7 @@
   font-size: 0.42em;
 }
 
+.switch-player__icon,
 .live-view-toggle__icon {
   display: none;
   width: 1.1rem;
@@ -844,7 +844,7 @@
   padding: 0 var(--gap) var(--gap);
 }
 
-.stats-panel > .panel__body--empty {
+.stats-panel > .empty-state {
   grid-column: 1 / -1;
 }
 
@@ -867,14 +867,19 @@
 
 /* Name over number from the tile's left edge, in the middle of its height: no caption line here. */
 .stats-panel__grid .metric-card--label-above {
-  grid-template-rows: 1fr auto auto 1fr;
-  grid-template-columns: minmax(0, 1fr);
-  align-content: stretch;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
   gap: 0.25rem;
 }
 
-.stats-panel__grid .metric-card__meta {
+.stats-panel__grid .metric-card__meta:empty {
   display: none;
+}
+
+.stats-panel__grid .metric-card__value-row {
+  gap: 0.25rem;
 }
 
 .stats-panel__grid .metric-card__label {
@@ -890,6 +895,10 @@
   letter-spacing: 0;
 }
 
+.stats-panel--players {
+  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+}
+
 .stats-panel__players {
   display: flex;
   flex-direction: column;
@@ -900,6 +909,7 @@
 
 .stats-leaderboard {
   flex: 1;
+  container-type: size;
   min-height: 0;
   overflow: hidden;
 }
@@ -912,7 +922,8 @@
 
 .stats-leaderboard__table th,
 .stats-leaderboard__table td {
-  height: max(44px, 2.2rem);
+  /* Few players get taller rows. */
+  height: clamp(2.2rem, (100cqh - 2.2rem) / var(--players), 3.4rem);
   padding: 0 0.35rem;
   text-align: left;
   white-space: nowrap;
@@ -922,7 +933,7 @@
   height: 2.2rem;
   padding-block: 0;
   font-weight: 600;
-  font-size: 0.6rem;
+  font-size: 0.6667rem;
   line-height: 1.15;
   white-space: normal;
   color: var(--color-text-muted);
@@ -933,12 +944,16 @@
 }
 
 .stats-leaderboard__name {
-  max-width: 5.5rem;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  width: 32%;
   font-weight: 700;
-  font-size: 0.875rem;
+  font-size: 0.8333rem;
+  line-height: 1.1;
   color: var(--color-text);
+}
+
+.stats-leaderboard__table .stats-leaderboard__name {
+  overflow-wrap: anywhere;
+  white-space: normal;
 }
 
 .stats-leaderboard__table .stats-leaderboard__num {
@@ -954,6 +969,18 @@
 
 .stats-leaderboard__row .stats-leaderboard__best {
   color: var(--color-accent);
+}
+
+.stats-leaderboard__table .stats-leaderboard__none {
+  color: var(--color-text-muted);
+  text-align: right;
+}
+
+.stats-leaderboard__num small {
+  color: var(--color-text-muted);
+  font-family: var(--font-body);
+  font-weight: 500;
+  font-size: 0.6667rem;
 }
 
 .stats-leaderboard__row--active {
@@ -1011,7 +1038,7 @@
   gap: var(--gap-in);
   min-width: 0;
   min-height: 0;
-  padding: var(--gap) var(--gap) 0;
+  padding: var(--gap) var(--gap) var(--gap-in);
   border: 0;
   background: transparent;
   color: inherit;
@@ -1040,24 +1067,21 @@
 
 .profiles-panel__actions {
   display: flex;
-  gap: var(--gap);
-  padding: 0 var(--gap) 0.2rem;
+  gap: var(--gap-in);
+  padding: 0 var(--gap) var(--gap);
 }
 
 .profiles-panel__rename,
 .profiles-panel__remove {
-  min-width: 44px;
-  height: max(44px, 2.2rem);
-  padding: 0;
+  height: max(44px, 2rem);
+  padding: 0 var(--gap);
   border: 0;
-  background: transparent;
+  border-radius: 999px;
+  background: color-mix(in srgb, currentColor 12%, transparent);
   color: inherit;
   font: inherit;
   font-weight: 600;
   font-size: 0.75rem;
-  text-align: left;
-  text-decoration: underline;
-  text-underline-offset: 0.25em;
   cursor: pointer;
 }
 
@@ -1723,10 +1747,6 @@
     white-space: normal;
   }
 
-  .stats-leaderboard__name {
-    max-width: 5.5rem;
-  }
-
   .stats-leaderboard__row .stats-leaderboard__num {
     font-size: 0.9375rem;
   }
@@ -1754,16 +1774,19 @@
     flex-shrink: 0;
   }
 
+  .panel-app .panel-header__actions .switch-player,
   .panel-app .panel-header__actions .live-view-toggle {
     justify-content: center;
     width: var(--tile);
     padding: 0;
   }
 
+  .switch-player__icon,
   .live-view-toggle__icon {
     display: block;
   }
 
+  .switch-player__label,
   .live-view-toggle__label {
     position: absolute;
     width: 1px;
@@ -1811,8 +1834,7 @@
 
   /* Six profiles share a kiosk; stacked, each is as tall as its words need. */
   .profiles-panel__grid {
-    grid-template-rows: none;
-    grid-auto-rows: 7rem;
+    grid-auto-rows: minmax(8rem, auto);
     align-content: start;
   }
 
@@ -1834,16 +1856,12 @@
   }
 
   .shutdown-dialog__buttons {
-    flex-wrap: wrap;
+    grid-template-columns: minmax(0, 1fr);
+    min-width: 14rem;
   }
 
-  .shutdown-dialog__confirm,
-  .shutdown-dialog__cancel {
-    flex: 1 1 auto;
-    padding-inline: 0.75rem;
-  }
-
-  .stats-panel {
+  .stats-panel,
+  .stats-panel--players {
     grid-template-columns: minmax(0, 1fr);
     align-content: start;
     overflow-y: auto;
@@ -1861,7 +1879,7 @@
     font-size: clamp(1.75rem, 11vw, 3rem);
   }
 
-  .profiles-panel__grid {
+  .profiles-panel__grid:is(.profiles-panel__grid, .profiles-panel__grid--of-2, .profiles-panel__grid--of-4) {
     grid-template-columns: minmax(0, 1fr);
     padding-inline: 16px;
   }
@@ -1961,19 +1979,10 @@
 /* ── Club panel: top view, side view and strike for the latest shot ── */
 
 .club-panel__body {
-  display: flex;
-  flex-direction: column;
-  gap: var(--gap-in);
-  padding: 0 var(--gap) var(--gap-in);
-  overflow: hidden;
-}
-
-.club-panel__cards {
-  flex: 1;
-  min-height: 0;
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: var(--gap);
+  padding: 0 var(--gap) var(--gap);
 }
 
 .club-panel__card {
@@ -1987,8 +1996,8 @@
 }
 
 .club-panel__diagram {
-  flex: 1 1 auto;
-  min-height: 3.5rem;
+  flex: 1 1 0;
+  min-height: 3rem;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -2003,97 +2012,63 @@
 
 .club-panel__card-title {
   margin: 0;
-  font-size: 0.875rem;
+  font-size: 1rem;
   font-weight: 700;
   color: var(--color-text);
 }
 
-.club-panel__readings {
-  display: flex;
-  flex-direction: column;
-}
-
 .club-panel__reading {
   min-width: 0;
-  min-height: 1.75rem;
+  min-height: min(3rem, 11.5vh);
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto auto;
+  grid-template-columns: minmax(0, 1fr) auto;
   align-content: center;
-  align-items: center;
+  align-items: baseline;
   column-gap: 0.4rem;
   border-top: 1px solid var(--color-border-soft);
 }
 
 .club-panel__reading-label {
-  font-size: 0.6667rem;
+  font-size: 0.7917rem;
+  font-weight: 600;
   line-height: 1.15;
-  color: var(--color-text-muted);
+  color: var(--color-text);
 }
 
 .club-panel__reading-value {
   justify-self: end;
   white-space: nowrap;
   font-family: var(--font-number);
-  font-size: 1.25rem;
-  font-weight: 700;
+  font-size: 1.4167rem;
+  font-weight: 800;
   font-variant-numeric: tabular-nums;
-  line-height: 1.1;
+  line-height: 1;
   color: var(--color-text);
 }
 
 .club-panel__reading-unit {
-  margin-left: 0.1em;
-  font-size: 0.7em;
-  font-weight: 500;
-  color: var(--color-text-muted);
+  margin-left: 0.15em;
+  font-size: 0.55em;
+  font-weight: 600;
 }
 
 .club-panel__reading-note {
   grid-column: 1 / -1;
-  font-size: 0.55rem;
-  line-height: 1.2;
-  color: var(--color-text-faint);
-}
-
-.club-panel__badge {
-  justify-self: end;
-  min-width: 2rem;
-  font-size: 0.5rem;
-  font-weight: 700;
-  line-height: 1.4;
-  text-align: right;
-}
-
-.club-panel__badge--measured {
+  font-size: 0.6667rem;
+  line-height: 1.25;
   color: var(--color-text-muted);
 }
 
-.club-panel__badge--experimental {
+.club-panel__reading-note::first-letter {
+  text-transform: uppercase;
+}
+
+.club-panel__reading-note--experimental {
   color: var(--color-info);
 }
 
-.club-panel__badge--calculated {
+.club-panel__reading-note--calculated {
   color: var(--color-accent);
-}
-
-.club-panel__footnote {
-  margin: 0;
-  font-size: 0.58rem;
-  color: var(--color-text-faint);
-}
-
-.club-panel__legend {
-  margin: 0;
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.25rem var(--space-md);
-  font-size: 0.58rem;
-  color: var(--color-text-faint);
-}
-
-.club-panel__legend-shot {
-  font-weight: 700;
-  color: var(--color-text-muted);
 }
 
 /* Diagram strokes: delivery in info blue, the face in accent. */
@@ -2154,16 +2129,8 @@
 }
 
 @media (max-height: 440px) {
-  .club-panel__svg {
-    max-height: 5.5rem;
-  }
-
-  .club-panel__reading {
-    min-height: 1.5rem;
-  }
-
   .club-panel__reading-value {
-    font-size: 1rem;
+    font-size: 1.2rem;
   }
 }
 
@@ -2173,9 +2140,14 @@
   }
 
   /* Each card keeps its full height and the body scrolls, instead of squeezing three into the screen. */
-  .club-panel__cards {
-    flex: 0 0 auto;
+  .club-panel__body {
     grid-template-columns: minmax(0, 1fr);
+    grid-auto-rows: max-content;
+  }
+
+  .club-panel__diagram {
+    flex: none;
+    height: 8rem;
   }
 }
 

@@ -1,3 +1,4 @@
+import { AVERAGE_BALL_SPEEDS } from '../../data/clubs';
 import type { HistoryRow } from '../../services/shotHistory';
 import type { Shot } from '../../types/shot';
 import {
@@ -45,6 +46,14 @@ export function usualRange(values: number[]): UsualRange | null {
   return values.length >= MIN_USUAL_SHOTS
     ? { low: quantile(values, 0.1), high: quantile(values, 0.9), median: quantile(values, 0.5) }
     : null;
+}
+
+/** Slower than this share of an average full swing is a chip or a pitch. */
+const FULL_SWING_SHARE = 2 / 3;
+
+/** Whether the club was swung for distance; a club without an average is always taken to be. */
+export function isFullSwing(club: string | null, ballSpeedMph: number | null): boolean {
+  return ballSpeedMph !== null && ballSpeedMph >= (AVERAGE_BALL_SPEEDS[club ?? ''] ?? 0) * FULL_SWING_SHARE;
 }
 
 /** Why a shot says nothing about how far the player hits a club. */
@@ -147,9 +156,13 @@ export function isSameShot(
 /**
  * The player's usual numbers with this shot's club, from the stored shots and
  * the earlier ones on screen. The shot itself never counts towards what it is
- * compared with, and one that is both stored and on screen counts once.
+ * compared with, and one that is both stored and on screen counts once. Only
+ * full swings are compared, as in the Bag; a chip is not a short full swing.
  */
 export function usualRanges(shot: Shot, earlierShots: Shot[], history: HistoryRow[]): UsualRanges {
+  if (!isFullSwing(shot.club, shot.ball_speed_mph)) {
+    return {};
+  }
   const sameClub = earlierShots.filter((earlier) => earlier.club === shot.club);
   const onScreen = [...sameClub, shot];
   const stored = history.filter(
@@ -158,7 +171,9 @@ export function usualRanges(shot: Shot, earlierShots: Shot[], history: HistoryRo
       isPlayersRow(row, shot.profile_id, shot.profile_name) &&
       !onScreen.some((shown) => isSameShot(row, shown))
   );
-  const values = [...stored.map(historyValues), ...sameClub.map(shotValues)].filter((entry) => entry !== null);
+  const values = [...stored.map(historyValues), ...sameClub.map(shotValues)]
+    .filter((entry) => entry !== null)
+    .filter((entry) => isFullSwing(shot.club, entry.ball_speed));
 
   const ranges: UsualRanges = {};
   for (const id of METRIC_IDS) {

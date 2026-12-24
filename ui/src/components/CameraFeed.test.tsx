@@ -102,7 +102,7 @@ describe('CameraFeed', () => {
 
     expect(html).toContain('Lighting needed');
     expect(html).toContain('Radar fallback active');
-    expect(html).toContain('Preview and raw clips continue recording');
+    expect(html).toContain('Clips are still saved');
     expect(html).toContain('Armed');
   });
 

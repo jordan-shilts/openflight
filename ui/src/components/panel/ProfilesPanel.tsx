@@ -49,7 +49,6 @@ export function ProfilesPanel({
   // has session rows — the server refuses both, which would otherwise
   // orphan shots under an id that can never be selected again.
   const canRemove = profiles.length > 1;
-  const activeProfile = profiles.find((profile) => profile.id === activeProfileId) ?? null;
   const { unitSystem } = useUnitPreference();
   const players = useMemo(
     () =>
@@ -66,7 +65,7 @@ export function ProfilesPanel({
 
   return (
     <div className="panel">
-      <PanelHeader title={t('nav.profiles')} subtitle={activeProfile?.name ?? ''} />
+      <PanelHeader title={t('nav.profiles')} />
       <div
         className={`panel__body profiles-panel__grid profiles-panel__grid--of-${tiles}`}
         role="region"
@@ -94,7 +93,9 @@ export function ProfilesPanel({
                   <span className="profiles-panel__name">{profile.name}</span>
                   <span className="profiles-panel__facts">
                     <span>{t(count === 1 ? 'profiles.shot' : 'profiles.shots', { count })}</span>
-                    {clubs > 0 ? <span>{t(clubs === 1 ? 'profiles.club' : 'profiles.clubs', { count: clubs })}</span> : null}
+                    {clubs > 0 ? (
+                      <span>{t(clubs === 1 ? 'profiles.club' : 'profiles.clubs', { count: clubs })}</span>
+                    ) : null}
                     {top !== null ? (
                       <span>
                         {t('profiles.topSpeed', {
