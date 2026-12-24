@@ -178,6 +178,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   [Electron Kiosk Shell](electron-kiosk-shell.md#browser-local-state-breaking-on-first-electron-launch).
 
 ### Fixed
+- **Stopping the kiosk with systemd ends the session log properly.** It used to
+  end on the spot, with no line for a shot still waiting for the simulator.
 - **A slow simulator no longer gets the same shot again.** A reply that took
   over 2 s made OpenFlight reconnect and resend, up to 4 times in 7.5 s. A shot is
   now resent only when it never left the Pi or the other computer refused it.
