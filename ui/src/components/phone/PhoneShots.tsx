@@ -10,13 +10,13 @@ import {
   NUMBER_COLUMNS,
   shotCell,
   type FilterKey,
-  type NumberColumn,
   type ShotColumn,
   type ShotFilter,
   type ShotRow,
   type ShotSort,
 } from '../panel/shotTable';
 import { PhoneSelect } from './PhoneSelect';
+import { uprightColumns } from './uprightColumns';
 import { PhoneShotList, type PhoneColumn } from './PhoneShotList';
 
 interface PhoneShotsProps {
@@ -39,26 +39,15 @@ interface PhoneShotsProps {
   isDefault: boolean;
   uploading: boolean;
   uploadMessage: string | null;
-  onUpload: () => void;
+  /** Left out on a friend's phone. */
+  onUpload?: () => void;
   onExport: () => void;
 }
-
-/** What fits beside the club on an upright phone. */
-const UPRIGHT_COLUMNS: readonly NumberColumn[] = ['ball_speed', 'launch_v', 'spin', 'carry'];
-/** Gives its place to a number that is sorted by but has no column. */
-const LEAST_COLUMN = 'spin';
 
 const SORT_COLUMNS: readonly ShotColumn[] = ['when', 'number', 'player', 'club', ...NUMBER_COLUMNS];
 
 /** `filter` uses null for everything; a list on the phone only holds words. */
 const EVERY = '*';
-
-export function upColumns(sort: ShotColumn): NumberColumn[] {
-  const wanted = NUMBER_COLUMNS.find((column) => column === sort);
-  return UPRIGHT_COLUMNS.map((column) =>
-    wanted && column === LEAST_COLUMN && !UPRIGHT_COLUMNS.includes(wanted) ? wanted : column
-  );
-}
 
 /** The Shots screen on a phone: the same shots, filters and order as the table, as a list that scrolls. */
 export function PhoneShots({
@@ -83,7 +72,7 @@ export function PhoneShots({
 }: PhoneShotsProps) {
   const { t } = useI18n();
   const { unitSystem } = useUnitPreference();
-  const shown = shape === 'upright' ? upColumns(sort.column) : NUMBER_COLUMNS;
+  const shown = shape === 'upright' ? uprightColumns(sort.column) : NUMBER_COLUMNS;
   const columns = shown.map((column): PhoneColumn => {
     const guessed = column === 'spin' && spinEstimated;
     return {
@@ -107,17 +96,19 @@ export function PhoneShots({
         subtitle={<span role="status">{count}</span>}
         actions={
           <>
-            <button
-              type="button"
-              className="phone-icon-button"
-              disabled={uploading}
-              aria-label={t(uploading ? 'shots.uploading' : 'shots.uploadCloud')}
-              onClick={onUpload}
-            >
-              <svg viewBox="0 0 24 24" aria-hidden="true">
-                <path d="M7 18a4.5 4.5 0 0 1-.6-9A6 6 0 0 1 18 10.5a3.8 3.8 0 0 1-.5 7.5M12 20v-8M9 14.5l3-3 3 3" />
-              </svg>
-            </button>
+            {onUpload ? (
+              <button
+                type="button"
+                className="phone-icon-button"
+                disabled={uploading}
+                aria-label={t(uploading ? 'shots.uploading' : 'shots.uploadCloud')}
+                onClick={onUpload}
+              >
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M7 18a4.5 4.5 0 0 1-.6-9A6 6 0 0 1 18 10.5a3.8 3.8 0 0 1-.5 7.5M12 20v-8M9 14.5l3-3 3 3" />
+                </svg>
+              </button>
+            ) : null}
             <button
               type="button"
               className="phone-icon-button"

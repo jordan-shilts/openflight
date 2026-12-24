@@ -5,6 +5,7 @@ import { changeRigSetup, refreshRigSetup, setStraightLine } from '../../services
 import { useUnitPreference } from '../../state/useUnitPreference';
 import { useRigSetupStore, type RigSetupSnapshot, type StraightResult } from '../../stores/useRigSetupStore';
 import { formatRigDistance, type UnitSystem } from '../../utils/units';
+import { PhoneHeader } from '../phone/PhoneHeader';
 import { LiveAimStep } from './AimStep';
 import { DistancesStep, LevelStep, PlaceStep, SetupRoom, StraightStep } from './SetupSteps';
 import { firstStepNeeding, overviewKey, setIsNext, SETUP_STEPS, setupSteps, type SetupStepId } from './setupSteps';
@@ -69,6 +70,7 @@ export function SetupPanelView({ snapshot, ...rest }: SetupPanelViewProps) {
   if (snapshot === null) {
     return (
       <div className="panel setup">
+        <PhoneHeader title={t('nav.setup')} />
         <div className="panel__body panel__body--empty">
           {rest.saveFailed ? t('setup.unavailable') : t('setup.loading')}
         </div>
@@ -105,6 +107,7 @@ function SetupFlow({
   if (shown === 'overview') {
     return (
       <div className="panel setup">
+        <PhoneHeader title={t('nav.setup')} />
         <div className="picture-page">
           <section className="picture-page__picture picture-page__picture--drawing" aria-label={t('nav.setup')}>
             <h1 className="picture-page__title">{t(overviewKey(steps, aim))}</h1>
@@ -151,6 +154,7 @@ function SetupFlow({
 
   return (
     <div className="panel setup setup--steps">
+      <PhoneHeader title={t('nav.setup')} />
       <h1 className="setup__hidden">{t('nav.setup')}</h1>
       <nav className="setup__tiles" aria-label={t('nav.setup')}>
         {tiles}

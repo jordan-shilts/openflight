@@ -22,6 +22,7 @@ import {
   type Square,
   type SquareSummary,
 } from './wedgeChart';
+import { useOwner } from '../../stores/useAccessStore';
 import { startWedgeDrill } from './wedgeDrill';
 
 /** A gap this wide, in yards or metres, is worth naming. */
@@ -118,6 +119,7 @@ export function WedgeChart({
   const name = squareName(square);
   const balls = squareBalls(records, square);
   const last = balls.at(-1);
+  const owner = useOwner();
   const chosen = chart.find((entry) => isSameSquare(entry.square, square));
 
   const range = (entry: SquareSummary) =>
@@ -227,7 +229,7 @@ export function WedgeChart({
                 {t('wedge.hit', { square: name })}
               </button>
             </div>
-            {last ? (
+            {last && owner ? (
               <div className="practice__buttons">
                 <button type="button" className="page__button wedge__out" onClick={() => setAsking('last')}>
                   {t('wedge.removeLast')}

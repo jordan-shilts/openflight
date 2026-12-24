@@ -3,8 +3,11 @@ import { useUnitPreference } from '../../state/useUnitPreference';
 import { useMeasuringStore } from '../../stores/useMeasuringStore';
 import { useSystemStore } from '../../stores/useSystemStore';
 import { useThemeStore } from '../../stores/useThemeStore';
+import { useOwner } from '../../stores/useAccessStore';
+import { usePhone } from '../../utils/phone';
 import { EmptyRange } from './EmptyRange';
 import { PanelIcon, type PanelIconName } from './icons';
+import { PhoneHeader } from '../phone/PhoneHeader';
 import { lineWords, systemChecks, type SystemCheck } from './systemChecks';
 import { useAimStatus } from './useAimStatus';
 import { MORE_VIEWS, TROUBLE_VIEWS, type PanelView } from './views';
@@ -18,6 +21,8 @@ interface MorePanelProps {
   debugRecording: boolean;
   onOpen: (view: PanelView) => void;
   onOpenPhoneLink: () => void;
+  /** Shown on the owner's phone, whose tabs have no power button. */
+  onShutdown?: () => void;
   /** Omit to read the stores; pass it in tests, where SSR keeps the first state. */
   checks?: SystemCheck[];
 }
@@ -78,9 +83,12 @@ export function MorePanel({
   debugRecording,
   onOpen,
   onOpenPhoneLink,
+  onShutdown,
   checks: checksProp,
 }: MorePanelProps) {
   const { t } = useI18n();
+  const phone = usePhone();
+  const owner = useOwner();
   const { unitSystem } = useUnitPreference();
   const theme = useThemeStore((state) => state.theme);
   const aim = useAimStatus();
@@ -92,6 +100,7 @@ export function MorePanel({
   if (troubleOpen) {
     return (
       <div className="panel more">
+        <PhoneHeader title={t('more.troubleTitle')} />
         <EmptyRange />
         <div className="more__trouble">
           <section className="more__checks" aria-label={t('checks.title')}>
@@ -105,7 +114,7 @@ export function MorePanel({
               ))}
             </dl>
           </section>
-          {TROUBLE_VIEWS.map((view) => (
+          {(owner ? TROUBLE_VIEWS : []).map((view) => (
             <MoreCard
               key={view}
               icon={view}
@@ -114,7 +123,7 @@ export function MorePanel({
               onClick={() => onOpen(view)}
             />
           ))}
-          <MoreCard icon="more" title={t('practice.back')} onClick={() => onOpen('more')} />
+          {phone ? null : <MoreCard icon="more" title={t('practice.back')} onClick={() => onOpen('more')} />}
         </div>
       </div>
     );
@@ -134,9 +143,10 @@ export function MorePanel({
   const lineFaults: MessageKey[] = ['more.lineUnset', 'more.lineMoved'];
   return (
     <div className="panel more">
+      <PhoneHeader title={t('nav.more')} />
       <EmptyRange />
       <div className="more__cards">
-        {MORE_VIEWS.map((view) => (
+        {MORE_VIEWS.filter((view) => owner || view !== 'setup').map((view) => (
           <MoreCard
             key={view}
             icon={view}
@@ -167,6 +177,9 @@ export function MorePanel({
           recording={debugRecording}
           onClick={() => onOpen('trouble')}
         />
+        {phone && owner && onShutdown ? (
+          <MoreCard icon="power" title={t('menu.shutdown')} onClick={onShutdown} />
+        ) : null}
       </div>
     </div>
   );

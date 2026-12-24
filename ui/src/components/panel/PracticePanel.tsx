@@ -8,6 +8,8 @@ import { useUnitPreference } from '../../state/useUnitPreference';
 import { useDrillStore, type Drill } from '../../stores/useDrillStore';
 import { usePracticePageStore } from '../../stores/usePracticePageStore';
 import { usePracticeStore } from '../../stores/usePracticeStore';
+import { usePhone } from '../../utils/phone';
+import { PhoneBack } from '../phone/phoneBack';
 import { DrillBanner } from './DrillBanner';
 import { InfoButton } from './InfoButton';
 import { PanelAction } from './PanelAction';
@@ -52,6 +54,7 @@ export function PracticePanel({
   drill: drillProp,
 }: PracticePanelProps) {
   const { t } = useI18n();
+  const phone = usePhone();
   const { unitSystem } = useUnitPreference();
   const storePage = usePracticePageStore((state) => state.page);
   const openPage = usePracticePageStore((state) => state.open);
@@ -85,18 +88,20 @@ export function PracticePanel({
 
   return (
     <div className="panel">
-      <PanelHeader
-        title={t('nav.practice')}
-        subtitle={profileName}
-        club={card ? t(card.title) : undefined}
-        actions={
-          card ? (
-            <PanelAction variant="secondary" onClick={() => openPage(null)}>
-              {t('practice.back')}
-            </PanelAction>
-          ) : undefined
-        }
-      />
+      <PhoneBack value={phone && card ? () => openPage(null) : null}>
+        <PanelHeader
+          title={t(phone && card ? card.title : 'nav.practice')}
+          subtitle={profileName}
+          club={card && !phone ? t(card.title) : undefined}
+          actions={
+            card && !phone ? (
+              <PanelAction variant="secondary" onClick={() => openPage(null)}>
+                {t('practice.back')}
+              </PanelAction>
+            ) : undefined
+          }
+        />
+      </PhoneBack>
       <div className="panel__body page practice">
         {drill && !drill.finished && !shownOnPage ? (
           <div className="practice__running">

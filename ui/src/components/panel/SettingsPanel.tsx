@@ -10,7 +10,10 @@ import type { SimStatus } from '../../types/socket';
 import { playReadyCue } from '../../utils/audioCue';
 import { simTargetLabel } from '../../utils/simTarget';
 import { hasVoice, onVoicesChange, speak } from '../../utils/speech';
+import { useOwner } from '../../stores/useAccessStore';
+import { usePhone } from '../../utils/phone';
 import { InfoButton } from './InfoButton';
+import { PhoneHeader } from '../phone/PhoneHeader';
 import { simLink, type LinkTone } from './simLink';
 import { SegmentedControl } from '../ui/SegmentedControl';
 import './SettingsPanel.css';
@@ -102,6 +105,8 @@ function SettingRow({ title, info, children }: { title: string; info?: string; c
 /** Units, looks, language, sound and shutting down, beside what the monitor is connected to. */
 export function SettingsPanel({ shotCount, onShutdown, onOpenPhoneLink, simStatuses: simsProp }: SettingsPanelProps) {
   const { t } = useI18n();
+  const phone = usePhone();
+  const owner = useOwner();
   const storeSims = useSystemStore((state) => state.simStatuses);
   const { unitSystem, setUnitSystem } = useUnitPreference();
   const { theme, setTheme } = useThemeStore();
@@ -121,12 +126,13 @@ export function SettingsPanel({ shotCount, onShutdown, onOpenPhoneLink, simStatu
 
   return (
     <div className="panel">
+      <PhoneHeader title={t('nav.settings')} />
       <div className="picture-page">
         <section
           className="picture-page__picture picture-page__picture--drawing"
           aria-label={t('settings.connections')}
         >
-          <h1 className="picture-page__title">{t('nav.settings')}</h1>
+          {phone ? null : <h1 className="picture-page__title">{t('nav.settings')}</h1>}
           <Connections simStatuses={simsProp ?? storeSims} shotCount={shotCount} />
         </section>
         <section className="picture-page__side picture-page__side--rows">
@@ -190,9 +196,11 @@ export function SettingsPanel({ shotCount, onShutdown, onOpenPhoneLink, simStatu
             <button type="button" className="page__button phone-link-button" onClick={onOpenPhoneLink}>
               {t('menu.openOnPhone')}
             </button>
-            <button type="button" className="page__button page__button--danger" onClick={onShutdown}>
-              {t('menu.shutdown')}
-            </button>
+            {owner ? (
+              <button type="button" className="page__button page__button--danger" onClick={onShutdown}>
+                {t('menu.shutdown')}
+              </button>
+            ) : null}
           </div>
         </section>
       </div>

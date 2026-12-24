@@ -297,7 +297,10 @@
 }
 
 /* On a sheet a quiet button needs the page's colour to look like one. */
-.panel-app .session-sheet .session-sheet__actions :is(.panel-action--secondary, .page__button) {
+.panel-app
+  .session-sheet
+  .session-sheet__actions
+  :is(.panel-action--secondary, .page__button:not(.page__button--primary)) {
   background: var(--color-bg);
 }
 

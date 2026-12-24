@@ -9,6 +9,7 @@ import { useSystemStore } from '../../stores/useSystemStore';
 import { useValidationStore } from '../../stores/useValidationStore';
 import type { CameraReplay, Shot } from '../../types/shot';
 import { buildValidationCsv, downloadCsv } from '../../utils/validationCsv';
+import { useOwner } from '../../stores/useAccessStore';
 import { usePhone } from '../../utils/phone';
 import { PhoneShots } from '../phone/PhoneShots';
 import { ClubTiles } from './ClubTiles';
@@ -194,6 +195,7 @@ export function ShotsPanel({
 }: ShotsPanelProps) {
   const { t } = useI18n();
   const phone = usePhone();
+  const owner = useOwner();
   const ownShots: ShotFilter = { ...EVERYTHING, player: profileId || null };
   const [filter, setFilter] = useState<ShotFilter>({ ...ownShots, ...initialFilter });
   const [picking, setPicking] = useState<FilterKey | null>(initialPicking ?? null);
@@ -355,7 +357,7 @@ export function ShotsPanel({
           isDefault={isDefault}
           uploading={cloudUploadState === 'running'}
           uploadMessage={cloudUploadMessage}
-          onUpload={() => socketService.uploadCloud()}
+          onUpload={owner ? () => socketService.uploadCloud() : undefined}
           onExport={handleExport}
         />
         {sheet}
@@ -434,14 +436,16 @@ export function ShotsPanel({
         <p className="page__note" role="status">
           {cloudUploadMessage}
         </p>
-        <button
-          type="button"
-          className="page__button"
-          disabled={cloudUploadState === 'running'}
-          onClick={() => socketService.uploadCloud()}
-        >
-          {cloudUploadState === 'running' ? t('shots.uploading') : t('shots.uploadCloud')}
-        </button>
+        {owner ? (
+          <button
+            type="button"
+            className="page__button"
+            disabled={cloudUploadState === 'running'}
+            onClick={() => socketService.uploadCloud()}
+          >
+            {cloudUploadState === 'running' ? t('shots.uploading') : t('shots.uploadCloud')}
+          </button>
+        ) : null}
         <button type="button" className="page__button" disabled={filtered.length === 0} onClick={handleExport}>
           {t('shots.exportCsv')}
         </button>

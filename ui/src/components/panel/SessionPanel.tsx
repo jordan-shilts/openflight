@@ -15,6 +15,7 @@ import { DispersionChart } from './DispersionChart';
 import { InfoButton } from './InfoButton';
 import { LandingPicture } from './LandingPicture';
 import { usePhone } from '../../utils/phone';
+import { PhoneClubPills } from '../phone/PhoneClubPills';
 import { PhoneShotList, type PhoneColumn } from '../phone/PhoneShotList';
 import { Pager } from './Pager';
 import { PanelAction } from './PanelAction';
@@ -466,20 +467,12 @@ export function SessionPanel({
         <div className="phone-page__scroll phone-session__body">
           <div className="phone-session__top">
             {scopes}
-            <div className="phone-pills" role="group" aria-label={t('stats.filterByClub')}>
-              {clubTiles.map(({ id, name, label, value }) => (
-                <button
-                  key={id ?? 'all'}
-                  type="button"
-                  className="phone-pill"
-                  aria-pressed={id === listClub}
-                  aria-label={label}
-                  onClick={() => setPickedClub(id)}
-                >
-                  {name} {value === null ? null : <small>{value}</small>}
-                </button>
-              ))}
-            </div>
+            <PhoneClubPills
+              tiles={clubTiles}
+              selected={listClub}
+              onSelect={setPickedClub}
+              ariaLabel={t('stats.filterByClub')}
+            />
             {picture}
           </div>
           <PhoneShotList
