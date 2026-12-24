@@ -7,6 +7,7 @@ import {
   liveMetricValueFontSizes,
   overflowingLiveMetricMetadata,
   overflowingLiveMetricValues,
+  setClub,
   simulateShot,
   WIDEST_LIVE_METRIC_VALUE,
   withControlSocket,
@@ -18,6 +19,8 @@ for (const viewport of KIOSK_VIEWPORTS) {
 
     test('keeps the view switch in one spot, with the view on screen filled in', async ({ page }) => {
       await withControlSocket(async (socket) => {
+        // The club the page starts with, so its button keeps its width when the monitor's arrives.
+        await setClub(socket, 'driver');
         await simulateShot(socket);
       });
       await gotoApp(page);
