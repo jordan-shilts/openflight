@@ -883,6 +883,8 @@
 }
 
 .stats-panel__grid .metric-card__label {
+  line-height: 1.15;
+  white-space: normal;
   font-size: 0.75rem;
   letter-spacing: 0;
   text-transform: none;
@@ -1734,7 +1736,7 @@
   }
 
   .stats-leaderboard__table th:first-child {
-    padding-left: 16px;
+    padding-left: 0.3rem;
   }
 
   .stats-leaderboard__table th:last-child,
@@ -1744,6 +1746,10 @@
 
   .stats-leaderboard__table thead th {
     white-space: normal;
+  }
+
+  .stats-leaderboard__name {
+    font-size: 0.75rem;
   }
 
   .stats-leaderboard__row .stats-leaderboard__num {
@@ -1864,6 +1870,17 @@
     grid-template-columns: minmax(0, 1fr);
     align-content: start;
     overflow-y: auto;
+  }
+
+  /* The page scrolls here, so the table is as tall as its rows. */
+  .stats-leaderboard {
+    container-type: normal;
+    flex: none;
+  }
+
+  .stats-leaderboard__table th,
+  .stats-leaderboard__table td {
+    height: 3rem;
   }
 
   .stats-panel__grid {
@@ -2148,8 +2165,21 @@
     flex: none;
     height: 8rem;
   }
+
+  /* The shot's name gives way to the buttons. */
+  .club-panel .panel-header__subtitle,
+  .club-panel .panel-header__subtitle + .panel-header__divider {
+    display: none;
+  }
+
+  .club-panel .panel-header__club {
+    flex-shrink: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
 }
 
-.clear-session-modal__dialog .panel-action--secondary {
+.panel-app .clear-session-modal__dialog .panel-action--secondary {
   background: var(--color-nav);
 }

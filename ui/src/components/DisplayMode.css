@@ -14,6 +14,10 @@
   min-height: calc(100vh - 9.5rem);
 }
 
+.display-mode__hero:last-child {
+  min-height: calc(100vh - 2 * clamp(1rem, 2vw, 2rem));
+}
+
 .display-mode__camera,
 .display-mode__shot-panel {
   min-width: 0;
@@ -142,22 +146,11 @@
   margin-top: clamp(0.75rem, 1.5vw, 1.25rem);
 }
 
-.display-mode__empty-strip,
 .display-shot-chip {
   min-height: 4.9rem;
   border: 1px solid var(--color-border);
   border-radius: var(--radius);
   background: var(--color-surface);
-}
-
-.display-mode__empty-strip {
-  grid-column: 1 / -1;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  color: var(--color-text-muted);
-  font-size: clamp(1rem, 1.5vw, 1.35rem);
-  font-weight: 700;
 }
 
 .display-shot-chip {

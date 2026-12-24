@@ -10,7 +10,7 @@ export const pt: Messages = {
   'nav.bag': 'Bolsa',
   'nav.session': 'Sessão',
   'nav.camera': 'Câmera',
-  'nav.setup': 'Ajustes',
+  'nav.setup': 'Posicionamento',
   'nav.debug': 'Depuração',
   'nav.more': 'Mais',
   'more.stats': 'Médias e recordes',
@@ -141,9 +141,9 @@ export const pt: Messages = {
   'square.lineUpTurn': 'Gire o monitor até a linha contínua ficar sobre a tracejada',
   'square.setFailed': 'Linha da câmera não definida. Tente de novo',
   'aim.movedTitle': 'Lateral não medida',
-  'aim.movedDetail': 'Monitor girado. Ajustes → Definir linha reta',
+  'aim.movedDetail': 'Monitor girado. Posicionamento → Definir linha reta',
   'aim.unsetTitle': 'Lateral não alinhada',
-  'aim.unsetDetail': 'Linha reta não definida. Ajustes → Definir linha reta',
+  'aim.unsetDetail': 'Linha reta não definida. Posicionamento → Definir linha reta',
 
   'header.serverConnected': 'Servidor conectado',
   'header.serverDisconnected': 'Servidor desconectado',
@@ -669,7 +669,6 @@ export const pt: Messages = {
   'display.eyebrow': 'Tela OpenFlight',
   'display.swingSpeed': 'Velocidade de swing',
   'display.recentAria': 'Tacadas recentes',
-  'display.recentEmpty': 'As tacadas recentes aparecerão aqui',
 
   'sim.connectors': 'Conectores de simulador',
 

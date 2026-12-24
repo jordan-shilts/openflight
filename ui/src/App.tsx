@@ -578,7 +578,7 @@ function AppContent() {
                 onReinitializeRadar={() => socketService.reinitializeRadar()}
                 triggerDiagnostics={triggerDiagnostics}
                 triggerStatus={triggerStatus}
-                lastShot={shots.at(-1) ?? null}
+                lastShot={everyShot.at(-1) ?? null}
               />
             </div>
           </div>

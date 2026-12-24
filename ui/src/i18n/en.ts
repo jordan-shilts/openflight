@@ -668,7 +668,6 @@ export const en = {
   'display.eyebrow': 'OpenFlight Display',
   'display.swingSpeed': 'Swing Speed',
   'display.recentAria': 'Recent shots',
-  'display.recentEmpty': 'Recent shots will appear here',
 
   'sim.connectors': 'Simulator connectors',
 

@@ -10,7 +10,7 @@ export const es: Messages = {
   'nav.bag': 'Bolsa',
   'nav.session': 'Sesión',
   'nav.camera': 'Cámara',
-  'nav.setup': 'Ajustes',
+  'nav.setup': 'Colocación',
   'nav.debug': 'Depuración',
   'nav.more': 'Más',
   'more.stats': 'Medias y récords',
@@ -141,9 +141,9 @@ export const es: Messages = {
   'square.lineUpTurn': 'Gira el monitor hasta que la línea continua quede sobre la discontinua',
   'square.setFailed': 'Línea de la cámara sin fijar. Inténtalo otra vez',
   'aim.movedTitle': 'Lateral sin medir',
-  'aim.movedDetail': 'Monitor girado. Ajustes → Fijar línea recta',
+  'aim.movedDetail': 'Monitor girado. Colocación → Fijar línea recta',
   'aim.unsetTitle': 'Lateral sin alinear',
-  'aim.unsetDetail': 'Línea recta sin fijar. Ajustes → Fijar línea recta',
+  'aim.unsetDetail': 'Línea recta sin fijar. Colocación → Fijar línea recta',
 
   'header.serverConnected': 'Servidor conectado',
   'header.serverDisconnected': 'Servidor desconectado',
@@ -672,7 +672,6 @@ export const es: Messages = {
   'display.eyebrow': 'Pantalla OpenFlight',
   'display.swingSpeed': 'Velocidad de swing',
   'display.recentAria': 'Golpes recientes',
-  'display.recentEmpty': 'Los golpes recientes aparecerán aquí',
 
   'sim.connectors': 'Conectores de simulador',
 

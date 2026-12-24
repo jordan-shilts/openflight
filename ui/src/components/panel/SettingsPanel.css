@@ -80,7 +80,7 @@
   margin-right: -0.6rem;
 }
 
-.panel-app select.setting-row__select {
+.panel-app .page__button.page__button.setting-row__select {
   width: 100%;
   padding-right: 2rem;
   appearance: none;

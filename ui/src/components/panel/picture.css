@@ -391,6 +391,11 @@
 }
 
 @media (orientation: landscape) {
+  /* A long name gives way, never the club. */
+  .panel-header:has(.live-view-toggle) .panel-header__club {
+    flex-shrink: 0;
+  }
+
   /* ---- a screen's name and its buttons ---- */
   .panel-app {
     --panel-control-height: var(--tile);

@@ -69,6 +69,18 @@ describe('DisplayMode', () => {
     expect(measured).not.toContain('Speed not timed');
   });
 
+  it('waits for the first swing without empty numbers, and never looks ready when not connected', () => {
+    const render = (connected: boolean) =>
+      renderToString(
+        <DisplayMode connected={connected} captureSettings={captureSettings} latestShot={null} shots={[]} />
+      );
+
+    expect(render(true)).toContain('Your first swing will show here');
+    expect(render(true)).not.toContain('metric-card');
+    expect(render(false)).not.toContain('Your first swing will show here');
+    expect(render(false).match(/Monitor not connected/g)).toHaveLength(2);
+  });
+
   it('does not request a preview when camera capture is unavailable', () => {
     const html = renderToString(
       <DisplayMode connected captureSettings={{ available: false }} latestShot={shot} shots={[shot]} />

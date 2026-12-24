@@ -14,8 +14,8 @@ import {
 import { getServerOrigin } from '../utils/serverOrigin';
 import { getClubName } from '../data/clubs';
 import { MetricCard } from './ui/MetricCard';
-import { buildLiveMetrics, metricCardProps, NO_VALUE, type LiveMetric } from './panel/liveMetrics';
-import type { MessageKey } from '../i18n';
+import { buildLiveMetrics, metricCardProps, type LiveMetric } from './panel/liveMetrics';
+import { EmptyState } from './panel/EmptyState';
 import { useI18n } from '../i18n/useI18n';
 import './DisplayMode.css';
 
@@ -29,15 +29,6 @@ interface DisplayModeProps {
 const CAMERA_PREVIEW_URL = `${getServerOrigin()}/api/camera/preview.jpg`;
 const CAMERA_PREVIEW_REFRESH_MS = 5_000;
 const RECENT_SHOT_COUNT = 5;
-
-const EMPTY_LABELS: readonly MessageKey[] = [
-  'metric.ballSpeed',
-  'metric.carry',
-  'metric.clubSpeed',
-  'metric.smash',
-  'shot.launch',
-  'shot.direction',
-];
 
 function toMetricCard(metric: Omit<LiveMetric, 'id'>, featured = false) {
   return <MetricCard key={metric.label} {...metricCardProps(metric)} variant={featured ? 'emphasis' : 'default'} />;
@@ -60,7 +51,7 @@ export function DisplayMode({ connected, captureSettings, latestShot, shots }: D
   const isSwingSpeedSession = latestShot ? isSwingSpeedShot(latestShot) : false;
   const metrics: Array<Omit<LiveMetric, 'id'>> = latestShot
     ? buildLiveMetrics(latestShot, unitSystem, computeSwingSpeedStats(shots), { fullGrid: true })
-    : EMPTY_LABELS.map((key) => ({ label: t(key), value: NO_VALUE }));
+    : [];
   const recentShots = shots.slice(-RECENT_SHOT_COUNT).reverse();
   const cameraKey = `${captureSettings.available}-${captureSettings.running}`;
   const cameraError = failedCameraKey === cameraKey;
@@ -98,26 +89,26 @@ export function DisplayMode({ connected, captureSettings, latestShot, shots }: D
 
         <div className="display-mode__shot-panel">
           <div className="display-mode__eyebrow">{t('display.eyebrow')}</div>
-          <h1 className="display-mode__title">
-            {isSwingSpeedSession
-              ? t('display.swingSpeed')
-              : latestShot
-                ? getClubName(latestShot.club)
-                : t('live.ready')}
-          </h1>
-          <div className="display-mode__primary-grid">
-            {toMetricCard(metrics[0], true)}
-            {toMetricCard(metrics[1], true)}
-          </div>
-          <div className="display-mode__metrics-grid">{metrics.slice(2).map((metric) => toMetricCard(metric))}</div>
+          {latestShot ? (
+            <>
+              <h1 className="display-mode__title">
+                {isSwingSpeedSession ? t('display.swingSpeed') : getClubName(latestShot.club)}
+              </h1>
+              <div className="display-mode__primary-grid">
+                {toMetricCard(metrics[0], true)}
+                {toMetricCard(metrics[1], true)}
+              </div>
+              <div className="display-mode__metrics-grid">{metrics.slice(2).map((metric) => toMetricCard(metric))}</div>
+            </>
+          ) : (
+            <EmptyState icon="live" title={t(connected ? 'measuring.firstSwing' : 'display.socketOff')} />
+          )}
         </div>
       </section>
 
-      <section className="display-mode__recent" aria-label={t('display.recentAria')}>
-        {recentShots.length === 0 ? (
-          <div className="display-mode__empty-strip">{t('display.recentEmpty')}</div>
-        ) : (
-          recentShots.map((shot, index) => (
+      {recentShots.length > 0 && (
+        <section className="display-mode__recent" aria-label={t('display.recentAria')}>
+          {recentShots.map((shot, index) => (
             <div className="display-shot-chip" key={shot.timestamp}>
               <span className="display-shot-chip__number">#{shots.length - index}</span>
               <span className="display-shot-chip__club">
@@ -140,9 +131,9 @@ export function DisplayMode({ connected, captureSettings, latestShot, shots }: D
                 )
               )}
             </div>
-          ))
-        )}
-      </section>
+          ))}
+        </section>
+      )}
     </main>
   );
 }
