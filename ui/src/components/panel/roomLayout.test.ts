@@ -1,12 +1,21 @@
 import { describe, expect, it } from 'vitest';
-import { draggedTo, netTooClose, roomLayout, type Room } from './roomLayout';
+import {
+  heightToShare,
+  netTooClose,
+  RANGES,
+  roomLayout,
+  shareToHeight,
+  snapped,
+  type Room,
+  type RoomSize,
+} from './roomLayout';
 
-const KIOSK = { width: 976, height: 330, rem: 24 };
-const SIZES = [
+const KIOSK: RoomSize = { width: 1024, height: 528, rem: 24, underSteps: true };
+const SIZES: RoomSize[] = [
   KIOSK,
-  { width: 778, height: 254, rem: 18 },
-  { width: 778, height: 200, rem: 18 },
-  { width: 354, height: 360, rem: 18 },
+  { width: 800, height: 424, rem: 18, underSteps: true },
+  { width: 800, height: 344, rem: 18, underSteps: true },
+  { width: 354, height: 486, rem: 18, underSteps: false },
 ];
 const garage: Room = { ball: 1.5748, net: 4.4958, height: 0.1524 };
 const INCH = 0.0254;
@@ -18,7 +27,7 @@ describe('roomLayout', () => {
     expect((ballX - front) / scale).toBeCloseTo(1.5748);
   });
 
-  it('keeps every part and every button inside the picture, whatever the distances', () => {
+  it('keeps every part and every number inside the picture, whatever the distances', () => {
     for (const size of SIZES) {
       for (const ball of [null, 0.6, 1.5748, 6]) {
         for (const net of [null, 1, 4.4958, 15]) {
@@ -29,19 +38,30 @@ describe('roomLayout', () => {
               expect(x, at).toBeGreaterThan(layout.front);
               expect(x, at).toBeLessThan(size.width);
             }
-            expect(layout.netTop, at).toBeGreaterThanOrEqual(0);
-            expect(layout.monitor.top, at).toBeGreaterThanOrEqual(0);
-            expect(layout.monitor.bottom, at).toBeLessThanOrEqual(layout.ground);
-            for (const tag of Object.values(layout.tags)) {
-              expect(tag.height, at).toBeGreaterThanOrEqual(44);
-              expect(tag.x, at).toBeGreaterThanOrEqual(0);
-              expect(tag.y, at).toBeGreaterThanOrEqual(0);
-              expect(tag.x + tag.width, at).toBeLessThanOrEqual(size.width);
-              expect(tag.y + tag.height, at).toBeLessThanOrEqual(size.height);
+            expect(layout.monitor.top, at).toBeGreaterThanOrEqual(layout.top - 1e-6);
+            expect(layout.monitor.bottom, at).toBeLessThanOrEqual(layout.floor);
+            for (const number of Object.values(layout.numbers)) {
+              expect(number.x, at).toBeGreaterThanOrEqual(0);
+              expect(number.x, at).toBeLessThan(size.width);
+              expect(number.y, at).toBeGreaterThanOrEqual(0);
+              // Three rem of digits and one of words fit under it.
+              expect(number.y + 4 * size.rem, at).toBeLessThanOrEqual(size.height);
             }
           }
         }
       }
+    }
+  });
+
+  it('draws the radar higher the higher it is, and large enough to see at 6 inches', () => {
+    for (const size of SIZES) {
+      const up = (height: number) => {
+        const { floor, radar } = roomLayout({ ...garage, height }, size);
+        return floor - radar.y;
+      };
+      expect(up(6 * INCH)).toBeGreaterThan(2 * size.rem);
+      expect(up(7 * INCH)).toBeGreaterThan(up(6 * INCH));
+      expect(up(1.5)).toBeGreaterThan(up(1) + 1);
     }
   });
 
@@ -51,26 +71,25 @@ describe('roomLayout', () => {
     expect(during.ballX).toBe(before.ballX);
     expect(during.endX).toBeLessThan(before.endX);
   });
+});
 
-  it('writes the length from ball to net only when both are known and there is room', () => {
-    expect(roomLayout(garage, KIOSK).gapX).not.toBeNull();
-    expect(roomLayout({ ...garage, ball: null }, KIOSK).gapX).toBeNull();
-    expect(roomLayout({ ...garage, net: null }, KIOSK).gapX).toBeNull();
-    expect(roomLayout({ ...garage, net: 1.6 }, KIOSK).gapX).toBeNull();
+describe('heightToShare', () => {
+  it('is undone by shareToHeight, so a drag starts from the height it has', () => {
+    for (const metres of [RANGES.height.min, 0.1524, 0.9, RANGES.height.max]) {
+      expect(shareToHeight(heightToShare(metres))).toBeCloseTo(metres, 6);
+    }
   });
 });
 
-describe('draggedTo', () => {
-  const drag = { from: 1.5748, scale: 200, step: INCH, min: 0.6, max: 6 };
-
+describe('snapped', () => {
   it('lands on whole inches', () => {
-    expect(draggedTo({ ...drag, movedPx: 21 })).toBeCloseTo(66 * INCH, 4);
-    expect(draggedTo({ ...drag, movedPx: 0 })).toBeCloseTo(1.5748, 4);
+    expect(snapped(1.68, INCH, 0.6, 6)).toBeCloseTo(66 * INCH, 4);
+    expect(snapped(1.5748, INCH, 0.6, 6)).toBeCloseTo(1.5748, 4);
   });
 
   it('stays inside what the monitor accepts', () => {
-    const nearest = draggedTo({ ...drag, movedPx: -5000 });
-    const farthest = draggedTo({ ...drag, movedPx: 5000 });
+    const nearest = snapped(-20, INCH, 0.6, 6);
+    const farthest = snapped(20, INCH, 0.6, 6);
     expect(nearest).toBeGreaterThanOrEqual(0.6);
     expect(nearest).toBeLessThan(0.6 + INCH);
     expect(farthest).toBeLessThanOrEqual(6);

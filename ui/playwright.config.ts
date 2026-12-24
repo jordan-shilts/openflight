@@ -1,4 +1,5 @@
 import { defineConfig, devices } from '@playwright/test';
+import { dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { PROFILES_PATH_ENV, uniqueE2eProfilesPath } from './tests/e2e/isolateProfilesPath';
 
@@ -7,9 +8,12 @@ const HOST = '127.0.0.1';
 const BASE_URL = `http://${HOST}:${PORT}`;
 const CONFIG_DIR = fileURLToPath(new URL('.', import.meta.url));
 const BACKEND_ARGS = `--mock --host ${HOST} --web-port 8080 --no-logging`;
-const BACKEND_COMMAND = `uv run openflight-server ${BACKEND_ARGS}`;
 
 const E2E_PROFILES_PATH = uniqueE2eProfilesPath();
+// A home of its own, so what the tests save (Setup's distances) never lands in the
+// real ~/.config/openflight. Only the server gets it: uv needs the real one.
+const E2E_HOME = dirname(E2E_PROFILES_PATH);
+const BACKEND_COMMAND = `uv run env "HOME=${E2E_HOME}" openflight-server ${BACKEND_ARGS}`;
 
 function backendEnv(): { [key: string]: string } {
   const env: { [key: string]: string } = {};

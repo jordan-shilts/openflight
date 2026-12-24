@@ -75,9 +75,6 @@ export const es: Messages = {
   'setup.aimStep': 'Dirección',
   'setup.distances': 'Distancias',
   'setup.straightLine': 'Línea recta',
-  'setup.previous': 'Anterior',
-  'setup.next': 'Siguiente',
-  'setup.finish': 'Listo',
   'setup.allSet': 'Todo listo',
   'setup.toDo': 'Falta por hacer',
   'setup.readyToHit': 'Listo para golpear',
@@ -92,11 +89,10 @@ export const es: Messages = {
   'setup.ballDistance': 'Distancia a la bola',
   'setup.net': 'Red',
   'setup.radarHeight': 'Altura del radar',
-  'setup.height': 'Altura',
   'setup.netDistance': 'Distancia a la red',
   'setup.undo': 'Deshacer',
   'setup.checkNet': 'Revisa la red',
-  'setup.netTooClose': 'Red muy cerca. Mídela desde el monitor',
+  'setup.netTooClose': 'Muy cerca. Mide desde el monitor',
   'setup.measureBall': 'Del monitor a la bola',
   'setup.measureNet': 'Del monitor a la red',
   'setup.measureHeight': 'Del suelo al radar',
@@ -110,6 +106,7 @@ export const es: Messages = {
   'setup.decrease': 'Reducir {name}',
   'setup.increase': 'Aumentar {name}',
   'setup.hintTapeOnce': 'Mide una vez con cinta la distancia a la bola',
+  'setup.hintRelearns': 'Movida: la cámara volverá a aprender',
   'setup.hintTeachCamera': 'Golpes en Simulador para enseñar a la cámara: {count}',
   'setup.saveFailed': 'Ese cambio no se guardó. Inténtalo de nuevo.',
   'setup.straightSet': 'Fijada',
@@ -133,7 +130,7 @@ export const es: Messages = {
   'setup.infoBallLine':
     'Con la línea por la bola, recto va de la cámara a través de la bola. Sin ella, es la línea recta que fijas con tus golpes.',
   'setup.infoRoom':
-    'Toca el monitor, la bola o la red y arrástrala, o usa menos y más. Las dos distancias empiezan en el monitor. Las distancias están a escala.',
+    'Arrastra el radar arriba o abajo, o la bola o la red por el suelo. Toca uno para usar menos y más. Las dos distancias empiezan en el monitor. La altura se dibuja más grande de lo que es.',
   'setup.infoDistances':
     'La cámara aprende la escala de la distancia medida en Simulador. En el campo, Auto mide la distancia en cada swing; más o menos la fija a mano.',
   'setup.infoStraight':

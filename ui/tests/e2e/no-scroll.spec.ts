@@ -235,10 +235,10 @@ const SCREENS: Record<string, (page: Page) => Promise<void>> = {
     await openView(page, 'Setup');
     await expect(page.locator('.aim-picture__overlay')).toBeVisible();
   },
-  'Setup overview': async (page) => {
-    await openSetupStep(page, 'Straight line');
-    await page.getByRole('button', { name: 'Done', exact: true }).click();
-    await expect(page.locator('.setup__overview .step-tile')).toHaveCount(5);
+  'Setup, a distance in hand': async (page) => {
+    await openSetupStep(page, 'Distances');
+    await page.locator('.room__number--net button').first().click();
+    await expect(page.locator('.stepper')).toBeVisible();
   },
   'Setup, place': (page) => openSetupStep(page, 'Place'),
   'Setup, level': (page) => openSetupStep(page, 'Level'),

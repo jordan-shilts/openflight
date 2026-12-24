@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState, type MouseEvent, type PointerEvent } from 'react';
+import { useMemo, useRef, useState, type MouseEvent, type PointerEvent, type ReactNode } from 'react';
 import { createStepperController, type StepDirection, type StepperOptions } from '../../utils/stepperController';
 
 interface StepperProps extends Pick<StepperOptions, 'start' | 'step' | 'min' | 'max'> {
@@ -6,7 +6,7 @@ interface StepperProps extends Pick<StepperOptions, 'start' | 'step' | 'min' | '
   decreaseLabel: string;
   increaseLabel: string;
   value: number | null;
-  format: (value: number) => string;
+  format: (value: number) => ReactNode;
   onCommit: (value: number) => Promise<unknown>;
   /** The value while the finger is still down, for a picture that follows it; null once it is saved. */
   onPreview?: (value: number | null) => void;
