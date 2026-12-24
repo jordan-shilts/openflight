@@ -20,7 +20,9 @@ describe('MenuSheet open on your phone', () => {
   });
 
   it('is at least 44 CSS pixels tall for a finger', () => {
-    expect(css).toMatch(/\.menu-sheet__phone-link,\n\.menu-sheet__sound,\n\.menu-sheet__shutdown \{\n {2}min-height: 2\.75rem;/);
+    expect(css).toMatch(
+      /\.menu-sheet__phone-link,\n\.menu-sheet__sound,\n\.menu-sheet__shutdown \{\n {2}min-height: 2\.75rem;/
+    );
   });
 
   it('is hidden when the app was launched from a phone home screen', () => {
