@@ -25,7 +25,7 @@ def deleted_shots_path(profiles_path: Path) -> Path:
     return profiles_path.with_name(f"{profiles_path.stem}-deleted-shots.jsonl")
 
 
-def _moment(text) -> datetime | None:
+def shot_moment(text) -> datetime | None:
     """The instant an ISO time names; without an offset it is this device's own time."""
     if not text:
         return None
@@ -62,7 +62,7 @@ class DeletedShots:
 
     def add(self, timestamp: str) -> None:
         """Remember one shot by its session timestamp. Raises OSError when the disk fails."""
-        moment = _moment(timestamp)
+        moment = shot_moment(timestamp)
         if moment is None:
             return
         entry = {
@@ -87,7 +87,7 @@ class DeletedShots:
                 logger.warning("[HISTORY] Skipping a damaged line in %s", self._path.name)
                 continue
             if isinstance(entry, dict):
-                moments.add(_moment(entry.get("shot_at")))
+                moments.add(shot_moment(entry.get("shot_at")))
                 clocks.add(_clock_time(entry.get("clock")))
         return moments - {None}, clocks - {None}
 
@@ -98,7 +98,7 @@ class DeletedShots:
         def is_deleted(shot: dict) -> bool:
             if not moments:
                 return False
-            moment = _moment(shot.get("shot_at"))
+            moment = shot_moment(shot.get("shot_at"))
             return moment in moments or _clock(moment) in clocks
 
         return [{**shot, "deleted": is_deleted(shot)} for shot in shots]

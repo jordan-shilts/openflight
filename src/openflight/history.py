@@ -1,16 +1,16 @@
-"""Shot history for the kiosk's /history page.
+"""Shot history for the kiosk: /api/history, the Bag, usual numbers and /history.
 
-The page shows every measured shot. They come from the player's Supabase
-(``cloud_shots``) when it answers, with any shots still waiting in the outbox
-added, so the newest swing is there before it has uploaded. With no network
-(travel, a Wi-Fi drop) or no Supabase linked, they come from this device's own
-session logs instead. Either way the page gets the same shape.
+This device's own session logs are the source, so the history is complete with
+no network and never waits for one. Supabase (``cloud_shots``) is the backup: a
+background read keeps a copy of it on this device, and shots that are only there
+(a log lost with an old card) are added from that copy, each counted once.
 """
 
 from __future__ import annotations
 
 import json
 import logging
+import os
 import threading
 import time
 import urllib.error
@@ -21,6 +21,7 @@ from typing import Callable
 
 from . import cloud_shots
 from .cloud_shots import SESSIONS, SHOTS, CloudConfig, Outbox, is_simulated, session_row, shot_row
+from .deleted_shots import shot_moment
 
 logger = logging.getLogger(__name__)
 
@@ -61,13 +62,12 @@ DATA_COLUMNS = {
     "profile_id": ("profile_id",),
 }
 SESSION_COLUMNS = ("id", "started_at", "info")
-CLOUD_TIMEOUT_S = 4.0
-CLOUD_CACHE_S = 10.0
-MAX_SHOTS = 5000
+CLOUD_TIMEOUT_S = 10.0
+CLOUD_PAGE = 1000  # Supabase's own default limit; a larger request is cut to it silently
+CLOUD_REFRESH_S = 3600.0
+CLOUD_RETRY_S = 300.0
+CLOUD_COPY_PATH = cloud_shots.OUTBOX_PATH.with_name("supabase-copy.json")
 LOCAL_DEVICE_ID = "00000000-0000-0000-0000-000000000000"
-
-_cache_lock = threading.Lock()
-_cache: dict = {"at": 0.0, "data": None}
 
 
 class CloudUnavailable(Exception):
@@ -106,16 +106,27 @@ def _from_data(data: dict, path: tuple):
     return value
 
 
+def _get_all(config: CloudConfig, path: str, opener: Callable) -> list:
+    """Every row of a query, page by page, each once."""
+    rows: dict[str, dict] = {}
+    offset = 0
+    while True:
+        page = _get(config, f"{path}&limit={CLOUD_PAGE}&offset={offset}", opener)
+        new = [row for row in page if row["id"] not in rows]
+        if not new:
+            return list(rows.values())
+        rows.update((row["id"], row) for row in new)
+        offset += len(page)
+
+
 def cloud_history(config: CloudConfig, *, opener: Callable = urllib.request.urlopen) -> dict:
     """Every stored shot and session for this device, oldest first."""
-    # Newest first, so a long history loses its oldest shots to the limit, not today's.
-    shots = _get(
-        config,
-        f"{SHOTS}?select={_cloud_select()}&order=shot_at.desc.nullslast&limit={MAX_SHOTS}",
-        opener,
+    # A shot uploaded between two pages goes in at the front, so none is skipped.
+    shots = _get_all(
+        config, f"{SHOTS}?select={_cloud_select()}&order=shot_at.desc.nullslast,id", opener
     )[::-1]
-    sessions = _get(
-        config, f"{SESSIONS}?select={','.join(SESSION_COLUMNS)}&order=started_at.asc", opener
+    sessions = _get_all(
+        config, f"{SESSIONS}?select={','.join(SESSION_COLUMNS)}&order=started_at.asc,id", opener
     )
     return {"shots": shots, "sessions": sessions}
 
@@ -132,41 +143,139 @@ def _shot_columns(row: dict) -> dict:
     )
 
 
+# One entry per log: the kiosk asks often and only today's log still changes.
+_logs_lock = threading.Lock()
+_logs: dict[Path, tuple[tuple[int, int], dict]] = {}
+
+
+def _read_session_log(log: Path) -> dict:
+    """One log's measured shots, and its session when it has any."""
+    shots = []
+    session = session_row({"session_id": log.stem}, LOCAL_DEVICE_ID)
+    for entry in cloud_shots.read_log(log):
+        if entry.get("type") == "session_start":
+            session = session_row(entry, LOCAL_DEVICE_ID)
+        elif entry.get("type") == "shot_detected" and not is_simulated(entry):
+            shots.append(_shot_columns(shot_row(entry, session["id"], LOCAL_DEVICE_ID)))
+    return {"shots": shots, "sessions": [_columns(session, SESSION_COLUMNS)] if shots else []}
+
+
 def device_history(log_dir: Path) -> dict:
     """The same shape from this device's session logs (measured shots only)."""
     shots, sessions = [], []
     for log in sorted(Path(log_dir).glob("session_*.jsonl")):
-        session = session_row({"session_id": log.stem}, LOCAL_DEVICE_ID)
-        found = False
-        for entry in cloud_shots.read_log(log):
-            if entry.get("type") == "session_start":
-                session = session_row(entry, LOCAL_DEVICE_ID)
-            elif entry.get("type") == "shot_detected" and not is_simulated(entry):
-                shots.append(_shot_columns(shot_row(entry, session["id"], LOCAL_DEVICE_ID)))
-                found = True
-        if found:
-            sessions.append(_columns(session, SESSION_COLUMNS))
-    return {"shots": shots[-MAX_SHOTS:], "sessions": sessions}
+        try:
+            stat = log.stat()
+            version = (stat.st_mtime_ns, stat.st_size)
+            with _logs_lock:
+                known = _logs.get(log)
+            if known is None or known[0] != version:
+                known = (version, _read_session_log(log))
+                with _logs_lock:
+                    _logs[log] = known
+        except OSError as error:
+            logger.warning("[HISTORY] could not read %s: %s", log.name, error)
+            continue
+        shots.extend(known[1]["shots"])
+        sessions.extend(known[1]["sessions"])
+    return {"shots": shots, "sessions": sessions}
 
 
-def _add_pending(history: dict, outbox: Outbox) -> int:
-    """Add shots still waiting to upload; return how many are waiting."""
-    have_shots = {shot["id"] for shot in history["shots"]}
-    have_sessions = {session["id"] for session in history["sessions"]}
-    pending = 0
-    for item in outbox.pending():
-        row = item["row"]
-        if item["table"] == SHOTS:
-            pending += 1
-            if row["id"] not in have_shots:
-                history["shots"].append(_shot_columns(row))
-                have_shots.add(row["id"])
-        elif row["id"] not in have_sessions:
-            history["sessions"].append(_columns(row, SESSION_COLUMNS))
-            have_sessions.add(row["id"])
-    if pending:
-        history["shots"].sort(key=lambda shot: shot.get("shot_at") or "")
-    return pending
+class CloudCopy:
+    """What Supabase had when it last answered, kept on this device."""
+
+    def __init__(self, path: Path | None = None):
+        self.path = Path(path) if path is not None else CLOUD_COPY_PATH
+        self._lock = threading.Lock()
+        self._thread: threading.Thread | None = None
+        self._next_try = 0.0
+
+    def read(self, device_id: str) -> dict:
+        """The saved shots and sessions; none when nothing was saved for this device."""
+        try:
+            saved = json.loads(self.path.read_text(encoding="utf-8"))
+            if saved["device_id"] == device_id:
+                return {"shots": list(saved["shots"]), "sessions": list(saved["sessions"])}
+        except FileNotFoundError:
+            pass
+        except (OSError, ValueError, KeyError, TypeError) as error:
+            logger.warning("[HISTORY] could not read the copy of Supabase: %s", error)
+        return {"shots": [], "sessions": []}
+
+    def refresh(self, config: CloudConfig, *, opener: Callable = urllib.request.urlopen) -> None:
+        """Read Supabase and save it. Raises CloudUnavailable or OSError."""
+        fetched = cloud_history(config, opener=opener)
+        # A token Supabase no longer knows gets an empty list, not an error.
+        if not fetched["shots"] and self.read(config.device_id)["shots"]:
+            logger.warning("[HISTORY] Supabase returned no shots, keeping the saved copy")
+            return
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = self.path.with_suffix(".tmp")
+        with tmp.open("w", encoding="utf-8") as handle:
+            json.dump({"device_id": config.device_id, **fetched}, handle)
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(tmp, self.path)
+
+    def refresh_soon(
+        self,
+        config: CloudConfig,
+        *,
+        opener: Callable = urllib.request.urlopen,
+        clock: Callable[[], float] = time.monotonic,
+    ) -> threading.Thread | None:
+        """Refresh in the background when it is due, so nobody waits for the network."""
+
+        def run() -> None:
+            wait = CLOUD_REFRESH_S
+            try:
+                self.refresh(config, opener=opener)
+            except (CloudUnavailable, OSError) as error:
+                wait = CLOUD_RETRY_S
+                logger.info("[HISTORY] Supabase was not read, using what is here: %s", error)
+            except Exception:  # pylint: disable=broad-exception-caught
+                logger.warning("[HISTORY] Supabase sent something unexpected", exc_info=True)
+            finally:
+                with self._lock:
+                    self._next_try = clock() + wait
+                    self._thread = None
+
+        with self._lock:
+            if self._thread is not None or clock() < self._next_try:
+                return None
+            self._thread = threading.Thread(target=run, name="cloud-copy", daemon=True)
+            self._thread.start()
+            return self._thread
+
+
+def _same_swing(shot: dict) -> tuple | None:
+    """What two copies of one swing share when their ids differ."""
+    moment, speed = shot_moment(shot.get("shot_at")), shot.get("ball_speed_mph")
+    if moment is None or speed is None:
+        return None
+    return moment.replace(microsecond=0), shot.get("shot_number"), round(speed, 1)
+
+
+def _add_missing(history: dict, extra: dict) -> int:
+    """Add the shots and sessions ``history`` lacks; return how many shots that was."""
+    ids = {shot["id"] for shot in history["shots"]}
+    swings = {_same_swing(shot) for shot in history["shots"]} - {None}
+    added = 0
+    for shot in extra["shots"]:
+        swing = _same_swing(shot)
+        if shot["id"] in ids or swing in swings or shot.get("source") == "simulated":
+            continue
+        history["shots"].append(shot)
+        ids.add(shot["id"])
+        if swing is not None:
+            swings.add(swing)
+        added += 1
+    sessions = {session["id"] for session in history["sessions"]}
+    history["sessions"].extend(s for s in extra["sessions"] if s["id"] not in sessions)
+    if added:
+        oldest = datetime.min.replace(tzinfo=timezone.utc)
+        history["shots"].sort(key=lambda shot: shot_moment(shot.get("shot_at")) or oldest)
+    return added
 
 
 def load_history(
@@ -174,45 +283,30 @@ def load_history(
     *,
     config: CloudConfig | None = None,
     outbox: Outbox | None = None,
-    opener: Callable = urllib.request.urlopen,
-    clock: Callable[[], float] = time.monotonic,
+    copy: CloudCopy | None = None,
 ) -> dict:
-    """What /api/history returns: shots, sessions, where they came from."""
-    source = "device"
-    history = None
-    if config is not None:
-        with _cache_lock:
-            fresh = _cache["data"] is not None and clock() - _cache["at"] < CLOUD_CACHE_S
-            cached = _cache["data"] if fresh else None
-        if cached is not None:
-            history = {"shots": list(cached["shots"]), "sessions": list(cached["sessions"])}
-            source = "cloud"
-        else:
-            try:
-                fetched = cloud_history(config, opener=opener)
-            except CloudUnavailable as error:
-                logger.info(
-                    "[HISTORY] Supabase not reachable, showing this device's logs: %s", error
-                )
-            else:
-                with _cache_lock:
-                    _cache["data"], _cache["at"] = fetched, clock()
-                history = {"shots": list(fetched["shots"]), "sessions": list(fetched["sessions"])}
-                source = "cloud"
-    pending = 0
-    if history is None:
-        history = device_history(log_dir)
-        if outbox is not None:
-            pending = sum(1 for item in outbox.pending() if item["table"] == SHOTS)
-    elif outbox is not None:
-        pending = _add_pending(history, outbox)
-    history["source"] = source
-    history["pending"] = pending
-    history["generated_at"] = datetime.now(timezone.utc).isoformat()
-    return history
+    """What /api/history returns: every measured shot, from this device first.
 
-
-def clear_cache() -> None:
-    """Forget the cached cloud answer (tests)."""
-    with _cache_lock:
-        _cache["data"], _cache["at"] = None, 0.0
+    ``restored`` counts the shots only Supabase still had, ``pending`` those
+    waiting to upload.
+    """
+    history = device_history(log_dir)
+    waiting = outbox.pending() if outbox is not None else []
+    queued = {
+        "shots": [_shot_columns(item["row"]) for item in waiting if item["table"] == SHOTS],
+        "sessions": [
+            _columns(item["row"], SESSION_COLUMNS) for item in waiting if item["table"] == SESSIONS
+        ],
+    }
+    _add_missing(history, queued)
+    restored = 0
+    if config is not None and copy is not None:
+        restored = _add_missing(history, copy.read(config.device_id))
+        copy.refresh_soon(config)
+    return {
+        **history,
+        "source": "device",
+        "pending": len(queued["shots"]),
+        "restored": restored,
+        "generated_at": datetime.now(timezone.utc).isoformat(),
+    }

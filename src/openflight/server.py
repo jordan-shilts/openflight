@@ -54,6 +54,7 @@ from .clubs.physics import (
 from .d_plane import estimate_club_delivery
 from .deleted_shots import DeletedShots, deleted_shots_path
 from .durable import wait_for_sync
+from .history import CloudCopy, load_history
 from .launch_monitor import SPIN_CONFIDENCE_HIGH, SPIN_CONFIDENCE_RELIABLE, Shot, summarize_shots
 from .measured_shot import ClubDelivery, parse_measured_shot
 from .measuring_status import (
@@ -85,6 +86,7 @@ from .rig_setup import CAMERA_AIMED_STATUSES, RigSetupError, RigSetupStore
 from .rolling_buffer.monitor import estimate_carry_with_spin, get_optimal_spin_for_ball_speed
 from .selection_history import MAX_SWING_AGE_S, SelectionHistory
 from .session_logger import get_session_logger, init_session_logger, log_session_error
+from .shot_owners import ShotOwners, shot_owners_path
 from .shot_stream import SSE_MIMETYPE, ShotStreamBroker, ShotStreamFull
 from .sim import (
     IncompleteShotError,
@@ -1930,6 +1932,7 @@ def init_kld7(
         return False
 
 
+_cloud_copy = CloudCopy()
 HISTORY_PAGE = Path(__file__).resolve().parent / "web" / "history.html"
 
 
@@ -1945,9 +1948,8 @@ def shot_history_page():
 @app.route("/api/history")
 @app.route("/history/api/history")
 def shot_history_data():
-    """Every measured shot: from Supabase when it answers, else this device's logs."""
+    """Every measured shot: this device's logs, plus any only Supabase still has."""
     from . import cloud_shots  # pylint: disable=import-outside-toplevel
-    from .history import load_history  # pylint: disable=import-outside-toplevel
 
     session_log = get_session_logger()
     log_dir = getattr(session_log, "log_dir", None) or (Path.home() / "openflight_sessions")
@@ -1956,9 +1958,12 @@ def shot_history_data():
     except (KeyError, ValueError):
         config = None
     history = load_history(
-        Path(log_dir), config=config, outbox=cloud_shots.Outbox() if config is not None else None
+        Path(log_dir),
+        config=config,
+        outbox=cloud_shots.Outbox() if config is not None else None,
+        copy=_cloud_copy,
     )
-    history["shots"] = _deleted_shots().mark(history["shots"])
+    history["shots"] = _deleted_shots().mark(_shot_owners().apply(history["shots"]))
     return jsonify(history), 200, {"Cache-Control": "no-store"}
 
 
@@ -1995,6 +2000,10 @@ def add_practice_record(profile_id: str):
 
 def _deleted_shots() -> DeletedShots:
     return DeletedShots(deleted_shots_path(get_profile_store().path))
+
+
+def _shot_owners() -> ShotOwners:
+    return ShotOwners(shot_owners_path(get_profile_store().path))
 
 
 def _practice_records() -> PracticeRecords:
