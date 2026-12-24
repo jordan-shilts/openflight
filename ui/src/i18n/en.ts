@@ -703,6 +703,7 @@ export const en = {
   'reason.unsure_strike_unclear': 'Strike not confirmed',
   'reason.unsure_low_rate': 'Speed radar folded',
   'reason.unsure_radars_disagree': 'Radars disagree',
+  'reason.unsure_ball_in_place': 'Ball still in place',
   'reason.estimated_from_club': 'Estimated from club',
   'reason.estimated_from_history': 'From recent shots',
   'reason.estimated_typical': 'Typical for this club',
@@ -760,6 +761,7 @@ export const en = {
     'Speed unsure: the speed radar read this swing at a low rate, and the camera could not confirm the speed',
   'reasonDetail.unsure_radars_disagree':
     'Speed unsure: the two radars read different balls, and neither fits the club speed',
+  'reasonDetail.unsure_ball_in_place': 'Shot unsure: a radar read a strike, but the camera saw a ball still in place',
   'reasonDetail.estimated_from_club': 'Ball speed estimated from the club speed: no radar read the ball',
   'reasonDetail.estimated_from_history':
     'Ball speed estimated from your recent shots with this club: no radar read the ball or the club',

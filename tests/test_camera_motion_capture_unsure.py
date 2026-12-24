@@ -150,3 +150,54 @@ def test_a_fast_ti_line_beside_a_folded_read_is_kept_when_the_check_could_not_te
     assert measure(worker, monkeypatch, shot=shot) == "shot"
 
     assert posted == [{"ball_speed_mph": 92.9, "ball_speed_source": "unsure"}]
+
+
+# --- 3. a ball that stayed in place against two radars ---------------------------
+
+
+def verdict_of(club_mph, ops_ball, ti_ball):
+    return ClubSpeedVerdict(
+        club_mph, "ok", ops_ball_mph=ops_ball, ti_ball_mph=ti_ball, smash=1.3, capture={}
+    )
+
+
+NO_BALL_SWING = SwingEvidence(0, None, None)
+
+
+def test_both_radars_against_a_ball_that_stayed_is_unsure(tmp_path, monkeypatch):
+    ops = PickingOps(NO_BALL_SWING, verdict=verdict_of(90.0, 121.0, 120.0))
+    shot = measurement(corrected=120.0)
+    worker, posted = worker_for(tmp_path, monkeypatch, ops, shot=shot)
+    worker.ball_sizes = sizes_with("stayed")
+
+    assert measure(worker, monkeypatch, shot=shot) == "shot"
+
+    assert posted == [
+        {
+            "ball_speed_mph": 120.0,
+            "ball_speed_source": "unsure",
+            "club_speed_mph": 90.0,
+            "club_speed_source": "ops243",
+        }
+    ]
+    assert logged(tmp_path)["status_reason_code"] == "unsure_ball_in_place"
+
+
+@pytest.mark.parametrize(
+    "verdict",
+    [
+        verdict_of(90.0, 90.0, 120.0),  # not the same ball
+        verdict_of(75.5, 121.0, 120.0),  # smash 1.59: no 7-iron gives it
+        ClubSpeedVerdict(None, LOW_RATE, ops_ball_mph=48.0, ti_ball_mph=48.0),
+        ClubSpeedVerdict(None, "OPS saw no ball", ti_ball_mph=104.0),
+    ],
+)
+def test_a_practice_swing_past_a_ball_that_stayed_is_still_no_shot(tmp_path, monkeypatch, verdict):
+    ops = PickingOps(SwingEvidence(23, 88.6, 95.0), verdict=verdict)
+    shot = measurement(corrected=verdict.ti_ball_mph)
+    worker, posted = worker_for(tmp_path, monkeypatch, ops, shot=shot)
+    worker.ball_sizes = sizes_with("stayed")
+
+    assert measure(worker, monkeypatch, shot=shot) == "no_ball"
+    assert posted == []
+    assert logged(tmp_path)["status_reason_code"] == "no_ball_stayed"

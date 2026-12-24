@@ -427,3 +427,64 @@ def test_a_ball_leaving_as_the_clip_ends_is_not_stayed():
     check = check_strike(_plain_clip(mat=40, ball_level=210, gone_at=FRAMES - 2), TRIGGER)
 
     assert check.verdict != "stayed"
+
+
+# --- a second ball in view: the one that stayed is no word on the one struck ------
+
+SECOND = (420.0, 250.0, 12.5, 210.0)  # stays
+STRUCK = (250.0, 235.0, 12.5)
+
+
+def two_ball_clip(struck_level, *, shaded=(), left=True, second=SECOND):
+    """A second ball that stays; the struck one at ``struck_level``, darker on the
+    ``shaded`` frames, gone from the frame after the trigger."""
+    rng = np.random.default_rng(8)
+    x, y, diameter, level = second
+    cover = disc(diameter, x, y)
+    scene = 40.0 * (1.0 - cover) + level * cover
+    ball = disc(STRUCK[2], *STRUCK[:2])
+    frames = []
+    for index in range(FRAMES):
+        frame = scene
+        if index <= TRIGGER or not left:
+            share = 0.5 if index in shaded else 1.0
+            frame = scene * (1.0 - ball) + (40.0 + share * (struck_level - 40.0)) * ball
+        frames.append(frame + rng.normal(0.0, 1.5, frame.shape))
+    return np.clip(np.rint(frames), 0, 255).astype(np.uint8)
+
+
+@pytest.mark.parametrize(
+    ("struck_level", "shaded"), [(75.0, ()), (210.0, range(18, 26)), (210.0, range(22, 27))]
+)
+def test_a_struck_ball_hard_to_watch_beside_one_that_stayed_is_unknown(struck_level, shaded):
+    check = check_strike(two_ball_clip(struck_level, shaded=shaded), TRIGGER)
+
+    assert not check.left
+    assert check.verdict == "unknown"
+    assert check.stayed_at == pytest.approx(SECOND[:2], abs=3)
+
+
+def test_a_shaded_second_ball_that_is_still_there_leaves_the_verdict_stayed():
+    frames = two_ball_clip(210.0, shaded=range(18, 26), left=False)
+
+    assert check_strike(frames, TRIGGER).verdict == "stayed"
+
+
+def test_a_club_moving_about_beside_the_ball_leaves_the_verdict_stayed():
+    """A waggle beside the ball, then a practice swing: the clubhead was never still
+    on one spot, so it was no ball there."""
+    frames = scene_clip(ball_leaves=False).astype(np.float32)
+    for index in range(TRIGGER + 1):
+        x = 360 + int(round(12 * np.sin(index / 2.0)))
+        frames[index, 228:240, x - 6 : x + 6] = 200.0
+    frames = np.clip(frames, 0, 255).astype(np.uint8)
+
+    assert check_strike(frames, TRIGGER).verdict == "stayed"
+
+
+@pytest.mark.parametrize("spot", [(300.0, 110.0, 12.5, 160.0), (200.0, 260.0, 8.0, 75.0)])
+def test_a_change_no_ball_makes_leaves_the_verdict_stayed(spot):
+    """Above the mat, or much narrower than the ball that stayed (seq 60's legs)."""
+    check = check_strike(scene_clip(ball_leaves=False, spots=[spot]), TRIGGER)
+
+    assert check.verdict == "stayed"

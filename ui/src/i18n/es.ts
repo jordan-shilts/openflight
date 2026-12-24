@@ -707,6 +707,7 @@ export const es: Messages = {
   'reason.unsure_strike_unclear': 'Impacto sin confirmar',
   'reason.unsure_low_rate': 'Radar de velocidad plegado',
   'reason.unsure_radars_disagree': 'Los radares discrepan',
+  'reason.unsure_ball_in_place': 'Una bola no se movió',
   'reason.estimated_from_club': 'Estimada por el palo',
   'reason.estimated_from_history': 'Estimada por tiros recientes',
   'reason.estimated_typical': 'Típica de este palo',
@@ -763,6 +764,8 @@ export const es: Messages = {
     'Velocidad dudosa: el radar de velocidad leyó este swing a baja frecuencia y la cámara no pudo confirmar la velocidad',
   'reasonDetail.unsure_radars_disagree':
     'Velocidad dudosa: los dos radares leyeron bolas distintas y ninguna encaja con la velocidad del palo',
+  'reasonDetail.unsure_ball_in_place':
+    'Golpe dudoso: un radar leyó un golpe, pero la cámara vio una bola todavía en su sitio',
   'reasonDetail.estimated_from_club':
     'Velocidad de bola estimada a partir de la velocidad del palo: ningún radar leyó la bola',
   'reasonDetail.estimated_from_history':

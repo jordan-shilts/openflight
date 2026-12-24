@@ -703,6 +703,7 @@ export const pt: Messages = {
   'reason.unsure_strike_unclear': 'Impacto não confirmado',
   'reason.unsure_low_rate': 'Radar de velocidade dobrado',
   'reason.unsure_radars_disagree': 'Radares discordam',
+  'reason.unsure_ball_in_place': 'Uma bola não se moveu',
   'reason.estimated_from_club': 'Estimada pelo taco',
   'reason.estimated_from_history': 'Estimada por tacadas recentes',
   'reason.estimated_typical': 'Típica deste taco',
@@ -759,6 +760,8 @@ export const pt: Messages = {
     'Velocidade incerta: o radar de velocidade leu este swing em baixa frequência, e a câmera não pôde confirmar a velocidade',
   'reasonDetail.unsure_radars_disagree':
     'Velocidade incerta: os dois radares leram bolas diferentes, e nenhuma combina com a velocidade do taco',
+  'reasonDetail.unsure_ball_in_place':
+    'Tacada incerta: um radar leu uma batida, mas a câmera viu uma bola ainda no lugar',
   'reasonDetail.estimated_from_club': 'Velocidade da bola estimada pela velocidade do taco: nenhum radar leu a bola',
   'reasonDetail.estimated_from_history':
     'Velocidade da bola estimada pelas suas últimas tacadas com este taco: nenhum radar leu a bola nem o taco',

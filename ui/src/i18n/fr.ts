@@ -712,6 +712,7 @@ export const fr: Messages = {
   'reason.unsure_strike_unclear': 'Impact non confirmé',
   'reason.unsure_low_rate': 'Radar de vitesse replié',
   'reason.unsure_radars_disagree': 'Radars en désaccord',
+  'reason.unsure_ball_in_place': 'Une balle est restée',
   'reason.estimated_from_club': "Estimée d'après le club",
   'reason.estimated_from_history': "Estimée d'après vos coups",
   'reason.estimated_typical': 'Typique de ce club',
@@ -769,6 +770,8 @@ export const fr: Messages = {
     "Vitesse incertaine : le radar de vitesse a lu ce swing à basse fréquence, et la caméra n'a pas pu confirmer la vitesse",
   'reasonDetail.unsure_radars_disagree':
     'Vitesse incertaine : les deux radars ont lu des balles différentes, et aucune ne correspond à la vitesse du club',
+  'reasonDetail.unsure_ball_in_place':
+    'Coup incertain : un radar a lu une frappe, mais la caméra a vu une balle toujours en place',
   'reasonDetail.estimated_from_club':
     "Vitesse de balle estimée d'après la vitesse du club : aucun radar n'a lu la balle",
   'reasonDetail.estimated_from_history':

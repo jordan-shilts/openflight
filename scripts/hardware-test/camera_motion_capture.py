@@ -3006,7 +3006,7 @@ class RadarWorker(threading.Thread):
         return {**payload, "ball_speed_source": "unsure"}
 
     def unsure_unless_seen(
-        self, capture, measurement, payload: dict | None, record: dict, **rig
+        self, capture, measurement, payload: dict | None, club: str | None, record: dict, **rig
     ) -> dict | None:
         """The shot as it goes when the clip check could not tell ("unknown").
 
@@ -3017,9 +3017,13 @@ class RadarWorker(threading.Thread):
         kept goes up as unsure: kept in the history, never sent to a simulator.
         With a resting ball whose spot went dark some other way (a slow chip, a
         club over it), the rescues keep their word. And a swing nothing kept,
-        when a radar had a ball, goes up unsure rather than vanishing.
+        when a radar had a ball, goes up unsure rather than vanishing. A ball that
+        "stayed" holds back all but ``unsure_ball_in_place``.
         """
-        if self.clip_check_verdict(capture) != "unknown":
+        verdict = self.clip_check_verdict(capture)
+        if verdict == "stayed" and payload is None:
+            return self.unsure_ball_in_place(capture, club, record)
+        if verdict != "unknown":
             return payload
         check = getattr(self.ball_sizes.clip_near(capture.trigger_timestamp), "check", None) or {}
         no_ball = not check.get("unclear")
@@ -3028,14 +3032,17 @@ class RadarWorker(threading.Thread):
                 return payload
             out = dict(payload)
             out["ball_speed_source"] = "unsure"
+            basis, code = "the clip check saw no resting ball", "unsure_no_resting_ball"
+            if check.get("stayed_at"):  # and maybe another ball leaving
+                basis, code = "the clip check saw a ball stay in place", "unsure_ball_in_place"
             record["unsure_hit"] = {
                 "ball_speed_mph": out.get("ball_speed_mph"),
-                "basis": "the clip check saw no resting ball",
-                "code": "unsure_no_resting_ball",
+                "basis": basis,
+                "code": code,
             }
             print(
-                f"RADAR #{capture.sequence}: shot kept as unsure, the clip check saw no"
-                f" resting ball ({check.get('note', 'unknown')})"
+                f"RADAR #{capture.sequence}: shot kept as unsure, {basis}"
+                f" ({check.get('note', 'unknown')})"
             )
             return out
         track = getattr(measurement, "track", None)
@@ -3073,6 +3080,38 @@ class RadarWorker(threading.Thread):
             case_roll_deg=rig.get("case_roll_deg"),
             speed_mph=speed,
         )
+
+    @staticmethod
+    def unsure_ball_in_place(capture, club: str | None, record: dict) -> dict | None:
+        """The unsure shot when the clip check saw a ball stay but both radars read
+        one strike: the same ball (``judge_club_speed``'s tolerance, a dump read at
+        the full rate) at a smash that club can give. None otherwise: a practice
+        swing past the ball. The ball that stayed can be a second one on the mat."""
+        ops = record.get("ops243")
+        ops = ops if isinstance(ops, dict) else {}
+        ti_ball, ops_ball = ops.get("ti_ball_mph"), ops.get("ops_ball_mph")
+        swing_club = ops.get("club_speed_mph")
+        if ti_ball is None or ops_ball is None or not swing_club:
+            return None
+        low, high = physical_smash(club)
+        if abs(ops_ball - ti_ball) > ball_tolerance_mph(ti_ball):
+            return None
+        if not low <= ti_ball / swing_club <= high:
+            return None
+        speed = round(ti_ball, 1)
+        basis = "both radars'; the clip check saw a ball stay in place"
+        record["unsure_hit"] = {
+            "ball_speed_mph": speed,
+            "basis": basis,
+            "code": "unsure_ball_in_place",
+        }
+        print(f"RADAR #{capture.sequence}: hit kept, speed unsure: {speed:.1f} mph ({basis})")
+        return {
+            "ball_speed_mph": speed,
+            "ball_speed_source": "unsure",
+            "club_speed_mph": swing_club,
+            "club_speed_source": "ops243",
+        }
 
     def ops_ball_heard(self, capture, ti_ball: float | None) -> float | None:
         """The OPS243's ball for this swing, a chip's included, or None; not one read
@@ -3500,7 +3539,7 @@ class RadarWorker(threading.Thread):
             "case_roll_deg": case_roll,
         }
         payload = self.strike_without_ti(capture, club, record, **rig)
-        return self.unsure_unless_seen(capture, None, payload, record, **rig)
+        return self.unsure_unless_seen(capture, None, payload, club, record, **rig)
 
     def measure(self, capture) -> str:
         """Print and log one capture's result: "shot", "no_ball" or "failed"."""
@@ -3578,6 +3617,7 @@ class RadarWorker(threading.Thread):
                     capture,
                     None,
                     payload,
+                    club,
                     record,
                     geometry=geometry,
                     case_pitch_deg=case_pitch,
@@ -3707,6 +3747,7 @@ class RadarWorker(threading.Thread):
                     capture,
                     measurement,
                     payload,
+                    club,
                     record,
                     geometry=geometry,
                     case_pitch_deg=case_pitch,

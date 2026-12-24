@@ -64,6 +64,11 @@ STATUS_REASONS: dict[str, tuple[str, str]] = {
         "Radars disagree",
         "Speed unsure: the two radars read different balls, and neither fits the club speed",
     ),
+    "unsure_ball_in_place": (
+        "Ball still in place",
+        "Shot unsure: a radar read a strike, but the camera saw a ball still in"
+        " place",
+    ),
     "estimated_from_club": (
         "Estimated from club",
         "Ball speed estimated from the club speed: no radar read the ball",

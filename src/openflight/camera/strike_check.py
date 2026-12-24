@@ -41,6 +41,12 @@ frames to clear, or a chip's clubhead beside the ball before impact. Those
 are "unknown" now, or "left" where the check can see it: the ball's floor is
 0.2 of the headroom, and with nothing emptied in the window the whole width
 is looked at. Only "stayed" is the camera's word that no ball left.
+
+And a ball that stayed is that word only when it was the one ball in view: with
+a second ball on the mat, a struck ball too dim or shaded for its own spot to be
+watched came out "stayed" and overruled both radars. A ball-sized change on the
+mat away from the ball that stayed (``_another_ball``), or a resting spot shaded
+before the swing and dark after it, makes that "unknown" too.
 """
 
 from __future__ import annotations
@@ -89,6 +95,9 @@ WIDE_MIN_LEVEL = 40.0
 WIDE_MIN_HEADROOM_SHARE = 0.4
 SENSOR_WHITE = 255.0
 REST_MAX_JITTER = 0.15  # of the level, before the trigger
+# ...but steady in this share of those frames: a ball something shaded for a while
+# (a club or a hand passing over), not a club that kept moving there.
+SHADED_STEADY_SHARE = 0.6
 HIGH_LEVEL = 0.8  # of the level: the ball is still there
 LEFT_LEVEL = 0.5  # of the level: the ball has mostly left its spot
 GONE_LEVEL = 0.3  # of the level: the spot is empty
@@ -144,6 +153,9 @@ RING_END_MAX_CHANGED = 0.45
 # The change found stands for the ball when it is this close to the emptied
 # spot and not from the loose search (often the floor reflection).
 SAME_BALL_PX = 15.0
+# Another ball on the mat is about as wide as the one that stayed. The change on the
+# golfer's legs of 2026-12-23 seq 60 was 7 px wide, and above ``WIDE_ROWS``.
+OTHER_BALL_WIDTH_RATIO = (0.7, 1.5)
 
 
 @dataclass(frozen=True)
@@ -161,6 +173,7 @@ class SpotDeparture:
 
 
 LEFT, STAYED, UNKNOWN = "left", "stayed", "unknown"
+SHADED = "shaded"  # ``_watch_spot``: a resting spot too unsteady to watch
 
 
 @dataclass(frozen=True)
@@ -314,6 +327,9 @@ class SpotWatch:
     stayed: tuple[tuple[int, int, float], ...] = ()  # (x, y, level) in the whole frame
     unclear: tuple[tuple[int, int, str], ...] = ()  # (x, y, why)
     spots: int = 0  # resting-ball spots watched
+    # (x, y) of spots too unsteady before the swing to watch (something shaded them)
+    # and dark at the clip's end: a ball may have left there
+    shaded: tuple[tuple[int, int], ...] = ()
 
 
 def spot_departure(
@@ -358,6 +374,7 @@ def watch_spots(
     light = _light(f, before)
     stayed: list[tuple[int, int, float]] = []
     unclear: list[tuple[int, int, str]] = []
+    shaded: list[tuple[int, int]] = []
     watched = 0
     for y, x in _spots(before, areas, (top, left), SPOT_MAX_WHOLE if whole_frame else SPOT_MAX):
         fy, fx = y + top, x + left  # in the whole frame
@@ -369,6 +386,9 @@ def watch_spots(
         verdict = _watch_spot(f, before, light, x, y, trigger_index, wide=whole_frame)
         if verdict is None:
             continue  # no resting ball there
+        if verdict == SHADED:
+            shaded.append((fx, fy))
+            continue
         watched += 1
         if isinstance(verdict, SpotDeparture):
             diameter = _diameter(before, x, y)
@@ -382,19 +402,20 @@ def watch_spots(
                 verdict.ring_changed,
                 diameter,
             )
-            return SpotWatch(departure, tuple(stayed), tuple(unclear), watched)
+            return SpotWatch(departure, tuple(stayed), tuple(unclear), watched, tuple(shaded))
         kind, level = verdict
         if kind == "stayed":
             stayed.append((fx, fy, level))
         else:
             unclear.append((fx, fy, kind))
-    return SpotWatch(None, tuple(stayed), tuple(unclear), watched)
+    return SpotWatch(None, tuple(stayed), tuple(unclear), watched, tuple(shaded))
 
 
 def _watch_spot(  # pylint: disable=too-many-arguments,too-many-return-statements,too-many-locals
     f: np.ndarray, before: np.ndarray, light: np.ndarray, x: int, y: int, t: int, *, wide=False
 ):
-    """One spot: None when no resting ball sat there, a ``SpotDeparture`` (in the
+    """One spot: None when no resting ball sat there, ``SHADED`` when one did but
+    something shaded it before the swing and it was gone at the end, a ``SpotDeparture`` (in the
     crop's pixels, no diameter) when it left as a struck ball does, ("stayed",
     level) when it is still bright at the clip's end, else (why, level)."""
     background = float(np.median(before[y - 12 : y + 13, x - 12 : x + 13]))
@@ -407,7 +428,9 @@ def _watch_spot(  # pylint: disable=too-many-arguments,too-many-return-statement
     if level < max(floor, share * (SENSOR_WHITE - background)):
         return None
     if float(series[:BEFORE_FRAMES].std()) >= REST_MAX_JITTER * level:
-        return None
+        steady = np.abs(series[:BEFORE_FRAMES] - level) <= REST_MAX_JITTER * level
+        gone = float(np.median(series[-END_FRAMES:])) <= END_MAX_LEVEL * level
+        return SHADED if gone and float(steady.mean()) >= SHADED_STEADY_SHARE else None
     patch = (
         slice(y - RING_OUTER_PX, y + RING_OUTER_PX + 1),
         slice(x - RING_OUTER_PX, x + RING_OUTER_PX + 1),
@@ -487,6 +510,7 @@ def check_strike(
                 watch.stayed,
                 watch.unclear or wide.unclear,
                 watch.spots + wide.spots,
+                watch.shaded or wide.shaded,
             )
     spot = watch.departure
     found = measure_ball_before_impact(
@@ -511,6 +535,27 @@ def check_strike(
     return StrikeCheck(ball, found, spot, True, note, verdict=LEFT)
 
 
+def _another_ball(frames, watch: SpotWatch, found: BallSize | None) -> str | None:
+    """Why a ball other than the one that stayed may have left; None when none did."""
+    if watch.shaded:
+        x, y = watch.shaded[0]
+        return f"a ball at ({x}, {y}) was shaded before the swing and gone after it"
+    if found is None or found.found_by == "loose":
+        return None
+    height = frames.shape[1]
+    if not WIDE_ROWS[0] * height <= found.y < WIDE_ROWS[1] * height:
+        return None  # no ball rests there
+    if any(math.hypot(found.x - x, found.y - y) <= SAME_BALL_PX for x, y, _ in watch.stayed):
+        return None
+    before = np.median(frames[:BEFORE_FRAMES], axis=0).astype(np.float32)
+    x, y, _ = watch.stayed[0]
+    low, high = OTHER_BALL_WIDTH_RATIO
+    width = _diameter(before, x, y)
+    if not low * width <= found.diameter_px <= high * width:
+        return None
+    return f"a ball-sized change at ({found.x:.0f}, {found.y:.0f}) may be another ball leaving"
+
+
 def _not_left(frames, trigger_index, watch: SpotWatch, found: BallSize | None) -> StrikeCheck:
     """The verdict when no spot emptied as a struck ball's does."""
     if not checkable(frames, trigger_index):
@@ -528,6 +573,12 @@ def _not_left(frames, trigger_index, watch: SpotWatch, found: BallSize | None) -
     )
     if watch.stayed and not watch.unclear:
         x, y, _ = watch.stayed[0]
+        another = _another_ball(frames, watch, found)
+        if another is not None:
+            note = f"can't tell: the ball at ({x}, {y}) stayed, but {another}"
+            return StrikeCheck(
+                None, found, None, False, note, verdict=UNKNOWN, stayed_at=(x, y)
+            )
         return StrikeCheck(
             None,
             found,
