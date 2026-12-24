@@ -800,6 +800,31 @@ def _default_radar(port: str):
     return OPS243Radar(port=port)
 
 
+def arm_self_trigger(
+    radar,
+    mph: float,
+    magnitude: int,
+    *,
+    pre_trigger_segments: int = DEFAULT_PRE_TRIGGER_SEGMENTS,
+    transmit_power: int = DEFAULT_TRANSMIT_POWER,
+) -> None:
+    """Set the board to start a dump itself, and to answer ``S!``, from now on.
+
+    Ends with ``PA``: after a change of settings the board samples again only then.
+    Without it, on the bench of 2026-12-24, the first ``S!`` after the setup got no
+    answer; after the re-arm's ``PA`` every one did.
+    """
+    radar.configure_for_internal_speed_trigger(
+        trigger_threshold_mph=mph,
+        pre_trigger_segments=pre_trigger_segments,
+        trigger_magnitude=magnitude,
+        sample_rate_ksps=SAMPLE_RATE_KSPS,
+        transmit_power=transmit_power,
+    )
+    if not radar.rearm_internal_speed_trigger(SAMPLE_RATE_KSPS):
+        raise ConnectionError("the OPS243 did not take the command to start sampling")
+
+
 class OPS243ClubSpeed(threading.Thread):
     """Owns the OPS243 in rolling-buffer mode and dumps it on each camera trigger.
 
@@ -1096,11 +1121,11 @@ class OPS243ClubSpeed(threading.Thread):
         self.self_trigger_on = False
         if self.self_trigger_mph is not None:
             try:
-                radar.configure_for_internal_speed_trigger(
-                    trigger_threshold_mph=self.self_trigger_mph,
+                arm_self_trigger(
+                    radar,
+                    self.self_trigger_mph,
+                    self.self_trigger_magnitude,
                     pre_trigger_segments=self.pre_trigger_segments,
-                    trigger_magnitude=self.self_trigger_magnitude,
-                    sample_rate_ksps=SAMPLE_RATE_KSPS,
                     transmit_power=self.transmit_power,
                 )
                 self.self_trigger_on = True

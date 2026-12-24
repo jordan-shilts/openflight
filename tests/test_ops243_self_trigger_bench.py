@@ -1,9 +1,12 @@
 """The bench test for the speed radar's own start, against a board made of a script."""
 
 import importlib.util
+import time
 from pathlib import Path
 
 import pytest
+
+from tests.test_ops243_club_speed import synthetic_dump
 
 SCRIPT = (
     Path(__file__).resolve().parents[1]
@@ -84,6 +87,18 @@ def test_asking_reports_when_the_first_byte_came(notes):
 
 def test_a_board_that_starts_on_nothing_fails_the_still_stage(notes):
     board = Board()
-    assert bench.still(board, lambda _stage, **row: notes.append(row), 0.05)
-    board.serial.waiting = DUMP
-    assert not bench.still(board, lambda _stage, **row: notes.append(row), 0.05)
+    dumps = [synthetic_dump(85.0, 120.0)]
+
+    def wait(timeout, discard_pending_input):  # pylint: disable=unused-argument
+        board.last_hardware_trigger_first_byte_timestamp = time.time()
+        return dumps.pop() if dumps else ""
+
+    board.wait_for_hardware_trigger = wait
+
+    assert not bench.still(board, lambda stage, **row: notes.append((stage, row)), 5.0, 25)
+    assert bench.still(board, lambda stage, **row: notes.append((stage, row)), 5.0, 50)
+
+    start, first, second = notes
+    assert start[0] == "start" and start[1]["raw"].startswith("{")  # kept to be looked at
+    assert start[1]["fastest"]["mph"] == pytest.approx(120.0, abs=3.0)
+    assert (first[1]["starts"], second[1]["starts"]) == (1, 0)

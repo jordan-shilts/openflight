@@ -1127,6 +1127,9 @@ def test_a_swing_the_camera_missed_starts_from_the_board(tmp_path):
         try:
             assert wait_until(lambda: worker.armed, timeout_s=8.0), logs
             port = opened[-1]
+            # the setup ends by starting the sampling: on the bench of 2026-12-24 the
+            # first S! after a setup without it got no answer
+            assert b"".join(port.writes).endswith(b"ST-25\rPA")
             fired = time.time()
             port._pending += port.dump  # the board's own dump, no S!
             assert wait_until(lambda: starts, timeout_s=2.0)

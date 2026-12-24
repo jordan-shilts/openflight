@@ -12,12 +12,14 @@ can show. Nobody has to hit a ball. Stop the recorder first: it owns the serial 
 1. ask:    ``S!`` (the camera's trigger) still gets a full dump in this mode, and ``PA``
            alone makes the board ready for the next one.
 2. double: a second trigger while a dump is on its way. One dump must come, not two.
-3. still:  with nobody moving, the board starts nothing by itself.
+3. still:  with nobody moving, the board starts nothing by itself. Asked at one level of
+           echo after another (its SM setting), so the lowest quiet one is known.
 4. wave:   (--wave SECONDS) swing a club through the ball's place, without a ball. Each
            start prints how late the Pi heard of it and the speeds in its dump. Try
            --magnitude lower when real swings start nothing, higher when hands do.
 
-Everything is also written to ~/ops243_self_trigger_<time>.jsonl. Nothing is saved on
+Everything is also written to ~/ops243_self_trigger_<time>.jsonl, with every dump that
+nobody asked for in full, so what the board took for a club can be looked at. Nothing is saved on
 the board, so the recorder sets it up as before when it starts again.
 """
 
@@ -35,15 +37,19 @@ from openflight.ops243 import OPS243Radar  # noqa: E402  pylint: disable=wrong-i
 from openflight.ops243_club_speed import (  # noqa: E402  pylint: disable=wrong-import-position
     DEFAULT_PORT,
     DEFAULT_PRE_TRIGGER_SEGMENTS,
-    DEFAULT_TRANSMIT_POWER,
     SELF_TRIGGER_MAGNITUDE,
     SELF_TRIGGER_MPH,
     OPS243ClubSpeed,
+    arm_self_trigger,
     split_ms,
+)
+from openflight.rolling_buffer.processor import (  # noqa: E402  pylint: disable=wrong-import-position
+    RollingBufferProcessor,
 )
 
 DUMP_MIN_BYTES = 30000  # a whole dump is ~40,600
 QUIET_AFTER_DUMP_S = 3.0  # a second dump would have begun by then
+STILL_LEVELS = (25, 50, 100, 200, 400)
 
 
 def listen(radar, seconds: float) -> int:
@@ -56,6 +62,28 @@ def listen(radar, seconds: float) -> int:
             seen += len(radar.serial.read(waiting))
         time.sleep(0.005)
     return seen
+
+
+def describe(response: str) -> dict:
+    """What a dump shows: its strongest outbound echo and its fastest, each with the
+    time from the board's trigger. Every speed the board could have acted on counts,
+    so unlike the recorder's reading nothing has to look like a ball."""
+    processor = RollingBufferProcessor()
+    capture = processor.parse_capture(response)
+    if capture is None:
+        return {"readable": False}
+    offset_ms = (capture.trigger_time - capture.sample_time) * 1000.0
+    readings = [r for r in processor.process_overlapping(capture).readings if r.is_outbound]
+    shown = {"readable": True, "outbound": len(readings)}
+    for name, key in (("strongest", "magnitude"), ("fastest", "speed_mph")):
+        top = max(readings, key=lambda r, key=key: getattr(r, key), default=None)
+        if top is not None:
+            shown[name] = {
+                "mph": round(top.speed_mph, 1),
+                "magnitude": round(top.magnitude, 1),
+                "ms_from_trigger": round(top.timestamp_ms - offset_ms, 1),
+            }
+    return shown
 
 
 def ask(radar, note, times: int) -> bool:
@@ -98,14 +126,22 @@ def double(radar, note, gap_s: float) -> bool:
     return one and len(after) >= DUMP_MIN_BYTES
 
 
-def still(radar, note, seconds: float) -> bool:
-    """Stage 3: nobody moves, nothing comes."""
-    print(f"Keep still for {seconds:.0f} seconds...")
-    seen = listen(radar, seconds)
-    note("still", seconds=seconds, bytes=seen)
-    if seen:
+def still(radar, note, seconds: float, magnitude: int) -> bool:
+    """Stage 3 at one level: nobody moves, nothing comes. What does come is kept."""
+    print(f"Keep still for {seconds:.0f} seconds (level {magnitude})...")
+    began = time.monotonic()
+    starts = 0
+    while (left := seconds - (time.monotonic() - began)) > 0:
+        response = radar.wait_for_hardware_trigger(timeout=left, discard_pending_input=False)
+        if not response:
+            break
+        starts += 1
+        after_s = round(radar.last_hardware_trigger_first_byte_timestamp - time.time(), 1)
+        after_s = round(time.monotonic() - began + after_s, 1)
+        note("start", level=magnitude, after_s=after_s, **describe(response), raw=response)
         radar.rearm_internal_speed_trigger()
-    return seen < 1000
+    note("still", level=magnitude, seconds=seconds, starts=starts)
+    return starts == 0
 
 
 def wave(args, note) -> None:
@@ -165,7 +201,9 @@ def main() -> int:
     parser.add_argument("--mph", type=float, default=SELF_TRIGGER_MPH)
     parser.add_argument("--magnitude", type=int, default=SELF_TRIGGER_MAGNITUDE)
     parser.add_argument("--times", type=int, default=5, help="dumps to ask for in stage 1")
-    parser.add_argument("--still", type=float, default=20.0, help="seconds of stage 3")
+    parser.add_argument(
+        "--still", type=float, default=20.0, help="seconds of stage 3 at each level"
+    )
     parser.add_argument("--wave", type=float, default=0.0, help="seconds of stage 4 (only that)")
     args = parser.parse_args()
 
@@ -173,7 +211,8 @@ def main() -> int:
 
     def note(stage: str, **values) -> None:
         row = {"time": round(time.time(), 3), "stage": stage, **values}
-        print("  " + stage + ": " + ", ".join(f"{k} {v}" for k, v in values.items()))
+        shown = (f"{k} {v}" for k, v in values.items() if k != "raw")
+        print("  " + stage + ": " + ", ".join(shown))
         with log.open("a", encoding="utf-8") as handle:
             handle.write(json.dumps(row) + "\n")
 
@@ -186,26 +225,27 @@ def main() -> int:
     try:
         radar.connect(idle_first=True)
         note("board", firmware=radar.get_firmware_version(), baud=radar.baud)
-        radar.configure_for_internal_speed_trigger(
-            trigger_threshold_mph=args.mph,
-            pre_trigger_segments=DEFAULT_PRE_TRIGGER_SEGMENTS,
-            trigger_magnitude=args.magnitude,
-            transmit_power=DEFAULT_TRANSMIT_POWER,
-        )
+        arm_self_trigger(radar, args.mph, args.magnitude)
         post_ms = split_ms(DEFAULT_PRE_TRIGGER_SEGMENTS)[1]
         print(f"A dump's first byte should come about {post_ms:.0f} ms after it is asked for.")
         passed = {
             "ask": ask(radar, note, args.times),
             "double, 10 ms apart": double(radar, note, 0.010),
             "double, 90 ms apart": double(radar, note, 0.090),
-            "still": still(radar, note, args.still),
         }
+        for level in sorted({args.magnitude, *STILL_LEVELS}):
+            arm_self_trigger(radar, args.mph, level)
+            passed[f"still, level {level}"] = still(radar, note, args.still, level)
     finally:
         radar.disconnect()
     for name, good in passed.items():
         print(f"{'PASS' if good else 'FAIL'}  {name}")
     print(f"Saved to {log}")
-    return 0 if all(passed.values()) else 1
+    # one quiet level is enough: it is the one to run --wave at
+    quiet = [level for level in STILL_LEVELS if passed.get(f"still, level {level}")]
+    print(f"Lowest quiet level: {quiet[0]}" if quiet else "No level was quiet.")
+    asked = all(good for name, good in passed.items() if not name.startswith("still"))
+    return 0 if asked and quiet else 1
 
 
 if __name__ == "__main__":
