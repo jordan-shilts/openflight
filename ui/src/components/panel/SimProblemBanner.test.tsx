@@ -16,13 +16,16 @@ describe('SimProblemBannerView', () => {
     expect(render([])).toBe('');
   });
 
-  it.each(['replaced', 'expired', 'stopped', 'refused'] as const)('names the shot the game did not get (%s)', (kind) => {
-    const html = render([problem(1, kind)]);
-    expect(html).toContain('role="alert"');
-    expect(html).toContain('GSPro didn&#x27;t get this');
-    expect(html).toContain('118 mph');
-    expect(html).toContain('Saved here');
-  });
+  it.each(['replaced', 'expired', 'stopped', 'refused'] as const)(
+    'names the shot the game did not get (%s)',
+    (kind) => {
+      const html = render([problem(1, kind)]);
+      expect(html).toContain('role="alert"');
+      expect(html).toContain('GSPro didn&#x27;t get this');
+      expect(html).toContain('118 mph');
+      expect(html).toContain('Saved here');
+    }
+  );
 
   it('puts several missed shots on one line', () => {
     const html = render([problem(1, 'replaced'), problem(2, 'expired', 96)]);
@@ -31,9 +34,13 @@ describe('SimProblemBannerView', () => {
     expect(html).toContain('96 mph');
   });
 
-  it('says a shot is still waiting, after what was missed', () => {
-    const html = render([problem(2, 'waiting', 96), problem(1, 'replaced')]);
-    expect(html.indexOf('get this')).toBeLessThan(html.indexOf('Waiting for GSPro'));
+  it('shows only the worst kind, and how many more wait behind it', () => {
+    const html = render([problem(2, 'waiting', 96), problem(3, 'unconfirmed'), problem(1, 'replaced')]);
+    expect(html).toContain('get this');
+    expect(html).not.toContain('Waiting for GSPro');
+    expect(html).toContain('2 more');
+    expect(render([problem(2, 'waiting')])).toContain('Waiting for GSPro');
+    expect(render([problem(2, 'waiting')])).not.toContain('more');
   });
 
   it('asks to look at the game when it never confirmed the shot', () => {
@@ -66,6 +73,15 @@ describe('useSimProblemStore', () => {
     report(problem(2, 'waiting'));
     sent('gspro', 2);
     expect(kinds()).toEqual([[1, 'replaced']]);
+  });
+
+  it('clears only what was on screen', () => {
+    const { report, dismiss } = useSimProblemStore.getState();
+    const missed = problem(1, 'replaced');
+    report(missed);
+    report(problem(2, 'waiting'));
+    dismiss([missed]);
+    expect(kinds()).toEqual([[2, 'waiting']]);
   });
 
   it('lets each go after a while, counted from its last news', () => {

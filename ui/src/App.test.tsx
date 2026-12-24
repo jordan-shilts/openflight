@@ -1,7 +1,7 @@
 import { renderToString } from 'react-dom/server';
 import { beforeEach, describe, expect, it } from 'vitest';
 import App from './App';
-import { MAIN_VIEWS, MORE_VIEWS } from './components/panel';
+import { MAIN_VIEWS, MORE_VIEWS, TROUBLE_VIEWS } from './components/panel';
 import { useSystemStore } from './stores/useSystemStore';
 
 describe('App shell', () => {
@@ -28,7 +28,7 @@ describe('App shell', () => {
     }
     expect(html.match(/class="nav__button[ "]/g)).toHaveLength(5);
     // Nothing the tab row used to hold is lost.
-    expect([...MAIN_VIEWS, ...MORE_VIEWS].sort()).toEqual([
+    expect([...MAIN_VIEWS, ...MORE_VIEWS, ...TROUBLE_VIEWS].sort()).toEqual([
       'bag',
       'camera',
       'club',

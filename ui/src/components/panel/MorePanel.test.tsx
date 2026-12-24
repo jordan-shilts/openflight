@@ -1,7 +1,7 @@
 import { renderToString } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import { MorePanel } from './MorePanel';
-import { MAIN_VIEWS, MORE_VIEWS, tabFor } from './views';
+import { MAIN_VIEWS, MORE_VIEWS, TROUBLE_VIEWS, tabFor } from './views';
 
 const render = (shotCount = 0, debugRecording = false) =>
   renderToString(
@@ -15,12 +15,11 @@ const render = (shotCount = 0, debugRecording = false) =>
   );
 
 describe('More', () => {
-  it('leads to every screen that is not a tab, and to the menu', () => {
+  it('starts with what is set up before a session, and tucks fault finding away', () => {
     const html = render();
-    for (const title of ['Shots', 'Stats', 'Club', 'Camera', 'Setup', 'Profiles', 'Debug', 'Units and language']) {
-      expect(html).toContain(`<span class="page__title">${title}</span>`);
-    }
-    expect(html.match(/more__card/g)).toHaveLength(MORE_VIEWS.length + 1);
+    const titles = ['Setup', 'Profiles', 'Shots', 'Stats', 'Club', 'Troubleshooting', 'Units and language'];
+    expect([...html.matchAll(/page__title">([^<]+)/g)].map(([, title]) => title)).toEqual(titles);
+    expect(html.match(/more__card/g)).toHaveLength(MORE_VIEWS.length + 2);
   });
 
   it('shows the shot count and a running recording', () => {
@@ -30,7 +29,7 @@ describe('More', () => {
   });
 
   it('is the tab of the screens it holds', () => {
-    expect(MORE_VIEWS.every((view) => tabFor(view) === 'more')).toBe(true);
+    expect([...MORE_VIEWS, ...TROUBLE_VIEWS].every((view) => tabFor(view) === 'more')).toBe(true);
     expect(MAIN_VIEWS.every((view) => tabFor(view) === view)).toBe(true);
   });
 });

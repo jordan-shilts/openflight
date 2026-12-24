@@ -124,7 +124,7 @@ const TAB_CHECKS: Record<string, (page: Page) => Promise<void>> = {
     await expect(page.locator('.practice__card')).toHaveCount(3);
   },
   More: async (page) => {
-    await expect(page.locator('.more__card')).toHaveCount(8);
+    await expect(page.locator('.more__card')).toHaveCount(7);
     await expect(page.locator('.more__card').last()).toBeInViewport({ ratio: 1 });
     // The five tabs fit without scrolling.
     const tabs = page.locator('.panel-footer__tabs');

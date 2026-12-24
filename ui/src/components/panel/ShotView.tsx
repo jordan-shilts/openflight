@@ -147,6 +147,8 @@ export function ShotView({
     const stat = stats.get(id);
     return stat && id !== hero?.id ? [stat] : [];
   });
+  const read = strip.filter((stat) => stat.value !== null);
+  const notRead = strip.filter((stat) => stat.value === null);
   const showFlight = !unsure && !isPuttShot(shot);
   const canReplay = showFlight && (shot.trajectory?.points.length ?? 0) >= 2;
 
@@ -212,12 +214,11 @@ export function ShotView({
         ) : null}
       </div>
 
-      <div className={`shot-view__strip shot-view__strip--of-${strip.length}`}>
-        {strip.map((stat) => {
+      <div className={`shot-view__strip shot-view__strip--of-${read.length}`}>
+        {read.map((stat) => {
           const id = stat.id as UsualMetricId;
           const range = ranges[id];
-          const value =
-            range && !unsure && !isLoose(stat.provenance) && stat.value !== null ? usualValue(id, shot) : null;
+          const value = range && !unsure && !isLoose(stat.provenance) ? usualValue(id, shot) : null;
           return (
             <button
               key={stat.id}
@@ -227,22 +228,24 @@ export function ShotView({
             >
               <span className="shot-view__label">
                 {stat.label}
-                {stat.value !== null && isLoose(stat.provenance) ? <em>{t(`shot.${stat.provenance}`)}</em> : null}
+                {isLoose(stat.provenance) ? <em>{t(`shot.${stat.provenance}`)}</em> : null}
               </span>
-              {stat.value === null ? (
-                <span className="shot-view__missing">{t('shot.notRead')}</span>
-              ) : (
-                <span className="shot-view__value">
-                  <span className={digitsClass(stat)}>{stat.value}</span>
-                  <span className="shot-view__unit">{stat.unit}</span>
-                </span>
-              )}
+              <span className="shot-view__value">
+                <span className={digitsClass(stat)}>{stat.value}</span>
+                <span className="shot-view__unit">{stat.unit}</span>
+              </span>
               {range && value !== null ? (
                 <UsualBar id={id} range={range} value={value} unitSystem={unitSystem} />
               ) : null}
             </button>
           );
         })}
+        {notRead.length > 0 ? (
+          <p className="shot-view__not-read">
+            <span className="shot-view__missing">{t('shot.notRead')}</span>
+            <span>{notRead.map((stat) => stat.label).join(', ')}</span>
+          </p>
+        ) : null}
       </div>
 
       {bigNumber ? (

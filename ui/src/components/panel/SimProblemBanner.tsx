@@ -31,39 +31,35 @@ function kindOf(problem: SimProblem): Kind {
 interface SimProblemBannerViewProps {
   problems: SimProblem[];
   unitSystem?: UnitSystem;
-  onDismiss?: () => void;
+  onDismiss?: (shown: SimProblem[]) => void;
 }
 
 /**
  * Says which shots the game did not get. They are all in the history here, but
- * from the mat a shot the game never played looks like one nobody saw. One
- * button with a line per kind, because a tap clears them all.
+ * from the mat a shot the game never played looks like one nobody saw. Only the
+ * worst kind shows; a tap clears it and brings up the next.
  */
 export function SimProblemBannerView({ problems, unitSystem = 'imperial', onDismiss }: SimProblemBannerViewProps) {
   const { t } = useI18n();
-  if (problems.length === 0) return null;
+  const kind = KINDS.find((entry) => problems.some((problem) => kindOf(problem) === entry));
+  if (!kind) return null;
+  const shots = problems.filter((problem) => kindOf(problem) === kind);
+  const others = problems.length - shots.length;
   const shotName = (problem: SimProblem) =>
     `${getClubName(problem.club)} ${formatSpeed(problem.ball_speed_mph, unitSystem, 0)} ${getSpeedUnit(unitSystem)}`;
+  const game = [...new Set(shots.map((problem) => simTargetLabel(problem.target)))].join(' + ');
   return (
-    <button type="button" className="sim-problem" onClick={onDismiss}>
-      {KINDS.map((kind) => {
-        const shots = problems.filter((problem) => kindOf(problem) === kind);
-        if (shots.length === 0) return null;
-        const game = [...new Set(shots.map((problem) => simTargetLabel(problem.target)))].join(' + ');
-        return (
-          <span key={kind} className={`sim-problem__line sim-problem__line--${kind}`}>
-            <span className="sim-problem__dot" aria-hidden="true" />
-            <span className="sim-problem__label" role={kind === 'waiting' ? 'status' : 'alert'}>
-              {t(TITLES[kind], { game })}
-            </span>
-            <span className="sim-problem__detail">
-              {[...new Set(shots.map(shotName))].join(', ')}
-              {'. '}
-              {t(DETAILS[kind])}
-            </span>
-          </span>
-        );
-      })}
+    <button type="button" className={`sim-problem sim-problem--${kind}`} onClick={() => onDismiss?.(shots)}>
+      <span className="sim-problem__dot" aria-hidden="true" />
+      <span className="sim-problem__label" role={kind === 'waiting' ? 'status' : 'alert'}>
+        {t(TITLES[kind], { game })}
+      </span>
+      <span className="sim-problem__detail">
+        {[...new Set(shots.map(shotName))].join(', ')}
+        {'. '}
+        {t(DETAILS[kind])}
+      </span>
+      {others > 0 ? <span className="sim-problem__more">{t('simProblem.more', { count: others })}</span> : null}
     </button>
   );
 }
