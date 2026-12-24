@@ -86,7 +86,7 @@ from .rig_setup import CAMERA_AIMED_STATUSES, RigSetupError, RigSetupStore
 from .rolling_buffer.monitor import estimate_carry_with_spin, get_optimal_spin_for_ball_speed
 from .selection_history import MAX_SWING_AGE_S, SelectionHistory
 from .session_logger import get_session_logger, init_session_logger, log_session_error
-from .shot_owners import ShotOwners, shot_owners_path
+from .shot_corrections import ShotCorrections, shot_corrections_path
 from .shot_stream import SSE_MIMETYPE, ShotStreamBroker, ShotStreamFull
 from .sim import (
     IncompleteShotError,
@@ -1963,7 +1963,7 @@ def shot_history_data():
         outbox=cloud_shots.Outbox() if config is not None else None,
         copy=_cloud_copy,
     )
-    history["shots"] = _deleted_shots().mark(_shot_owners().apply(history["shots"]))
+    history["shots"] = _deleted_shots().mark(_shot_corrections().apply(history["shots"]))
     return jsonify(history), 200, {"Cache-Control": "no-store"}
 
 
@@ -2002,8 +2002,8 @@ def _deleted_shots() -> DeletedShots:
     return DeletedShots(deleted_shots_path(get_profile_store().path))
 
 
-def _shot_owners() -> ShotOwners:
-    return ShotOwners(shot_owners_path(get_profile_store().path))
+def _shot_corrections() -> ShotCorrections:
+    return ShotCorrections(shot_corrections_path(get_profile_store().path))
 
 
 def _practice_records() -> PracticeRecords:
