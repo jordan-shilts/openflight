@@ -8,6 +8,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **Your past shots anywhere, on a private website.** The monitor can send its
+  shot history to a site of your own that shows Session, Bag, Shots, Stats and
+  Club with the monitor off, and opens with no signal. It is read-only, behind
+  one sign-in key, and off until you set it up. See
+  [Your shots away from the monitor](using/shots-website.md).
 - **The phone page loads faster and reconnects at once.** Files go over Wi-Fi
   compressed (0.3 MB instead of 0.9 MB) and are kept by the phone, so opening it
   again sends about 1 KB. A phone that wakes catches up right away, says so when

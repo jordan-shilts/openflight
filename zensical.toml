@@ -68,6 +68,7 @@ nav = [
     "using/practice.md",
     "using/bag-session.md",
     "using/phone.md",
+    "using/shots-website.md",
     "using/swing-speed.md",
     "using/rig-setup.md",
     { "Simulator connectors" = [
