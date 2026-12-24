@@ -110,6 +110,10 @@ one flight at the radar's speed. `method` is then `spots`.
 - It only fills in an angle nothing else read, on a confirmed strike whose speed a
   radar measured (never an unsure or estimated shot). It never proves a strike, changes
   a speed or a radar angle, or teaches the aim or the radar's offset.
+- It is refused when the radar read the other angle more than 6 deg from the spots',
+  when the spots' own speed is not known to 40%, or when they are wider than a ball.
+- `camera_spots` in the swing's record has its reading, how far the radar stood from
+  it, and the time it took.
 - Still unread: a ball hit down into the mat that bounces (its path does not start
   at the tee), and one hidden by the clubhead until it is out of the light.
 

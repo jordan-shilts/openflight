@@ -1276,6 +1276,8 @@ def _spot_launch(
         pitch_deg=math.degrees(camera.pitch),
         ball_lateral_m=camera.ball_x,
         method="spots",
+        camera_speed_mph=track.speed_ratio * speed_mps / MPH,
+        camera_speed_sigma_mph=track.speed_sigma * speed_mps / MPH,
         track_rms_px=track.rms_px,
     )
 

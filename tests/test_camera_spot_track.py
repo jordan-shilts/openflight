@@ -11,6 +11,7 @@ from openflight.camera import flight_fit as ff
 from openflight.camera.flight_fit import CameraGeometry, CameraModel, RestingBall
 from openflight.camera.spot_track import (
     VLA_MAX_DEG,
+    TrackLimits,
     find_spots,
     follow_spots,
     highest_launch_deg,
@@ -118,6 +119,19 @@ def test_something_slower_than_the_radars_ball_is_refused(share):
 def test_too_few_frames_are_refused():
     track = follow(drive(ball_from=4, ball_to=7))
     assert track is None or not track.accepted
+
+
+@pytest.mark.parametrize(
+    "limits, status",
+    [
+        (TrackLimits(max_speed_sigma=0.001), "speed_unknown"),
+        (TrackLimits(max_width_ratio=0.5), "too_wide"),
+    ],
+)
+def test_a_speed_not_known_or_spots_too_wide_are_refused(limits, status):
+    track = follow_spots(drive(), STAMPS, TRIGGER, BALL, CAMERA, DRIVE_MPS, limits=limits)
+    assert not track.accepted
+    assert track.status == status
 
 
 def test_the_wrong_resting_ball_gives_no_flight():

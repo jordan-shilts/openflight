@@ -73,6 +73,10 @@ FITTED = 300  # distinct flights fitted to their spots' centres
 FIT_STEPS = 6
 FIT_DELTAS = (1e-4, 1e-4, 1e-5)  # for the slopes: rad, rad, s
 MPH = 0.44704
+# When a full shot's impact comes after the trigger frame, and how much that
+# varies: 5.5 +- 2.1 ms in 16 full shots of 2026-12-23. It is told to the fit with the speed free,
+# which a low launch (hardly moving in the picture) could not time by itself.
+IMPACT_USUAL_S = (0.0055, 0.0025)
 
 
 @dataclass(frozen=True)
@@ -86,6 +90,10 @@ class TrackLimits:
     # The same spots fitted with the speed free must give the radar's speed: a
     # clubhead or a tee goes slower. Allowed: this share, or two standard errors.
     speed_tolerance: float = 0.25
+    # Known no better than this, that would let a tee (~0.15) through: refused.
+    max_speed_sigma: float = 0.4
+    # The typical width of its spots over a ball's: a clubhead's is ~2.5.
+    max_width_ratio: float = 1.2
     # Another acceptable flight this different and nearly as good is a tie.
     rival_deg: float = 1.5
     rival_merit: float = 9.0
@@ -107,6 +115,7 @@ class SpotTrack:
     clear_spots: int  # of those, at SPOT_NOISE_K or better
     moving_frames: int
     rms_px: float
+    width_ratio: float  # median, of its spots over a ball's at that distance
     speed_ratio: float  # the spots' own speed over the radar's
     speed_sigma: float
     merit: float  # FRAME_WORTH a frame, less its misfit (chi-square)
@@ -150,16 +159,24 @@ def isolation(image: np.ndarray, radius: float) -> np.ndarray:
     return smooth - around
 
 
-def _scene(frames: np.ndarray, ball, *, dark: bool) -> np.ndarray:
-    """The scene without the ball: what a pixel shows at rest, quiet or at the
-    clip's end, whichever hides less (a tee standing or fallen is no ball)."""
+def _scenes(frames: np.ndarray, u: float, v: float, diameter_px: float):
+    """The scene without the ball, for bright spots and for dark ones: what a
+    pixel shows at rest, quiet or at the clip's end, whichever hides less (a tee
+    standing or fallen is no ball). (u, v) is the resting ball in ``frames``."""
     quiet = np.median(frames[:QUIET_FRAMES], axis=0).astype(np.float32)
     end = np.median(frames[-END_FRAMES:], axis=0).astype(np.float32)
     height, width = quiet.shape
     yy, xx = np.ogrid[:height, :width]
-    radius = REST_SPOT_RADIUS * ball.diameter_px
-    quiet = np.where((xx - ball.u) ** 2 + (yy - ball.v) ** 2 < radius**2, end, quiet)
-    return np.minimum(quiet, end) if dark else np.maximum(quiet, end)
+    radius = REST_SPOT_RADIUS * diameter_px
+    quiet = np.where((xx - u) ** 2 + (yy - v) ** 2 < radius**2, end, quiet)
+    return np.maximum(quiet, end), np.minimum(quiet, end)
+
+
+def _level_and_noise(image: np.ndarray) -> tuple[float, float]:
+    """The median and the noise (MAD) of an image, from one pixel in nine."""
+    sample = image[::3, ::3]
+    middle = float(np.median(sample))
+    return middle, max(1.4826 * float(np.median(np.abs(sample - middle))), 1e-3)
 
 
 def _centre(image: np.ndarray, x: int, y: int, radius: float):
@@ -191,8 +208,8 @@ def find_spots(frames, timestamps_ns, trigger_index, ball, ball_distance_m, spee
     _count, height, width = frames.shape
     bottom = min(height, int(ball.v) + BELOW_PX)
     left, right = max(0, int(ball.u) - SIDE_PX), min(width, int(ball.u) + SIDE_PX)
-    window = (slice(0, bottom), slice(left, right))
-    scenes = [(dark, _scene(frames, ball, dark=dark)[window]) for dark in (False, True)]
+    frames = frames[:, :bottom, left:right]
+    scenes = _scenes(frames, ball.u - left, ball.v, ball.diameter_px)
     rows = []
     for index in range(max(trigger_index + FIRST_FRAME, 0), len(frames)):
         time_s = (int(timestamps_ns[index]) - int(timestamps_ns[trigger_index])) / 1e9
@@ -200,13 +217,12 @@ def find_spots(frames, timestamps_ns, trigger_index, ball, ball_distance_m, spee
             break
         distance = ball_distance_m + speed_mps * max(time_s, 0.0)
         radius = max(ball.diameter_px * ball_distance_m / distance / 2.0, MIN_RADIUS_PX)
-        frame = frames[index][window].astype(np.float32)
-        for dark, scene in scenes:
+        frame = frames[index].astype(np.float32)
+        for dark, scene in enumerate(scenes):
             change = scene - frame if dark else frame - scene
             alone = isolation(change, radius)
-            middle = float(np.median(alone))
-            noise = 1.4826 * float(np.median(np.abs(alone - middle)))
-            level = max(middle + FAINT_NOISE_K * max(noise, 1e-3), SPOT_MIN_COUNTS)
+            middle, noise = _level_and_noise(alone)
+            level = max(middle + FAINT_NOISE_K * noise, SPOT_MIN_COUNTS)
             peaks = (alone > level) & (alone == ndimage.maximum_filter(alone, size=5))
             smooth = ndimage.gaussian_filter(change, 0.6, mode="nearest")
             for y, x in zip(*np.nonzero(peaks)):
@@ -215,7 +231,7 @@ def find_spots(frames, timestamps_ns, trigger_index, ball, ball_distance_m, spee
                     continue
                 ratio = centre[2] / (2.0 * radius)
                 if SPOT_WIDTH_RATIO[0] <= ratio <= SPOT_WIDTH_RATIO[1]:
-                    strength = (float(alone[y, x]) - middle) / max(noise, 1e-3)
+                    strength = (float(alone[y, x]) - middle) / noise
                     rows.append(
                         (index - trigger_index, time_s, centre[0] + left, centre[1])
                         + (ratio, strength, dark)
@@ -339,13 +355,15 @@ def _fit_flights(camera, spots: Spots, chosen: np.ndarray, starts: np.ndarray, s
 
 def _own_speed(camera, spots: Spots, index: np.ndarray, start: np.ndarray, speed_mps: float):
     """(speed over the radar's, its standard error) of the spots fitted with the
-    speed free: what they would say without the radar."""
+    speed free: what they would say without the radar, for a ball struck about
+    when balls are (``IMPACT_USUAL_S``)."""
     times, u, v = spots.time_s[index], spots.u[index], spots.v[index]
     sigma = _sigma_px(spots.strength[index])
 
     def residuals(params):
         pu, pv, _travel = camera.flight(*params[:3], times, speed_mps * params[3], gravity=True)
-        return np.concatenate([(pu - u) / sigma, (pv - v) / sigma])
+        late = (params[2] - IMPACT_USUAL_S[0]) / IMPACT_USUAL_S[1]
+        return np.concatenate([(pu - u) / sigma, (pv - v) / sigma, [late]])
 
     low = np.array([-0.7, -0.2, IMPACT_LIMITS_S[0] - 0.01, 0.2])
     high = np.array([0.7, 1.3, IMPACT_LIMITS_S[1] + 0.01, 4.0])
@@ -380,6 +398,8 @@ def _judge(track: SpotTrack, speed_mps: float, limits: TrackLimits) -> str:
         return "edge_of_search"
     if track.vla_deg < 0:  # a ball on the ground cannot launch down
         return "into_the_ground"
+    if track.width_ratio > limits.max_width_ratio:
+        return "too_wide"
     if not track.vla_deg < highest_launch_deg(speed_mps) - 0.1:
         return "edge_of_search"
     if abs(track.hla_deg) > HLA_LIMIT_DEG - 0.1:
@@ -433,6 +453,7 @@ def follow_spots(  # pylint: disable=too-many-arguments,too-many-locals
             clear_spots=int((spots.strength[index] >= SPOT_NOISE_K).sum()),
             moving_frames=int(joined.max() - joined.min() + 1),
             rms_px=float(rms[row]),
+            width_ratio=float(np.median(spots.width_ratio[index])),
             speed_ratio=1.0,
             speed_sigma=math.inf,
             merit=float(merit[row]),
@@ -445,7 +466,10 @@ def follow_spots(  # pylint: disable=too-many-arguments,too-many-locals
                 continue  # the same flight, a spot more or less
             ratio, sigma = _own_speed(camera, spots, index, params[row], speed_mps)
             track = replace(track, speed_ratio=ratio, speed_sigma=sigma)
-            if abs(ratio - 1.0) > max(limits.speed_tolerance, 2.0 * sigma):
+            if sigma > limits.max_speed_sigma:
+                # not passed over for a worse flight that happens to have one
+                return best or replace(track, status="speed_unknown")
+            elif abs(ratio - 1.0) > max(limits.speed_tolerance, 2.0 * sigma):
                 status = "other_speed"
         track = replace(track, status=status, accepted=status == "ok")
         if closest is None:

@@ -829,3 +829,30 @@ def test_spots_of_another_swing_are_never_used(tmp_path, monkeypatch):
     payload = {"ball_speed_mph": 120.0}
     capture = SimpleNamespace(trigger_timestamp=100.2, sequence=7)
     assert reader.fill_unread(capture, payload, {}) is payload
+
+
+@pytest.mark.parametrize(
+    "radar, used",
+    [
+        ({"launch_angle_vertical": 12.0}, True),
+        ({"launch_angle_vertical": 19.5}, False),
+        ({"launch_angle_horizontal": 4.0, "launch_angle_horizontal_source": "radar"}, True),
+        ({"launch_angle_horizontal": -9.0, "launch_angle_horizontal_source": "radar"}, False),
+        # on the radar's own zero, not the camera's frame: nothing to compare
+        ({"launch_angle_horizontal": -9.0}, True),
+    ],
+)
+def test_spots_far_from_the_angle_the_radar_read_fill_nothing(tmp_path, monkeypatch, radar, used):
+    """The spots read 9.2 up and 2.5 right of the target line."""
+    reader = recorder.CameraLaunchReader(reader_args(tmp_path), recorder.BallSizes())
+    found = replace(camera(hla_axis=3.5, vla=9.2), method="spots")
+    monkeypatch.setattr(recorder, "follow_unread_launch", lambda *_args: found)
+    reader._unread = (100.2, None, None, AIM_SET)
+    payload, record = {"ball_speed_mph": 120.0, **radar}, {}
+    capture = SimpleNamespace(trigger_timestamp=100.2, sequence=7)
+    out = reader.fill_unread(capture, payload, record)
+    assert (out is not payload) == used
+    assert out.items() >= payload.items()
+    assert record["camera_spots"]["used"] == used
+    assert record["camera_spots"]["elapsed_s"] >= 0
+    assert ("camera_launch" in record) == used

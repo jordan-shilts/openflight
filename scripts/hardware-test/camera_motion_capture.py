@@ -47,6 +47,7 @@ import zipfile
 import zlib
 from collections import deque
 from concurrent.futures import Future, ThreadPoolExecutor
+from dataclasses import replace
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Callable, NamedTuple
@@ -925,6 +926,25 @@ def launch_is_missing(payload: dict, aim: AimReading) -> bool:
     )
 
 
+# How far the radar's angle may stand from the spots' and still be the same ball:
+# about twice their usual scatter on the 41 shots of 2026-12-23 that had both
+# (launch 1.4 +- 2.2 deg apart, sideways +- 2.5 once the offset is taken out).
+MAX_SPOTS_FROM_RADAR_DEG = 6.0
+
+
+def spots_against_radar(payload: dict, spots: CameraLaunch, aim: AimReading) -> dict:
+    """The radar's angles in the payload less the spots' (deg), where they can be
+    compared: sideways only once carried into the camera's frame by the learned
+    offset (source "radar")."""
+    apart = {}
+    if "launch_angle_vertical" in payload:
+        apart["vla_deg"] = round(payload["launch_angle_vertical"] - spots.vla_deg, 2)
+    if payload.get("launch_angle_horizontal_source") == "radar":
+        sideways = spots.hla_axis_deg - _target_yaw(aim)
+        apart["hla_deg"] = round(payload["launch_angle_horizontal"] - sideways, 2)
+    return apart
+
+
 def fill_missing_launch(payload: dict, spots: CameraLaunch, aim: AimReading) -> dict:
     """The payload with the angles nothing else read taken from ``spots``
     (``follow_unread_launch``). A speed or an angle already there stays as it is."""
@@ -1326,6 +1346,8 @@ class CameraLaunchReader:
         """The shot about to be posted, with an angle nothing read filled from the
         ball's spots (``follow_unread_launch``); as it was on any failure.
 
+        Refused when an angle the radar did read is far from the spots' own
+        (``MAX_SPOTS_FROM_RADAR_DEG``): they may have followed something else.
         Only for a confirmed strike whose speed a radar measured: moving things
         with no strike in them gave a flight too (2026-12-11 #15 and #26). Asked
         last, so it cannot make a strike or teach the aim or the radar's offset."""
@@ -1335,10 +1357,27 @@ class CameraLaunchReader:
         timestamp, prepared, geometry, aim = unread
         if timestamp != capture.trigger_timestamp or not launch_is_missing(payload, aim):
             return payload
+        started = time.monotonic()
         try:
             spots = follow_unread_launch(prepared, payload["ball_speed_mph"] * 0.44704, geometry)
+            record["camera_spots"] = {"elapsed_s": round(time.monotonic() - started, 3)}
             if spots is None:
                 return payload
+            apart = spots_against_radar(payload, spots, aim)
+            refused = any(abs(gap) > MAX_SPOTS_FROM_RADAR_DEG for gap in apart.values())
+            record["camera_spots"].update(
+                hla_axis_deg=_rounded(spots.hla_axis_deg),
+                vla_deg=_rounded(spots.vla_deg),
+                own_speed_mph=_rounded(spots.camera_speed_mph, 1),
+                own_speed_sigma_mph=_rounded(spots.camera_speed_sigma_mph, 1),
+                radar_minus_spots=apart,
+                used=not refused,
+            )
+            if refused:
+                print(f"CAMERA #{capture.sequence}: the ball's spots disagree with the radar")
+                return payload
+            # its own speed is only a check, far too rough to be shown as a reading
+            spots = replace(spots, camera_speed_mph=None, camera_speed_sigma_mph=None)
             filled = fill_missing_launch(payload, spots, aim)
         except Exception as error:  # pylint: disable=broad-exception-caught
             print(f"CAMERA #{capture.sequence}: following the ball's spots failed: {error}")
