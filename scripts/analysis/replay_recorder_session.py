@@ -70,7 +70,14 @@ def load_ops(session: Path, keep: int = 100_000):
     """The session's OPS243 dumps, processed again, as an ``OPS243ClubSpeed``
     that answers by trigger time; None without an ops243.jsonl."""
     # pylint: disable=import-outside-toplevel
-    from openflight.ops243_club_speed import OPS243ClubSpeed, OPSCapture
+    from openflight.ops243_club_speed import (
+        SAMPLE_RATE_KSPS,
+        OPS243ClubSpeed,
+        OPSCapture,
+        folding_speed_mph,
+        settings_from_split,
+    )
+    from openflight.rolling_buffer.processor import RollingBufferProcessor
     from openflight.rolling_buffer.types import IQCapture
 
     path = session / "ops243.jsonl"
@@ -93,8 +100,21 @@ def load_ops(session: Path, keep: int = 100_000):
             response_bytes=entry.get("response_bytes") or 0,
             trigger_offset_ms=entry.get("trigger_offset_ms"),
         )
-        if capture.status in ("ok", "no_ball") and entry.get("i_samples"):
-            processed = ops.processor.process_capture(
+        rate = entry.get("sample_rate_hz") or SAMPLE_RATE_KSPS * 1000
+        if capture.status == "wrong_rate" and entry.get("i_samples"):
+            # sessions from before the recorder read these dumps itself
+            settings = settings_from_split(
+                capture.trigger_offset_ms or 0.0, len(entry["i_samples"])
+            )
+            rate = settings[0] if settings else None
+        if (
+            capture.status in ("ok", "no_ball", "wrong_rate")
+            and rate is not None
+            and entry.get("i_samples")
+        ):
+            standard = rate == SAMPLE_RATE_KSPS * 1000
+            processor = ops.processor if standard else RollingBufferProcessor(sample_rate=rate)
+            processed = processor.process_capture(
                 IQCapture(
                     sample_time=entry.get("sample_time") or 0.0,
                     trigger_time=entry.get("trigger_time") or 0.0,
@@ -102,13 +122,18 @@ def load_ops(session: Path, keep: int = 100_000):
                     q_samples=entry["q_samples"],
                 )
             )
-            capture.status = "no_ball" if processed is None else "ok"
             if processed is not None:
+                capture.status = "ok"
+                capture.sample_rate_hz = rate
+                if not standard:
+                    capture.folds_above_mph = round(folding_speed_mph(rate), 1)
                 capture.processed = processed
                 capture.ball_speed_mph = processed.ball_speed_mph
                 capture.club_speed_mph = processed.club_speed_mph
                 capture.impact_ms = processed.impact.timestamp_ms if processed.impact else None
                 capture.impact_source = processed.impact.source if processed.impact else None
+            elif capture.status == "ok":
+                capture.status = "no_ball"
         ops._results.append(capture)  # pylint: disable=protected-access
     return ops
 
@@ -303,6 +328,9 @@ def main(argv=None) -> int:
                 worker.camera_launch.prepare(clip.clip_path, clip_balls.get(clip.clip_path))
                 prepared = worker.camera_launch._prepared  # pylint: disable=protected-access
                 prepared[clip.clip_path].result()
+                # one at a time, in order: this ends once the clip's maps are made too
+                # pylint: disable-next=protected-access
+                worker.camera_launch._preparer.submit(lambda: None).result()
                 extra["prepare_s"] = round(time.monotonic() - started, 3)
         started = time.monotonic()
         result = worker.measure(capture)
