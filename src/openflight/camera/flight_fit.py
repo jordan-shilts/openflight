@@ -71,6 +71,7 @@ from scipy.optimize import least_squares
 
 from openflight.camera.flight_search import Screen, best_cell
 from openflight.camera.lens import Lens
+from openflight.camera.spot_track import follow_spots
 
 BALL_DIAMETER_M = 0.04267
 
@@ -319,7 +320,8 @@ class CameraLaunch:
     ball_lateral_m: float | None = None
     # "standard"; "slow" (the chip search, at the given speed); "recovery" (the
     # wider search, when the standard one failed); "recovery_faded" (the same,
-    # accepted on a fast ball that faded, see FADE_*); "camera_speed"
+    # accepted on a fast ball that faded, see FADE_*); "rising" (no flight into
+    # the ground); "spots" (``follow_unread_launch``); "camera_speed"
     # (``finish_launch_without_speed``, at the camera's own speed)
     method: str = "standard"
     # the camera's own reading of the ball speed, where the track was long
@@ -426,6 +428,18 @@ class CameraModel:
         if self.lens is not None:  # the ideal camera's pixel -> the real picture's
             return self.lens.to_real(u, v)
         return u, v
+
+    def ray(self, u, v):
+        """The unit line of sight through a pixel, (x, y, z) in the world:
+        ``project`` undone, up to the distance."""
+        if self.lens is not None:
+            u, v = self.lens.to_ideal(u, v)
+        du, dv = self._unroll(np.asarray(u) - self.cx, np.asarray(v) - self.cy)
+        x, up = du / self.f, -dv / self.f
+        c, s = math.cos(self.pitch), math.sin(self.pitch)
+        y, z = c - s * up, s + c * up
+        length = np.sqrt(x * x + y * y + z * z)
+        return x / length, y / length, z / length
 
     def flight(  # pylint: disable=too-many-arguments
         self, hla, vla, impact_s, times_s, speed_mps, *, gravity: bool = False
@@ -1206,15 +1220,63 @@ def finish_launch(
     if launch.accepted or prepared.shifted is None:
         return launch
     shifted = _finish_launch(prepared.shifted, ball_speed_mps, geometry)
-    if not shifted.accepted:
-        return launch
+    return _from_own_trigger(prepared, shifted) if shifted.accepted else launch
+
+
+def follow_unread_launch(
+    prepared: PreparedClip, ball_speed_mps: float, geometry: CameraGeometry
+) -> CameraLaunch | None:
+    """The ball followed spot by spot (``spot_track``) on a full shot that
+    ``finish_launch`` could not read; None unless accepted. For a known hit with
+    no direction from any sensor: it is no proof of a strike, and callers must
+    not let it replace or retime anything already measured."""
+    if not (math.isfinite(ball_speed_mps) and ball_speed_mps > SLOW_BALL_MAX_MPH * MPH):
+        return None
+    if _check_prepared(prepared, geometry) is not None:
+        return None
+    spots = _spot_launch(prepared, ball_speed_mps, geometry)
+    if spots is None and prepared.shifted is not None:
+        spots = _spot_launch(prepared.shifted, ball_speed_mps, geometry)
+        spots = None if spots is None else _from_own_trigger(prepared, spots)
+    return spots
+
+
+def _from_own_trigger(prepared: PreparedClip, shifted: CameraLaunch) -> CameraLaunch:
+    """A launch of ``prepared.shifted``, timed from the clip's own trigger."""
+    if shifted.impact_ms is None:
+        return shifted
     stamps = prepared.timestamps_ns
-    moved_ms = (
-        int(stamps[prepared.shifted.trigger_index]) - int(stamps[prepared.trigger_index])
-    ) / 1e6
-    return replace(
-        shifted,
-        impact_ms=None if shifted.impact_ms is None else shifted.impact_ms + moved_ms,
+    moved = int(stamps[prepared.shifted.trigger_index]) - int(stamps[prepared.trigger_index])
+    return replace(shifted, impact_ms=shifted.impact_ms + moved / 1e6)
+
+
+def _spot_launch(
+    prepared: PreparedClip, speed_mps: float, geometry: CameraGeometry
+) -> CameraLaunch | None:
+    """``spot_track`` on one prepared clip; None unless it is accepted."""
+    if not prepared.ball_left or prepared.frames_dropped:
+        return None
+    ball, camera = prepared.ball, _camera_for(prepared, geometry)
+    track = follow_spots(
+        prepared.frames, prepared.timestamps_ns, prepared.trigger_index, ball, camera, speed_mps
+    )
+    if track is None or not track.accepted:
+        return None
+    return CameraLaunch(
+        accepted=True,
+        status="ok",
+        hla_axis_deg=track.hla_deg,
+        vla_deg=track.vla_deg,
+        impact_ms=track.impact_s * 1000.0,
+        hits=track.hits,
+        moving_frames=track.moving_frames,
+        score=track.merit,
+        ball_u=ball.u,
+        ball_v=ball.v,
+        pitch_deg=math.degrees(camera.pitch),
+        ball_lateral_m=camera.ball_x,
+        method="spots",
+        track_rms_px=track.rms_px,
     )
 
 
