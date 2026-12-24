@@ -11,7 +11,7 @@ export const en = {
   'nav.setup': 'Setup',
   'nav.debug': 'Debug',
   'nav.more': 'More',
-  'more.shots': 'Every ball today. Export, upload or delete them.',
+  'more.shots': 'Every saved ball. Export, upload or delete them.',
   'more.stats': 'Averages, bests, a comparison of players, and clearing the session.',
   'more.club': 'Club path, face and attack angle.',
   'more.camera': 'The live picture and its settings.',

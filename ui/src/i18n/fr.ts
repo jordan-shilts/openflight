@@ -13,7 +13,7 @@ export const fr: Messages = {
   'nav.setup': 'Réglages',
   'nav.debug': 'Debug',
   'nav.more': 'Plus',
-  'more.shots': 'Chaque balle du jour. Exportez, envoyez ou supprimez-les.',
+  'more.shots': 'Chaque balle enregistrée. Exportez, envoyez ou supprimez-les.',
   'more.stats': 'Moyennes, records, comparaison des joueurs et effacement de la séance.',
   'more.club': 'Chemin de club, face et angle d’attaque.',
   'more.camera': 'L’image en direct et ses réglages.',

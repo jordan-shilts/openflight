@@ -13,7 +13,7 @@ export const pt: Messages = {
   'nav.setup': 'Ajustes',
   'nav.debug': 'Depuração',
   'nav.more': 'Mais',
-  'more.shots': 'Cada bola de hoje. Exporte, envie ou apague.',
+  'more.shots': 'Cada bola salva. Exporte, envie ou apague.',
   'more.stats': 'Médias, recordes, comparação de jogadores e limpar a sessão.',
   'more.club': 'Caminho do taco, face e ângulo de ataque.',
   'more.camera': 'A imagem ao vivo e seus ajustes.',

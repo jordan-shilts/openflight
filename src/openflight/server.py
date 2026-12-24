@@ -1364,6 +1364,8 @@ def _share_player_with_sims() -> None:
 # (Practice, Guest, an empty name) or "unknown" (no profile has that name).
 # None until a simulator names someone. Kept for this run only.
 last_sim_player: Optional[dict] = None
+# Socket events run side by side, so a double tap must not add a player twice.
+_add_profile_lock = threading.Lock()
 
 
 def _sim_player_hint() -> Optional[dict]:
@@ -3054,19 +3056,24 @@ def handle_add_profile(data=None):
     global last_sim_player  # pylint: disable=global-statement
     store = get_profile_store()
     name = _payload_dict(data).get("name")
-    followed = last_sim_player["name"] if last_sim_player and last_sim_player["followed"] else ""
-    if followed and clean_profile_name(name).casefold() == followed.casefold():
-        # A second tap on "Add Riley": pick that player, don't make a namesake.
-        match = store.sim_player_match(name)
+    with _add_profile_lock:
+        asked = clean_profile_name(name).casefold()
+        from_sim = clean_profile_name(last_sim_player["name"]) if last_sim_player else ""
+        is_sims = bool(asked) and asked == from_sim.casefold()
+        # A second tap on "Add Riley" picks that player instead of making a namesake.
+        match = store.sim_player_match(name) if is_sims else None
         if match is not None:
             store.set_active(match.id)
-            _emit_profiles()
-            return
-    added = store.add(name, origin=ORIGIN_MONITOR)
-    hint = _sim_player_hint()
-    if added is not None and hint and hint["name"].casefold() == added.name.casefold():
-        # The game's player was just added from the screen: it is followed now.
-        last_sim_player = {**hint, "name": added.name, "followed": True, "reason": None}
+        else:
+            match = store.add(name, origin=ORIGIN_MONITOR)
+        if is_sims and match is not None:
+            # The game's player is on the roster and active: it is followed now.
+            last_sim_player = {
+                **last_sim_player,
+                "name": match.name,
+                "followed": True,
+                "reason": None,
+            }
     _emit_profiles()
 
 

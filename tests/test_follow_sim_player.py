@@ -6,6 +6,7 @@ A simulator now only picks an existing profile; it never adds one.
 """
 
 import json
+import threading
 
 import pytest
 
@@ -264,8 +265,14 @@ def test_a_second_tap_on_add_makes_no_namesake(kiosk):
     srv, store, emitted = kiosk
     from_gspro(srv, gspro_201("Riley"))
 
-    srv.handle_add_profile({"name": "Riley"})
-    srv.handle_add_profile({"name": "Riley"})
+    # The kiosk handles each tap in its own thread.
+    taps = [
+        threading.Thread(target=srv.handle_add_profile, args=({"name": "Riley"},)) for _ in range(4)
+    ]
+    for tap in taps:
+        tap.start()
+    for tap in taps:
+        tap.join()
 
     assert [p.name for p in store.list()].count("Riley") == 1
     assert store.get_active().name == "Riley"

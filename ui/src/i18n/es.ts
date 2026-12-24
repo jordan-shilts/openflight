@@ -13,7 +13,7 @@ export const es: Messages = {
   'nav.setup': 'Ajustes',
   'nav.debug': 'Depuración',
   'nav.more': 'Más',
-  'more.shots': 'Cada bola de hoy. Expórtalas, súbelas o bórralas.',
+  'more.shots': 'Cada bola guardada. Expórtalas, súbelas o bórralas.',
   'more.stats': 'Medias, récords, comparación de jugadores y borrar la sesión.',
   'more.club': 'Trayectoria, cara y ángulo de ataque.',
   'more.camera': 'La imagen en vivo y sus ajustes.',
