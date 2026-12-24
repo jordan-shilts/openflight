@@ -961,8 +961,7 @@ export const pt: Messages = {
   'reasonDetail.unsure_no_resting_ball':
     'Tacada incerta: a câmera não viu nenhuma bola parada, então não pôde confirmar o impacto',
   'reasonDetail.unsure_strike_unclear': 'Tacada incerta: a câmera não soube dizer se a bola saiu; só um radar a leu',
-  'reasonDetail.unsure_camera_only':
-    'Tacada incerta: a câmera viu a bola sair, mas nenhum radar a leu',
+  'reasonDetail.unsure_camera_only': 'Tacada incerta: a câmera viu a bola sair, mas nenhum radar a leu',
   'reasonDetail.unsure_ball_covered':
     'Tacada incerta: um pé ou algo grande cobriu ou empurrou a bola, então a câmera não pôde confirmar o impacto',
   'reasonDetail.unsure_low_rate':

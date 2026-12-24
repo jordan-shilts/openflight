@@ -962,8 +962,7 @@ export const fr: Messages = {
     "Coup incertain : la caméra n'a vu aucune balle à l'adresse, elle n'a donc pas pu confirmer l'impact",
   'reasonDetail.unsure_strike_unclear':
     "Coup incertain : la caméra n'a pas pu dire si la balle est partie ; seul un radar l'a lue",
-  'reasonDetail.unsure_camera_only':
-    "Coup incertain : la caméra a vu la balle partir, mais aucun radar ne l'a lue",
+  'reasonDetail.unsure_camera_only': "Coup incertain : la caméra a vu la balle partir, mais aucun radar ne l'a lue",
   'reasonDetail.unsure_ball_covered':
     "Coup incertain : un pied ou un objet large a couvert ou poussé la balle, la caméra n'a donc pas pu confirmer l'impact",
   'reasonDetail.unsure_low_rate':

@@ -180,6 +180,7 @@ class NearMiss:
     grain: float
     frames: int
     image: np.ndarray | None = None
+    ball_left: bool = False  # a resting ball was seen gone from its spot
 
     def to_record(self) -> dict:
         """The numbers, in percent of the zone, for the log."""
@@ -190,6 +191,7 @@ class NearMiss:
             "before_limit_pct": round(100 * self.before_limit, 3),
             "grain_pct": round(100 * self.grain, 3),
             "frames": self.frames,
+            "ball_left": self.ball_left,
         }
 
 
@@ -314,14 +316,16 @@ class BallLeavesTrigger:
         level = float(np.quantile(np.fromiter(self._changes, dtype=np.float64), bs.grain_quantile))
         self.grain = min(level, bs.grain_max_share * self.settings.min_fraction)
 
-    def _note_near_miss(self, now: float, fraction: float, held_by: str, image) -> None:
-        """Add a held-back frame to the near miss it belongs to, kept at its largest."""
+    def _note_near_miss(self, now: float, fraction: float, held_by: str, image, left: bool) -> None:
+        """Add a held-back frame to the near miss it belongs to, kept at its largest,
+        or at the frame in which a ball left (``left``)."""
         near = self._open_miss
         if near is None:
-            near = self._open_miss = {"fraction": -math.inf, "frames": 0}
+            near = self._open_miss = {"fraction": -math.inf, "frames": 0, "ball_left": False}
         near["last_s"] = now
         near["frames"] += 1
-        if fraction > near["fraction"]:
+        if left > near["ball_left"] or (left == near["ball_left"] and fraction > near["fraction"]):
+            near["ball_left"] = left
             near.update(
                 at_s=now,
                 fraction=fraction,
@@ -597,7 +601,7 @@ class BallLeavesTrigger:
         quiet = sample.fraction - self.grain < self.settings.min_fraction / 4
         moving = sample.fraction >= bs.motion_share * self.settings.min_fraction
 
-        fired = False
+        fired = left_held = False
         reason = ""
         keep = []
         for spot in self._spots:
@@ -607,7 +611,7 @@ class BallLeavesTrigger:
             verdict = self._watch(spot, image, now, moving, armed)
             if verdict == "fired" and not may_fire:
                 self._count_hold(lit_steady)
-                verdict = None
+                verdict, left_held = None, True
             if verdict == "fired":
                 fired, reason = True, "ball left"
             elif verdict != "drop":
@@ -635,9 +639,11 @@ class BallLeavesTrigger:
                     held_by = HELD_MOVING if lit_steady else HELD_LIGHT
                 else:
                     fired = True
+            if left_held and not fired:  # a soft strike moves too little for the above
+                held_by = HELD_MOVING if lit_steady else HELD_LIGHT
         if held_by and self._frames > self.settings.warmup_frames:
             if now - self._last_trigger_s > bs.near_miss_after_trigger_s:
-                self._note_near_miss(now, sample.fraction, held_by, image)
+                self._note_near_miss(now, sample.fraction, held_by, image, left_held)
         self._close_near_miss(now, fired)
         if fired:
             self._cooldown_until = now + self.settings.cooldown_s

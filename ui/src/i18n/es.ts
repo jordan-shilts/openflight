@@ -961,8 +961,7 @@ export const es: Messages = {
   'reasonDetail.unsure_no_resting_ball':
     'Golpe dudoso: la cámara no vio ninguna bola en reposo, así que no pudo confirmar el impacto',
   'reasonDetail.unsure_strike_unclear': 'Golpe dudoso: la cámara no pudo saber si la bola salió; solo la leyó un radar',
-  'reasonDetail.unsure_camera_only':
-    'Golpe dudoso: la cámara vio salir la bola, pero ningún radar la leyó',
+  'reasonDetail.unsure_camera_only': 'Golpe dudoso: la cámara vio salir la bola, pero ningún radar la leyó',
   'reasonDetail.unsure_ball_covered':
     'Golpe dudoso: un pie o algo grande tapó o empujó la bola, así que la cámara no pudo confirmar el impacto',
   'reasonDetail.unsure_low_rate':

@@ -436,3 +436,24 @@ def test_a_hit_that_fires_leaves_no_near_miss():
 
     assert len(_feed(trigger, frames + [scene(ball=None)] * 250, 0.0)) == 1
     assert _near(trigger) == []
+
+
+def test_a_soft_strike_held_back_is_a_near_miss_however_little_moved():
+    """Review of PR 99: a ball gone from its spot in a moving zone, with less change
+    than the motion fallback asks for, left no line in the log."""
+
+    def small_waggle(i, ball=(232, 320)):
+        image = scene(ball=ball)
+        column = 345 + abs((i + 10) % 20 - 10)
+        image[240:275, column : column + 6] = 180
+        return image
+
+    trigger = BallLeavesTrigger(MOTION, BALL)
+    frames = [small_waggle(0)] * 30 + [small_waggle(i) for i in range(60)]
+    frames += [small_waggle(59, ball=None)] * 4 + [scene(ball=None)] * 200
+
+    assert _feed(trigger, frames, 0.0) == []
+    misses = [miss for miss in _near(trigger) if miss.ball_left]
+    assert [miss.held_by for miss in misses] == [HELD_MOVING]
+    assert misses[0].fraction < MOTION.min_fraction
+    assert misses[0].to_record()["ball_left"] is True
