@@ -82,6 +82,10 @@ class PlayerUpdate:
     # Who is playing, when the sim says (Open-Birdie's Player.Name); None leaves
     # the monitor's active profile alone.
     name: Optional[str] = None
+    # True when the update carried a name field at all, even an empty one (GSPro
+    # always does; Open-Birdie's distance-only updates don't). An empty or
+    # placeholder name keeps the last real player; no name field changes nothing.
+    named: bool = False
     # A club the sim named but did not get from its player (Open-Birdie's auto
     # club picking one for the distance): logged, never applied. The club is
     # picked on the monitor (garage 2026-12-01).

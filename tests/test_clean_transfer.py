@@ -308,13 +308,16 @@ def kiosk(monkeypatch, tmp_path):
     monkeypatch.setattr(srv.socketio, "emit", lambda *a, **k: emitted.append(a))
     monkeypatch.setattr(srv, "get_session_logger", lambda: None)
     monkeypatch.setattr(srv, "_publish_phone_event", lambda *a, **k: None)
+    monkeypatch.setattr(srv, "last_sim_player", None)
     return srv, store, connector, emitted
 
 
-def test_a_new_name_from_the_game_becomes_the_active_profile(kiosk):
+def test_a_name_from_the_game_that_is_a_profile_becomes_the_active_one(kiosk):
     srv, store, connector, emitted = kiosk
+    store.add("Taylor")
+    store.set_active(store.list()[0].id)
 
-    srv._sim_on_inbound("gspro", PlayerUpdate(name="Taylor"))
+    srv._sim_on_inbound("gspro", PlayerUpdate(name="Taylor", named=True))
 
     assert store.get_active().name == "Taylor"
     assert [p.name for p in store.list()] == ["Morgan", "Taylor"]
@@ -324,7 +327,7 @@ def test_a_new_name_from_the_game_becomes_the_active_profile(kiosk):
 
 def test_a_known_name_is_matched_without_regard_to_case(kiosk):
     srv, store, _, _ = kiosk
-    srv._sim_on_inbound("gspro", PlayerUpdate(name="Taylor"))
+    store.add("Taylor")
 
     srv._sim_on_inbound("gspro", PlayerUpdate(name="morgan"))
 
@@ -344,7 +347,7 @@ def test_the_same_name_changes_nothing_and_sends_nothing(kiosk):
 
 def test_a_name_less_update_leaves_the_profile_alone(kiosk):
     srv, store, _, _ = kiosk
-    srv._sim_on_inbound("gspro", PlayerUpdate(name="Taylor"))
+    store.add("Taylor")
 
     srv._sim_on_inbound("gspro", PlayerUpdate())  # Open-Birdie's distance-only update
 

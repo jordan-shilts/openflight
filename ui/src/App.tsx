@@ -415,7 +415,7 @@ function AppContent() {
                 headerAction={liveHeaderActions}
                 statusBanner={
                   <>
-                    <LiveAlert />
+                    <LiveAlert profileName={activeProfileName} onAddPlayer={(name) => socketService.addProfile(name)} />
                     <MeasuringBanner />
                   </>
                 }

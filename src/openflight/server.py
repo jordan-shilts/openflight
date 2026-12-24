@@ -80,7 +80,7 @@ from .phone_orientation import (
 )
 from .power import SUPPORTED_BATTERY_PROVIDERS, PowerMonitor, PowerStatus
 from .practice_records import PracticeRecords, RecordRefused, practice_path
-from .profiles import ProfileStore
+from .profiles import ORIGIN_MONITOR, ProfileStore, clean_profile_name, looks_like_stand_in
 from .rig_setup import CAMERA_AIMED_STATUSES, RigSetupError, RigSetupStore
 from .rolling_buffer.monitor import estimate_carry_with_spin, get_optimal_spin_for_ball_speed
 from .selection_history import MAX_SWING_AGE_S, SelectionHistory
@@ -1357,25 +1357,56 @@ def _share_player_with_sims() -> None:
             share(name)
 
 
-def _follow_sim_player(target: str, name: str) -> None:
-    """Make the profile the simulator named the active one, adding it if new.
+# The last player name a simulator gave and what the monitor made of it, for
+# the screen: {"target", "name", "followed", "reason"}; reason is "stand_in"
+# (Practice, Guest, an empty name) or "unknown" (no profile has that name).
+# None until a simulator names someone. Kept for this run only.
+last_sim_player: Optional[dict] = None
 
-    The game and the monitor always show the same player, as they do the same
-    club. Names match without regard to case; a name-less update never gets here.
+
+def _sim_player_hint() -> Optional[dict]:
+    """The simulator's last player name when it was not followed, else None."""
+    if last_sim_player is None or last_sim_player["followed"]:
+        return None
+    return dict(last_sim_player)
+
+
+def _follow_sim_player(target: str, name: Optional[str]) -> None:
+    """Make the profile the simulator named the active one, when there is one.
+
+    The game and the monitor show the same player, as they do the same club,
+    so in a round every shot goes to the game's current player. A simulator
+    never adds a profile: a placeholder name (GSPro's range sends "Practice"),
+    an empty one, or a name nobody on the roster has keeps the last real
+    player, and the screen says so. Names match without regard to case.
     """
+    global last_sim_player  # pylint: disable=global-statement
     store = get_profile_store()
-    if store.get_active().name.casefold() == name.casefold():
-        return
-    match = next((p for p in store.list() if p.name.casefold() == name.casefold()), None)
-    if match is not None:
+    cleaned = (name or "").strip()
+    match = store.sim_player_match(cleaned)
+    if match is None:
+        reason = "stand_in" if looks_like_stand_in(cleaned) else "unknown"
+        logger.info(
+            "[sim] ← %s player %r not followed (%s); shots stay with %s",
+            target,
+            cleaned,
+            "a stand-in name" if reason == "stand_in" else "no profile by that name",
+            store.get_active().name,
+        )
+        state = {"target": target, "name": cleaned, "followed": False, "reason": reason}
+    else:
+        state = {"target": target, "name": match.name, "followed": True, "reason": None}
+    # The screen only says something when a name was not followed, so a
+    # followed name that is already the active player sends nothing.
+    hint_before = _sim_player_hint()
+    last_sim_player = state
+    changed = _sim_player_hint() != hint_before
+    if match is not None and store.get_active().id != match.id:
         store.set_active(match.id)
         logger.info("[sim] ← %s player: %s", target, match.name)
-    elif store.add(name) is not None:
-        logger.info("[sim] ← %s player: %s (new profile)", target, name)
-    else:
-        logger.warning("[sim] ← %s player %r could not be added as a profile", target, name)
-        return
-    _emit_profiles()
+        changed = True
+    if changed:
+        _emit_profiles()
 
 
 def _share_club_with_sims(club: ClubType) -> None:
@@ -2971,7 +3002,7 @@ def _emit_profiles(to: str | None = None) -> None:
     the roster. The phones get it either way.
     """
     snapshot = get_profile_store().snapshot()
-    socketio.emit("profiles", snapshot, to=to)
+    socketio.emit("profiles", {**snapshot, "sim_player": _sim_player_hint()}, to=to)
     _publish_phone_event(build_profiles_event(snapshot))
     _share_player_with_sims()
 
@@ -3011,7 +3042,22 @@ def handle_set_active_profile(data=None):
 @socketio.on("add_profile")
 def handle_add_profile(data=None):
     """Add a profile and make it active."""
-    get_profile_store().add(_payload_dict(data).get("name"))
+    global last_sim_player  # pylint: disable=global-statement
+    store = get_profile_store()
+    name = _payload_dict(data).get("name")
+    followed = last_sim_player["name"] if last_sim_player and last_sim_player["followed"] else ""
+    if followed and clean_profile_name(name).casefold() == followed.casefold():
+        # A second tap on "Add Riley": pick that player, don't make a namesake.
+        match = store.sim_player_match(name)
+        if match is not None:
+            store.set_active(match.id)
+            _emit_profiles()
+            return
+    added = store.add(name, origin=ORIGIN_MONITOR)
+    hint = _sim_player_hint()
+    if added is not None and hint and hint["name"].casefold() == added.name.casefold():
+        # The game's player was just added from the screen: it is followed now.
+        last_sim_player = {**hint, "name": added.name, "followed": True, "reason": None}
     _emit_profiles()
 
 
@@ -3558,7 +3604,7 @@ def _sim_on_inbound(target: str, event) -> None:
                 since_shot_s=event.since_shot_s,
             )
     if isinstance(event, PlayerUpdate):
-        if event.name:
+        if event.name is not None or event.named:
             _follow_sim_player(target, event.name)
         sim_player_state.apply(event)
         club_value = sim_player_state.club.value
