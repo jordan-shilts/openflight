@@ -126,10 +126,23 @@ MAX_CONSECUTIVE_FAILURES = 3
 # S#16, 30 ksps). Further off than this, it is not sampling at 30 ksps
 # (garage 2026-12-12: 205.0 ms, its 10 ksps default) and the dump is unreadable.
 TRIGGER_SPLIT_TOLERANCE_MS = 10.0
-# Rates the board can run at (its S= setting); 10 ksps is its power-on default.
-BOARD_RATES_SPS = (30000, 10000, 20000, 50000, 100000)
+# The settings a dump's split may be read at besides the configured S#16 at
+# 30 ksps: the two the board has been seen to fall back to (2026-12-23 and Dec 11
+# #34: S#6 at 30 ksps, its trigger 25.6 ms in; Dec 12 14:11, Dec 19 and
+# 2026-12-23 seq 85: S#16 at its 10 ksps power-on default, 204.8 ms in). Any other
+# split is left unread: a 10 ksps dump at S#n puts its trigger where a 30 ksps
+# one at S#3n would, and read at the wrong rate every speed is off by 3x.
+SEEN_SETTINGS = ((30000, 6), (10000, 16))
 # How close the trigger must sit to a whole segment to name the board's setting.
 SEGMENT_FIT_TOLERANCE = 0.15
+# The board samples the post-trigger part of its buffer before it sends a byte,
+# so the dump cannot come back sooner than that plus its transfer. 25.6 ms is
+# both S#6 at 30 ksps (111 ms after the trigger) and S#2 at 10 ksps (384 ms): a
+# dump that took longer than the claimed setting allows was sampled slower.
+# Saved dumps (9 sessions, 375): dump_s - transfer - post-trigger span is
+# -0.03..+0.01 s at all three settings (1.84-1.86 s at S#16/30 ksps, 1.89 s at
+# S#6, 1.96-1.99 s at S#16/10 ksps, 41031-41078 bytes at 230400 baud).
+DUMP_TIME_SLACK_S = 0.1
 
 
 def folding_speed_mph(sample_rate: int) -> float:
@@ -137,24 +150,35 @@ def folding_speed_mph(sample_rate: int) -> float:
     return sample_rate / 2.0 * RollingBufferProcessor.WAVELENGTH_M / 2.0 / 0.44704
 
 
-def settings_from_split(offset_ms: float, num_samples: int) -> Optional[tuple[int, int]]:
+def settings_from_split(
+    offset_ms: float,
+    num_samples: int,
+    *,
+    dump_s: Optional[float] = None,
+    transfer_s: Optional[float] = None,
+) -> Optional[tuple[int, int]]:
     """(sample rate, pre-trigger segments) that put the board's trigger at ``offset_ms``.
 
     2026-12-23 lost three real shots to "wrong_rate" dumps that were readable:
     at 26 ms the board had fallen back to S#6 but still sampled at 30 ksps (the
     3-hybrid's dump read 127.4 mph against the TI's 129.5); at 205 ms it had
-    kept S#16 but dropped to its 10 ksps default (a 33.2 mph chip). The trigger
-    sits on a whole segment only for the true setting; None when none fits.
+    kept S#16 but dropped to its 10 ksps default (a 33.2 mph chip). Only those
+    two settings (SEEN_SETTINGS) are read, and only when the trigger sits on
+    their whole segment. With ``dump_s`` (S! to the dump's last byte) and
+    ``transfer_s`` (its bytes at the link's rate), a dump slower than the
+    setting's post-trigger sampling plus the transfer was sampled at a lower
+    rate (DUMP_TIME_SLACK_S). None when no setting fits.
     """
     segment = num_samples / SEGMENTS
-    for rate in BOARD_RATES_SPS:
+    for rate, whole in SEEN_SETTINGS:
         index = offset_ms / 1000.0 * rate
-        if not 0 < index < num_samples:
+        if not 0 < index < num_samples or abs(index / segment - whole) > SEGMENT_FIT_TOLERANCE:
             continue
-        segments = index / segment
-        whole = round(segments)
-        if 1 <= whole < SEGMENTS and abs(segments - whole) <= SEGMENT_FIT_TOLERANCE:
-            return rate, whole
+        if dump_s is not None and transfer_s is not None:
+            post_s = (num_samples - whole * segment) / rate
+            if dump_s > transfer_s + post_s + DUMP_TIME_SLACK_S:
+                continue
+        return rate, whole
     return None
 
 
@@ -211,6 +235,9 @@ class OPSCapture:
     # Read at a rate below 30 ksps (``settings_from_split``): any speed above this
     # folds back into the readings, so a full swing can look like a chip.
     folds_above_mph: Optional[float] = None
+    # the rate the dump was read at (saved, so a replay reads it the same way);
+    # None when it was not read
+    sample_rate_hz: Optional[int] = None
     processed: Optional[ProcessedCapture] = field(default=None, repr=False, compare=False)
 
     @property
@@ -334,6 +361,10 @@ def judge_club_speed(  # pylint: disable=too-many-return-statements
         return refuse(
             f"OPS capture {capture.status}" + (f": {capture.detail}" if capture.detail else "")
         )
+    if capture.folds_above_mph is not None:
+        # read at a low rate: a club over the folding speed reads as a slower one
+        # (2026-12-12 14:11: 9-iron clubs of 80+ mph among 17-61 mph readings)
+        return refuse(f"read at a low rate: speeds over {capture.folds_above_mph:.0f} mph fold")
     if ti_ball_mph is None or ti_ball_mph <= 0:
         # Dec 11: 10 of 31 swings had no TI ball, chips and thin strikes among
         # them, and so no club speed. The OPS's own ball stands in when its
@@ -538,8 +569,10 @@ def unseen_ti_ball(capture: Optional[OPSCapture], ti_ball_mph: Optional[float]) 
     """
     if capture is None or capture.processed is None or ti_ball_mph is None:
         return None
-    if capture.folds_above_mph is not None and ti_ball_mph >= 0.9 * capture.folds_above_mph:
-        return None  # read at a low rate, the OPS could not have seen a ball that fast
+    if capture.folds_above_mph is not None:
+        # read at a low rate, its "nothing faster" says nothing above the folding
+        # speed, and its own ball can be a folded one: the TI's ball stands
+        return None
     own = _ops_ball_on_its_own(capture)
     if own is None:
         return None
@@ -898,7 +931,7 @@ class OPS243ClubSpeed(threading.Thread):
 
     def _configure_again(self, why: str) -> None:
         """Set the board up from scratch (rate included) instead of a plain re-arm."""
-        self.log(f"OPS243 dump discarded: {why}; setting the OPS243 up again")
+        self.log(f"OPS243 off its setting ({why}); setting the OPS243 up again")
         logger.warning("[OPS-CLUB] %s; configuring again", why)
         try:
             self.radar.configure_for_rolling_buffer(
@@ -949,7 +982,17 @@ class OPS243ClubSpeed(threading.Thread):
                 response_bytes=len(response),
                 trigger_offset_ms=offset_ms,
             )
-            settings = settings_from_split(offset_ms, capture.num_samples)
+            per_second = getattr(self.radar, "bytes_per_second", None)
+            settings = settings_from_split(
+                offset_ms,
+                capture.num_samples,
+                dump_s=dump_s,
+                transfer_s=(
+                    len(response) / per_second
+                    if isinstance(per_second, (int, float)) and per_second > 0
+                    else None
+                ),
+            )
             if settings is not None:
                 rate, segments = settings
                 processed = RollingBufferProcessor(sample_rate=rate).process_capture(capture)
@@ -957,6 +1000,7 @@ class OPS243ClubSpeed(threading.Thread):
                     result.status = "ok"
                     result.detail += f"; read as S#{segments} at {rate / 1000:g} ksps"
                     result.processed = processed
+                    result.sample_rate_hz = rate
                     result.ball_speed_mph = processed.ball_speed_mph
                     result.club_speed_mph = processed.club_speed_mph
                     result.impact_ms = processed.impact.timestamp_ms if processed.impact else None
@@ -981,6 +1025,7 @@ class OPS243ClubSpeed(threading.Thread):
             trigger_offset_ms=capture.trigger_offset_ms,
         )
         processed = self.processor.process_capture(capture)
+        result.sample_rate_hz = SAMPLE_RATE_KSPS * 1000
         if processed is not None:
             result.status = "ok"
             result.processed = processed
