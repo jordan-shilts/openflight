@@ -8,6 +8,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Fixed
+- **Live no longer says "Ready" before it knows.** A page that had not reached the
+  monitor yet said "Ready", even while the angle radar needed its RESET. It says
+  "Connecting" until it is through. After a restart, it shows where the first swing
+  will come until the swing recorder has said that it is ready.
 - **Carrying the monitor no longer shows as a shot, nor as a missed swing.** On
   2026-12-24 the monitor was being moved past a plain wall and an unsure 84.5 mph
   shot came up: the wall has as little contrast as a dark room, where the camera's

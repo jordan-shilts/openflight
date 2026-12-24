@@ -69,7 +69,7 @@ import { unlockSpeech } from './utils/speech';
 import { useSpeechStore } from './stores/useSpeechStore';
 import { useLaunchDaddy, LaunchDaddyOverlay, LaunchDaddyBrand } from './components/LaunchDaddy';
 
-import { recorderStatus } from './components/panel/recorderStatus';
+import { recorderStatus, unheardWord } from './components/panel/recorderStatus';
 import { allShots } from './components/panel/allShots';
 import { forgetDeletedShot } from './components/panel/wedgeDrill';
 import { useI18n } from './i18n/useI18n';
@@ -558,6 +558,7 @@ function AppContent() {
                     </>
                   }
                   recorder={recorder}
+                  waitingWord={unheardWord(connected, mockMode)}
                   shotIsOld={shotIsOld}
                   view={shownLiveView}
                   history={shotHistory}
