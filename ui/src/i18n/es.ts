@@ -904,6 +904,7 @@ export const es: Messages = {
   'reason.unsure_estimate_contradicted': 'Estimación del palo discrepa',
   'reason.unsure_no_resting_ball': 'Sin bola en reposo',
   'reason.unsure_strike_unclear': 'Impacto sin confirmar',
+  'reason.unsure_camera_only': 'Solo la vio la cámara',
   'reason.unsure_ball_covered': 'Bola tapada, sin golpe',
   'reason.unsure_low_rate': 'Radar de velocidad plegado',
   'reason.unsure_radars_disagree': 'Los radares discrepan',
@@ -960,6 +961,8 @@ export const es: Messages = {
   'reasonDetail.unsure_no_resting_ball':
     'Golpe dudoso: la cámara no vio ninguna bola en reposo, así que no pudo confirmar el impacto',
   'reasonDetail.unsure_strike_unclear': 'Golpe dudoso: la cámara no pudo saber si la bola salió; solo la leyó un radar',
+  'reasonDetail.unsure_camera_only':
+    'Golpe dudoso: la cámara vio salir la bola, pero ningún radar la leyó',
   'reasonDetail.unsure_ball_covered':
     'Golpe dudoso: un pie o algo grande tapó o empujó la bola, así que la cámara no pudo confirmar el impacto',
   'reasonDetail.unsure_low_rate':

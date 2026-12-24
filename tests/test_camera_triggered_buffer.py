@@ -45,6 +45,53 @@ def make_good_exposure_image() -> np.ndarray:
     return image
 
 
+def _values(capture):
+    return [int(frame.image[0, 0]) for frame in capture.frames]
+
+
+def test_a_late_trigger_gets_the_clip_it_would_have_had_in_time():
+    """The speed radar tells of a swing some 50 ms after it: the clip is still split there."""
+    ring = TriggeredFrameBuffer(pre_trigger_frames=3, post_trigger_frames=4, history_frames=3)
+    for index in range(12):
+        ring.add_frame(make_frame(index))
+
+    assert ring.trigger(host_timestamp_ns=99, at_ns=make_frame(9).host_timestamp_ns + 5)
+    ring.add_frame(make_frame(12))
+    ring.add_frame(make_frame(13))
+
+    capture = ring.wait_for_capture(timeout_s=0.01)
+    assert capture is not None
+    assert _values(capture) == [7, 8, 9, 10, 11, 12, 13]
+    assert capture.pre_trigger_count == 3
+    assert capture.trigger_host_timestamp_ns == make_frame(9).host_timestamp_ns + 5
+
+
+def test_a_trigger_later_than_the_whole_tail_is_complete_at_once():
+    ring = TriggeredFrameBuffer(pre_trigger_frames=2, post_trigger_frames=2, history_frames=4)
+    for index in range(6):
+        ring.add_frame(make_frame(index))
+
+    assert ring.trigger(at_ns=make_frame(2).host_timestamp_ns)
+    capture = ring.wait_for_capture(timeout_s=0.01)
+
+    assert capture is not None
+    assert _values(capture) == [1, 2, 3, 4]
+    assert capture.pre_trigger_count == 2
+
+
+def test_the_kept_history_changes_no_trigger_that_comes_in_time():
+    ring = TriggeredFrameBuffer(pre_trigger_frames=3, post_trigger_frames=2, history_frames=5)
+    for index in range(9):
+        ring.add_frame(make_frame(index))
+    assert ring.trigger()
+    ring.add_frame(make_frame(9))
+    ring.add_frame(make_frame(10))
+
+    capture = ring.wait_for_capture(timeout_s=0.01)
+    assert _values(capture) == [6, 7, 8, 9, 10]
+    assert capture.pre_trigger_count == 3
+
+
 def test_ring_freezes_latest_pre_frames_and_post_tail():
     ring = TriggeredFrameBuffer(pre_trigger_frames=3, post_trigger_frames=2)
     for index in range(5):

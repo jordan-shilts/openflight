@@ -12,13 +12,18 @@ radars have re-armed instead of after the last swing's analysis.
 from __future__ import annotations
 
 import json
+import threading
 import time
 from types import SimpleNamespace
 
 import pytest
 
 from openflight.iwr6843.monitor import IWR6843Capture, IWR6843CaptureMonitor
-from openflight.iwr6843.readout_queue import TI_BUSY_ERROR, ReadoutQueue
+from openflight.iwr6843.readout_queue import (
+    RADAR_START_ERROR,
+    TI_BUSY_ERROR,
+    ReadoutQueue,
+)
 from openflight.measuring_status import MeasuringStatus, parse_report
 from openflight.ops243_club_speed import OPSCapture
 from tests.test_camera_motion_capture_ops243 import FakeOps, radar_worker, recorder
@@ -211,6 +216,20 @@ def test_a_stand_in_waits_for_the_older_ti_dump_still_being_read():
     assert readout.capture_for_shot(None, timeout_s=0).trigger_timestamp == 1003.6
 
 
+def test_a_swing_the_speed_radar_started_leaves_the_ti_free():
+    ti, clock = FakeTi(), FakeClock()
+    readout, _lines = queue_for(ti, clock)
+
+    assert readout.radar_started(1000.0)
+    assert not ti.busy and readout.busy_swings == 0
+    assert readout.notify_trigger(1003.0)  # the TI takes the next one
+    clock.now += readout.hold_s
+    first = readout.capture_for_shot(None, timeout_s=0)
+    assert (first.trigger_timestamp, first.error) == (1000.0, RADAR_START_ERROR)
+    ti.finish()
+    assert readout.capture_for_shot(None, timeout_s=0).valid
+
+
 def test_an_echo_of_the_swing_just_kept_is_not_a_second_swing():
     ti, clock = FakeTi(), FakeClock()
     readout, _lines = queue_for(ti, clock)
@@ -359,15 +378,17 @@ def logged(tmp_path):
     return json.loads((tmp_path / "radar.jsonl").read_text())
 
 
-def test_a_swing_in_the_readout_the_camera_timed_is_posted(tmp_path, monkeypatch, capsys):
+def test_a_swing_in_the_readout_only_the_camera_timed_is_unsure(tmp_path, monkeypatch, capsys):
     worker, posted = busy_worker(
         tmp_path, monkeypatch, RefusedOps(), camera=TimingCamera(31.4), left=True
     )
 
     assert worker.measure(busy_capture()) == "shot"
 
-    assert posted == [{"ball_speed_mph": 31.4, "ball_speed_source": "camera"}]
+    # no radar was free to see it: on the screen, never sent to a simulator
+    assert posted == [{"ball_speed_mph": 31.4, "ball_speed_source": "unsure"}]
     record = logged(tmp_path)
+    assert record["status_reason_code"] == "unsure_camera_only"
     assert record["readout_busy"] is True and record["error"] == TI_BUSY_ERROR
     assert "still reading the last swing" in capsys.readouterr().out
 
@@ -681,6 +702,8 @@ def test_the_camera_is_armed_again_only_after_its_cooldown():
     now = [100.0]
     worker._clock = lambda: now[0]  # pylint: disable=protected-access
     worker._armed_after = float("-inf")  # pylint: disable=protected-access
+    worker._start_lock = threading.Lock()  # pylint: disable=protected-access
+    worker._last_start = None  # pylint: disable=protected-access
     assert worker.camera_armed
 
     worker.handle_sample(SimpleNamespace(triggered=True, fraction=0.2))
