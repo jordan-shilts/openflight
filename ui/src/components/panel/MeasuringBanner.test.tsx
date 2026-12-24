@@ -53,6 +53,100 @@ describe('MeasuringBannerView', () => {
     expect(render({ state: 'offline', recorderSeen: false, connected: false })).toBe('');
   });
 
+  it('says the TI radar is restarting while swings still record', () => {
+    const html = render({ tiRadar: 'restarting' });
+
+    expect(html).toContain('TI radar restarting');
+    expect(html).toContain('Swings still record');
+    expect(html).not.toContain('Swing when you like');
+  });
+
+  it('asks for the TI RESET once only the button is left, in place of Ready', () => {
+    const html = render({ tiRadar: 'needs_reset' });
+
+    expect(html).toContain('Press RESET on the TI radar');
+    expect(html).toContain('role="alert"');
+    expect(html).not.toContain('Swing when you like');
+  });
+
+  it('shows both radars when both are down: the speed radar is not hidden by the TI', () => {
+    const html = render({ tiRadar: 'needs_reset', speedRadarOff: true, game: 'Mac' });
+
+    expect(html).toContain('Press RESET on the TI radar');
+    expect(html).toContain('Speed radar not answering');
+    expect(html).toContain('Unplug the monitor for 10 seconds');
+    expect(html.match(/Game: Mac/g)).toHaveLength(1);
+  });
+
+  it('tells a missed swing while the TI radar is down, and that the speed radar re-arms', () => {
+    const html = render({ tiRadar: 'needs_reset', notice: 'missed', speedRadarArming: true });
+
+    expect(html).toContain('Press RESET on the TI radar');
+    expect(html).toContain('Swing missed');
+    expect(html).toContain('Speed radar not ready');
+  });
+
+  it('says why the last swing gave no shot, once', () => {
+    const noticeReason = { code: 'no_ball_weak_reading', text: 'x' };
+    const html = render({ notice: 'no_ball', noticeReason });
+    expect(html).toContain('No ball seen');
+    expect(html).toContain('Radar reading too weak');
+
+    const same = render({ notice: 'no_ball', noticeReason: { code: 'no_ball_nothing', text: 'x' } });
+    expect(same.match(/No ball seen/g)).toHaveLength(1);
+
+    const newer = render({ notice: 'failed', noticeReason: { code: 'from_a_newer_recorder', text: 'Its own words' } });
+    expect(newer).toContain('Its own words');
+  });
+
+  it('never hides a standing warning behind the reason for a miss', () => {
+    const stopped = 'The radar side stopped; swings are not being measured';
+    const html = render({
+      notice: 'no_ball',
+      noticeReason: { code: 'no_ball_weak_reading', text: 'x' },
+      radarNotice: stopped,
+    });
+
+    expect(html).toContain('No ball seen');
+    expect(html).toContain(stopped);
+    expect(html).not.toContain('Radar reading too weak');
+  });
+
+  it("shows a missed swing and the recorder's Net notice together", () => {
+    const html = render({ notice: 'missed', radarNotice: 'Setup Net cuts the TI ball line' });
+
+    expect(html).toContain('Swing missed');
+    expect(html).toContain('Setup Net cuts the TI ball line');
+  });
+
+  it('stops asking for RESET once the TI answers, and says not to press it again', () => {
+    const html = render({ tiRadar: 'starting' });
+
+    expect(html).toContain('Radar starting');
+    expect(html).toContain('Don&#x27;t press RESET again');
+    expect(html).not.toContain('Press RESET on the TI radar');
+    expect(html).not.toContain('role="alert"');
+  });
+
+  it("shows the recorder's Net notice as the Ready line's detail", () => {
+    const html = render({ radarNotice: 'Setup Net cuts the TI ball line' });
+
+    expect(html).toContain('Ready');
+    expect(html).toContain('Setup Net cuts the TI ball line');
+    expect(html).not.toContain('Swing when you like');
+  });
+
+  it('asks for the TI RESET over the Net notice', () => {
+    const html = render({ tiRadar: 'needs_reset', radarNotice: 'Setup Net cuts the TI ball line' });
+
+    expect(html).toContain('Press RESET on the TI radar');
+    expect(html).not.toContain('Setup Net cuts the TI ball line');
+  });
+
+  it('shows the measuring wait over the TI state', () => {
+    expect(render({ state: 'measuring', tiRadar: 'needs_reset' })).not.toContain('Press RESET');
+  });
+
   it('says which game is getting the shots', () => {
     const html = render({ game: 'Mac' });
 

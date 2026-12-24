@@ -1,9 +1,10 @@
-import { useState, type ReactNode } from 'react';
+import { useContext, useState, type ReactNode } from 'react';
 import { useDebugStore } from '../../stores/useDebugStore';
 import { useLaunchDaddyStore } from '../../stores/useLaunchDaddyStore';
 import { useSystemStore } from '../../stores/useSystemStore';
 import { useI18n } from '../../i18n/useI18n';
 import { SITE_MODE } from '../../site/mode';
+import { PhoneBack } from '../phone/phoneBack';
 import { StatusMenu } from './StatusMenu';
 
 interface PanelHeaderProps {
@@ -58,6 +59,7 @@ export function PanelHeader({
   statusMenuOpen: statusMenuOpenProp,
 }: PanelHeaderProps) {
   const { t } = useI18n();
+  const back = useContext(PhoneBack);
   const storeConnected = useSystemStore((state) => state.connected);
   const storeRadarConnected = useDebugStore((state) => state.triggerStatus.radar_connected);
   const handleSecretTap = useLaunchDaddyStore((state) => state.handleSecretTap);
@@ -79,6 +81,13 @@ export function PanelHeader({
   return (
     <header className="panel-header">
       <div className="panel-header__identity">
+        {back ? (
+          <button type="button" className="phone-back" aria-label={t('practice.back')} onClick={back}>
+            <svg viewBox="0 0 12 20" aria-hidden="true">
+              <path d="M10 2 2 10l8 8" />
+            </svg>
+          </button>
+        ) : null}
         {/* The shots website has no monitor whose connection to show. */}
         {SITE_MODE ? (
           <span className="panel-header__title">{title}</span>

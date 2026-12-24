@@ -12,8 +12,6 @@ import {
   textOnEveryPage,
 } from './helpers';
 
-const PHONE_PORTRAIT = { width: 390, height: 844 };
-
 /** Eight stored shots with each of ten clubs for the seeded profile, plus two with the lob wedge. */
 const CLUBS = ['driver', '3-wood', '5-hybrid', '5-iron', '6-iron', '7-iron', '8-iron', '9-iron', 'pw', 'gw'];
 const STORED_SHOTS = [...CLUBS, 'lw'].flatMap((club, place) =>
@@ -53,7 +51,7 @@ const fitsSideways = (page: Page) =>
     ].every((element) => element.scrollWidth <= element.clientWidth + 1)
   );
 
-for (const viewport of [...KIOSK_VIEWPORTS, PHONE_PORTRAIT]) {
+for (const viewport of KIOSK_VIEWPORTS) {
   test.describe(`bag and session at ${viewport.width}×${viewport.height}`, () => {
     test.use({ hasTouch: true, viewport });
 

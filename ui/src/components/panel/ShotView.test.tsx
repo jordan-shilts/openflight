@@ -63,6 +63,7 @@ const HISTORY: HistoryRow[] = Array.from({ length: 9 }, (_, index) => ({
 }));
 
 interface Options {
+  animate?: boolean;
   history?: HistoryRow[];
   pinned?: string | null;
   units?: UnitSystem;
@@ -70,21 +71,33 @@ interface Options {
   drill?: Drill | null;
   status?: string;
   old?: boolean;
+  above?: boolean;
 }
 
 function render(
   shot: Shot,
-  { history = HISTORY, pinned = null, units = 'imperial', big = false, drill = null, status, old }: Options = {}
+  {
+    history = HISTORY,
+    pinned = null,
+    units = 'imperial',
+    big = false,
+    drill = null,
+    status,
+    old,
+    animate = false,
+    above = false,
+  }: Options = {}
 ) {
   return renderToString(
     <ShotView
       shot={shot}
       earlierShots={[]}
       history={history}
-      animate={false}
+      animate={animate}
       unitSystem={units}
       selectedMetricId={pinned}
       bigNumber={big}
+      fromAbove={above}
       drill={drill}
       statusBanner={status}
       old={old}
@@ -169,6 +182,14 @@ describe('ShotView', () => {
     expect(sentence(html)).toContain('Direction was not read.');
   });
 
+  it('keeps a direction the recorder has doubts about, with the reason under its name', () => {
+    const doubtful = [{ field: 'direction' as const, code: 'aim_held', text: 'x' }];
+    const direction = plain(stat(render(makeShot({ doubtful })), 'Direction'));
+
+    expect(direction).toMatch(/\d/);
+    expect(direction).toContain('Aim line carried over');
+  });
+
   it('shows an unsure hit as unsure: kept, no carry headline, no comparison, no flight', () => {
     const html = render(makeShot({ ball_speed_source: 'unsure' }));
 
@@ -178,6 +199,65 @@ describe('ShotView', () => {
     expect(plain(stat(html, 'Ball speed'))).toContain('unsure 107.4');
     expect(html).not.toContain('shot-view__usual');
     expect(html).not.toContain('Replay flight');
+  });
+
+  it('flies the shot over the range with its height, its facts and one replay button', () => {
+    const html = render(makeShot());
+
+    expect(plain(html)).toMatch(/Apex \d+ ft/);
+    expect(html).toMatch(/class="flight-card".*Replay flight/s);
+    expect(html.match(/Replay flight/g)).toHaveLength(1);
+    expect(plain(render(makeShot({ angle_source: 'estimated' })))).toMatch(/Apex \d+ ft estimated/);
+  });
+
+  it('says from above how far off the line the ball came down, in place of its height', () => {
+    const html = render(makeShot(), { above: true });
+
+    expect(html).toMatch(/shot-view__apex--landing"[^>]*>(\d+ yds (left|right)|On the target line)</);
+    expect(plain(html)).not.toContain('Apex');
+    expect(html).toMatch(/aria-pressed="true"[^>]*>.*See the flight from above/s);
+    expect(render(makeShot(), { above: true, units: 'metric' })).toMatch(/--landing"[^>]*>(\d+ m |On the)/);
+    expect(render(makeShot())).toMatch(/aria-pressed="false"[^>]*>.*See the flight from above/s);
+  });
+
+  it('offers the view from above only when the direction was measured, or a spin axis curved the flight', () => {
+    const undirected = { angle_source: 'estimated', launch_angle_horizontal_source: 'estimated' } as const;
+
+    const html = render(makeShot(undirected), { above: true });
+    expect(html).not.toContain('See the flight from above');
+    expect(plain(html)).toContain('Apex');
+    expect(render(makeShot({ ...undirected, spin_axis_deg: 6 }))).toContain('See the flight from above');
+    expect(render(makeShot({ ball_speed_source: 'unsure' }), { above: true })).not.toContain('from above');
+  });
+
+  it('keeps the flight during a drill, and draws none for a shot without one', () => {
+    const drill: Drill = {
+      kind: 'test',
+      profileId: 'morgan',
+      targetYards: 150,
+      describe: () => ({ caption: 'Ball 3 of 10', headline: '150 yds target', action: 'Stop' }),
+      onShot: () => {},
+      onAction: () => {},
+    };
+    expect(render(makeShot(), { drill })).toContain('Replay flight');
+    for (const html of [
+      render(makeShot({ ball_speed_source: 'unsure' })),
+      render(makeShot({ club: 'putter', roll_distance_ft: 11.1, carry_spin_adjusted: 0, trajectory: null })),
+      render(makeShot({ trajectory: null })),
+    ]) {
+      expect(html).not.toContain('flight-card');
+      expect(html).not.toContain('shot-view__apex');
+    }
+  });
+
+  it('shows every number at once while the ball is still in the air', () => {
+    const flying = render(makeShot(), { animate: true });
+
+    expect(plain(hero(flying))).toContain('145');
+    expect(plain(stat(flying, 'Ball speed'))).toContain('107.4');
+    // Only the height waits, for the ball to reach it.
+    expect(flying).toMatch(/shot-view__apex"[^>]*animation-delay:[1-9]/);
+    expect(render(makeShot())).toMatch(/shot-view__apex"[^>]*animation-delay:0ms/);
   });
 
   it('shows how far a putt rolled, with no flight to replay', () => {
@@ -260,6 +340,8 @@ describe('ShotView', () => {
     expect(html.indexOf('drill-banner--choices')).toBeLessThan(html.indexOf('shot-view__scene'));
     expect(html.match(/class="drill-banner /g)).toHaveLength(1);
     expect(render(makeShot(), { drill, big: true }).split('shot-view__room"')[1]).toContain('Right');
+    // Its question may be about the height, which the view from above does not show.
+    expect(plain(render(makeShot(), { drill, above: true }))).toMatch(/Apex \d+ ft/);
   });
 
   it('trusts a camera direction whose height had to be estimated', () => {

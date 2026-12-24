@@ -48,6 +48,65 @@ for (const viewport of [...KIOSK_VIEWPORTS, { width: 390, height: 844 }]) {
     });
   }
 
+  test.describe(`why a swing gave no shot at ${viewport.width}×${viewport.height}`, () => {
+    test.use({ hasTouch: true, viewport });
+
+    for (const locale of ['en', 'fr', 'es', 'pt']) {
+      test(`fits beside the header's buttons in ${locale}`, async ({ page }) => {
+        await withControlSocket(async (socket) => {
+          await resetSession(socket);
+          await setClub(socket, '7-iron');
+          await simulateShot(socket);
+        });
+        await page.addInitScript((value) => localStorage.setItem('openflight.locale:v1', value), locale);
+        await gotoApp(page);
+        await recorderSays(page.request, 'ready');
+        await expect(page.locator('.measuring-banner--ready')).toBeVisible();
+
+        for (const [notice, code] of [
+          ['no_ball', 'no_ball_stayed'],
+          ['no_ball', 'no_ball_not_seen_leaving'],
+          ['no_ball', 'no_ball_not_timed'],
+          ['no_ball', 'no_ball_weak_reading'],
+          ['failed', 'failed_capture'],
+          ['failed', 'failed_analysis'],
+          ['failed', 'failed_stuck'],
+          ['missed', 'missed_radar_busy'],
+        ]) {
+          await page.evaluate(
+            async ([path, notice, code]) => {
+              const { useMeasuringStore } = await import(/* @vite-ignore */ path);
+              useMeasuringStore.setState({ notice, noticeReason: { code, text: code }, shotIsOld: true });
+            },
+            ['/src/stores/useMeasuringStore.ts', notice, code]
+          );
+          await expect(page.locator('.measuring-banner__notice')).toBeVisible();
+          const wrong = await page.evaluate(() => {
+            const row = document.querySelector('.measuring-banner')!.getBoundingClientRect();
+            const buttons = document.querySelector('.panel-header__actions')!.getBoundingClientRect();
+            const words = [...document.querySelectorAll<HTMLElement>('.measuring-banner > span')];
+            const boxes = words.map((element) => element.getBoundingClientRect());
+            const cover = (a: DOMRect, b: DOMRect) =>
+              a.left < b.right - 1 && b.left < a.right - 1 && a.top < b.bottom - 1 && b.top < a.bottom - 1;
+            return words
+              .filter((element, index) => {
+                const box = boxes[index];
+                return (
+                  box.top < row.top - 1 ||
+                  box.bottom > row.bottom + 1 ||
+                  element.scrollWidth > element.clientWidth + 1 ||
+                  cover(box, buttons) ||
+                  boxes.some((other, at) => at > index && cover(box, other))
+                );
+              })
+              .map((element) => element.textContent);
+          });
+          expect(wrong, code).toEqual([]);
+        }
+      });
+    }
+  });
+
   test.describe(`rows over the shot at ${viewport.width}×${viewport.height}`, () => {
     test.use({ hasTouch: true, viewport });
 

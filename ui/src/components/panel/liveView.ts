@@ -1,9 +1,10 @@
-/** What the Live body shows: the big-number Shot screen, the metric table or the flight charts. */
-export type LiveView = 'shot' | 'metrics' | 'flight';
+/** What the Live body shows: the Picture with its big number and flight, or the metric table. */
+export type LiveView = 'shot' | 'metrics';
 
-const NEXT_VIEW: Record<LiveView, LiveView> = { shot: 'metrics', metrics: 'flight', flight: 'shot' };
+/** In the order of the switch. */
+export const LIVE_VIEWS: readonly LiveView[] = ['shot', 'metrics'];
 
-/** The view the header button opens next; three taps come back to the start. */
+/** The view after this one; it comes back to the first. */
 export function nextLiveView(view: LiveView): LiveView {
-  return NEXT_VIEW[view];
+  return LIVE_VIEWS[(LIVE_VIEWS.indexOf(view) + 1) % LIVE_VIEWS.length];
 }

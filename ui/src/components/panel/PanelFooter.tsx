@@ -4,6 +4,8 @@ import { PanelIcon } from './icons';
 import { MAIN_VIEWS, tabFor, type PanelView } from './views';
 import { useI18n } from '../../i18n/useI18n';
 import { useSystemStore } from '../../stores/useSystemStore';
+import { useOwner } from '../../stores/useAccessStore';
+import { usePhone } from '../../utils/phone';
 import { PowerExperience } from '../PowerStatus';
 import type { PowerStatus } from '../../types/power';
 
@@ -25,6 +27,7 @@ interface PanelFooterProps {
 
 /**
  * Bottom bar: five tabs of the same width, the battery when there is one, and the power button.
+ * A phone has that button on More: the tabs need the width, and a pocket could press it.
  * The other screens and units sit behind More, which also closes them.
  */
 export function PanelFooter({
@@ -37,6 +40,8 @@ export function PanelFooter({
   powerStatus: powerStatusProp,
 }: PanelFooterProps) {
   const { t } = useI18n();
+  const phone = usePhone();
+  const owner = useOwner();
   const storePowerStatus = useSystemStore((state) => state.powerStatus);
   const powerStatus = powerStatusProp !== undefined ? powerStatusProp : storePowerStatus;
   const options = MAIN_VIEWS.map((id) => {
@@ -69,7 +74,7 @@ export function PanelFooter({
         options={options}
       />
       {powerStatus ? <PowerExperience status={powerStatus} variant="chrome" /> : null}
-      {onShutdown ? (
+      {owner && !phone ? (
         <button type="button" className="panel-footer__power" onClick={onShutdown} aria-label={t('menu.shutdown')}>
           <PanelIcon name="power" />
         </button>

@@ -403,6 +403,7 @@ class TestShutdownCleanup:
         monkeypatch.setattr(server_module, "kld7_horizontal", GoodKLD7())
         monkeypatch.setattr(server_module, "iwr6843_runtime", None)
         monkeypatch.setattr(server_module, "shutdown_cleanup_started", False)
+        monkeypatch.setattr(server_module, "shutdown_requested", None)
         monkeypatch.setattr(server_module, "stop_monitor", lambda: calls.append("stop_monitor"))
 
         server_module._cleanup_hardware_for_shutdown()
@@ -421,6 +422,7 @@ class TestShutdownCleanup:
         monkeypatch.setattr(server_module, "kld7_horizontal", None)
         monkeypatch.setattr(server_module, "iwr6843_runtime", None)
         monkeypatch.setattr(server_module, "shutdown_cleanup_started", False)
+        monkeypatch.setattr(server_module, "shutdown_requested", None)
         monkeypatch.setattr(server_module, "stop_monitor", lambda: calls.append("monitor"))
 
         first_request_owned_cleanup = server_module._cleanup_hardware_for_shutdown()
@@ -440,6 +442,7 @@ class TestShutdownCleanup:
             SimpleNamespace(stop=lambda: calls.append("iwr6843")),
         )
         monkeypatch.setattr(server_module, "shutdown_cleanup_started", False)
+        monkeypatch.setattr(server_module, "shutdown_requested", None)
         monkeypatch.setattr(server_module, "stop_monitor", lambda: calls.append("ops243"))
 
         server_module._cleanup_hardware_for_shutdown()
@@ -1846,6 +1849,7 @@ class TestConnectSnapshot:
         received = {event["name"]: event["args"][0] for event in socket_client().get_received()}
 
         assert set(received) == {
+            "access",
             "sim_status",
             "profiles",
             "power_status",
@@ -5893,7 +5897,9 @@ class TestFlightTrajectoryPayload:
     def test_putter_shot_that_launches_flies_like_any_other(self, monkeypatch):
         """Open-Birdie flies a 2 degree or faster-than-40 shot, so OpenFlight does too."""
         monkeypatch.setattr(server_module, "ballistics_enabled", True)
-        shot = self._driver_shot(club=ClubType.PUTTER, ball_speed_mph=45.0, launch_angle_vertical=6.0)
+        shot = self._driver_shot(
+            club=ClubType.PUTTER, ball_speed_mph=45.0, launch_angle_vertical=6.0
+        )
 
         server_module._finalize_shot_detected(shot, emit_event="shot")
 
@@ -6002,3 +6008,380 @@ class TestFlightTrajectoryPayload:
         )
 
         assert swing_speed_to_shot_dict(event)["trajectory"] is None
+
+
+class TestShutdownPowerOff:
+    """Shut down turns the monitor off on the Pi. Nothing is really run."""
+
+    @pytest.fixture
+    def pi(self, monkeypatch):
+        calls = []
+        monkeypatch.setattr(server_module.system_power, "shutdown_mode", lambda: "system")
+        monkeypatch.setattr(server_module.system_power, "can_power_off", lambda: True)
+        monkeypatch.setattr(
+            server_module.system_power,
+            "stop_recorder",
+            lambda: calls.append("recorder") or True,
+        )
+        monkeypatch.setattr(
+            server_module.system_power, "power_off", lambda: calls.append("poweroff") or True
+        )
+        monkeypatch.setattr(server_module.system_power, "recorder_running", lambda: True)
+        monkeypatch.setattr(
+            server_module.system_power,
+            "start_recorder",
+            lambda: calls.append("recorder start") or True,
+        )
+        monkeypatch.setattr(server_module.os, "sync", lambda: calls.append("sync"))
+        monkeypatch.setattr(server_module.os, "_exit", lambda code: calls.append(f"exit {code}"))
+        monkeypatch.setattr(
+            server_module,
+            "_cleanup_hardware_for_shutdown",
+            lambda: calls.append("hardware") or True,
+        )
+        monkeypatch.setattr(server_module, "shutdown_cleanup_started", False)
+        monkeypatch.setattr(server_module, "shutdown_requested", None)
+        monkeypatch.setattr(server_module, "power_off_accepted", threading.Event())
+
+        def machine_goes_down():
+            # an accepted power-off: systemd stops this process while it waits
+            calls.append("halt")
+            raise SystemExit(0)
+
+        monkeypatch.setattr(server_module, "_wait_for_power_off", machine_goes_down)
+        started = []
+        monkeypatch.setattr(
+            server_module.threading,
+            "Thread",
+            lambda target, daemon: SimpleNamespace(start=lambda: started.append(target)),
+        )
+        status = server_module.MeasuringStatus(
+            lambda payload: None,
+            timer_factory=lambda *a, **k: SimpleNamespace(
+                start=lambda: None, cancel=lambda: None, daemon=True
+            ),
+        )
+        monkeypatch.setattr(server_module, "measuring_status", status)
+        status.report("ready")
+        yield SimpleNamespace(calls=calls, started=started, status=status)
+
+    def test_a_double_tap_starts_one_power_off(self, pi):
+        client = server_module.app.test_client()
+        first = client.post("/api/shutdown", json={"target": "system"})
+        second = client.post("/api/shutdown", json={"target": "system"})
+        assert first.status_code == second.status_code == 200
+        assert second.get_json()["already"] is True
+        assert pi.started == [server_module._power_off_after_delay]
+
+    def test_rest_and_socket_racing_start_one_power_off_and_no_app_exit(self, pi, monkeypatch):
+        monkeypatch.setattr(
+            "openflight.local_origin.own_hosts", lambda lan=None: {"localhost", "127.0.0.1", "::1"}
+        )
+        server_module.app.test_client().post("/api/shutdown", json={"target": "system"})
+        socket = server_module.socketio.test_client(
+            server_module.app, headers={"Origin": "http://localhost:8080", "Host": "localhost:8080"}
+        )
+        socket.emit("shutdown", {"target": "app"})
+        # before the fix an "app" exit (code 0: no restart) could race the power-off
+        assert pi.started == [server_module._power_off_after_delay]
+
+    def test_a_swing_that_starts_after_the_tap_finishes_before_the_recorder_stops(
+        self, pi, monkeypatch
+    ):
+        states = iter(["measuring", "measuring", "ready"])
+
+        def swing():
+            state = next(states, "ready")
+            pi.calls.append(f"swing {state}")
+            return state == "measuring"
+
+        monkeypatch.setattr(server_module, "_swing_in_progress", swing)
+        monkeypatch.setattr(server_module.time, "sleep", lambda _s: None)
+        with pytest.raises(SystemExit):
+            server_module._power_off_after_delay(0)
+        # before the fix the recorder got its stop mid-swing
+        assert pi.calls[:4] == ["swing measuring", "swing measuring", "swing ready", "recorder"]
+        assert pi.calls[-2:] == ["poweroff", "halt"]
+
+    def test_the_sigterm_of_an_accepted_power_off_ends_the_server(self, pi, monkeypatch):
+        """The hardware is already stopped by then: ignored, systemd would wait out its
+        stop timeout (90 s) before the monitor went dark."""
+        monkeypatch.setattr(server_module.time, "sleep", lambda _s: None)
+
+        def cleanup():
+            first = not server_module.shutdown_cleanup_started
+            server_module.shutdown_cleanup_started = True
+            return first
+
+        monkeypatch.setattr(server_module, "_cleanup_hardware_for_shutdown", cleanup)
+        # systemd's signal comes while the power-off waits to go down
+        with pytest.raises(SystemExit):
+            server_module._power_off_after_delay(0)
+        assert pi.calls[-2:] == ["poweroff", "halt"]
+
+        server_module._exit_on_sigterm()
+        assert pi.calls[-1] == "exit 0"
+
+    def test_shutdown_info_says_what_the_button_does(self, pi):
+        response = server_module.app.test_client().get("/api/shutdown")
+        assert response.get_json() == {"mode": "system", "swing_in_progress": False}
+
+    def test_shutdown_post_powers_off_when_asked_on_the_pi(self, pi):
+        response = server_module.app.test_client().post("/api/shutdown", json={"target": "system"})
+        assert response.status_code == 200
+        assert response.get_json() == {"status": "powering_off", "target": "system"}
+        assert pi.started == [server_module._power_off_after_delay]
+
+    def test_shutdown_without_a_target_only_closes_the_app(self, pi):
+        # an old cached UI (or any stray POST) must not power the Pi off
+        response = server_module.app.test_client().post("/api/shutdown")
+        assert response.status_code == 200
+        assert response.get_json()["target"] == "app"
+        assert pi.started == [server_module._shutdown_process_after_delay]
+
+    @pytest.mark.parametrize(
+        "origin, host",
+        [
+            ("http://evil.example", "localhost:8080"),
+            ("http://evil.example:8080", "evil.example:8080"),  # DNS rebinding
+            ("http://localhost:3000", "192.168.1.50:8080"),  # another computer's localhost page
+            ("null", "localhost:8080"),
+        ],
+    )
+    def test_shutdown_refuses_other_web_pages(self, pi, monkeypatch, origin, host):
+        monkeypatch.setattr(
+            "openflight.local_origin.own_hosts",
+            lambda lan=None: {"localhost", "127.0.0.1", "::1", "192.168.1.50", "openflight.local"},
+        )
+        response = server_module.app.test_client().post(
+            "/api/shutdown",
+            json={"target": "system"},
+            headers={"Origin": origin, "Host": host},
+        )
+        assert response.status_code == 403
+        assert response.get_json()["error"] == "foreign_origin"
+        assert pi.started == []
+
+    @pytest.mark.parametrize(
+        "origin, host",
+        [
+            ("http://localhost:8080", "localhost:8080"),  # the kiosk
+            ("http://192.168.1.50:8080", "192.168.1.50:8080"),  # the phone page
+            ("http://openflight.local:8080", "openflight.local:8080"),
+            ("http://127.0.0.1:5173", "127.0.0.1:5173"),  # Vite dev proxy
+            (None, "localhost:8080"),
+        ],
+    )
+    def test_shutdown_allows_this_monitors_own_pages(self, pi, monkeypatch, origin, host):
+        monkeypatch.setattr(
+            "openflight.local_origin.own_hosts",
+            lambda lan=None: {"localhost", "127.0.0.1", "::1", "192.168.1.50", "openflight.local"},
+        )
+        headers = {"Host": host}
+        if origin:
+            headers["Origin"] = origin
+        response = server_module.app.test_client().post(
+            "/api/shutdown", json={"target": "system"}, headers=headers
+        )
+        assert response.status_code == 200
+        assert pi.started == [server_module._power_off_after_delay]
+
+    def test_shutdown_power_off_order(self, pi):
+        with pytest.raises(SystemExit):
+            server_module._power_off_after_delay(delay_s=0)
+        assert pi.calls == ["recorder", "hardware", "sync", "poweroff", "halt"]
+
+    def test_shutdown_refused_poweroff_exits_so_systemd_restarts_the_app(self, pi, monkeypatch):
+        monkeypatch.setattr(
+            server_module.system_power, "power_off", lambda: pi.calls.append("poweroff") or False
+        )
+        monkeypatch.setattr(server_module, "shutdown_requested", "system")
+        server_module._power_off_after_delay(delay_s=0)
+        # the app restarts by itself; the recorder it stopped is started again
+        assert pi.calls == ["recorder", "hardware", "sync", "poweroff", "recorder start", "exit 1"]
+        assert server_module.shutdown_requested is None
+
+    def test_shutdown_recorder_failure_still_powers_off(self, pi, monkeypatch):
+        monkeypatch.setattr(server_module.system_power, "stop_recorder", lambda: False)
+        with pytest.raises(SystemExit):
+            server_module._power_off_after_delay(delay_s=0)
+        assert pi.calls == ["hardware", "sync", "poweroff", "halt"]
+
+    def test_duplicate_shutdown_power_off_does_nothing(self, pi, monkeypatch):
+        monkeypatch.setattr(server_module, "shutdown_cleanup_started", True)
+        monkeypatch.setattr(server_module, "shutdown_requested", "system")
+        server_module._power_off_after_delay(delay_s=0)
+        assert pi.calls == []
+        # a later tap is answered afresh, not "already"
+        assert server_module.shutdown_requested is None
+
+    def test_cleanup_started_elsewhere_starts_the_recorder_again(self, pi, monkeypatch):
+        monkeypatch.setattr(
+            server_module,
+            "_cleanup_hardware_for_shutdown",
+            lambda: pi.calls.append("hardware taken") or False,
+        )
+        monkeypatch.setattr(server_module, "shutdown_requested", "system")
+        server_module._power_off_after_delay(delay_s=0)
+        # no power-off, so the recorder it stopped runs again; the other
+        # cleanup owns this server's exit
+        assert pi.calls == ["recorder", "hardware taken", "recorder start"]
+        assert server_module.shutdown_requested is None
+
+    def test_a_failing_power_off_starts_the_recorder_again(self, pi, monkeypatch):
+        def broken():
+            pi.calls.append("poweroff")
+            raise RuntimeError("sudo vanished")
+
+        monkeypatch.setattr(server_module.system_power, "power_off", broken)
+        monkeypatch.setattr(server_module, "shutdown_requested", "system")
+        server_module._power_off_after_delay(delay_s=0)
+        assert pi.calls == ["recorder", "hardware", "sync", "poweroff", "recorder start", "exit 1"]
+        assert server_module.shutdown_requested is None
+
+    def test_a_power_off_that_never_happens_recovers(self, pi, monkeypatch):
+        waited = []
+        monkeypatch.setattr(server_module, "_wait_for_power_off", lambda: waited.append("waited"))
+        monkeypatch.setattr(server_module, "shutdown_requested", "system")
+        server_module._power_off_after_delay(delay_s=0)
+        assert waited == ["waited"]
+        assert pi.calls == ["recorder", "hardware", "sync", "poweroff", "recorder start", "exit 1"]
+        assert server_module.shutdown_requested is None
+
+    def test_the_power_off_wait_is_about_twenty_seconds(self, monkeypatch):
+        slept = []
+        monkeypatch.setattr(server_module.time, "sleep", slept.append)
+        server_module._wait_for_power_off()
+        assert slept == [server_module.POWER_OFF_GRACE_S]
+        assert 15.0 <= server_module.POWER_OFF_GRACE_S <= 30.0
+
+    def test_a_recorder_that_was_off_is_not_started(self, pi, monkeypatch):
+        monkeypatch.setattr(server_module.system_power, "recorder_running", lambda: False)
+        monkeypatch.setattr(
+            server_module.system_power, "power_off", lambda: pi.calls.append("poweroff") or False
+        )
+        server_module._power_off_after_delay(delay_s=0)
+        assert pi.calls == ["recorder", "hardware", "sync", "poweroff", "exit 1"]
+
+    def test_shutdown_refused_while_a_swing_is_measured(self, pi):
+        pi.status.report("measuring", expected_s=7.0)
+        client = server_module.app.test_client()
+        assert client.get("/api/shutdown").get_json()["swing_in_progress"] is True
+        response = client.post("/api/shutdown")
+        assert response.status_code == 409
+        assert response.get_json()["error"] == "swing_in_progress"
+        assert pi.started == []
+
+    def test_a_ready_before_its_result_is_still_a_swing_in_progress(self, pi, monkeypatch):
+        """Ready says the radars can take the next swing; the last one is still measured."""
+        monkeypatch.setattr(server_module, "_swing_activity_mono", -1e9)
+        pi.status.report("measuring")
+        pi.status.report("ready", pending=True)
+        pi.status.report("ready", ti_radar="needs_reset")  # a heartbeat changes nothing
+
+        client = server_module.app.test_client()
+        assert client.get("/api/shutdown").get_json()["swing_in_progress"] is True
+        assert client.post("/api/shutdown", json={"target": "system"}).status_code == 409
+        assert server_module._clock_busy() is True
+
+        pi.status.report("ready", result="shot")
+        assert client.get("/api/shutdown").get_json()["swing_in_progress"] is False
+        assert server_module._clock_busy() is False
+
+    def test_shutdown_force_overrides_a_swing_in_progress(self, pi):
+        pi.status.report("measuring", expected_s=7.0)
+        response = server_module.app.test_client().post("/api/shutdown", json={"force": True})
+        assert response.status_code == 200
+
+    def test_shutdown_without_sudo_rule_says_so_before_stopping_anything(self, pi, monkeypatch):
+        monkeypatch.setattr(server_module.system_power, "can_power_off", lambda: False)
+        response = server_module.app.test_client().post("/api/shutdown", json={"target": "system"})
+        assert response.status_code == 503
+        assert response.get_json()["error"] == "power_off_not_allowed"
+        assert pi.started == [] and pi.calls == []
+
+    def test_shutdown_app_only_still_available(self, pi):
+        response = server_module.app.test_client().post("/api/shutdown", json={"target": "app"})
+        assert response.status_code == 200
+        assert response.get_json()["target"] == "app"
+        assert pi.started == [server_module._shutdown_process_after_delay]
+
+    def test_shutdown_on_a_dev_machine_closes_the_app_only(self, pi, monkeypatch):
+        monkeypatch.setattr(server_module.system_power, "shutdown_mode", lambda: "app")
+        client = server_module.app.test_client()
+        assert client.post("/api/shutdown").get_json()["target"] == "app"
+        response = client.post("/api/shutdown", json={"target": "system"})
+        assert response.status_code == 409
+        assert response.get_json()["error"] == "power_off_unavailable"
+
+    def test_shutdown_rejects_unknown_target(self, pi):
+        response = server_module.app.test_client().post("/api/shutdown", json={"target": "reboot"})
+        assert response.status_code == 400
+
+
+class TestSocketShutdownOrigin:
+    """The socket "shutdown" event follows the same rules as POST /api/shutdown."""
+
+    @pytest.fixture
+    def started(self, monkeypatch):
+        started = []
+        monkeypatch.setattr(server_module.system_power, "shutdown_mode", lambda: "system")
+        monkeypatch.setattr(server_module.system_power, "can_power_off", lambda: True)
+        monkeypatch.setattr(
+            server_module.threading,
+            "Thread",
+            lambda target, daemon: SimpleNamespace(start=lambda: started.append(target)),
+        )
+        monkeypatch.setattr(
+            "openflight.local_origin.own_hosts",
+            lambda lan=None: {"localhost", "127.0.0.1", "::1"},
+        )
+        monkeypatch.setattr(server_module, "shutdown_requested", None)
+        return started
+
+    def _client(self, origin):
+        # A page open on the monitor's own screen, whoever served it.
+        http = server_module.app.test_client()
+        http.environ_base["REMOTE_ADDR"] = "127.0.0.1"
+        return server_module.socketio.test_client(
+            server_module.app,
+            headers={"Origin": origin, "Host": "localhost:8080"},
+            flask_test_client=http,
+        )
+
+    def test_foreign_page_cannot_power_off(self, started):
+        client = self._client("http://evil.example")
+        client.emit("shutdown", {"target": "system"})
+        events = [e["name"] for e in client.get_received()]
+        assert "shutdown_error" in events
+        assert started == []
+
+    def test_a_refused_shutdown_is_told_only_to_the_screen_that_asked(self, started, monkeypatch):
+        monkeypatch.setattr(server_module.system_power, "shutdown_mode", lambda: "app")
+        asking = self._client("http://localhost:8080")
+        other = self._client("http://localhost:8080")
+        asking.get_received()
+        other.get_received()
+        asking.emit("shutdown", {"target": "system"})
+        assert "shutdown_error" in [e["name"] for e in asking.get_received()]
+        assert "shutdown_error" not in [e["name"] for e in other.get_received()]
+        assert started == []
+
+    def test_a_foreign_page_is_told_only_itself(self, started):
+        foreign = self._client("http://evil.example")
+        other = self._client("http://localhost:8080")
+        foreign.get_received()
+        other.get_received()
+        foreign.emit("shutdown", {"target": "system"})
+        assert "shutdown_error" in [e["name"] for e in foreign.get_received()]
+        assert "shutdown_error" not in [e["name"] for e in other.get_received()]
+
+    def test_kiosk_without_target_only_closes_the_app(self, started):
+        client = self._client("http://localhost:8080")
+        client.emit("shutdown")
+        assert started == [server_module._shutdown_process_after_delay]
+
+    def test_kiosk_powers_off_when_asked(self, started):
+        client = self._client("http://localhost:8080")
+        client.emit("shutdown", {"target": "system"})
+        assert started == [server_module._power_off_after_delay]

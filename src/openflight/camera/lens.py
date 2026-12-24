@@ -66,6 +66,27 @@ class Lens:
         xd, yd = self._distort(x, y)
         return self.fx * xd + self.cx, self.fy * yd + self.cy
 
+    def offsets_to_real(self, du, dv, *, shift, origin):
+        """``to_real`` of ideal pixels (shift + offset), counted from ``origin``.
+
+        In the offsets' own precision: float32 stays float32 (the flight
+        search's rough pass), since only small numbers are added to them."""
+        kind = du.dtype.type
+        scale = kind(1.0 / VIRTUAL_FOCAL_PX)
+        x = du * scale + kind((shift[0] - self.virtual_cx) / VIRTUAL_FOCAL_PX)
+        y = dv * scale + kind((shift[1] - self.virtual_cy) / VIRTUAL_FOCAL_PX)
+        k1, k2, k3, p1, p2 = (kind(k) for k in (self.k1, self.k2, self.k3, self.p1, self.p2))
+        two = kind(2.0)
+        xx, yy, xy = x * x, y * y, x * y
+        r2 = xx + yy
+        radial = kind(1.0) + r2 * (k1 + r2 * (k2 + r2 * k3))
+        xd = x * radial + two * p1 * xy + p2 * (r2 + two * xx)
+        yd = y * radial + p1 * (r2 + two * yy) + two * p2 * xy
+        return (
+            kind(self.fx) * xd + kind(self.cx - origin[0]),
+            kind(self.fy) * yd + kind(self.cy - origin[1]),
+        )
+
     def to_ideal(self, u, v):
         """Real-picture pixels -> ideal-camera pixels (arrays broadcast)."""
         xd = (np.asarray(u, dtype=float) - self.cx) / self.fx

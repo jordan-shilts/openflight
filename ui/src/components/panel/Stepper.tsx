@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState, type MouseEvent, type PointerEvent } from 'react';
+import { useMemo, useRef, useState, type MouseEvent, type PointerEvent, type ReactNode } from 'react';
 import { createStepperController, type StepDirection, type StepperOptions } from '../../utils/stepperController';
 
 interface StepperProps extends Pick<StepperOptions, 'start' | 'step' | 'min' | 'max'> {
@@ -6,27 +6,44 @@ interface StepperProps extends Pick<StepperOptions, 'start' | 'step' | 'min' | '
   decreaseLabel: string;
   increaseLabel: string;
   value: number | null;
-  format: (value: number) => string;
+  format: (value: number) => ReactNode;
   onCommit: (value: number) => Promise<unknown>;
+  /** The value while the finger is still down, for a picture that follows it; null once it is saved. */
+  onPreview?: (value: number | null) => void;
 }
 
 const EMPTY_VALUE = '—';
 
 /** Minus and plus around a value. Big enough for a finger, holds to repeat. */
-export function Stepper({ name, decreaseLabel, increaseLabel, value, format, onCommit, ...range }: StepperProps) {
+export function Stepper({
+  name,
+  decreaseLabel,
+  increaseLabel,
+  value,
+  format,
+  onCommit,
+  onPreview,
+  ...range
+}: StepperProps) {
   const [preview, setPreview] = useState<number | null>(null);
 
-  const latest = useRef({ value, onCommit, range });
-  latest.current = { value, onCommit, range };
+  const latest = useRef({ value, onCommit, onPreview, range });
+  latest.current = { value, onCommit, onPreview, range };
 
   const controller = useMemo(
     () =>
       createStepperController(() => ({
         ...latest.current.range,
         getValue: () => latest.current.value,
-        onPreview: setPreview,
+        onPreview: (next) => {
+          setPreview(next);
+          latest.current.onPreview?.(next);
+        },
         onCommit: (next) => {
-          void latest.current.onCommit(next).finally(() => setPreview(null));
+          void latest.current.onCommit(next).finally(() => {
+            setPreview(null);
+            latest.current.onPreview?.(null);
+          });
         },
       })),
     []

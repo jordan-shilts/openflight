@@ -7,12 +7,54 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- **Every phone screen is redrawn, upright and sideways.** Live fills the phone
+  with the flight, the carry and five numbers, and the row that says when the
+  monitor is ready is always in sight. Shots and balls are one long list to
+  scroll, buttons are the size of a thumb, small windows come up from the bottom,
+  and a page inside More has an arrow back. Sideways the tabs stand along the
+  left edge. The touchscreen looks as it did. See
+  [Use It on Your Phone](using/phone.md#hold-it-upright-or-sideways).
+- **The camera reads the ball's flight faster, with the same answers.** On the
+  monitor a usual shot gains a few hundredths of a second and the slowest about
+  half a second. The search now rules out most of the grid with a rough float32 pass
+  and scores exactly only the cells that could still win (`camera/flight_search.py`);
+  each blob map is made once per clip, most of them while the radar is still
+  sending. On 27 recorded swings every fit is identical to the last bit.
+
 ### Added
 - **Your past shots anywhere, on a private website.** The monitor can send its
   shot history to a site of your own that shows Session, Bag, Shots, Stats and
   Club with the monitor off, and opens with no signal. It is read-only, behind
   one sign-in key, and off until you set it up. See
   [Your shots away from the monitor](using/shots-website.md).
+- **Drives and woods keep their direction when the clubhead hides them.** On
+  2026-12-23, 23 of 54 shots at 60 mph or more had no measured direction. The
+  ball is plain to see in those clips, but the search followed the far brighter
+  clubhead. When neither the search nor the radar gives a full shot its launch or
+  direction, the ball is now found frame by frame as a lone ball-sized spot,
+  bright or dark, and joined into one flight at the radar's speed
+  (`camera/spot_track.py`). It only fills in what is missing: it never proves a
+  strike, and never changes a speed or an angle already read.
+- **Friends can follow on their own phones.** Several people scan the code at
+  once, see every shot, and pick the club and who is hitting. Clearing and
+  deleting shots, settings and shutting down stay with the touchscreen and your
+  own phone, paired once with **Make this my phone**; the monitor refuses them
+  from anyone else. A computer or phone that did those things before has to be
+  paired once. Two people picking at the same moment always leaves every screen
+  on the same club and player, and a phone that wakes no longer misses a shot hit
+  while it catches up. See [Friends' phones](using/phone.md#friends-phones).
+- **A ball covered or pushed by a foot is never taken for a ball struck.** On
+  2026-12-19 people walked at the mat and a shoe slid over the resting ball; its
+  spot went dark in two frames, the clip check said the ball left, and the TI's
+  101.7 mph would have gone to the simulator as a lob wedge. The clip check now
+  calls a spot that emptied "unknown" (never "left") when something far bigger
+  than a clubhead lay over it, much of its surroundings changed as it emptied,
+  a ball came to rest beside it, or no ball-shaped change left it even with the
+  light held steady. A radar reading on such a swing is kept as unsure, with the
+  new reason "Ball covered, not hit" (`unsure_ball_covered`), and never sent. On
+  the nine saved sessions all 192 real strikes keep their verdict and none of
+  the 191 non-strikes is "left" any more (18 were).
 - **The phone page loads faster and reconnects at once.** Files go over Wi-Fi
   compressed (0.3 MB instead of 0.9 MB) and are kept by the phone, so opening it
   again sends about 1 KB. A phone that wakes catches up right away, says so when
@@ -26,7 +68,41 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   it round; pick a player, club or day. A tap on a row shows the whole shot.
 - **Setup is five steps:** Place, Level, Aim, Distances, Straight line. It opens
   on the first one that needs something.
+- **Setup's picture is the control.** One picture of the room holds three large
+  numbers: the radar's height, the ball and the net. Take hold of the radar, the
+  ball or the net and drag it, or tap a number for a big minus and plus; Undo
+  puts it back. The height is drawn large and moves with its number. The other
+  steps' buttons are thumb-sized too. A net too close to the ball to be hit into
+  is no longer ticked: it asks to be measured from the monitor.
+- **Undo keeps what the camera learned.** Moving the ball in Setup's simulator
+  makes the camera learn its size again, and the picture now says so before you
+  let go. Undo, or going back to the same distance, brings the learned swings
+  back; before, only the distance came back.
+- **Club leads with what the monitor reads.** Club speed, ball speed and smash are
+  large, each with a picture and the difference from the player's usual, over the
+  last ten club speeds. Club path and the other angles are one tap away once a
+  shot has them; until then the "i" says why they are missing.
+- **Session shows each club's usual carry**, by the Bag's rules, with clubs from
+  driver to putter. A ball whose side was not read is a hollow dot in a strip at
+  its distance, so far more balls are in the picture.
+- **Live shows which view you are on.** One switch, Picture and Data, sits in
+  the same spot on both with the current one filled in.
+- **The flight is part of the Picture**, in place of a Flight view of its own. The
+  carry and the other numbers stand in one stack on the left. The range is seen
+  from a little to the ball's left, so one line shows height, distance and side.
+  The ball flies the shot's own path at twice its real speed, with the line fading
+  out behind it, and the line then rests more quietly. Heights are drawn to one
+  scale from shot to shot, except that the camera steps in for a chip and a shot over
+  130 ft is drawn to fit. Data shows its tiles over the same range.
+- **A tap on the flight turns it to the view from above**, with your last 20 shots with
+  that club as faint lines, and another tap turns it back.
+- **Data groups what no shot has had**, such as spin axis and club path, in one
+  tile, which leaves more room for the numbers that were read.
 - **Every missing or doubtful number says why** in a few words.
+- **A swing that gave no shot says why** beside Ready, such as "Radar reading too weak".
+- **A direction measured on a carried-over aim line is marked** wherever it is shown.
+- **The Club page lights only this shot's bar** in the last speeds, and none when the
+  shot had no club speed.
 - **Usual carries come from full swings.** Chips are still listed and counted.
 - **Every saved shot on every screen.** Bag, Session, Shots, Stats, Club and
   Profiles all read one shared list of the shots stored on the monitor. The Bag
@@ -89,6 +165,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `scripts/analysis/replay_spin_harmonics.py`). Reads spin from recorded raw
   OPS243 dumps, including the swing recorder's `ops243.jsonl`, and says "not
   measured" when the evidence is thin. No live shot or simulator uses it yet.
+- **The screen says when the radar side stops, and the recorder starts it
+  again.** On 2026-12-19 the thread that reads the TI's swings ended after one
+  error while the camera kept arming, and nine triggers were saved with no
+  radar result and no word on the screen. The recorder now checks that thread
+  on every loop: if it ended, or one swing has been measured for over a
+  minute, the kiosk shows a radar notice, the log says why, and a fresh worker
+  reads every swing still waiting. The notice clears once a swing is read.
 - **Every real hit is kept, and what was not measured is said so** (round of
   2026-12-19: 134 triggers, 41 shots posted, 12 real hits lost). A wider camera
   search runs when the standard one fails (60 deg either side, 15 ms before
@@ -228,6 +311,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   [Electron Kiosk Shell](electron-kiosk-shell.md#browser-local-state-breaking-on-first-electron-launch).
 
 ### Fixed
+- Setup drew the net's distance from the ball, but it is measured from the
+  monitor. Both lengths now start at the monitor.
 - **The session recap no longer gives advice from chips.** It uses full swings
   only, calls a club steady or worth work only when it stands out, and otherwise
   says so.

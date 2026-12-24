@@ -2,7 +2,7 @@ import type { HistoryRow } from '../../services/shotHistory';
 import type { PracticeRecord } from '../../services/practiceRecords';
 import type { Shot } from '../../types/shot';
 import { getDisplayCarryYards, isSwingSpeedShot } from '../../types/shot';
-import type { Landing } from './DispersionChart';
+import type { DistanceOnly, Landing } from './DispersionChart';
 import {
   historyProblem,
   historyValues,
@@ -187,6 +187,17 @@ export function fullSwingPool(
 /** The shots a pattern can show: those with both a carry and a side. */
 export function landings(pool: PooledShot[]): Landing[] {
   return pool.flatMap(({ key, carry, side }) => (carry !== null && side !== null ? [{ key, carry, side }] : []));
+}
+
+/** The other balls that are known to have gone some distance; one with a guessed launch only about. */
+export function distancesOnly(shots: SortedShot[]): DistanceOnly[] {
+  return shots.flatMap(({ leftOut, values, estimatedCarry }) => {
+    if (!values || (leftOut !== null && leftOut !== 'noCarry') || (values.carry !== null && values.side !== null)) {
+      return [];
+    }
+    const carry = values.carry ?? estimatedCarry;
+    return carry ? [{ key: values.key, carry, estimated: values.carry === null }] : [];
+  });
 }
 
 export interface PoolSummary {

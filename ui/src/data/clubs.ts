@@ -88,6 +88,37 @@ export const AVERAGE_BALL_SPEEDS: Readonly<Record<string, number>> = {
   lw: 70,
 };
 
+/** Ball speed over club speed for a clean strike, the same as in src/openflight/clubs/physics.py. */
+export const CLEAN_SMASH: Readonly<Record<string, number>> = {
+  driver: 1.48,
+  '3-wood': 1.44,
+  '5-wood': 1.42,
+  '7-wood': 1.42,
+  '2-iron': 1.37,
+  '3-hybrid': 1.39,
+  '3-iron': 1.36,
+  '4-iron': 1.35,
+  '5-hybrid': 1.38,
+  '5-iron': 1.35,
+  '6-iron': 1.34,
+  '7-hybrid': 1.37,
+  '7-iron': 1.34,
+  '8-iron': 1.33,
+  '9-hybrid': 1.36,
+  '9-iron': 1.33,
+  pw: 1.25,
+  gw: 1.23,
+  sw: 1.22,
+  lw: 1.2,
+};
+
+/** Longest club first, then the putter, then anything that is not a club. */
+export function inBagOrder(clubIds: Iterable<string>): string[] {
+  const order = [...BAG_CLUB_IDS, 'putter'];
+  const place = (id: string) => (order.includes(id) ? order.indexOf(id) : order.length);
+  return [...clubIds].sort((a, b) => place(a) - place(b));
+}
+
 /** Short name for tight spots, e.g. "7i"; the id for anything that is not a club. */
 export function getClubLabel(clubId: string): string {
   return ALL_CLUBS.find((club) => club.id === clubId)?.label ?? clubId;

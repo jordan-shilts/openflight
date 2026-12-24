@@ -61,14 +61,17 @@ from __future__ import annotations
 
 import json
 import math
-from dataclasses import asdict, dataclass, replace
+import threading
+from dataclasses import asdict, dataclass, field, replace
 from pathlib import Path
 
 import numpy as np
 from scipy import ndimage
 from scipy.optimize import least_squares
 
+from openflight.camera.flight_search import Screen, best_cell
 from openflight.camera.lens import Lens
+from openflight.camera.spot_track import follow_spots
 
 BALL_DIAMETER_M = 0.04267
 
@@ -112,8 +115,13 @@ FRESH_GAP_FRAMES = 2
 # ball has gone; a ball that never left means the clip missed the strike.
 BALL_SPOT_RADIUS_PX = 4
 BALL_GONE_FRACTION = 0.3
-# Dropped frames: a step this many times the clip's usual frame interval.
-MAX_FRAME_STEP_RATIO = 1.5
+BALL_GONE_FRACTION_EMPTY = 0.5  # the spot's darkening, in ball contrasts, read as empty
+# Dropped frames: a step this many times the clip's usual frame interval. One
+# frame missing is let through (the fit's times are the sensor's own): the
+# stress test dropped the trigger frame from every 2026-12-23 strike, and
+# 60 of the 61 accepted fits read the same HLA (to 0.0 deg) with it allowed;
+# refused, all 61 lost their direction. Two or more missing are still refused.
+MAX_FRAME_STEP_RATIO = 2.5
 
 # Where a resting ball can be, as fractions of the frame (rows, then columns).
 REST_SEARCH = (0.50, 0.655, 0.3125, 0.8125)
@@ -121,6 +129,48 @@ REST_HINT_RADIUS_PX = 20
 REST_PATCH_HALF_PX = 15
 REST_DISC_RADIUS_PX = 11
 REST_MIN_CONTRAST = 3.0
+# Choosing the resting ball among the bright spots (``choose_resting_ball``).
+# Round 2026-12-23: unhinted, the brightest spot was the lit end of the lamp
+# stand's leg right of the mat (34 of 78 clips); the recorder's departure hint
+# (``ball_size``) put 16 clips on the ball's reflection in the floor below it,
+# on a clubhead in the quiet frames or on the screen. The struck ball is the
+# bright still spot that is gone after impact; of those the brightest (a
+# reflection is a fraction of the ball's contrast).
+REST_CANDIDATES = 8
+# A resting ball stands well above the picture's noise and texture: real balls
+# read 136-230 counts (Dec 11-23), the spots a hint 30-90 px off landed on
+# 20-60, plain noise 13-19. Below this a spot is not taken for the ball, and
+# a hint whose spot is this weak gives way to the whole search.
+REST_MIN_BALL_CONTRAST = 25.0
+REST_PEAK_SPACING_PX = 8
+REST_DIAMETER_RANGE_PX = (6.0, 30.0)
+# The spot's frame-to-frame spread over the quiet frames, as a share of its
+# contrast: a resting ball sits still, a club or a leg passing does not.
+REST_MAX_QUIET_SPREAD = 0.35
+# Frames after the trigger from which a struck ball's spot is read as gone
+# (2026-12-23: every struck ball's spot went dark at trigger +0..+1).
+# ``gone_before`` (the spot a few frames before the trigger) is kept for
+# diagnosis only: a chip's clubhead covers the ball before impact (2026-12-19).
+REST_GONE_AFTER_FRAMES = 4
+REST_THERE_UNTIL_FRAMES = 3
+# A shadow or a body darkens the spot's surroundings with it; a struck ball
+# uncovers the mat only under itself. The ring (BALL_SPOT_RADIUS_PX * 2..4)
+# may darken at most this share of the spot's darkening.
+REST_MAX_RING_SHARE = 0.5
+# With no spot gone (the ball stayed, or no ball), the brightest spot this
+# close to the previous swing's ball wins; else the hint's, else the brightest.
+REST_PREVIOUS_RADIUS_PX = 25.0
+# Of the spots that left, the one that darkened most can still be no ball: a
+# glint on the clubhead at address is brighter than the ball and gone when the
+# club moves (Dec 19 16:54 clip 39: a streak 7.7 times as long as it is wide,
+# dark from 11 frames before the trigger). So a spot shaped and sized like a
+# ball, whose spot emptied when the strike was, is preferred. On the 192 real
+# strikes of the 9 saved sessions the ball chosen measured 8.7-14.4 px across,
+# at most 2.7 times as long as wide (a tee under it), and its spot went dark
+# for good 2 frames before to 10 frames after the trigger.
+REST_BALL_DIAMETER_PX = (7.5, 20.0)
+REST_BALL_MAX_ELONGATION = 3.5
+REST_EMPTIED_FRAMES = (-8, 12)  # from the trigger, as the strike check watches
 
 GRAVITY_MPS2 = 9.81
 MPH = 0.44704  # m/s per mph
@@ -147,6 +197,18 @@ SPEED_MIN_POINTS = 8
 # (a ball lifted by hand, a glint) misses by pixels.
 SPEED_MAX_RMS_PX = 0.6
 SPEED_MAX_RELATIVE_SIGMA = 0.15
+# Checking a radar's speed (``camera_speed_check``) rather than posting the
+# camera's own: the track fit over speeds up to 70 m/s, from more seeds, and
+# with one centre fewer. On the 9 saved sessions (369 clips) this times 34 balls
+# against 27, all real strikes, none of them a non-strike: the 7 more are
+# 2026-12-23 #41 (36.7 vs the OPS's 36.4) and #85 (32.7; OPS 33.2 at 10 ksps),
+# Dec 11 15:47 #4, #5, #13 (79.8, 65.2, 92.3 vs 79.9, 59.7, 89.0) and Dec 19
+# 16:54 #71, #74 (61.8, 71.1, no radar). It never read a slow speed off a fast
+# ball: none of 2026-12-23's 53 strikes at 75 mph or more is timed.
+CHECK_SPEED_SEED_MPH = (10.0, 20.0, 35.0, 60.0, 100.0)
+CHECK_SPEED_RANGE_MPS = (1.0, 70.0)
+CHECK_SPEED_START_MPS = (4.0, 8.0, 13.0, 25.0, 45.0)
+CHECK_SPEED_MIN_POINTS = 7
 
 
 # The recovery search, for a clip the standard one could not read (garage round
@@ -161,11 +223,42 @@ RECOVERY_CAP_THRESHOLDS = 2.0
 # Of the frames in which the fitted ball is in the picture, it must be seen in
 # this share (on 2026-12-19 a shank read at 69% fitted three unlike directions).
 RECOVERY_MIN_SEEN = 0.75
+# A fast ball (garage round 2026-12-23: 150-166 mph) is lit only near the mat:
+# it is plain for 4-8 frames after it clears the club and then fades as it
+# climbs out of the light and shrinks, while the fitted track runs on to the
+# top of the picture. Frames after the last one that saw it are not misses of
+# a ball that should have been there, so for the share above they are left
+# out, but only when the ball's own centres, measured blob by blob in the
+# frames that saw it, lie on the fitted track: a glint or a leg that happens
+# to cross a track is not a round spot on it frame after frame. (After the
+# ball reaches the screen, ~1.5 m on, a dark dent can run on along the track,
+# 2026-12-23 #7 +6..+9; it is not the ball and is not used.)
+# the spot is centred within this many resting-ball diameters of the track
+FADE_CENTRE_RADIUS = 0.8
+# the centres are gathered within these distances of the track, refitted after each
+FADE_SEARCH_OFFSETS_PX = (4.0, 2.5, 1.5)
+FADE_MAX_OFFSET_PX = 1.5
+FADE_MAX_RMS_PX = 1.0
+FADE_MIN_CENTRES = 4
+FADE_MAX_SHIFT_DEG = 1.5
+FADE_GAP_FRAMES = 2
 RECOVERABLE = ("edge_of_search", "ball_not_seen", "ball_stayed")
 # The last try: the standard search without downward paths. On 2026-12-19, once
 # the ball had moved on the mat, fast shots locked onto something bright at -3
 # deg vertical, seen in 0-3 frames. A ball on the ground cannot launch down.
 RISING_VLA_RANGE_DEG = (-1.0, 50.0)
+# The flight is searched around the trigger (IMPACT_RANGE_S, FLIGHT_WINDOW_S).
+# A slow swing fires the motion trigger early on the downswing: on 2026-12-19 a
+# 39 mph 7-iron left its spot 7 frames after the trigger, and a stress test
+# (every 2026-12-23 strike re-cut 3 frames, 13 ms, earlier) took 41 of
+# the 61 accepted fits to the edge of the impact search. When the clip check
+# saw the ball's spot start to empty this many frames or more after the
+# trigger and the search around the trigger is not accepted, it is made again
+# around the frame before the spot emptied. Only then: on a low-tee drive the
+# tee and the club keep the spot lit for frames after impact (2026-12-23 #21:
+# struck 7 ms after the trigger by an independent fit, spot empty at +6), and a
+# search around the emptied spot alone read it 6.8 deg off.
+DEPARTURE_SHIFT_FRAMES = 3
 
 
 @dataclass(frozen=True)
@@ -226,7 +319,9 @@ class CameraLaunch:
     pitch_deg: float | None = None
     ball_lateral_m: float | None = None
     # "standard"; "slow" (the chip search, at the given speed); "recovery" (the
-    # wider search, when the standard one failed); "camera_speed"
+    # wider search, when the standard one failed); "recovery_faded" (the same,
+    # accepted on a fast ball that faded, see FADE_*); "rising" (no flight into
+    # the ground); "spots" (``follow_unread_launch``); "camera_speed"
     # (``finish_launch_without_speed``, at the camera's own speed)
     method: str = "standard"
     # the camera's own reading of the ball speed, where the track was long
@@ -277,6 +372,14 @@ class PreparedClip:
     ball_left: bool = False
     # the quiet frames' median, for the slow search's own blob maps
     background: np.ndarray | None = None
+    # the same clip prepared around the frame before the ball's spot emptied
+    # (``departure_index`` of ``prepare_launch``), searched when this one is not
+    # accepted; ``trigger_shift_frames`` after this clip's trigger
+    shifted: PreparedClip | None = None
+    trigger_shift_frames: int = 0
+    # the blob maps made for this clip so far; copies made with ``replace``
+    # share them (same frames, same background)
+    blob_maps: BlobMaps | None = field(default=None, repr=False)
 
 
 class CameraModel:
@@ -326,6 +429,18 @@ class CameraModel:
             return self.lens.to_real(u, v)
         return u, v
 
+    def ray(self, u, v):
+        """The unit line of sight through a pixel, (x, y, z) in the world:
+        ``project`` undone, up to the distance."""
+        if self.lens is not None:
+            u, v = self.lens.to_ideal(u, v)
+        du, dv = self._unroll(np.asarray(u) - self.cx, np.asarray(v) - self.cy)
+        x, up = du / self.f, -dv / self.f
+        c, s = math.cos(self.pitch), math.sin(self.pitch)
+        y, z = c - s * up, s + c * up
+        length = np.sqrt(x * x + y * y + z * z)
+        return x / length, y / length, z / length
+
     def flight(  # pylint: disable=too-many-arguments
         self, hla, vla, impact_s, times_s, speed_mps, *, gravity: bool = False
     ):
@@ -368,7 +483,8 @@ def find_resting_ball(
     """The brightest small spot where a resting ball can be, or None.
 
     ``hint`` (x, y) narrows the search to near a ball found another way (the
-    recorder's departure detector).
+    recorder's departure detector). On a whole clip ``choose_resting_ball``
+    is the better pick: the brightest spot need not be the ball.
     """
     height, width = quiet_mean.shape
     r0, r1 = int(REST_SEARCH[0] * height), int(REST_SEARCH[1] * height)
@@ -388,8 +504,14 @@ def find_resting_ball(
     if window.size == 0:
         return None
     y, x = np.unravel_index(int(np.argmax(window)), window.shape)
-    y, x = int(y) + r0, int(x) + c0
+    return _ball_at(image, int(y) + r0, int(x) + c0)
+
+
+def _ball_at(image: np.ndarray, y: int, x: int) -> RestingBall | None:
+    """The resting ball around the bright pixel (x, y): centroid, size, contrast."""
     half = REST_PATCH_HALF_PX
+    if y - half < 0 or x - half < 0:
+        return None
     patch = image[y - half : y + half + 1, x - half : x + half + 1]
     if patch.shape != (2 * half + 1, 2 * half + 1):
         return None
@@ -413,6 +535,208 @@ def find_resting_ball(
         diameter_px=2 * math.sqrt(float(lit.sum()) / math.pi),
         contrast=peak,
     )
+
+
+def _spot_means(frames: np.ndarray, ball: RestingBall) -> tuple[np.ndarray, np.ndarray] | None:
+    """Each frame's mean over the ball's spot (BALL_SPOT_RADIUS_PX) and over a
+    ring around it (2..4 times that), or None near the frame's edge."""
+    u, v = int(round(ball.u)), int(round(ball.v))
+    radius = BALL_SPOT_RADIUS_PX
+    outer = 4 * radius
+    if not (outer <= v < frames.shape[1] - outer and outer <= u < frames.shape[2] - outer):
+        return None
+    yy, xx = np.mgrid[-outer : outer + 1, -outer : outer + 1]
+    dist2 = yy**2 + xx**2
+    disc = dist2 <= radius**2
+    ring = (dist2 >= (2 * radius) ** 2) & (dist2 <= outer**2)
+    patch = frames[:, v - outer : v + outer + 1, u - outer : u + outer + 1].astype(np.float32)
+    return patch[:, disc].mean(axis=1), patch[:, ring].mean(axis=1)
+
+
+@dataclass(frozen=True)
+class RestCandidate:
+    """One bright spot considered for the resting ball, and how it behaved."""
+
+    ball: RestingBall
+    gone: float  # how far the spot darkened after impact, in ball contrasts
+    quiet_spread: float  # its spread over the quiet frames, in ball contrasts
+    source: str  # "peak" or "hint"
+    gone_before: float = 0.0  # how far it had darkened just before the trigger
+    ring_gone: float = 0.0  # how far its surroundings darkened after impact
+    elongation: float = 1.0  # its lit core's length over its width
+    emptied_at: int | None = None  # frames from the trigger it stayed dark from
+
+    @property
+    def departed(self) -> bool:
+        """Still before the swing, gone after it, and alone: a struck ball."""
+        return (
+            self.ball.contrast >= REST_MIN_BALL_CONTRAST
+            and self.gone >= BALL_GONE_FRACTION
+            and self.quiet_spread <= REST_MAX_QUIET_SPREAD
+            and self.ring_gone <= REST_MAX_RING_SHARE * self.gone
+        )
+
+    @property
+    def ball_like(self) -> bool:
+        """Sized and shaped like a ball, and gone when the strike was."""
+        lo, hi = REST_BALL_DIAMETER_PX
+        return (
+            lo <= self.ball.diameter_px <= hi
+            and self.elongation <= REST_BALL_MAX_ELONGATION
+            and self.emptied_at is not None
+            and REST_EMPTIED_FRAMES[0] <= self.emptied_at <= REST_EMPTIED_FRAMES[1]
+        )
+
+    @property
+    def darkening(self) -> float:
+        """How much darker the spot went, in counts: what a struck ball uncovers.
+        A reflection or a shadowed lamp leg darkens less than the ball itself."""
+        return self.gone * self.ball.contrast
+
+
+def rest_candidates(
+    frames: np.ndarray,
+    quiet_mean: np.ndarray,
+    trigger_index: int,
+    hint: tuple[float, float] | None = None,
+) -> list[RestCandidate]:
+    """The brightest ball-sized spots where a resting ball can be (and the
+    hint's), each with how it behaved through the clip."""
+    image = quiet_mean.astype(np.float32)
+    height, width = image.shape
+    r0, r1 = int(REST_SEARCH[0] * height), int(REST_SEARCH[1] * height)
+    c0, c1 = int(REST_SEARCH[2] * width), int(REST_SEARCH[3] * width)
+    dog = _box_mean(image, 2) - _box_mean(image, 7)
+    window = dog[r0:r1, c0:c1]
+    peaks = (window == ndimage.maximum_filter(window, size=2 * REST_PEAK_SPACING_PX + 1)) & (
+        window > REST_MIN_CONTRAST / 2
+    )
+    ys, xs = np.nonzero(peaks)
+    order = np.argsort(window[ys, xs])[::-1][:REST_CANDIDATES]
+    found: list[tuple[RestingBall, str]] = []
+    for k in order:
+        ball = _ball_at(image, int(ys[k]) + r0, int(xs[k]) + c0)
+        if ball is not None:
+            found.append((ball, "peak"))
+    if hint is not None:
+        hinted = find_resting_ball(quiet_mean, hint=hint)
+        if hinted is not None:
+            found.append((hinted, "hint"))
+    after = min(trigger_index + REST_GONE_AFTER_FRAMES, len(frames) - 1)
+    before_hi = trigger_index - REST_THERE_UNTIL_FRAMES + 1
+    before_lo = before_hi - 3
+    margin = REST_HINT_RADIUS_PX  # a hint may sit just outside the search, no further
+    out = []
+    for ball, source in found:
+        lo, hi = REST_DIAMETER_RANGE_PX
+        if not lo <= ball.diameter_px <= hi:
+            continue
+        if not (r0 - margin <= ball.v < r1 + margin and c0 - margin <= ball.u < c1 + margin):
+            continue  # on the screen, a club in the air, the frame's corner
+        means = _spot_means(frames, ball)
+        if means is None:
+            continue
+        spot, ring = means
+        base = float(np.median(spot[:QUIET_FRAMES]))
+        before = spot[max(QUIET_FRAMES, before_lo) : max(QUIET_FRAMES + 1, before_hi)]
+        ring_base = float(np.median(ring[:QUIET_FRAMES]))
+        out.append(
+            RestCandidate(
+                ball=ball,
+                gone=(base - float(np.median(spot[after:]))) / ball.contrast,
+                quiet_spread=float(np.std(spot[:QUIET_FRAMES])) / ball.contrast,
+                source=source,
+                gone_before=(base - float(np.median(before))) / ball.contrast,
+                ring_gone=(ring_base - float(np.median(ring[after:]))) / ball.contrast,
+                elongation=_elongation(image, ball),
+                emptied_at=_emptied_at(spot, base, ball.contrast, trigger_index),
+            )
+        )
+    return out
+
+
+def _elongation(image: np.ndarray, ball: RestingBall) -> float:
+    """How much longer than wide the spot's lit core (over half its peak) is,
+    from its second moments: a ball's is round, a glint or an edge a streak."""
+    half = REST_PATCH_HALF_PX
+    x, y = int(round(ball.u)), int(round(ball.v))
+    patch = image[y - half : y + half + 1, x - half : x + half + 1].astype(np.float64)
+    if patch.shape != (2 * half + 1, 2 * half + 1):
+        return math.inf
+    ring = np.concatenate(
+        [patch[:3].ravel(), patch[-3:].ravel(), patch[:, :3].ravel(), patch[:, -3:].ravel()]
+    )
+    signal = patch - float(np.median(ring))
+    ys, xs = np.nonzero(signal > signal.max() / 2)
+    if len(xs) < 3:
+        return 1.0
+    low, high = np.linalg.eigvalsh(np.cov(np.vstack([xs, ys])))
+    return math.sqrt(high / max(low, 1e-6))
+
+
+def _emptied_at(spot: np.ndarray, base: float, contrast: float, trigger_index: int) -> int | None:
+    """Frames from the trigger from which the spot stayed under half the ball's
+    contrast to the clip's end; None when its last frame is not dark."""
+    dark = spot < base - BALL_GONE_FRACTION_EMPTY * contrast
+    if not dark[-1]:
+        return None
+    lit = np.nonzero(~dark)[0]
+    return (int(lit[-1]) + 1 if len(lit) else 0) - trigger_index
+
+
+def choose_resting_ball(
+    frames: np.ndarray,
+    quiet_mean: np.ndarray,
+    trigger_index: int,
+    *,
+    hint: tuple[float, float] | None = None,
+    previous: tuple[float, float] | None = None,
+) -> RestingBall | None:
+    """The resting ball of a clip: of the spots that sat still in the quiet
+    frames and were gone after impact on their own (see REST_CANDIDATES), the
+    one that darkened most, preferring one sized and shaped like a ball whose
+    spot emptied when the strike was (``RestCandidate.ball_like``), and of
+    those one within REST_PREVIOUS_RADIUS_PX of ``previous``. A spot that stays (a lamp stand, an empty tee, the
+    mat's edge) loses to it however bright; a teed ball leaves its tee behind
+    but its own spot goes dark.
+
+    With no spot gone (a waggle, a missed strike, no ball), the brightest spot
+    within REST_PREVIOUS_RADIUS_PX of ``previous`` (the last accepted swing's
+    ball), else the hint's, else the brightest, as ``find_resting_ball`` would;
+    a spot under REST_MIN_BALL_CONTRAST is passed over (a hint off the ball
+    finds only noise within REST_HINT_RADIUS_PX).
+    """
+    if hint is not None and not (math.isfinite(hint[0]) and math.isfinite(hint[1])):
+        hint = None
+    candidates = rest_candidates(frames, quiet_mean, trigger_index, hint)
+    departed = [c for c in candidates if c.departed]
+    if departed:
+        ball_like = [c for c in departed if c.ball_like]
+        if previous is not None:
+            # a lamp's spot covered at impact can darken more than the ball: where
+            # the last swing's ball lay, a ball that left is this swing's
+            ball_like = [
+                c
+                for c in ball_like
+                if math.hypot(c.ball.u - previous[0], c.ball.v - previous[1])
+                <= REST_PREVIOUS_RADIUS_PX
+            ] or ball_like
+        return max(ball_like or departed, key=lambda c: c.darkening).ball
+    if previous is not None:
+        near = [
+            c
+            for c in candidates
+            if math.hypot(c.ball.u - previous[0], c.ball.v - previous[1]) <= REST_PREVIOUS_RADIUS_PX
+        ]
+        if near:  # the ball moves a little between swings: the brightest spot there
+            best = max(near, key=lambda c: c.ball.contrast)
+            if best.ball.contrast >= REST_MIN_BALL_CONTRAST:
+                return best.ball
+    if hint is not None:
+        hinted = find_resting_ball(quiet_mean, hint=hint)
+        if hinted is not None and hinted.contrast >= REST_MIN_BALL_CONTRAST:
+            return hinted
+    return find_resting_ball(quiet_mean)
 
 
 def _sample(maps: np.ndarray, frame_idx: np.ndarray, u: np.ndarray, v: np.ndarray) -> np.ndarray:
@@ -441,20 +765,6 @@ def _sample(maps: np.ndarray, frame_idx: np.ndarray, u: np.ndarray, v: np.ndarra
 
 def _grid(low: float, high: float, step: float) -> np.ndarray:
     return np.arange(low, high + step / 2, step)
-
-
-def _score_grid(score, grids: tuple[np.ndarray, np.ndarray, np.ndarray]) -> np.ndarray:
-    """``score`` over every combination of the grids, one first-axis value at a time.
-
-    The same values as scoring the whole grid at once, about twice as fast on
-    a Pi 5: the full grid's temporaries run to millions of elements, a slice's
-    stay in the CPU caches (threads were slower still; numpy holds the GIL
-    between operations).
-    """
-    mesh = np.meshgrid(*grids, indexing="ij")
-    return np.concatenate(
-        [score(*(axis[i : i + 1] for axis in mesh)) for i in range(len(grids[0]))], axis=0
-    )
 
 
 @dataclass(frozen=True)
@@ -507,7 +817,8 @@ def fit_flight(  # pylint: disable=too-many-arguments
 ) -> tuple[tuple[float, float, float], float, bool]:
     """Best (hla, vla, impact) in radians/seconds, its score, and whether it
     sits on the edge of the coarse search. ``origin`` is the (row, col) of the
-    maps' top-left pixel in the full frame."""
+    maps' top-left pixel in the full frame. Every grid cell is judged by
+    ``score``; ``flight_search`` only skips cells that cannot be the best."""
     frame_idx = np.arange(len(times_s))
     row0, col0 = origin
 
@@ -528,11 +839,19 @@ def fit_flight(  # pylint: disable=too-many-arguments
     vla_grid = np.radians(_grid(*search.vla_range_deg, search.coarse_step_deg))
     impact_grid = _grid(*search.impact_range_s, search.coarse_step_s)
     grids = (hla_grid, vla_grid, impact_grid)
-    values = _score_grid(score, grids)
-    best_index = np.unravel_index(int(np.argmax(values)), values.shape)
+    screen = Screen(
+        maps,
+        times_s,
+        camera,
+        speed_mps,
+        origin=origin,
+        gravity_mps2=GRAVITY_MPS2 if search.gravity else 0.0,
+        min_travel_m=MIN_TRAVEL_M,
+        sample_clip=SAMPLE_CLIP,
+    )
+    best_index, best_score = best_cell(screen, score, grids)
     on_edge = any(i in (0, len(g) - 1) for i, g in zip(best_index, grids))
     best = tuple(float(g[i]) for i, g in zip(best_index, grids))
-    best_score = float(values.max())
     for step_deg, step_s in search.refine_steps:
         offsets = np.arange(-REFINE_SPAN, REFINE_SPAN + 1)
         grids = (
@@ -540,11 +859,10 @@ def fit_flight(  # pylint: disable=too-many-arguments
             best[1] + np.radians(offsets * step_deg),
             best[2] + offsets * step_s,
         )
-        values = _score_grid(score, grids)
-        index = np.unravel_index(int(np.argmax(values)), values.shape)
-        if float(values[index]) >= best_score:
+        index, value = best_cell(screen, score, grids)
+        if value >= best_score:
             best = tuple(float(g[i]) for i, g in zip(index, grids))
-            best_score = float(values[index])
+            best_score = value
     return best, best_score, on_edge
 
 
@@ -562,22 +880,49 @@ def _flight_window(
     )
 
 
-def _hit_inputs(frames, indices, background, window) -> tuple[float, np.ndarray]:
-    """The noise threshold a hit must clear, and the "fresh" blob maps: each
-    flight frame minus the frame ``FRESH_GAP_FRAMES`` before it."""
-    r0, r1, c0, c1 = window
-    quiet = blob_map(frames[1, r0:r1, c0:c1].astype(np.float32) - background[r0:r1, c0:c1])
-    threshold = HIT_NOISE_K * max(float(np.std(quiet)), HIT_NOISE_FLOOR)
-    fresh_maps = np.stack(
-        [
-            blob_map(
-                frames[i, r0:r1, c0:c1].astype(np.float32)
-                - frames[i - FRESH_GAP_FRAMES, r0:r1, c0:c1]
-            )
-            for i in indices
-        ]
-    )
-    return threshold, fresh_maps
+class BlobMaps:
+    """One clip's blob maps, each made once.
+
+    A swing can be searched several times (at each radar's speed, slow,
+    standard and recovery searches), and each search used to make its maps
+    again, half of a search's time. Kept by window and frame. The lock is held
+    while a map is made, so a search that needs one being made ahead
+    (``warm_launch``) waits for it instead of making it twice.
+    """
+
+    def __init__(self, frames: np.ndarray, background: np.ndarray):
+        self._frames = frames
+        self._background = background
+        self._made: dict[tuple, np.ndarray] = {}
+        self._lock = threading.Lock()
+
+    def _get(self, kind: str, window: tuple[int, int, int, int], index: int) -> np.ndarray:
+        key = (kind, window, index)
+        with self._lock:
+            made = self._made.get(key)
+            if made is None:
+                r0, r1, c0, c1 = window
+                before = (
+                    self._background[r0:r1, c0:c1]
+                    if kind == "moved"
+                    else self._frames[index - FRESH_GAP_FRAMES, r0:r1, c0:c1]
+                )
+                made = blob_map(self._frames[index, r0:r1, c0:c1].astype(np.float32) - before)
+                self._made[key] = made
+            return made
+
+    def moved(self, window, indices) -> np.ndarray:
+        """Each frame minus the background."""
+        return np.stack([self._get("moved", window, int(i)) for i in indices])
+
+    def fresh(self, window, indices) -> np.ndarray:
+        """Each frame minus the one ``FRESH_GAP_FRAMES`` before it."""
+        return np.stack([self._get("fresh", window, int(i)) for i in indices])
+
+    def hit_threshold(self, window) -> float:
+        """The noise threshold a hit must clear."""
+        quiet = self._get("moved", window, 1)
+        return HIT_NOISE_K * max(float(np.std(quiet)), HIT_NOISE_FLOOR)
 
 
 @dataclass(frozen=True, eq=False)
@@ -599,18 +944,15 @@ def _flight_frames(
     frames, stamps, trigger = prepared.frames, prepared.timestamps_ns, prepared.trigger_index
     first = trigger - before_trigger
     last = _window_end(stamps, trigger, window_s, len(frames))
-    r0, r1, c0, c1 = prepared.window
-    background = prepared.background
     indices = np.arange(first, last + 1)
-    maps = np.stack(
-        [
-            blob_map(frames[i, r0:r1, c0:c1].astype(np.float32) - background[r0:r1, c0:c1])
-            for i in indices
-        ]
-    )
-    _threshold, fresh_maps = _hit_inputs(frames, indices, background, prepared.window)
+    blobs = prepared.blob_maps or BlobMaps(frames, prepared.background)
     times = (stamps[indices].astype(np.int64) - int(stamps[trigger])) / 1e9
-    return FlightFrames(indices=indices, times_s=times, maps=maps, fresh_maps=fresh_maps)
+    return FlightFrames(
+        indices=indices,
+        times_s=times,
+        maps=blobs.moved(prepared.window, indices),
+        fresh_maps=blobs.fresh(prepared.window, indices),
+    )
 
 
 def _standard_frames(prepared: PreparedClip) -> FlightFrames:
@@ -711,10 +1053,38 @@ def prepare_launch(
     *,
     focal_px: float,
     ball_hint: tuple[float, float] | None = None,
+    previous_ball: tuple[float, float] | None = None,
+    departure_index: int | None = None,
 ) -> PreparedClip:
     """Everything of the fit that needs no ball speed: the background, the
     resting ball, the blob maps and the checks that don't depend on the
-    flight. Never raises on bad clips: the reason is in ``status``."""
+    flight. Never raises on bad clips: the reason is in ``status``.
+
+    ``ball_hint`` (the recorder's departure detector) and ``previous_ball``
+    (the last swing's resting ball) help ``choose_resting_ball``.
+    ``departure_index``, the frame the clip check saw the ball's spot empty
+    in: DEPARTURE_SHIFT_FRAMES or more after the trigger, the search is made
+    around the frame before it too (``PreparedClip.shifted``)."""
+    prepared = _prepare_launch(
+        frames, timestamps_ns, trigger_index, focal_px, ball_hint, previous_ball
+    )
+    if (
+        departure_index is None
+        or departure_index - trigger_index < DEPARTURE_SHIFT_FRAMES
+        or departure_index - 1 >= len(frames)
+        or prepared.status is not None
+    ):
+        return prepared
+    shift = departure_index - 1 - trigger_index
+    shifted = _prepare_launch(
+        frames, timestamps_ns, trigger_index + shift, focal_px, ball_hint, previous_ball
+    )
+    return replace(prepared, shifted=replace(shifted, trigger_shift_frames=shift))
+
+
+def _prepare_launch(  # pylint: disable=too-many-arguments
+    frames, timestamps_ns, trigger_index, focal_px, ball_hint, previous_ball
+) -> PreparedClip:
     clip = {
         "frames": frames,
         "timestamps_ns": timestamps_ns,
@@ -730,33 +1100,41 @@ def prepare_launch(
     if first < QUIET_FRAMES or last - first < MIN_MOVING_FRAMES:
         return PreparedClip(**clip, status="clip_too_short", quiet_mean=quiet_mean)
     background = np.median(quiet, axis=0)
-    ball = find_resting_ball(quiet_mean, hint=ball_hint)
+    ball = choose_resting_ball(
+        frames, quiet_mean, trigger_index, hint=ball_hint, previous=previous_ball
+    )
     if ball is None:
         return PreparedClip(**clip, status="no_resting_ball", quiet_mean=quiet_mean)
     _count, height, width = frames.shape
     window = _flight_window(ball, width, height, focal_px)
-    r0, r1, c0, c1 = window
     indices = np.arange(first, last + 1)
-    maps = np.stack(
-        [
-            blob_map(frames[i, r0:r1, c0:c1].astype(np.float32) - background[r0:r1, c0:c1])
-            for i in indices
-        ]
-    )
-    threshold, fresh_maps = _hit_inputs(frames, indices, background, window)
+    blobs = BlobMaps(frames, background)
     return PreparedClip(
         **clip,
         quiet_mean=quiet_mean,
         ball=ball,
         window=window,
         times_s=(timestamps_ns[indices].astype(np.int64) - int(timestamps_ns[trigger_index])) / 1e9,
-        maps=maps,
-        fresh_maps=fresh_maps,
-        hit_threshold=threshold,
+        maps=blobs.moved(window, indices),
+        fresh_maps=blobs.fresh(window, indices),
+        hit_threshold=blobs.hit_threshold(window),
         frames_dropped=_frame_gap(timestamps_ns, first, last),
         ball_left=_ball_left(frames, quiet_mean, ball, last),
         background=background,
+        blob_maps=blobs,
     )
+
+
+def warm_launch(prepared: PreparedClip) -> None:
+    """Make the blob maps the slow and recovery searches would need, ahead of
+    the ball speed. Changes no result: a search makes what is missing."""
+    for clip in (prepared, prepared.shifted):
+        if clip is None or clip.status is not None or clip.frames_dropped:
+            continue
+        _flight_frames(clip, SLOW_FLIGHT_WINDOW_S)
+        recovery = _recovery_clip(clip)
+        if recovery is not None:
+            _recovery_frames(recovery)
 
 
 def _check_prepared(prepared: PreparedClip, geometry: CameraGeometry) -> str | None:
@@ -834,6 +1212,79 @@ def _search_launch(
 def finish_launch(
     prepared: PreparedClip, ball_speed_mps: float, geometry: CameraGeometry
 ) -> CameraLaunch:
+    """The flight search on a prepared clip, once the radar has the ball speed
+    (``_finish_launch``); when it is not accepted and the clip was also prepared
+    around the ball's departure (``PreparedClip.shifted``), the search there.
+    Impact times stay from the clip's own trigger."""
+    launch = _finish_launch(prepared, ball_speed_mps, geometry)
+    if launch.accepted or prepared.shifted is None:
+        return launch
+    shifted = _finish_launch(prepared.shifted, ball_speed_mps, geometry)
+    return _from_own_trigger(prepared, shifted) if shifted.accepted else launch
+
+
+def follow_unread_launch(
+    prepared: PreparedClip, ball_speed_mps: float, geometry: CameraGeometry
+) -> CameraLaunch | None:
+    """The ball followed spot by spot (``spot_track``) on a full shot that
+    ``finish_launch`` could not read; None unless accepted. For a known hit with
+    no direction from any sensor: it is no proof of a strike, and callers must
+    not let it replace or retime anything already measured."""
+    if not (math.isfinite(ball_speed_mps) and ball_speed_mps > SLOW_BALL_MAX_MPH * MPH):
+        return None
+    if _check_prepared(prepared, geometry) is not None:
+        return None
+    spots = _spot_launch(prepared, ball_speed_mps, geometry)
+    if spots is None and prepared.shifted is not None:
+        spots = _spot_launch(prepared.shifted, ball_speed_mps, geometry)
+        spots = None if spots is None else _from_own_trigger(prepared, spots)
+    return spots
+
+
+def _from_own_trigger(prepared: PreparedClip, shifted: CameraLaunch) -> CameraLaunch:
+    """A launch of ``prepared.shifted``, timed from the clip's own trigger."""
+    if shifted.impact_ms is None:
+        return shifted
+    stamps = prepared.timestamps_ns
+    moved = int(stamps[prepared.shifted.trigger_index]) - int(stamps[prepared.trigger_index])
+    return replace(shifted, impact_ms=shifted.impact_ms + moved / 1e6)
+
+
+def _spot_launch(
+    prepared: PreparedClip, speed_mps: float, geometry: CameraGeometry
+) -> CameraLaunch | None:
+    """``spot_track`` on one prepared clip; None unless it is accepted."""
+    if not prepared.ball_left or prepared.frames_dropped:
+        return None
+    ball, camera = prepared.ball, _camera_for(prepared, geometry)
+    track = follow_spots(
+        prepared.frames, prepared.timestamps_ns, prepared.trigger_index, ball, camera, speed_mps
+    )
+    if track is None or not track.accepted:
+        return None
+    return CameraLaunch(
+        accepted=True,
+        status="ok",
+        hla_axis_deg=track.hla_deg,
+        vla_deg=track.vla_deg,
+        impact_ms=track.impact_s * 1000.0,
+        hits=track.hits,
+        moving_frames=track.moving_frames,
+        score=track.merit,
+        ball_u=ball.u,
+        ball_v=ball.v,
+        pitch_deg=math.degrees(camera.pitch),
+        ball_lateral_m=camera.ball_x,
+        method="spots",
+        camera_speed_mph=track.speed_ratio * speed_mps / MPH,
+        camera_speed_sigma_mph=track.speed_sigma * speed_mps / MPH,
+        track_rms_px=track.rms_px,
+    )
+
+
+def _finish_launch(
+    prepared: PreparedClip, ball_speed_mps: float, geometry: CameraGeometry
+) -> CameraLaunch:
     """The flight search on a prepared clip, once the radar has the ball speed.
 
     A slow ball (a chip, up to SLOW_BALL_MAX_MPH) gets the slow search first
@@ -885,14 +1336,9 @@ def find_departed_ball(prepared: PreparedClip) -> RestingBall | None:
     return find_resting_ball(quiet, hint=(float(x + c0), float(y + r0)))
 
 
-def _recover_launch(
-    prepared: PreparedClip, geometry: CameraGeometry, speed_mps: float
-) -> CameraLaunch | None:
-    """The wider, earlier search (see RECOVERY_*); None unless it is accepted.
-
-    Only an accepted reading replaces the standard one, so a clip that stays
-    unread keeps the standard status the phantom checks rely on.
-    """
+def _recovery_clip(prepared: PreparedClip) -> PreparedClip | None:
+    """The clip as the recovery search reads it: the whole width above the
+    ball, and the ball that left; None when there is nothing to recover."""
     first = prepared.trigger_index - RECOVERY_FRAMES_BEFORE_TRIGGER
     if prepared.frames_dropped or first < QUIET_FRAMES:
         return None
@@ -904,10 +1350,27 @@ def _recover_launch(
         prepared = replace(prepared, ball=ball, ball_left=True)
     _count, height, width = prepared.frames.shape
     bottom = min(int(prepared.ball.v + 3 * REST_PATCH_HALF_PX), height)
-    prepared = replace(prepared, window=(0, bottom, 0, width))
-    flight = _flight_frames(
-        prepared, FLIGHT_WINDOW_S, before_trigger=RECOVERY_FRAMES_BEFORE_TRIGGER
-    )
+    return replace(prepared, window=(0, bottom, 0, width))
+
+
+def _recovery_frames(prepared: PreparedClip) -> FlightFrames:
+    return _flight_frames(prepared, FLIGHT_WINDOW_S, before_trigger=RECOVERY_FRAMES_BEFORE_TRIGGER)
+
+
+def _recover_launch(
+    prepared: PreparedClip, geometry: CameraGeometry, speed_mps: float
+) -> CameraLaunch | None:
+    """The wider, earlier search (see RECOVERY_*); None unless it is accepted.
+
+    Only an accepted reading replaces the standard one, so a clip that stays
+    unread keeps the standard status the phantom checks rely on.
+    """
+    prepared = _recovery_clip(prepared)
+    if prepared is None:
+        return None
+    _count, _height, width = prepared.frames.shape
+    bottom = prepared.window[1]
+    flight = _recovery_frames(prepared)
     camera = _camera_for(prepared, geometry)
     cap = RECOVERY_CAP_THRESHOLDS * prepared.hit_threshold
     scored = np.minimum(np.minimum(flight.maps, flight.fresh_maps), cap)
@@ -918,13 +1381,15 @@ def _recover_launch(
     hits, moving_frames = _count_hits(prepared, flight, track)
     u, v, travel = track
     in_view = (travel > MIN_TRAVEL_M) & (u >= 0) & (u < width - 1) & (v >= 0) & (v < bottom - 1)
-    if (
-        on_edge
-        or hits < MIN_HITS
-        or moving_frames < MIN_MOVING_FRAMES
-        or hits < RECOVERY_MIN_SEEN * int(in_view.sum())
-    ):
+    if on_edge or hits < MIN_HITS or moving_frames < MIN_MOVING_FRAMES:
         return None
+    method, rms = "recovery", None
+    if hits < RECOVERY_MIN_SEEN * int(in_view.sum()):
+        faded = _faded_ball(prepared, flight, camera, speed_mps, (hla, vla, impact), track, in_view)
+        if faded is None:
+            return None
+        (hla, vla, impact), rms = faded
+        method = "recovery_faded"
     return CameraLaunch(
         accepted=True,
         status="ok",
@@ -938,8 +1403,124 @@ def _recover_launch(
         ball_v=prepared.ball.v,
         pitch_deg=math.degrees(camera.pitch),
         ball_lateral_m=camera.ball_x,
-        method="recovery",
+        method=method,
+        track_rms_px=rms,
     )
+
+
+def _hit_mask(prepared: PreparedClip, flight: FlightFrames, track) -> np.ndarray:
+    """Per frame, whether ``_count_hits`` counts it as a hit."""
+    r0, _r1, c0, _c1 = prepared.window
+    u, v, travel = track
+    frame_idx = np.arange(len(flight.maps))
+    seen = _sample(flight.maps, frame_idx, u - c0, v - r0) > prepared.hit_threshold
+    fresh = _sample(flight.fresh_maps, frame_idx, u - c0, v - r0) > prepared.hit_threshold
+    return seen & fresh & (travel > MIN_TRAVEL_M)
+
+
+def _spot_centre(image: np.ndarray, u: float, v: float, radius: int) -> tuple[float, float] | None:
+    """The centre of the bright spot at (u, v): its half-peak region,
+    weighted, within ``radius``; None where there is none or it runs past
+    ``radius`` (part of something bigger than a ball)."""
+    x, y = int(round(u)), int(round(v))
+    if not (radius <= y < image.shape[0] - radius and radius <= x < image.shape[1] - radius):
+        return None
+    patch = image[y - radius : y + radius + 1, x - radius : x + radius + 1]
+    peak = float(patch.max())
+    if peak <= 0:
+        return None
+    labels, _count = ndimage.label(patch > peak / 2)
+    py, px = np.unravel_index(int(np.argmax(patch)), patch.shape)
+    region = labels == labels[py, px]
+    if region[0].any() or region[-1].any() or region[:, 0].any() or region[:, -1].any():
+        return None
+    weights = np.where(region, patch, 0.0)
+    yy, xx = np.mgrid[-radius : radius + 1, -radius : radius + 1]
+    total = float(weights.sum())
+    return float((weights * xx).sum() / total) + x, float((weights * yy).sum() / total) + y
+
+
+def _spot_centres(prepared, flight, camera, params, speed_mps, max_offset, first):
+    """Centres of round new spots within ``max_offset`` of the flight
+    ``params`` (hla, vla, impact), in the in-picture frames from ``first`` on:
+    (frame numbers, times, centres)."""
+    hla, vla, impact = params
+    u, v, travel = camera.flight(hla, vla, impact, flight.times_s, speed_mps, gravity=True)
+    frames, background = prepared.frames, prepared.background
+    radius = max(int(math.ceil(FADE_CENTRE_RADIUS * prepared.ball.diameter_px)), 4)
+    ks, centres = [], []
+    for k in range(first, len(flight.indices)):
+        if travel[k] <= MIN_TRAVEL_M:
+            continue
+        index = int(flight.indices[k])
+        image = frames[index].astype(np.float32)
+        spot = np.minimum(
+            image - background, image - frames[index - FRESH_GAP_FRAMES].astype(np.float32)
+        )
+        centre = _spot_centre(np.clip(spot, 0.0, None), float(u[k]), float(v[k]), radius)
+        if centre is not None and math.hypot(centre[0] - u[k], centre[1] - v[k]) <= max_offset:
+            ks.append(k)
+            centres.append(centre)
+    return np.array(ks, dtype=int), np.array(centres).reshape(-1, 2)
+
+
+def _leading_run(ks: np.ndarray, centres: np.ndarray, in_view: np.ndarray):
+    """The centres up to the first FADE_GAP_FRAMES in-picture frames in a row
+    without one: once the ball has faded, a later spot is not counted (for or
+    against)."""
+    for n in range(1, len(ks)):
+        if int(in_view[ks[n - 1] + 1 : ks[n]].sum()) >= FADE_GAP_FRAMES:
+            return ks[:n], centres[:n]
+    return ks, centres
+
+
+def _faded_ball(  # pylint: disable=too-many-arguments
+    prepared: PreparedClip, flight: FlightFrames, camera, speed_mps, params, track, in_view
+):
+    """A recovery fit's flight re-fitted to the ball's centres, when its misses
+    are a fast ball fading after it was seen (see FADE_*); else None.
+
+    From the first hit on, round new spots near the blob track are centred
+    and (hla, vla, impact) fitted to them at the radar's speed, under
+    gravity (a robust fit), three times, each time gathering the spots closer to the last fit
+    (FADE_SEARCH_OFFSETS_PX). Kept only with
+    FADE_MIN_CENTRES centres within FADE_MAX_OFFSET_PX of the fit before the
+    ball fades (``_leading_run``), at FADE_MAX_RMS_PX, seen in
+    RECOVERY_MIN_SEEN of the in-picture frames from the first to the last of
+    them, and within FADE_MAX_SHIFT_DEG of the blob
+    fit (the two must be the same flight)."""
+    hit = _hit_mask(prepared, flight, track)
+    if not hit.any():
+        return None
+    first = int(np.nonzero(hit)[0][0])
+    current = np.asarray(params, dtype=float)
+    fit = ks = None
+    for offset in FADE_SEARCH_OFFSETS_PX:
+        ks, centres = _spot_centres(prepared, flight, camera, current, speed_mps, offset, first)
+        ks, centres = _leading_run(ks, centres, in_view)
+        if len(ks) < FADE_MIN_CENTRES:
+            return None
+        times = flight.times_s[ks]
+
+        def residuals(x, times=times, centres=centres):
+            u, v, _travel = camera.flight(x[0], x[1], x[2], times, speed_mps, gravity=True)
+            return np.concatenate([u - centres[:, 0], v - centres[:, 1]])
+
+        fit = least_squares(residuals, current, loss="soft_l1", f_scale=1.0)
+        current = fit.x
+    ks, centres = _spot_centres(
+        prepared, flight, camera, current, speed_mps, FADE_MAX_OFFSET_PX, first
+    )
+    ks, centres = _leading_run(ks, centres, in_view)
+    if len(ks) < FADE_MIN_CENTRES:
+        return None
+    u, v, _travel = camera.flight(*current, flight.times_s[ks], speed_mps, gravity=True)
+    rms = math.sqrt(float(np.mean((u - centres[:, 0]) ** 2 + (v - centres[:, 1]) ** 2)))
+    span = int(in_view[ks[0] : ks[-1] + 1].sum())
+    shift = math.degrees(max(abs(current[0] - params[0]), abs(current[1] - params[1])))
+    if rms > FADE_MAX_RMS_PX or len(ks) < RECOVERY_MIN_SEEN * span or shift > FADE_MAX_SHIFT_DEG:
+        return None
+    return current, rms
 
 
 def _slow_launch(prepared: PreparedClip, camera: CameraModel, speed_mps: float) -> CameraLaunch:
@@ -971,6 +1552,27 @@ def _slow_launch(prepared: PreparedClip, camera: CameraModel, speed_mps: float) 
     )
 
 
+@dataclass(frozen=True)
+class SpeedTiming:
+    """How the camera times a ball: seed speeds for the blob search, and the
+    track fit's speed bounds, starting speeds and fewest centres."""
+
+    seeds_mph: tuple[float, ...]
+    range_mps: tuple[float, float]
+    starts_mps: tuple[float, ...]
+    min_points: int
+
+
+def _timing() -> SpeedTiming:
+    return SpeedTiming(SPEED_SEED_MPH, SPEED_RANGE_MPS, SPEED_START_MPS, SPEED_MIN_POINTS)
+
+
+def _check_timing() -> SpeedTiming:
+    return SpeedTiming(
+        CHECK_SPEED_SEED_MPH, CHECK_SPEED_RANGE_MPS, CHECK_SPEED_START_MPS, CHECK_SPEED_MIN_POINTS
+    )
+
+
 def finish_launch_without_speed(prepared: PreparedClip, geometry: CameraGeometry) -> CameraLaunch:
     """The ball's speed and launch from the clip alone, for a strike neither
     radar read; accepted only for a slow ball whose track times it well.
@@ -982,6 +1584,20 @@ def finish_launch_without_speed(prepared: PreparedClip, geometry: CameraGeometry
     that track are fitted with speed free (``_fit_track``), which must be
     tight. Its ``hits`` are the seed search's. Raises ValueError when the
     clip was prepared for another focal length."""
+    return _launch_without_speed(prepared, geometry, _timing())
+
+
+def camera_speed_check(prepared: PreparedClip, geometry: CameraGeometry) -> CameraLaunch:
+    """``finish_launch_without_speed`` for checking a radar's speed, not for
+    posting one: up to 70 m/s, from more seeds, one centre fewer (CHECK_*).
+    A speed the radar may have read wrong (the OPS243 at 10 ksps, where every
+    ball over ~70 mph folds to a slower one) stands only when this agrees."""
+    return _launch_without_speed(prepared, geometry, _check_timing())
+
+
+def _launch_without_speed(
+    prepared: PreparedClip, geometry: CameraGeometry, timing: SpeedTiming
+) -> CameraLaunch:
     problem = _check_prepared(prepared, geometry)
     if problem is not None:
         return CameraLaunch(accepted=False, status=problem, method="camera_speed")
@@ -993,12 +1609,14 @@ def finish_launch_without_speed(prepared: PreparedClip, geometry: CameraGeometry
     flight = _flight_frames(prepared, SLOW_FLIGHT_WINDOW_S)
     seeds = [
         (*_search_launch(prepared, camera, flight, mph * MPH, SLOW_SEARCH), mph * MPH)
-        for mph in SPEED_SEED_MPH
+        for mph in timing.seeds_mph
     ]
     seed, params, seed_speed = max(seeds, key=lambda item: item[0].score)
     if not seed.accepted:
         return replace(seed, method="camera_speed")
-    speed = _fit_track(prepared, camera, flight, _seed(seed_speed, params), free_speed=True)
+    speed = _fit_track(
+        prepared, camera, flight, _seed(seed_speed, params), free_speed=True, timing=timing
+    )
     if speed is None:
         return replace(seed, accepted=False, status="speed_not_read", method="camera_speed")
     return replace(
@@ -1090,6 +1708,7 @@ def _fit_track(
     seed,
     *,
     free_speed: bool,
+    timing: SpeedTiming | None = None,
 ) -> TrackFit | None:
     """A ballistic flight fitted to the ball's centres; None unless it fits well.
 
@@ -1101,11 +1720,12 @@ def _fit_track(
     within SPEED_MAX_RMS_PX, no parameter on its bound, and a free speed known
     to SPEED_MAX_RELATIVE_SIGMA.
     """
+    timing = _timing() if timing is None else timing
     low_impact, high_impact = SLOW_SEARCH.impact_range_s
     vla_low, vla_high = (math.radians(a) for a in SLOW_SEARCH.vla_range_deg)
     hla_low, hla_high = (math.radians(a) for a in SLOW_SEARCH.hla_range_deg)
-    lower = np.array([SPEED_RANGE_MPS[0], vla_low, hla_low, low_impact])
-    upper = np.array([SPEED_RANGE_MPS[1], vla_high, hla_high, high_impact])
+    lower = np.array([timing.range_mps[0], vla_low, hla_low, low_impact])
+    upper = np.array([timing.range_mps[1], vla_high, hla_high, high_impact])
     params = np.asarray(seed, dtype=float)
     if free_speed:
         params = np.clip(params, lower, upper)
@@ -1113,11 +1733,11 @@ def _fit_track(
         lower[0] = upper[0] = params[0]
         params[1:] = np.clip(params[1:], lower[1:], upper[1:])
     first = 0 if free_speed else 1
-    starts = SPEED_START_MPS if free_speed else (params[0],)
+    starts = timing.starts_mps if free_speed else (params[0],)
     fit = None
     for _pass in range(2):
         times, centres = _ball_centres(prepared, camera, flight, params)
-        if len(times) < SPEED_MIN_POINTS:
+        if len(times) < timing.min_points:
             return None
 
         def residuals(free, times=times, centres=centres, fixed=params[:first]):

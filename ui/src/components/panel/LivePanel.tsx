@@ -5,14 +5,14 @@ import { computeSwingSpeedStats, filterShotsByProfile, isRadarOnlyShot, isSwingS
 import { useUnitPreference } from '../../state/useUnitPreference';
 import { useI18n } from '../../i18n/useI18n';
 import { useSharedFitFontSize } from '../../hooks/useFitFontSize';
+import { usePhone } from '../../utils/phone';
 import { MetricCard } from '../ui/MetricCard';
 import { useDrillStore } from '../../stores/useDrillStore';
 import { DrillBanner } from './DrillBanner';
 import { EmptyRange } from './EmptyRange';
-import { FlightView } from './FlightView';
 import { PanelHeader } from './PanelHeader';
 import { ShotView } from './ShotView';
-import { buildLiveMetrics, leadMetricIds, metricCardProps, pinSelectedMetric } from './liveMetrics';
+import { buildLiveMetrics, leadMetricIds, metricCardProps, neverRead, pinSelectedMetric } from './liveMetrics';
 import type { LiveView } from './liveView';
 import type { RecorderStatus } from './recorderStatus';
 import './LivePanel.css';
@@ -32,6 +32,10 @@ interface LivePanelProps {
   isNewShot?: boolean;
   /** Pinned header control, e.g. Change club. */
   headerAction?: ReactNode;
+  /** Below the body on a phone: the switch between the three views. */
+  footer?: ReactNode;
+  /** On a phone the player's name is the button that changes it. */
+  playerButton?: ReactNode;
   /** Ready / measuring line for the camera-triggered radar recorder. */
   statusBanner?: ReactNode;
   /** How that recorder is doing; null when none ever reported. */
@@ -43,6 +47,8 @@ interface LivePanelProps {
   history?: HistoryRow[];
   bigNumber?: boolean;
   onBigNumberChange?: (big: boolean) => void;
+  fromAbove?: boolean;
+  onFromAboveChange?: (above: boolean) => void;
 }
 
 const NO_HISTORY: HistoryRow[] = [];
@@ -62,6 +68,8 @@ export function LivePanel({
   onSelectMetric,
   isNewShot = false,
   headerAction,
+  footer,
+  playerButton,
   statusBanner,
   recorder = null,
   shotIsOld = false,
@@ -69,9 +77,12 @@ export function LivePanel({
   history = NO_HISTORY,
   bigNumber = false,
   onBigNumberChange,
+  fromAbove = false,
+  onFromAboveChange,
 }: LivePanelProps) {
   const { locale, t } = useI18n();
   const { unitSystem } = useUnitPreference();
+  const phone = usePhone();
   const drill = useDrillStore((state) => state.drill);
   const profileShots = useMemo(() => filterShotsByProfile(shots, profileId), [shots, profileId]);
   const displayedShot = profileShots[profileShots.length - 1] ?? null;
@@ -88,27 +99,39 @@ export function LivePanel({
     () => profileShots.some((s) => !isSwingSpeedShot(s) && !isRadarOnlyShot(s)),
     [profileShots]
   );
-  const metrics = useMemo(
-    () =>
-      displayedShot
-        ? pinSelectedMetric(
-            buildLiveMetrics(displayedShot, unitSystem, swingStats, { fullGrid: clubDataSeen }),
-            selectedMetricId
-          )
-        : [],
+  const { metrics, unread } = useMemo(
+    () => {
+      if (!displayedShot) return { metrics: [], unread: [] };
+      const built = buildLiveMetrics(displayedShot, unitSystem, swingStats, { fullGrid: clubDataSeen });
+      const never = neverRead(built, profileShots);
+      return {
+        metrics: pinSelectedMetric(
+          built.filter((metric) => !never.includes(metric)),
+          selectedMetricId
+        ),
+        unread: never,
+      };
+    },
     // locale is not read in the factory; t() is a stable import. Without it,
     // changing language would keep stale metric labels.
     // eslint-disable-next-line react-hooks/exhaustive-deps -- see above
-    [displayedShot, unitSystem, swingStats, selectedMetricId, locale, clubDataSeen]
+    [displayedShot, profileShots, unitSystem, swingStats, selectedMetricId, locale, clubDataSeen]
   );
   const selected = metrics[0] ?? null;
   const leadIds = leadMetricIds(metrics);
   const gridRef = useSharedFitFontSize(
-    metrics.length > 0 && view === 'metrics',
+    // A phone's tiles are the same width whatever they hold; phone.css sizes them.
+    metrics.length > 0 && view === 'metrics' && !phone,
     metrics.map((metric) => `${metric.value}:${metric.unit ?? ''}`).join('|')
   );
   const header = (
-    <PanelHeader title={t('nav.live')} subtitle={profileName || undefined} club={clubLabel} actions={headerAction} />
+    <PanelHeader
+      title={t('nav.live')}
+      subtitle={playerButton ?? (profileName || undefined)}
+      // The phone's club button says it.
+      club={playerButton ? undefined : clubLabel}
+      actions={headerAction}
+    />
   );
 
   if (!selected) {
@@ -120,11 +143,12 @@ export function LivePanel({
         {statusBanner}
         <div className="panel__body live-panel__body live-panel__body--shot">
           <div className="live-panel__empty">
-            <EmptyRange />
+            <EmptyRange labels />
             {drill ? <DrillBanner drill={drill} /> : null}
             {words ? <span className="live-panel__empty-title">{words}</span> : null}
           </div>
         </div>
+        {footer}
       </div>
     );
   }
@@ -146,10 +170,13 @@ export function LivePanel({
             onSelectMetric={onSelectMetric}
             bigNumber={bigNumber}
             onBigNumberChange={onBigNumberChange}
+            fromAbove={fromAbove}
+            onFromAboveChange={onFromAboveChange}
             statusBanner={statusBanner}
             old={shotIsOld}
           />
         </div>
+        {footer}
       </div>
     );
   }
@@ -167,33 +194,18 @@ export function LivePanel({
     );
   const bodyClass = `panel__body live-panel__body${shotIsOld ? ' live-panel__body--old' : ''}`;
 
-  if (view === 'flight' && displayedShot) {
-    return (
-      <div className="panel">
-        {header}
-        {statusBanner}
-        {shotLine}
-        <div className={`${bodyClass} live-panel__body--flight`}>
-          <FlightView
-            key={displayedShot.timestamp}
-            shot={displayedShot}
-            earlierShots={earlierShots}
-            animate={isProfileNewShot}
-            unitSystem={unitSystem}
-          />
-        </div>
-      </div>
-    );
-  }
-
   return (
-    <div className="panel">
+    <div className="panel panel--on-range">
+      <EmptyRange />
       {header}
       {statusBanner}
       {shotLine}
       <div className={bodyClass}>
         {isProfileNewShot ? <div className="shot-flash" /> : null}
-        <div ref={gridRef} className={`live-panel__grid live-panel__grid--of-${metrics.length}`}>
+        <div
+          ref={gridRef}
+          className={`live-panel__grid live-panel__grid--of-${metrics.length + (unread.length > 0 ? 1 : 0)}`}
+        >
           {metrics.map((metric) => (
             <MetricCard
               key={metric.id}
@@ -204,8 +216,17 @@ export function LivePanel({
               onClick={onSelectMetric ? () => onSelectMetric(metric.id) : undefined}
             />
           ))}
+          {unread.length > 0 ? (
+            <div className="live-panel__unread">
+              <span>{t('live.notMeasured')}</span>
+              {unread.map(({ id, label }) => (
+                <strong key={id}>{label}</strong>
+              ))}
+            </div>
+          ) : null}
         </div>
       </div>
+      {footer}
     </div>
   );
 }

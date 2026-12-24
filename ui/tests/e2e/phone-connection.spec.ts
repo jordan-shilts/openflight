@@ -46,17 +46,17 @@ test.describe('a phone and its connection', () => {
   test('keeps its shots, says it is cut off, and catches up as soon as it wakes', async ({ page }) => {
     const phone = await openOnPhone(page);
     await openView(page, 'Session');
-    await expect(page.locator('.session__shot')).toHaveCount(1);
+    await expect(page.locator('.phone-shot')).toHaveCount(1);
 
     phone.cutOff = true;
     phone.drop();
     await expect(page.getByText(LOST)).toBeVisible({ timeout: 8000 });
-    await expect(page.locator('.session__shot')).toHaveCount(1);
+    await expect(page.locator('.phone-shot')).toHaveCount(1);
 
     await withControlSocket((socket) => simulateShot(socket));
     phone.cutOff = false;
     await wake(page);
-    await expect(page.locator('.session__shot')).toHaveCount(2, { timeout: 1500 });
+    await expect(page.locator('.phone-shot')).toHaveCount(2, { timeout: 1500 });
     await expect(page.getByText(LOST)).toBeHidden();
   });
 
@@ -65,17 +65,16 @@ test.describe('a phone and its connection', () => {
     phone.cutOff = true;
     phone.drop();
     await expect(page.locator('.panel-header__dot--disconnected')).toBeVisible();
-    const before = await page.locator('.panel-header__club').innerText();
+    const before = await page.locator('.phone-pill--club').innerText();
 
     await page.getByRole('button', { name: 'Change club' }).tap();
-    await page.getByRole('button', { name: 'Irons' }).tap();
     await page.getByRole('button', { name: '2i', exact: true }).tap();
-    await expect(page.locator('.panel-header__club')).toHaveText(before);
+    await expect(page.locator('.phone-pill--club')).toHaveText(before);
 
     phone.cutOff = false;
     await wake(page);
     await expect(page.locator('.panel-header__dot--connected')).toBeVisible();
-    await expect(page.locator('.panel-header__club')).toHaveText(before);
+    await expect(page.locator('.phone-pill--club')).toHaveText(before);
   });
 
   test('waking with a working connection does not start another', async ({ page }) => {

@@ -85,11 +85,12 @@ import statistics
 import threading
 import time
 from collections import deque
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 from pathlib import Path
 from typing import Callable, Optional
 
 from .clubs import ClubType
+from .clubs.physics import get_club_physics
 from .durable import sync_soon
 from .measured_shot import CLUB_SPEED_MPH
 from .rolling_buffer.processor import RollingBufferProcessor
@@ -127,9 +128,88 @@ MATCH_TOLERANCE_S = 0.5
 # This many empty or unreadable dumps in a row and the OPS is presumed gone.
 MAX_CONSECUTIVE_FAILURES = 3
 # The board puts its trigger exactly S#n segments into the buffer (68.0 ms at
-# S#16, 30 ksps). Further off than this, it is not sampling at 30 ksps
-# (garage 2026-12-12: 205.0 ms, its 10 ksps default) and the dump is unreadable.
-TRIGGER_SPLIT_TOLERANCE_MS = 10.0
+# S#16, 30 ksps; every saved dump is 68.0, 26.0 or 205.0 ms). A dump is read at
+# the configured setting only when its trigger sits on that whole segment
+# (SEGMENT_FIT_TOLERANCE, about 0.6 ms) and it came back no slower than that
+# setting allows (DUMP_TIME_SLACK_S). A looser band is not safe: at 10 ksps,
+# S#5 and S#6 put the trigger at 64.0 and 76.8 ms, and read at 30 ksps a
+# 33 mph chip comes out near 100 mph.
+# The settings a dump's split may be read at besides the configured S#16 at
+# 30 ksps: the two the board has been seen to fall back to (2026-12-23 and Dec 11
+# #34: S#6 at 30 ksps, its trigger 25.6 ms in; Dec 12 14:11, Dec 19 and
+# 2026-12-23 seq 85: S#16 at its 10 ksps power-on default, 204.8 ms in). Any other
+# split is left unread: a 10 ksps dump at S#n puts its trigger where a 30 ksps
+# one at S#3n would, and read at the wrong rate every speed is off by 3x.
+SEEN_SETTINGS = ((30000, 6), (10000, 16))
+# How close the trigger must sit to a whole segment to name the board's setting.
+SEGMENT_FIT_TOLERANCE = 0.15
+# The same band in milliseconds at the configured 30 ksps (about 0.64 ms): how
+# far the trigger may sit from the configured S#n split (split_ms).
+TRIGGER_SPLIT_TOLERANCE_MS = SEGMENT_FIT_TOLERANCE * SEGMENT_SAMPLES / SAMPLE_RATE_KSPS
+# The board samples the post-trigger part of its buffer before it sends a byte,
+# so the dump cannot come back sooner than that plus its transfer. 25.6 ms is
+# both S#6 at 30 ksps (111 ms after the trigger) and S#2 at 10 ksps (384 ms): a
+# dump that took longer than the claimed setting allows was sampled slower.
+# Saved dumps (9 sessions, 375): dump_s - transfer - post-trigger span is
+# -0.03..+0.01 s at all three settings (1.84-1.86 s at S#16/30 ksps, 1.89 s at
+# S#6, 1.96-1.99 s at S#16/10 ksps, 41031-41078 bytes at 230400 baud).
+DUMP_TIME_SLACK_S = 0.1
+
+
+def folding_speed_mph(sample_rate: int) -> float:
+    """The fastest speed a dump at ``sample_rate`` reads unfolded (I/Q: +-rate/2)."""
+    return sample_rate / 2.0 * RollingBufferProcessor.WAVELENGTH_M / 2.0 / 0.44704
+
+
+def settings_from_split(
+    offset_ms: float,
+    num_samples: int,
+    *,
+    dump_s: Optional[float] = None,
+    transfer_s: Optional[float] = None,
+) -> Optional[tuple[int, int]]:
+    """(sample rate, pre-trigger segments) that put the board's trigger at ``offset_ms``.
+
+    2026-12-23 lost three real shots to "wrong_rate" dumps that were readable:
+    at 26 ms the board had fallen back to S#6 but still sampled at 30 ksps (the
+    3-hybrid's dump read 127.4 mph against the TI's 129.5); at 205 ms it had
+    kept S#16 but dropped to its 10 ksps default (a 33.2 mph chip). Only those
+    two settings (SEEN_SETTINGS) are read, and only when the trigger sits on
+    their whole segment. With ``dump_s`` (S! to the dump's last byte) and
+    ``transfer_s`` (its bytes at the link's rate), a dump slower than the
+    setting's post-trigger sampling plus the transfer was sampled at a lower
+    rate (DUMP_TIME_SLACK_S). None when no setting fits.
+    """
+    for rate, whole in SEEN_SETTINGS:
+        if split_fits(offset_ms, num_samples, rate, whole, dump_s=dump_s, transfer_s=transfer_s):
+            return rate, whole
+    return None
+
+
+def split_fits(
+    offset_ms: float,
+    num_samples: int,
+    rate: int,
+    whole: int,
+    *,
+    dump_s: Optional[float] = None,
+    transfer_s: Optional[float] = None,
+) -> bool:
+    """Whether a trigger ``offset_ms`` in, and a dump that took ``dump_s``, fit S#``whole`` at ``rate``.
+
+    The trigger must sit within SEGMENT_FIT_TOLERANCE of that whole segment, and
+    (when both times are known) the dump may not take longer than the setting's
+    post-trigger sampling plus its transfer (DUMP_TIME_SLACK_S).
+    """
+    segment = num_samples / SEGMENTS
+    index = offset_ms / 1000.0 * rate
+    if not 0 < index < num_samples or abs(index / segment - whole) > SEGMENT_FIT_TOLERANCE:
+        return False
+    if dump_s is not None and transfer_s is not None:
+        post_s = (num_samples - whole * segment) / rate
+        if dump_s > transfer_s + post_s + DUMP_TIME_SLACK_S:
+            return False
+    return True
 
 
 def split_ms(pre_trigger_segments: int) -> tuple[float, float]:
@@ -182,6 +262,12 @@ class OPSCapture:
     trigger_offset_ms: Optional[float] = None
     impact_ms: Optional[float] = None
     impact_source: Optional[str] = None
+    # Read at a rate below 30 ksps (``settings_from_split``): any speed above this
+    # folds back into the readings, so a full swing can look like a chip.
+    folds_above_mph: Optional[float] = None
+    # the rate the dump was read at (saved, so a replay reads it the same way);
+    # None when it was not read
+    sample_rate_hz: Optional[int] = None
     processed: Optional[ProcessedCapture] = field(default=None, repr=False, compare=False)
 
     @property
@@ -305,6 +391,10 @@ def judge_club_speed(  # pylint: disable=too-many-return-statements
         return refuse(
             f"OPS capture {capture.status}" + (f": {capture.detail}" if capture.detail else "")
         )
+    if capture.folds_above_mph is not None:
+        # read at a low rate: a club over the folding speed reads as a slower one
+        # (2026-12-12 14:11: 9-iron clubs of 80+ mph among 17-61 mph readings)
+        return refuse(f"read at a low rate: speeds over {capture.folds_above_mph:.0f} mph fold")
     if ti_ball_mph is None or ti_ball_mph <= 0:
         # Dec 11: 10 of 31 swings had no TI ball, chips and thin strikes among
         # them, and so no club speed. The OPS's own ball stands in when its
@@ -404,6 +494,9 @@ class SwingEvidence:
     chip_ball_mph: Optional[float] = None
     # a ball at a short shot's speed the chip rule leaves out; needs the camera's track
     short_ball_mph: Optional[float] = None
+    # the dump was read at a low rate (``OPSCapture.folds_above_mph``): its speeds
+    # need the camera's track before they stand for the ball
+    folds_above_mph: Optional[float] = None
 
     @property
     def full_swing(self) -> bool:
@@ -424,6 +517,7 @@ class SwingEvidence:
             "ball_mph": _rounded(self.ball_mph),
             "chip_ball_mph": _rounded(self.chip_ball_mph),
             "short_ball_mph": _rounded(self.short_ball_mph),
+            "folds_above_mph": self.folds_above_mph,
         }
 
 
@@ -431,6 +525,13 @@ def swing_evidence(capture: Optional[OPSCapture]) -> Optional[SwingEvidence]:
     """What this swing's OPS dump shows; None when the OPS never read the swing."""
     if capture is None or capture.status not in ("ok", "no_ball"):
         return None
+    evidence = _swing_evidence(capture)
+    if capture.folds_above_mph is not None:
+        evidence = replace(evidence, folds_above_mph=capture.folds_above_mph)
+    return evidence
+
+
+def _swing_evidence(capture: OPSCapture) -> SwingEvidence:
     processed = capture.processed
     if processed is None:
         return SwingEvidence(0, None, None)
@@ -498,6 +599,10 @@ def unseen_ti_ball(capture: Optional[OPSCapture], ti_ball_mph: Optional[float]) 
     """
     if capture is None or capture.processed is None or ti_ball_mph is None:
         return None
+    if capture.folds_above_mph is not None:
+        # read at a low rate, its "nothing faster" says nothing above the folding
+        # speed, and its own ball can be a folded one: the TI's ball stands
+        return None
     own = _ops_ball_on_its_own(capture)
     if own is None:
         return None
@@ -505,6 +610,145 @@ def unseen_ti_ball(capture: Optional[OPSCapture], ti_ball_mph: Optional[float]) 
     if not outbound or ti_ball_mph - max(outbound) <= ball_tolerance_mph(ti_ball_mph):
         return None
     return own
+
+
+# The OPS's club pick can be a slow part of the swing: four woods of 2026-12-23
+# (#26, #56, #77, #83) read 79-89 mph beside a clear 102-111, so a 153-166 mph
+# ball looked like smash 1.8-2.1. The fastest clear reading stands for the club
+# when the ball is this much faster than it: nearer, it is the ball's own line.
+FASTEST_CLUB_MIN_SMASH = 1.2
+# Which radar's ball goes up when the TI and the OPS disagree (``pick_ball``).
+# Garage round 2026-12-23 #42 (seq 65), a 6-iron: the TI posted 79.4 mph off a
+# clutter line the Net cap had cut at 2.77 m, the OPS read the ball at 114.2 off
+# an 82.7 mph club and was refused as "ball speeds disagree". 79.4 / 82.7 = 0.96
+# is no strike; 114.2 / 82.7 = 1.38 is a 6-iron's. A ball faster than its club by
+# at least SMASH_MIN and by no more than the club's typical smash plus
+# SMASH_HIGH_SLACK (at most SMASH_HIGH_MAX) is physical.
+SMASH_MIN = 1.0
+SMASH_HIGH_SLACK = 0.12
+SMASH_HIGH_MAX = 1.6
+# A TI line of quality "low" that sits this far under the OPS's ball (and inside
+# ball_tolerance_mph) gives way to it: on 2026-12-23 (#4, 5, 9, 47, 70) and
+# 2026-12-19 the capped low TI read 3-5 mph under an OPS that the uncapped TI
+# agreed with to ~1 mph.
+LOW_TI_UNDER_MPH = 2.0
+# A dump read at a low rate folds speeds above ``folds_above_mph``: a TI ball
+# at this share of that or more may have folded, so the OPS can't overrule it.
+FOLDED_TI_SHARE = 0.9
+
+
+def physical_smash(club: Optional[str]) -> tuple[float, float]:
+    """The (low, high) ball/club speed ratio a real strike with ``club`` gives."""
+    optimal = get_club_physics(club_type_of(club)).optimal_smash
+    return SMASH_MIN, min(SMASH_HIGH_MAX, optimal + SMASH_HIGH_SLACK)
+
+
+@dataclass(frozen=True)
+class BallPick:
+    """The OPS's ball in place of the TI's, and why (``pick_ball``)."""
+
+    ball_mph: float
+    reason: str  # "smash", "capped" or "low_quality"
+    ops_ball_mph: float
+    ti_ball_mph: float
+    club_mph: Optional[float] = None
+    ops_smash: Optional[float] = None
+    ti_smash: Optional[float] = None
+
+    def to_record(self) -> dict:
+        """The swing's ``radar.jsonl`` entry."""
+        return {
+            "reason": self.reason,
+            "ops_ball_mph": _rounded(self.ops_ball_mph, 2),
+            "ti_ball_mph": _rounded(self.ti_ball_mph, 2),
+            "club_mph": _rounded(self.club_mph, 2),
+            "ops_smash": _rounded(self.ops_smash, 3),
+            "ti_smash": _rounded(self.ti_smash, 3),
+        }
+
+
+def pick_ball(  # pylint: disable=too-many-return-statements
+    capture: Optional[OPSCapture],
+    ti_ball_mph: Optional[float],
+    *,
+    club: Optional[str] = None,
+    ti_quality: Optional[str] = None,
+    ti_capped: bool = False,
+    processor: Optional[RollingBufferProcessor] = None,
+) -> Optional[BallPick]:
+    """The OPS's ball when it, not the TI's, is the strike's; None keeps the TI's.
+
+    Only an OPS ball that is the fastest thing the OPS saw clearly counts
+    (``swing_evidence``): an OPS "ball" under the club was the club (2026-12-23
+    #19: OPS 75.3 mph off a 112 mph club, TI 154). Then:
+
+    * the two disagree (``ball_tolerance_mph``): the OPS's wins when its ball is
+      physical against the OPS's club (``physical_smash``) and the TI's is not,
+      or the TI's line ended at the Net cap (``ti_capped``: it was cut there);
+    * they disagree and neither ball is physical against the club, but the OPS's
+      is, and the TI's is not, against the fastest thing the OPS saw clearly
+      below its ball (FASTEST_CLUB_MIN_SMASH): the OPS's wins;
+    * they disagree and neither ball is physical against either: it can't be
+      settled, and the pick's reason is "unsure" (the hit is kept as unsure,
+      never sent to a simulator, not posted at either number);
+    * they agree, but the TI's line is of quality "low" and LOW_TI_UNDER_MPH or
+      more under the OPS's: the OPS's wins.
+
+    The club is the OPS's own pick for no club in particular (its plateau before
+    the ball), not the wedges' terminal pick, which sits at the ball. A chip's
+    ball (``SwingEvidence.chip``) counts too, against the club's own pick
+    (``club_speed_for``: a wedge's is read before the ball's line appears):
+    2026-12-19 17:49:45, a lob wedge chip, the TI read 63.5 mph (smash 2.07 off
+    the 30.6 mph club) and the OPS 34.6 (1.13), and the 63.5 went up.
+    """
+    if capture is None or capture.status != "ok" or ti_ball_mph is None or ti_ball_mph <= 0:
+        return None
+    folds = capture.folds_above_mph
+    if folds is not None and ti_ball_mph >= FOLDED_TI_SHARE * folds:
+        # read at a low rate (2026-12-12 14:11, 10 ksps): a TI ball that fast
+        # folded back into the OPS's readings, which can't overrule it
+        return None
+    evidence = swing_evidence(capture)
+    if evidence is None:
+        return None
+    if evidence.ball_mph is not None:
+        ops_ball = evidence.ball_mph
+        club_mph = capture.club_speed_mph
+    elif evidence.chip:
+        ops_ball = evidence.chip_ball_mph
+        club_mph = capture.club_speed_for(club, processor)
+    else:
+        return None
+    has_club = club_mph is not None and club_mph > 0
+    ops_smash = ops_ball / club_mph if has_club else None
+    ti_smash = ti_ball_mph / club_mph if has_club else None
+
+    def pick(reason: str) -> BallPick:
+        return BallPick(ops_ball, reason, ops_ball, ti_ball_mph, club_mph, ops_smash, ti_smash)
+
+    if abs(ops_ball - ti_ball_mph) <= ball_tolerance_mph(ti_ball_mph):
+        if ti_quality == "low" and ops_ball - ti_ball_mph >= LOW_TI_UNDER_MPH:
+            return pick("low_quality")
+        return None
+    if not has_club:
+        return None
+    low, high = physical_smash(club)
+    ops_physical = low <= ops_smash <= high
+    ti_physical = low <= ti_smash <= high
+    if ops_physical and not ti_physical:
+        return pick("smash")
+    if ops_physical and ti_capped:
+        return pick("capped")
+    if not ops_physical and not ti_physical:
+        fastest = evidence.fastest_clear_mph
+        if fastest is not None and fastest > club_mph:
+            by_fastest, ti_by_fastest = ops_ball / fastest, ti_ball_mph / fastest
+            if FASTEST_CLUB_MIN_SMASH <= by_fastest <= high and not low <= ti_by_fastest <= high:
+                return BallPick(
+                    ops_ball, "smash", ops_ball, ti_ball_mph, fastest, by_fastest, ti_by_fastest
+                )
+        return pick("unsure")
+    return None
 
 
 def _default_radar(port: str):
@@ -678,6 +922,26 @@ class OPS243ClubSpeed(threading.Thread):
         """``unseen_ti_ball`` for this swing's capture."""
         return unseen_ti_ball(self.wait_near(timestamp, wait_s), ti_ball_mph)
 
+    def ball_pick_for(
+        self,
+        timestamp: float,
+        ti_ball_mph: Optional[float],
+        *,
+        club: Optional[str] = None,
+        ti_quality: Optional[str] = None,
+        ti_capped: bool = False,
+        wait_s: float = RESULT_WAIT_S,
+    ) -> Optional[BallPick]:
+        """``pick_ball`` for this swing's capture."""
+        return pick_ball(
+            self.wait_near(timestamp, wait_s),
+            ti_ball_mph,
+            club=club,
+            ti_quality=ti_quality,
+            ti_capped=ti_capped,
+            processor=self.processor,
+        )
+
     def evidence_for(
         self, timestamp: float, *, wait_s: float = RESULT_WAIT_S
     ) -> Optional[SwingEvidence]:
@@ -850,7 +1114,8 @@ class OPS243ClubSpeed(threading.Thread):
                 return
         else:
             self._failures = 0
-        if result.status == "wrong_rate":
+        # a dump read at the board's fallen-back setting still means it must be set up again
+        if result.status == "wrong_rate" or "read as S#" in result.detail:
             self._configure_again(result.detail)
             return
         self._rearm()
@@ -893,7 +1158,7 @@ class OPS243ClubSpeed(threading.Thread):
 
     def _configure_again(self, why: str) -> None:
         """Set the board up from scratch (rate included) instead of a plain re-arm."""
-        self.log(f"OPS243 dump discarded: {why}; setting the OPS243 up again")
+        self.log(f"OPS243 off its setting ({why}); setting the OPS243 up again")
         logger.warning("[OPS-CLUB] %s; configuring again", why)
         try:
             self.radar.configure_for_rolling_buffer(
@@ -932,18 +1197,57 @@ class OPS243ClubSpeed(threading.Thread):
                 response_bytes=len(response),
             )
         offset_ms = capture.trigger_offset_ms
-        if abs(offset_ms - self.pre_ms) > TRIGGER_SPLIT_TOLERANCE_MS:
+        per_second = getattr(self.radar, "bytes_per_second", None)
+        transfer_s = (
+            len(response) / per_second
+            if isinstance(per_second, (int, float)) and per_second > 0
+            else None
+        )
+        if not split_fits(
+            offset_ms,
+            capture.num_samples,
+            SAMPLE_RATE_KSPS * 1000,
+            self.pre_trigger_segments,
+            dump_s=dump_s,
+            transfer_s=transfer_s,
+        ):
             result = OPSCapture(
                 timestamp,
                 "wrong_rate",
                 detail=(
-                    f"its trigger sits {offset_ms:.0f} ms into the buffer, not "
-                    f"{self.pre_ms:.0f}: the OPS243 is not sampling at {SAMPLE_RATE_KSPS} ksps"
+                    f"its trigger sits {offset_ms:.1f} ms into the buffer and the dump took "
+                    f"{dump_s:.2f} s, which do not fit S#{self.pre_trigger_segments} at "
+                    f"{SAMPLE_RATE_KSPS} ksps ({self.pre_ms:.0f} ms): the OPS243 is not "
+                    f"sampling at {SAMPLE_RATE_KSPS} ksps at S#{self.pre_trigger_segments}"
                 ),
                 dump_s=dump_s,
                 response_bytes=len(response),
                 trigger_offset_ms=offset_ms,
             )
+            settings = settings_from_split(
+                offset_ms,
+                capture.num_samples,
+                dump_s=dump_s,
+                transfer_s=transfer_s,
+            )
+            if settings is not None:
+                rate, segments = settings
+                processed = RollingBufferProcessor(sample_rate=rate).process_capture(capture)
+                if processed is not None:
+                    result.status = "ok"
+                    result.detail += f"; read as S#{segments} at {rate / 1000:g} ksps"
+                    result.processed = processed
+                    result.sample_rate_hz = rate
+                    result.ball_speed_mph = processed.ball_speed_mph
+                    result.club_speed_mph = processed.club_speed_mph
+                    result.impact_ms = processed.impact.timestamp_ms if processed.impact else None
+                    result.impact_source = processed.impact.source if processed.impact else None
+                    if rate != SAMPLE_RATE_KSPS * 1000:
+                        # 2026-12-12 14:11: twelve 205 ms dumps read at 10 ksps gave
+                        # 17-61 mph for 9-irons the TI timed at 93-127 mph; only slow
+                        # shots read true (2026-12-23 seq 85, a 33 mph chip).
+                        result.folds_above_mph = round(folding_speed_mph(rate), 1)
+                        result.detail += f", speeds over {result.folds_above_mph:.0f} mph fold"
             self._save(result, capture)
             return result
         lag_ms = None
@@ -958,6 +1262,7 @@ class OPS243ClubSpeed(threading.Thread):
             trigger_offset_ms=capture.trigger_offset_ms,
         )
         processed = self.processor.process_capture(capture)
+        result.sample_rate_hz = SAMPLE_RATE_KSPS * 1000
         if processed is not None:
             result.status = "ok"
             result.processed = processed

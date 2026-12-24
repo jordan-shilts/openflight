@@ -1,13 +1,16 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useState } from 'react';
 import { useI18n } from '../../i18n/useI18n';
 import { useCameraAim, type CameraAimState } from '../../services/cameraAim';
 import { changeRigSetup, refreshRigSetup, setStraightLine } from '../../services/rigSetup';
 import { useUnitPreference } from '../../state/useUnitPreference';
 import { useRigSetupStore, type RigSetupSnapshot, type StraightResult } from '../../stores/useRigSetupStore';
 import { formatRigDistance, type UnitSystem } from '../../utils/units';
+import { PhoneHeader } from '../phone/PhoneHeader';
 import { LiveAimStep } from './AimStep';
-import { DistancesStep, LevelStep, PlaceStep, SetupRoom, StraightStep } from './SetupSteps';
-import { firstStepNeeding, overviewKey, setIsNext, SETUP_STEPS, setupSteps, type SetupStepId } from './setupSteps';
+import { DistancesStep } from './DistancesStep';
+import { netTooClose, type RoomPart } from './roomLayout';
+import { LevelStep, PlaceStep, StraightStep } from './SetupSteps';
+import { firstStepNeeding, overviewKey, roomOf, setupSteps, waitingForSwing, type SetupStepId } from './setupSteps';
 import { StepTile } from './StepTile';
 import './SetupPanel.css';
 
@@ -15,7 +18,6 @@ import './SetupPanel.css';
 export interface StepChrome {
   /** A change the kiosk did not take. */
   error: string | null;
-  foot: ReactNode;
 }
 
 /** Without a swing recorder there is no camera aim to show. */
@@ -59,16 +61,19 @@ interface SetupPanelViewProps {
   straightResult?: StraightResult | null;
   onSetStraight?: () => void;
   onClearStraight?: () => void;
-  /** The step to open, or the overview; left out, the first one that needs the player. */
-  open?: SetupStepId | 'overview';
+  /** The step to open; left out, the first one that needs the player, else the room. */
+  open?: SetupStepId;
+  /** The part of the room in hand when it opens. */
+  openPart?: RoomPart;
 }
 
-/** Setup, one thing at a time: five steps, and an overview of them all. */
+/** Setup: five steps along the top and the open one under them. The room with its distances is the one to rest on. */
 export function SetupPanelView({ snapshot, ...rest }: SetupPanelViewProps) {
   const { t } = useI18n();
   if (snapshot === null) {
     return (
       <div className="panel setup">
+        <PhoneHeader title={t('nav.setup')} />
         <div className="panel__body panel__body--empty">
           {rest.saveFailed ? t('setup.unavailable') : t('setup.loading')}
         </div>
@@ -87,78 +92,45 @@ function SetupFlow({
   onSetStraight = () => {},
   onClearStraight = () => {},
   open,
+  openPart,
 }: SetupPanelViewProps & { snapshot: RigSetupSnapshot }) {
   const { t } = useI18n();
-  const [chosen, setChosen] = useState<SetupStepId | 'overview' | null>(open ?? null);
-  const steps = setupSteps(snapshot, aim, (metres) => formatRigDistance(metres, unitSystem), t);
+  const [chosen, setChosen] = useState<SetupStepId | null>(open ?? null);
+  const room = roomOf(snapshot);
+  // In hand from the start only when it is what needs the player.
+  const [part, setPart] = useState<RoomPart | null>(
+    openPart ?? (netTooClose(room) ? 'net' : room.ball === null && !waitingForSwing(snapshot) ? 'ball' : null)
+  );
+  const format = (metres: number) => formatRigDistance(metres, unitSystem);
+  const steps = setupSteps(snapshot, aim, format, t);
 
   // Chosen once, on the recorder's first answer: a step must not turn into
   // another under the player's hands when it comes good.
-  if (chosen === null && aim.kind !== 'loading') setChosen(firstStepNeeding(steps) ?? 'overview');
-  const shown = chosen ?? 'overview';
-  const error = saveFailed ? t('setup.saveFailed') : null;
+  if (chosen === null && aim.kind !== 'loading') setChosen(firstStepNeeding(steps) ?? 'distances');
+  const shown = chosen ?? 'distances';
+  const shared = { error: saveFailed ? t('setup.saveFailed') : null, snapshot, unitSystem, aim };
 
-  const tiles = steps.map((step) => (
-    <StepTile key={step.id} step={step} current={step.id === shown} onOpen={() => setChosen(step.id)} />
-  ));
-
-  if (shown === 'overview') {
-    return (
-      <div className="panel setup">
-        <div className="picture-page">
-          <section className="picture-page__picture picture-page__picture--drawing" aria-label={t('nav.setup')}>
-            <h1 className="picture-page__title">{t(overviewKey(steps, aim))}</h1>
-            <SetupRoom snapshot={snapshot} unitSystem={unitSystem} />
-            {error ? (
-              <p className="setup-step__detail setup-step__detail--error" role="alert">
-                {error}
-              </p>
-            ) : null}
-          </section>
-          <nav className="picture-page__side setup__overview" aria-label={t('nav.setup')}>
-            {tiles}
-          </nav>
-        </div>
-      </div>
-    );
-  }
-
-  const place = SETUP_STEPS.indexOf(shown);
-  const next: SetupStepId | 'overview' = place + 1 < SETUP_STEPS.length ? SETUP_STEPS[place + 1] : 'overview';
-  const chrome: StepChrome = {
-    error,
-    foot: (
-      <>
-        <button
-          type="button"
-          className="page__button"
-          disabled={place === 0}
-          onClick={() => setChosen(SETUP_STEPS[place - 1])}
-        >
-          {t('setup.previous')}
-        </button>
-        <button
-          type="button"
-          className={`page__button${shown === 'straight' && setIsNext(snapshot, aim) ? '' : ' page__button--primary'}`}
-          onClick={() => setChosen(next)}
-        >
-          {t(next === 'overview' ? 'setup.finish' : 'setup.next')}
-        </button>
-      </>
-    ),
+  const openStep = (id: SetupStepId) => {
+    // Its tile again: put down what is in hand.
+    if (id === 'distances' && shown === 'distances') setPart(null);
+    setChosen(id);
   };
-  const shared = { ...chrome, snapshot, unitSystem, aim };
 
   return (
-    <div className="panel setup setup--steps">
-      <h1 className="setup__hidden">{t('nav.setup')}</h1>
+    <div className={`panel setup${shown === 'distances' ? ' setup--room' : ''}`}>
+      <PhoneHeader title={t('nav.setup')} />
+      <h1 className="setup__hidden">
+        {t('nav.setup')}: {t(overviewKey(steps, aim))}
+      </h1>
       <nav className="setup__tiles" aria-label={t('nav.setup')}>
-        {tiles}
+        {steps.map((step) => (
+          <StepTile key={step.id} step={step} current={step.id === shown} onOpen={() => openStep(step.id)} />
+        ))}
       </nav>
       {shown === 'place' ? <PlaceStep {...shared} /> : null}
       {shown === 'level' ? <LevelStep {...shared} /> : null}
-      {shown === 'aim' ? <LiveAimStep {...chrome} aim={aim} onNewLine={() => setChosen('straight')} /> : null}
-      {shown === 'distances' ? <DistancesStep {...shared} /> : null}
+      {shown === 'aim' ? <LiveAimStep error={shared.error} aim={aim} onNewLine={() => setChosen('straight')} /> : null}
+      {shown === 'distances' ? <DistancesStep {...shared} part={part} onPart={setPart} /> : null}
       {shown === 'straight' ? (
         <StraightStep {...shared} result={straightResult} onSet={onSetStraight} onClear={onClearStraight} />
       ) : null}

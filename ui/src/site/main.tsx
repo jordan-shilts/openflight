@@ -3,11 +3,14 @@ import { createRoot } from 'react-dom/client';
 import '../index.css';
 import { useLocaleStore } from '../stores/useLocaleStore';
 import { applyTheme, readStoredTheme } from '../theme/theme';
+import { markPhone } from '../utils/phone';
 import { SiteApp } from './SiteApp';
+import '../components/phone/phone.css';
 import { takeKeyFromAddress } from './siteData';
 import { useSiteStore } from './useSiteStore';
 
 applyTheme(readStoredTheme());
+markPhone();
 useLocaleStore.getState();
 
 const { start, signIn, refresh } = useSiteStore.getState();

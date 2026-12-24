@@ -20,6 +20,8 @@ import {
   getRollDistanceUnit,
   getSpeedUnit,
 } from '../../utils/units';
+import { usePhone } from '../../utils/phone';
+import { PhoneClubPills } from '../phone/PhoneClubPills';
 import { MetricCard } from '../ui/MetricCard';
 import { ClubTiles, type ClubTile } from './ClubTiles';
 import { EmptyState } from './EmptyState';
@@ -85,6 +87,7 @@ export function StatsPanel({
   headerAction,
 }: StatsPanelProps) {
   const { t } = useI18n();
+  const phone = usePhone();
   const canCompare = profiles.length > 1;
   const showLeaderboard = canCompare && view === 'leaderboard';
   const profileShots = useMemo(() => filterShotsByProfile(shots, profileId), [shots, profileId]);
@@ -218,11 +221,27 @@ export function StatsPanel({
     })),
   ];
 
-  const viewToggle = canCompare ? (
-    <PanelAction variant="secondary" onClick={() => onChangeView(showLeaderboard ? 'me' : 'leaderboard')}>
-      {showLeaderboard ? t('stats.justMe') : t('stats.leaderboard')}
-    </PanelAction>
+  const viewSwitch = canCompare ? (
+    <div className="segments" role="group" aria-label={t('live.view')}>
+      <button type="button" className="page__button" aria-pressed={!showLeaderboard} onClick={() => onChangeView('me')}>
+        {t('stats.justMe')}
+      </button>
+      <button
+        type="button"
+        className="page__button"
+        aria-pressed={showLeaderboard}
+        onClick={() => onChangeView('leaderboard')}
+      >
+        {t('stats.leaderboard')}
+      </button>
+    </div>
   ) : null;
+  const viewToggle =
+    canCompare && !phone ? (
+      <PanelAction variant="secondary" onClick={() => onChangeView(showLeaderboard ? 'me' : 'leaderboard')}>
+        {showLeaderboard ? t('stats.justMe') : t('stats.leaderboard')}
+      </PanelAction>
+    ) : null;
 
   const leaderboardTable = (
     <div className="stats-leaderboard" ref={tableRef}>
@@ -288,7 +307,7 @@ export function StatsPanel({
     <div className="panel">
       <PanelHeader
         title={t('nav.stats')}
-        subtitle={showLeaderboard ? t('stats.leaderboard') : profileName}
+        subtitle={showLeaderboard && !phone ? t('stats.leaderboard') : profileName}
         actions={
           viewToggle || headerAction ? (
             <>
@@ -298,6 +317,19 @@ export function StatsPanel({
           ) : undefined
         }
       />
+      {phone ? (
+        <div className="phone-choices">
+          {viewSwitch}
+          {scopeShots.length === 0 ? null : (
+            <PhoneClubPills
+              tiles={clubTiles}
+              selected={selectedClub}
+              onSelect={setSelectedClub}
+              ariaLabel={t('stats.filterByClub')}
+            />
+          )}
+        </div>
+      ) : null}
       <div className={`panel__body stats-panel${showLeaderboard ? ' stats-panel--players' : ''}`}>
         {scopeShots.length === 0 ? (
           <EmptyState icon="stats" title={t('stats.noShots')} />
@@ -322,14 +354,16 @@ export function StatsPanel({
                 ))}
               </div>
             )}
-            <ClubTiles
-              tiles={clubTiles}
-              selected={selectedClub}
-              onSelect={setSelectedClub}
-              ariaLabel={t('stats.filterByClub')}
-              columns={showLeaderboard ? 2 : 4}
-              maxRows={showLeaderboard ? 6 : 4}
-            />
+            {phone ? null : (
+              <ClubTiles
+                tiles={clubTiles}
+                selected={selectedClub}
+                onSelect={setSelectedClub}
+                ariaLabel={t('stats.filterByClub')}
+                columns={showLeaderboard ? 2 : 4}
+                maxRows={showLeaderboard ? 6 : 4}
+              />
+            )}
           </>
         )}
       </div>

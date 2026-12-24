@@ -13,6 +13,7 @@ import numpy as np
 import pytest
 
 from openflight.iwr6843 import Calibration
+from openflight.measure_reasons import without_reasons
 
 SCRIPT = (
     Path(__file__).resolve().parents[1] / "scripts" / "hardware-test" / "camera_motion_capture.py"
@@ -451,7 +452,9 @@ def test_a_posted_shot_says_how_long_ago_it_was_hit(monkeypatch):
 
     worker.post(SimpleNamespace(sequence=1, trigger_timestamp=1000.0), payload, "7-iron", {}, 0.0)
 
-    assert posted == [{"ball_speed_mph": 101.4, "swing_age_s": 7.5}]
+    assert [without_reasons(sent) for sent in posted] == [
+        {"ball_speed_mph": 101.4, "swing_age_s": 7.5}
+    ]
 
 
 @pytest.mark.parametrize(
@@ -547,7 +550,8 @@ def test_ball_widths_are_matched_to_the_swing_by_trigger_time():
     sizes.add(120.0, None)
 
     assert sizes.near(100.1) == 14.0
-    assert sizes.near(109.5) == 15.0
+    assert sizes.near(109.9) == 15.0
+    assert sizes.near(109.5) is None  # 0.5 s off: another swing's clip
     assert sizes.near(120.0) is None  # that clip saw no ball leave
     assert sizes.near(150.0) is None  # no clip near this swing
     assert recorder.BallSizes().near(1.0) is None
@@ -846,12 +850,14 @@ def test_closing_says_offline_before_stopping():
 class FakeStatus:
     def __init__(self):
         self.calls = []
+        self.reasons = []
 
     def measuring(self):
         self.calls.append("measuring")
 
-    def ready(self, result=None):
+    def ready(self, result=None, reason=None):
         self.calls.append(("ready", result))
+        self.reasons.append(reason)
 
     def learn_wait(self, dump_s, after_s=None):
         self.calls.append(("learn", dump_s))
@@ -923,6 +929,11 @@ def test_a_swing_with_no_ball_ends_the_wait_saying_so(tmp_path, monkeypatch):
     worker.handle(capture_for_handle())
 
     assert worker.kiosk_status.calls[-1] == ("ready", "no_ball")
+    # and why: no radar read a ball and the camera saw none leave
+    assert worker.kiosk_status.reasons[-1] == "no_ball_nothing"
+    logged = json.loads((tmp_path / "radar.jsonl").read_text())
+    assert logged["status_reason_code"] == "no_ball_nothing"
+    assert logged["status_reason"].startswith("No shot:")
 
 
 def test_a_failed_dump_still_frees_the_screen(tmp_path, monkeypatch):
@@ -936,6 +947,7 @@ def test_a_failed_dump_still_frees_the_screen(tmp_path, monkeypatch):
 
     # A failed dump's duration says nothing about the next wait.
     assert worker.kiosk_status.calls == [("ready", "failed")]
+    assert worker.kiosk_status.reasons == ["failed_capture"]
 
 
 def test_a_crash_while_measuring_still_frees_the_screen(tmp_path, monkeypatch):
@@ -1028,7 +1040,9 @@ def handled_payload(tmp_path, monkeypatch, geometry, launch):
     posted = []
     worker.args.post_to = "http://kiosk/api/shots/measured"
     monkeypatch.setattr(worker, "measure_launch", lambda *a, **k: launch)
-    monkeypatch.setattr(recorder, "post_shot", lambda url, payload: posted.append(payload) or "ok")
+    monkeypatch.setattr(
+        recorder, "post_shot", lambda url, payload: posted.append(without_reasons(payload)) or "ok"
+    )
     worker.handle(capture_for_handle())
     return posted[0]
 
@@ -1054,7 +1068,9 @@ def test_the_midpoint_method_needs_no_zero_from_the_kiosk(tmp_path, monkeypatch)
     worker.args.post_to = "http://kiosk/api/shots/measured"
     worker.args.horizontal_method = "midpoint"
     monkeypatch.setattr(worker, "measure_launch", lambda *a, **k: lcmf(horizontal=-2.3))
-    monkeypatch.setattr(recorder, "post_shot", lambda url, payload: posted.append(payload) or "ok")
+    monkeypatch.setattr(
+        recorder, "post_shot", lambda url, payload: posted.append(without_reasons(payload)) or "ok"
+    )
 
     worker.handle(capture_for_handle())
 
@@ -1073,6 +1089,7 @@ CONFIG_DIR = SCRIPT.parents[2] / "config"
         ("iwr6843_l3dump_dense_36f2ms_53bin_iq8.cfg", 549_504),
         ("iwr6843_l3dump_ball_16f3ms_53bin_iq16.cfg", 488_448),
         ("iwr6843_l3dump_ball_16f3ms_53bin_iq8.cfg", 244_224),
+        ("iwr6843_l3dump_ball_16f3ms_trim_iq8.cfg", 208_512),
     ],
 )
 def test_the_wait_is_the_profiles_sample_bytes_at_the_uart_rate(name, nbytes):
@@ -1093,13 +1110,14 @@ def test_the_fast_profile_is_a_third_of_the_default_wait():
     assert fast < 2.5
 
 
-def test_the_ball_profiles_keep_the_default_profiles_flight_frames():
-    def capture_plan(name):
-        for line in (CONFIG_DIR / name).read_text().splitlines():
-            if line.startswith("phaseCaptureCfg"):
-                return [int(value) for value in line.split()[1:]]
-        raise AssertionError("no phaseCaptureCfg")
+def capture_plan(name):
+    for line in (CONFIG_DIR / name).read_text().splitlines():
+        if line.startswith("phaseCaptureCfg"):
+            return [int(value) for value in line.split()[1:]]
+    raise AssertionError("no phaseCaptureCfg")
 
+
+def test_the_ball_profiles_keep_the_default_profiles_flight_frames():
     default = capture_plan("iwr6843_l3dump_wide_24f3ms_53bin_iq16.cfg")
     for name in (
         "iwr6843_l3dump_ball_16f3ms_53bin_iq8.cfg",
@@ -1109,6 +1127,30 @@ def test_the_ball_profiles_keep_the_default_profiles_flight_frames():
         # Only the pre-trigger frame count differs; the firmware needs at least one.
         assert plan[2] == 1
         assert plan[:2] + plan[3:] == default[:2] + default[3:]
+
+
+def test_the_trimmed_profile_drops_only_bins_the_ball_search_never_reads():
+    from openflight.iwr6843.tracking import BALL_GATES_M, RANGE_SPAN_M
+
+    full_name = "iwr6843_l3dump_ball_16f3ms_53bin_iq8.cfg"
+    trim_name = "iwr6843_l3dump_ball_16f3ms_trim_iq8.cfg"
+    full, trim = capture_plan(full_name), capture_plan(trim_name)
+    first_searched = int(BALL_GATES_M[0][0] / (RANGE_SPAN_M / 128))
+
+    for start in (0, 3):  # the pre and impact windows
+        assert full[start] < trim[start] < first_searched  # one bin spare for the peak fit
+        assert trim[start] + trim[start + 1] == full[start] + full[start + 1]
+        assert trim[start + 2] == full[start + 2]
+    assert trim[6:] == full[6:]  # the flight windows
+
+    def other_commands(name):
+        return [
+            line
+            for line in (CONFIG_DIR / name).read_text().splitlines()
+            if line and not line.startswith(("%", "phaseCaptureCfg"))
+        ]
+
+    assert other_commands(trim_name) == other_commands(full_name)
 
 
 @pytest.mark.parametrize(
@@ -1139,7 +1181,7 @@ def test_the_clip_says_whether_a_ball_left_or_there_was_no_clip():
     sizes.add(100.0, 14.0)
     sizes.add(120.0, None)
 
-    assert sizes.left_near(100.3) is True
+    assert sizes.left_near(100.1) is True
     assert sizes.left_near(120.0) is False
     assert sizes.left_near(150.0) is None
 
@@ -1160,7 +1202,9 @@ def posted_with_clip(
     posted = []
     monkeypatch.setattr(recorder, "CAMERA_CONFIRM_WAIT_S", 0.0)
     monkeypatch.setattr(worker, "measure_launch", lambda *a, **k: None)
-    monkeypatch.setattr(recorder, "post_shot", lambda url, payload: posted.append(payload) or "ok")
+    monkeypatch.setattr(
+        recorder, "post_shot", lambda url, payload: posted.append(without_reasons(payload)) or "ok"
+    )
     worker.handle(capture_for_handle())
     return posted, json.loads((tmp_path / "radar.jsonl").read_text())
 
@@ -1179,10 +1223,95 @@ def test_a_radar_ball_is_posted_when_the_camera_saw_it_leave(tmp_path, monkeypat
     assert "camera" not in logged
 
 
-def test_without_a_clip_the_radar_ball_still_posts(tmp_path, monkeypatch):
-    posted, _logged = posted_with_clip(tmp_path, monkeypatch, None, add_clip=False)
+def test_without_a_clip_check_in_time_the_radar_ball_goes_up_unsure(tmp_path, monkeypatch):
+    # 2026-12-19 16:54 #110: a TI line off a ball that stayed. Had the clip
+    # check been late, nothing would have held it back.
+    posted, logged = posted_with_clip(tmp_path, monkeypatch, None, add_clip=False)
 
-    assert posted == [{"ball_speed_mph": 101.4}]
+    assert posted == [{"ball_speed_mph": 101.4, "ball_speed_source": "unsure"}]
+    assert logged["unsure_hit"]["code"] == "unsure_strike_unclear"
+    assert logged["status_reason_code"] == "unsure_strike_unclear"
+
+
+def test_a_failed_clip_check_sends_nothing_to_the_simulator(tmp_path, monkeypatch):
+    worker, _used = worker_for_handle(tmp_path, GEOMETRY, monkeypatch)
+    worker.ball_sizes = recorder.BallSizes()
+    # what the camera loop records when check_saved_clip raises
+    worker.ball_sizes.add(
+        10.0, None, check={"left": False, "verdict": "unknown", "note": "check failed"}
+    )
+    worker.args.post_to = "http://kiosk/api/shots/measured"
+    worker.args.no_camera_confirm = False
+    posted = []
+    monkeypatch.setattr(recorder, "CAMERA_CONFIRM_WAIT_S", 0.0)
+    monkeypatch.setattr(worker, "measure_launch", lambda *a, **k: None)
+    monkeypatch.setattr(
+        recorder, "post_shot", lambda url, payload: posted.append(without_reasons(payload)) or "ok"
+    )
+    worker.handle(capture_for_handle())
+
+    assert posted == [{"ball_speed_mph": 101.4, "ball_speed_source": "unsure"}]
+
+
+def late_check_worker(check, *, lands=True):
+    """A worker whose clip check is not in by CAMERA_CONFIRM_WAIT_S; with ``lands``
+    it comes in just after, with ``check``."""
+    worker = radar_worker(None)
+    worker.ball_sizes = recorder.BallSizes()
+    worker.args.no_camera_confirm = False
+    ticks = iter([0.0, 0.0, 2.0])
+    capture = SimpleNamespace(trigger_timestamp=10.0, sequence=3)
+    assert worker.camera_verdict(capture, sleep=lambda _s: None, clock=lambda: next(ticks)) is None
+    if lands:
+        worker.ball_sizes.add(10.0, 14.0 if check.get("left") else None, check=check)
+    return worker, capture
+
+
+def test_a_clip_check_later_than_the_wait_saying_stayed_keeps_the_shot_unsure():
+    worker, capture = late_check_worker({"left": False, "verdict": "stayed"})
+    record = {}
+
+    out = worker.unsure_without_clip_check(capture, {"ball_speed_mph": 92.8}, record)
+
+    assert out == {"ball_speed_mph": 92.8, "ball_speed_source": "unsure"}
+    assert record["unsure_hit"]["code"] == "unsure_strike_unclear"
+
+
+def test_a_clip_check_later_than_the_wait_that_saw_the_ball_leave_keeps_the_shot():
+    worker, capture = late_check_worker({"left": True, "verdict": "left"})
+
+    assert worker.unsure_without_clip_check(capture, {"ball_speed_mph": 92.8}, {}) == {
+        "ball_speed_mph": 92.8
+    }
+
+
+def test_no_clip_check_at_all_is_not_waited_for_twice(monkeypatch):
+    worker, capture = late_check_worker({}, lands=False)
+    monkeypatch.setattr(
+        worker, "camera_verdict", lambda *_a, **_k: pytest.fail("waited a second time")
+    )
+
+    out = worker.unsure_without_clip_check(capture, {"ball_speed_mph": 29.6}, {})
+
+    assert out["ball_speed_source"] == "unsure" and out["ball_speed_mph"] == 29.6
+
+
+def test_an_answered_clip_check_or_a_shot_already_unsure_is_left_alone():
+    worker = radar_worker(None)
+    worker.ball_sizes = recorder.BallSizes()
+    worker.args.no_camera_confirm = False
+    worker.ball_sizes.add(10.0, None, check={"left": False, "verdict": "stayed"})
+    capture = SimpleNamespace(trigger_timestamp=10.0, sequence=3)
+    unsure = {"ball_speed_mph": 50.0, "ball_speed_source": "unsure"}
+
+    assert worker.unsure_without_clip_check(capture, {"ball_speed_mph": 50.0}, {}) == {
+        "ball_speed_mph": 50.0
+    }
+    assert worker.unsure_without_clip_check(capture, unsure, {}) is unsure
+    worker.ball_sizes = None  # no camera: nothing to wait for
+    assert worker.unsure_without_clip_check(capture, {"ball_speed_mph": 50.0}, {}) == {
+        "ball_speed_mph": 50.0
+    }
 
 
 def test_the_camera_check_can_be_turned_off(tmp_path, monkeypatch):

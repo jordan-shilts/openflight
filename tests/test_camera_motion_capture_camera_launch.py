@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import importlib.util
 import json
+from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -305,11 +306,11 @@ def test_ball_sizes_keep_the_clip_and_answer_by_time(tmp_path):
     sizes = recorder.BallSizes()
     sizes.add(10.0, None, clip_path=tmp_path / "a")
     sizes.add(20.0, 14.0, clip_path=tmp_path / "b", ball_xy=(1.0, 2.0))
-    assert sizes.clip_near(19.6).clip_path == tmp_path / "b"
-    assert sizes.clip_near(19.6).ball_xy == (1.0, 2.0)
+    assert sizes.clip_near(19.9).clip_path == tmp_path / "b"
+    assert sizes.clip_near(19.9).ball_xy == (1.0, 2.0)
     assert sizes.left_near(10.2) is False
-    assert sizes.left_near(20.3) is True
-    assert sizes.near(20.3) == 14.0
+    assert sizes.left_near(20.1) is True
+    assert sizes.near(20.1) == 14.0
     assert sizes.clip_near(40.0) is None
     assert sizes.left_near(40.0) is None
 
@@ -514,6 +515,8 @@ def _ball_line_shot(tmp_path):
         dict(RADAR_PAYLOAD),
         {"tee_range_m": 1.549, "horizontal_phase_reference_rad": -0.8},
         record,
+        case_pitch_deg=0.0,  # standing level (setup_checks)
+        case_roll_deg=0.0,
     )
     return out, record
 
@@ -534,3 +537,322 @@ def test_behind_the_ball_the_ball_sets_straight(tmp_path, monkeypatch):
     assert out["launch_angle_horizontal"] == pytest.approx(
         axis - record["ball_bearing_deg"], abs=0.02
     )
+
+
+# --- the last accepted swing's resting ball (previous_ball) -------------------
+
+
+def _apply(reader, speed_mps, timestamp=100.2):
+    measurement = SimpleNamespace(
+        ball_speed_corrected_mph=speed_mps / 0.44704, ball_speed_mph=speed_mps / 0.44704
+    )
+    record: dict = {}
+    reader.apply(
+        SimpleNamespace(trigger_timestamp=timestamp, sequence=7),
+        measurement,
+        radar_launch(-1.0),
+        dict(RADAR_PAYLOAD),
+        {"tee_range_m": 1.549},
+        record,
+    )
+    return record
+
+
+def test_an_accepted_fit_keeps_its_resting_ball_for_the_next_clip(tmp_path, monkeypatch):
+    clip, speed_mps = _write_clip(tmp_path / "clip")
+    sizes = recorder.BallSizes()
+    sizes.add(100.0, 15.0, clip_path=clip, ball_xy=None)
+    reader = recorder.CameraLaunchReader(reader_args(tmp_path), sizes)
+    assert reader.previous_ball is None
+
+    record = _apply(reader, speed_mps)
+
+    assert record["camera_launch"]["accepted"] is True
+    ball = reader._prepared_clip(sizes.clip_near(100.0)).ball  # pylint: disable=protected-access
+    assert reader.previous_ball == pytest.approx((ball.u, ball.v))
+
+    seen = []
+    real = recorder.prepare_launch
+    monkeypatch.setattr(
+        recorder,
+        "prepare_launch",
+        lambda *a, **k: seen.append(k.get("previous_ball")) or real(*a, **k),
+    )
+    reader.prepare(clip, None)
+    reader._prepared[Path(clip)].result(timeout=10)  # pylint: disable=protected-access
+    assert seen == [reader.previous_ball]
+
+
+def test_a_fit_that_was_not_accepted_leaves_the_last_ball_alone(tmp_path, monkeypatch):
+    clip, speed_mps = _write_clip(tmp_path / "clip")
+    sizes = recorder.BallSizes()
+    sizes.add(100.0, 15.0, clip_path=clip, ball_xy=None)
+    reader = recorder.CameraLaunchReader(reader_args(tmp_path), sizes)
+    reader.previous_ball = (301.0, 233.0)
+    monkeypatch.setattr(
+        recorder, "finish_launch", lambda *_a, **_k: camera(accepted=False, status="ball_stayed")
+    )
+
+    record = _apply(reader, speed_mps)
+
+    assert record["camera_launch"]["accepted"] is False
+    assert reader.previous_ball == (301.0, 233.0)
+
+
+def test_the_clip_check_uses_the_last_ball_and_hints_the_fit(tmp_path, monkeypatch):
+    from openflight.camera.ball_size import BallSize  # noqa: PLC0415
+    from openflight.camera.strike_check import StrikeCheck  # noqa: PLC0415
+
+    asked = []
+    spot = BallSize(x=300.0, y=234.0, diameter_px=12.4, contrast=200.0, found_by="resting_ball")
+    found = BallSize(x=300.0, y=264.0, diameter_px=9.4, contrast=23.0, found_by="loose")
+
+    def fake_check(path, previous=None):
+        asked.append(previous)
+        return StrikeCheck(spot, found, None, True, "the resting ball left")
+
+    monkeypatch.setattr(recorder, "check_strike_in_clip", fake_check)
+    sizes = recorder.BallSizes()
+    reader = SimpleNamespace(previous_ball=(298.0, 233.0), prepared=[])
+    reader.prepare = lambda path, xy, departure=None: reader.prepared.append(xy)
+
+    recorder.check_saved_clip(tmp_path, 50.0, sizes, reader)
+
+    assert asked == [(298.0, 233.0)]
+    assert reader.prepared == [(300.0, 234.0)]  # the ball's spot, not the reflection
+    clip = sizes.clip_near(50.0)
+    assert clip.diameter_px == 12.4
+    assert clip.check["rest_left"] is True
+
+
+def test_the_clip_check_tells_the_fit_where_the_ball_left(tmp_path, monkeypatch):
+    """A slow swing's early trigger (stress test): the fit is searched
+    around the frame the ball's spot emptied in, not the trigger's."""
+    from openflight.camera.ball_size import BallSize  # noqa: PLC0415
+    from openflight.camera.strike_check import SpotDeparture, StrikeCheck  # noqa: PLC0415
+
+    spot = BallSize(x=300.0, y=234.0, diameter_px=12.4, contrast=200.0, found_by="resting_ball")
+    rest = SpotDeparture(300, 234, 160.0, 44, 2, -0.05, 0.0, 12.4)
+    monkeypatch.setattr(
+        recorder,
+        "check_strike_in_clip",
+        lambda path, previous=None: StrikeCheck(spot, None, rest, True, "the resting ball left"),
+    )
+    reader = SimpleNamespace(previous_ball=None, prepared=[])
+    reader.prepare = lambda path, xy, departure=None: reader.prepared.append(departure)
+
+    recorder.check_saved_clip(tmp_path, 50.0, recorder.BallSizes(), reader)
+
+    assert reader.prepared == [43]  # gone at 44, 2 frames to go: leaving from 43
+    assert recorder.clip_departure(None) is None
+    assert recorder.clip_departure({"left": False, "spot": {"gone_at": 40}}) is None
+
+
+def test_a_vetoed_clip_tells_the_radar_worker_no_ball_left(tmp_path, monkeypatch):
+    from openflight.camera.ball_size import BallSize  # noqa: PLC0415
+    from openflight.camera.strike_check import StrikeCheck  # noqa: PLC0415
+
+    legs = BallSize(x=70.0, y=110.0, diameter_px=7.3, contrast=21.6, found_by="candidates")
+    monkeypatch.setattr(
+        recorder,
+        "check_strike_in_clip",
+        lambda path, previous=None: StrikeCheck(
+            None, legs, None, False, "the resting ball stayed", verdict="stayed"
+        ),
+    )
+    sizes = recorder.BallSizes()
+
+    recorder.check_saved_clip(tmp_path, 60.0, sizes, None)
+
+    assert sizes.left_near(60.0) is False
+
+
+def test_a_clip_that_could_not_tell_gives_the_radar_worker_no_word(tmp_path, monkeypatch):
+    """No resting ball seen (or one whose spot went dark some other way): the
+    clip check is "unknown", which is no "no ball left"."""
+    from openflight.camera.ball_size import BallSize  # noqa: PLC0415
+    from openflight.camera.strike_check import StrikeCheck  # noqa: PLC0415
+
+    legs = BallSize(x=70.0, y=110.0, diameter_px=7.3, contrast=21.6, found_by="candidates")
+    monkeypatch.setattr(
+        recorder,
+        "check_strike_in_clip",
+        lambda path, previous=None: StrikeCheck(
+            None, legs, None, False, "can't tell", verdict="unknown"
+        ),
+    )
+    sizes = recorder.BallSizes()
+
+    recorder.check_saved_clip(tmp_path, 60.0, sizes, None)
+
+    assert sizes.left_near(60.0) is None
+    assert recorder.clip_verdict(sizes.clip_near(60.0).check) == "unknown"
+    assert recorder.clip_verdict({"left": True}) == "left"
+    assert recorder.clip_verdict({"left": False, "watched": True}) == "unknown"
+    assert recorder.clip_verdict(None) is None
+
+
+def test_a_corrupt_clip_is_checked_as_unknown_and_stops_nothing(tmp_path):
+    """Review: a clip damaged on the SD card raised BadZipFile in the clip check
+    and the contact sheet, which nothing caught, so the camera loop could stop."""
+    (tmp_path / "frames.npz").write_bytes(b"PK\x03\x04 damaged" * 64)
+    sizes = recorder.BallSizes()
+
+    check = recorder.check_saved_clip(tmp_path, 70.0, sizes, None)
+
+    assert check.verdict == "unknown"
+    assert sizes.left_near(70.0) is None
+    assert recorder.save_contact_sheet(tmp_path, None) is None
+
+
+def test_a_clip_from_another_swing_is_never_paired(tmp_path, capsys):
+    """2026-12-19: a trigger the TI did not take left a clip, and from swing 43 on the
+    clip numbers ran one ahead of the radar's. Clip and capture share the trigger
+    time, so only that pairs them; a clip 0.6 s off belongs to another swing."""
+    sizes = recorder.BallSizes()
+    sizes.add(100.0, 15.0, clip_path=tmp_path / "camera_x_044")
+    assert sizes.clip_near(100.0001).clip_path.name == "camera_x_044"
+    assert sizes.clip_near(100.6) is None
+    assert "not paired" in capsys.readouterr().out
+
+
+# --- the ball followed spot by spot, only for what nothing else read --------------
+
+
+def _unread_shot(tmp_path, monkeypatch, payload, *, launch=None, source=None):
+    """A swing whose flight fit saw no ball, while the spots read 9.2 up, 3.5 right."""
+    clip, speed_mps = _write_clip(tmp_path / "clip")
+    sizes = recorder.BallSizes()
+    sizes.add(100.0, 15.0, clip_path=clip, ball_xy=(380.0, 232.0))
+    aim = CameraAim.load(tmp_path / "aim.json")
+    aim.set_straight(None, 1.0, "clubs")
+    reader = recorder.CameraLaunchReader(reader_args(tmp_path), sizes, aim=aim)
+    unread = camera(accepted=False, status="ball_not_seen")
+    monkeypatch.setattr(recorder, "finish_launch", lambda *_args: unread)
+    asked = []
+
+    def spots(*_args):
+        asked.append(True)
+        return replace(camera(hla_axis=3.5, vla=9.2), method="spots")
+
+    monkeypatch.setattr(recorder, "follow_unread_launch", spots)
+    mph = speed_mps / 0.44704
+    measurement = SimpleNamespace(
+        ball_speed_corrected_mph=mph,
+        ball_speed_mph=mph,
+        corrected_speed_at=lambda _angle: pytest.fail("the speed is not the spots' to change"),
+    )
+    capture, record = SimpleNamespace(trigger_timestamp=100.2, sequence=7), {}
+    out = reader.apply(
+        capture,
+        measurement,
+        launch or SimpleNamespace(horizontal_deg=None),
+        dict(payload, ball_speed_mph=round(mph, 1)),
+        {"tee_range_m": 1.549},
+        record,
+    )
+    assert record["camera_launch"]["status"] == "ball_not_seen"  # until it is posted
+    if source is not None:
+        out["ball_speed_source"] = source
+    out = reader.fill_unread(capture, out, record)
+    assert record["camera_launch"] == out["camera_launch"]
+    return out, asked, reader, round(mph, 1)
+
+
+def test_spots_fill_a_launch_no_sensor_read(tmp_path, monkeypatch):
+    out, _asked, reader, mph = _unread_shot(tmp_path, monkeypatch, {})
+    assert out["ball_speed_mph"] == mph
+    assert (out["launch_angle_vertical"], out["launch_angle_vertical_source"]) == (9.2, "camera")
+    assert (out["launch_angle_horizontal"], out["launch_angle_horizontal_source"]) == (
+        2.5,  # 3.5 on the camera's axis, the target 1.0
+        "camera",
+    )
+    assert out["camera_launch"]["accepted"] and out["camera_launch"]["method"] == "spots"
+    assert reader.aim.radar_pairs == []
+    assert reader.previous_ball is None
+
+
+def test_spots_leave_the_radars_angles_alone(tmp_path, monkeypatch):
+    monkeypatch.setattr(CameraAim, "radar_offset_deg", lambda *_args: 0.0)
+    out, asked, _reader, _mph = _unread_shot(
+        tmp_path, monkeypatch, RADAR_PAYLOAD, launch=radar_launch()
+    )
+    assert not asked
+    assert out["launch_angle_vertical"] == 19.5
+    assert out["launch_angle_horizontal"] == pytest.approx(-4.2)
+    assert out["camera_launch"]["status"] == "ball_not_seen"
+
+
+def test_spots_fill_only_the_angle_that_is_missing():
+    payload = {"ball_speed_mph": 120.0, "launch_angle_vertical": 19.5}
+    out = recorder.fill_missing_launch(payload, camera(vla=9.2), AIM_SET)
+    assert out["launch_angle_vertical"] == 19.5
+    assert "launch_angle_vertical_source" not in out
+    assert out["launch_angle_horizontal"] == 1.5
+
+
+def test_a_moved_monitor_gets_no_sideways_from_the_spots():
+    payload = {"ball_speed_mph": 120.0}
+    assert recorder.launch_is_missing(payload, AIM_MOVED)
+    out = recorder.fill_missing_launch(payload, camera(vla=9.2), AIM_MOVED)
+    assert out["launch_angle_vertical"] == 9.2
+    assert "launch_angle_horizontal" not in out
+    assert not recorder.launch_is_missing(out, AIM_MOVED)
+
+
+@pytest.mark.parametrize("source", ["unsure", "estimated", "camera"])
+def test_spots_say_nothing_of_a_shot_no_radar_confirmed(tmp_path, monkeypatch, source):
+    """2026-12-11 #15 and #26: no strike in the clip, but something moved like a ball."""
+    out, asked, _reader, _mph = _unread_shot(tmp_path, monkeypatch, {}, source=source)
+    assert not asked
+    assert "launch_angle_vertical" not in out and "launch_angle_horizontal" not in out
+
+
+def test_a_failure_in_the_spots_never_costs_the_shot(tmp_path, monkeypatch, capsys):
+    reader = recorder.CameraLaunchReader(reader_args(tmp_path), recorder.BallSizes())
+    capture = SimpleNamespace(trigger_timestamp=100.2, sequence=7)
+    payload = {"ball_speed_mph": 120.0}
+
+    def broken(*_args):
+        raise RuntimeError("spots broke")
+
+    monkeypatch.setattr(recorder, "follow_unread_launch", broken)
+    reader._unread = (100.2, None, None, AIM_UNSET)
+    assert reader.fill_unread(capture, payload, {}) is payload
+    assert "spots broke" in capsys.readouterr().out
+
+
+def test_spots_of_another_swing_are_never_used(tmp_path, monkeypatch):
+    reader = recorder.CameraLaunchReader(reader_args(tmp_path), recorder.BallSizes())
+    monkeypatch.setattr(recorder, "follow_unread_launch", lambda *_args: pytest.fail("not asked"))
+    reader._unread = (90.0, None, None, AIM_UNSET)
+    payload = {"ball_speed_mph": 120.0}
+    capture = SimpleNamespace(trigger_timestamp=100.2, sequence=7)
+    assert reader.fill_unread(capture, payload, {}) is payload
+
+
+@pytest.mark.parametrize(
+    "radar, used",
+    [
+        ({"launch_angle_vertical": 12.0}, True),
+        ({"launch_angle_vertical": 19.5}, False),
+        ({"launch_angle_horizontal": 4.0, "launch_angle_horizontal_source": "radar"}, True),
+        ({"launch_angle_horizontal": -9.0, "launch_angle_horizontal_source": "radar"}, False),
+        # on the radar's own zero, not the camera's frame: nothing to compare
+        ({"launch_angle_horizontal": -9.0}, True),
+    ],
+)
+def test_spots_far_from_the_angle_the_radar_read_fill_nothing(tmp_path, monkeypatch, radar, used):
+    """The spots read 9.2 up and 2.5 right of the target line."""
+    reader = recorder.CameraLaunchReader(reader_args(tmp_path), recorder.BallSizes())
+    found = replace(camera(hla_axis=3.5, vla=9.2), method="spots")
+    monkeypatch.setattr(recorder, "follow_unread_launch", lambda *_args: found)
+    reader._unread = (100.2, None, None, AIM_SET)
+    payload, record = {"ball_speed_mph": 120.0, **radar}, {}
+    capture = SimpleNamespace(trigger_timestamp=100.2, sequence=7)
+    out = reader.fill_unread(capture, payload, record)
+    assert (out is not payload) == used
+    assert out.items() >= payload.items()
+    assert record["camera_spots"]["used"] == used
+    assert record["camera_spots"]["elapsed_s"] >= 0
+    assert ("camera_launch" in record) == used

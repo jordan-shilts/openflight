@@ -31,8 +31,8 @@ describe('SimPlayerBannerView', () => {
 
   it('offers to add a real name nobody has, but never adds it by itself', () => {
     const html = render(hint('Riley', 'unknown'), () => {});
-    expect(html).toContain('GSPro player Riley is not a player here. Shots are saved as Morgan.');
-    expect(html).toContain('Add Riley');
+    expect(html).toContain('Riley is not a player here. Shots go to Morgan.');
+    expect(html).toContain('aria-label="Add Riley"');
   });
 
   it('says nothing once the shots already go to that player', () => {

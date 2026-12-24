@@ -61,7 +61,7 @@ for (const [place, viewport] of [...KIOSK_VIEWPORTS, { width: 390, height: 844 }
       await expect(square).not.toHaveAttribute('aria-label', before!);
 
       await openView(page, 'Shots');
-      await page.locator('.shots-panel__row-main').first().click();
+      await page.locator('.shots-panel__row-main, .phone-shot button').first().click();
       await page.getByRole('button', { name: 'Delete' }).click();
       await page.getByRole('button', { name: 'Delete this ball' }).click();
       await openView(page, 'Practice');

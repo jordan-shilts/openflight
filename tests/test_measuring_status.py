@@ -239,7 +239,11 @@ def test_a_new_screen_is_told_the_current_state(kiosk, monkeypatch):
     post({"state": "ready"})
     kiosk.clear()
     # handle_connect addresses its snapshot to the connecting client's session id
-    monkeypatch.setattr(server_module, "request", SimpleNamespace(sid="screen-1"))
+    monkeypatch.setattr(
+        server_module,
+        "request",
+        SimpleNamespace(sid="screen-1", remote_addr="127.0.0.1", headers={}),
+    )
 
     server_module.handle_connect()
 
@@ -436,3 +440,44 @@ def test_the_flags_pass_through_the_endpoint(kiosk):
         "measuring_status",
         {"state": "ready", "pending": True, "speed_radar_ready": False},
     )
+
+
+def test_a_result_that_never_comes_stops_being_pending():
+    """The recorder killed between Ready and the result, back before it went stale."""
+    now = [100.0]
+    status = MeasuringStatus(lambda _payload: None, clock=lambda: now[0], timer_factory=FakeTimer)
+    status.report("measuring")
+    status.report("ready", pending=True)
+    now[0] += 5.0
+    status.report("ready")
+    assert status.snapshot() == {"state": "ready", "pending": True}
+
+    now[0] += 30.0
+    assert status.snapshot() == {"state": "ready"}
+
+
+def test_every_radar_field_reaches_the_screen_at_once():
+    sent = []
+    status = MeasuringStatus(sent.append, timer_factory=FakeTimer)
+    report = parse_report(
+        {
+            "state": "ready",
+            "result": "missed",
+            "reason": "why",
+            "ti_radar": "restarting",
+            "radar_notice": "Net too short",
+            "speed_radar_ready": False,
+        }
+    )
+    status.report(report.pop("state"), **report)
+
+    assert sent == [
+        {
+            "state": "ready",
+            "result": "missed",
+            "reason": "why",
+            "ti_radar": "restarting",
+            "radar_notice": "Net too short",
+            "speed_radar_ready": False,
+        }
+    ]

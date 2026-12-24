@@ -6,7 +6,7 @@ import { convertHeightFromFeet, getHeightUnit } from '../../utils/units';
 import { shotStats, sideText, type ShotStat } from './shotReadout';
 import { finishSide } from './shotPool';
 import { isSimulatedShot } from './usualRange';
-import { whyMissing } from './whyMissing';
+import { whyCareful, whyMissing } from './whyMissing';
 
 export interface ShotDetailRow {
   id: string;
@@ -80,6 +80,12 @@ export function whenText(shot: Shot, now = new Date()): string {
   return new Intl.DateTimeFormat(getHtmlLang(), options).format(at);
 }
 
+/** The time alone, under a heading that names the day. */
+export function clockText(shot: Shot): string {
+  const at = shotTime(shot);
+  return at ? new Intl.DateTimeFormat(getHtmlLang(), { hour: 'numeric', minute: '2-digit' }).format(at) : '';
+}
+
 const SWING_IDS: readonly string[] = ['swing_last', 'swing_implement'];
 
 function statSource(stat: ShotStat, shot: Shot): string {
@@ -100,9 +106,11 @@ const FLIGHT_IDS: readonly string[] = ['apex', 'landing', 'hang'];
 /** A number nothing on this shot explains was simply not measured. */
 function whyOf({ id, value }: DetailValue, shot: Shot): string {
   if (isSimulatedShot(shot)) return value === null ? t('session.simulated') : '';
-  if (id === 'finish') return (value === null ? whyNoFinish(shot) : whyMissing('carry', shot)) ?? '';
+  if (id === 'finish') {
+    return (value === null ? whyNoFinish(shot) : (whyMissing('carry', shot) ?? whyCareful('launch_h', shot))) ?? '';
+  }
   const why = whyMissing(FLIGHT_IDS.includes(id) ? 'carry' : id, shot);
-  return why ?? (value === null ? t('shot.notRead') : '');
+  return why ?? (value === null ? t('shot.notRead') : (whyCareful(id, shot) ?? ''));
 }
 
 function flightRows(shot: Shot, carrySource: string, unitSystem: UnitSystem): DetailValue[] {

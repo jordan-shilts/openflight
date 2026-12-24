@@ -2,7 +2,6 @@ import { useMemo, useRef, useState, type CSSProperties } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import type { MessageKey } from '../../i18n/en';
 import { useI18n } from '../../i18n/useI18n';
-import { SITE_MODE } from '../../site/mode';
 import type { PracticeRecord } from '../../services/practiceRecords';
 import { socketService } from '../../services/socketService';
 import { useUnitPreference } from '../../state/useUnitPreference';
@@ -10,6 +9,9 @@ import { useSystemStore } from '../../stores/useSystemStore';
 import { useValidationStore } from '../../stores/useValidationStore';
 import type { CameraReplay, Shot } from '../../types/shot';
 import { buildValidationCsv, downloadCsv } from '../../utils/validationCsv';
+import { useOwner } from '../../stores/useAccessStore';
+import { usePhone } from '../../utils/phone';
+import { PhoneShots } from '../phone/PhoneShots';
 import { ClubTiles } from './ClubTiles';
 import { Pager } from './Pager';
 import { PanelHeader } from './PanelHeader';
@@ -192,6 +194,8 @@ export function ShotsPanel({
   initialOpen,
 }: ShotsPanelProps) {
   const { t } = useI18n();
+  const phone = usePhone();
+  const owner = useOwner();
   const ownShots: ShotFilter = { ...EVERYTHING, player: profileId || null };
   const [filter, setFilter] = useState<ShotFilter>({ ...ownShots, ...initialFilter });
   const [picking, setPicking] = useState<FilterKey | null>(initialPicking ?? null);
@@ -236,14 +240,11 @@ export function ShotsPanel({
     return known ? playerName(known.shot) : t('shots.noPlayer');
   };
 
+  const shownCount = filtered.length === total ? total : t('shots.shown', { count: filtered.length, total });
   const header = (
     <PanelHeader
       title={t('nav.shots')}
-      subtitle={
-        <span role="status">
-          {filtered.length === total ? total : t('shots.shown', { count: filtered.length, total })}
-        </span>
-      }
+      subtitle={<span role="status">{shownCount}</span>}
       actions={
         rows.length === 0 ? null : (
           <>
@@ -295,6 +296,75 @@ export function ShotsPanel({
     );
   }
 
+  const handleExport = () => {
+    const stamp = new Date().toISOString().replace(/[:.]/g, '-');
+    downloadCsv(
+      `openflight-validation-${stamp}.csv`,
+      buildValidationCsv(filtered, useValidationStore.getState().entries)
+    );
+  };
+  const handleSort = (column: ShotColumn) => {
+    setSort(nextSort(sort, column));
+    pages.go(0);
+  };
+  const sheet = opened ? (
+    <ShotSheet
+      key={open}
+      shot={opened.shot}
+      number={opened.number}
+      partSwing={partSwings(practiceRecords).hasShot(opened.shot)}
+      onReplay={onReplay}
+      onClose={() => setOpen(null)}
+      onDelete={
+        opened.shot.stored
+          ? undefined
+          : () => {
+              onDeleteShot(opened.shot);
+              setOpen(null);
+            }
+      }
+    />
+  ) : null;
+
+  if (phone) {
+    const choicesOf = (key: FilterKey) => {
+      const found = filterChoices(rows, filter, key).map(({ id }) => id);
+      const now = filter[key];
+      // A player without shots yet is still the one the list is set to.
+      const ids = now === null || found.includes(now) ? found : [now, ...found];
+      return [{ id: null, name: t(FILTERS[key].every) }, ...ids.map((id) => ({ id, name: choiceName(key, id) }))];
+    };
+    return (
+      <>
+        <PhoneShots
+          shape={phone}
+          rows={sorted}
+          count={shownCount}
+          filter={filter}
+          choices={{ player: choicesOf('player'), club: choicesOf('club'), day: choicesOf('day') }}
+          filterNames={{
+            player: t(FILTERS.player.label),
+            club: t(FILTERS.club.label),
+            day: t(FILTERS.day.label),
+          }}
+          columnNames={COLUMN_NAMES}
+          onFilter={show}
+          sort={sort}
+          spinEstimated={spinEstimated}
+          onSort={handleSort}
+          onOpen={(shot) => setOpen(shot.timestamp)}
+          onClear={() => show(ownShots)}
+          isDefault={isDefault}
+          uploading={cloudUploadState === 'running'}
+          uploadMessage={cloudUploadMessage}
+          onUpload={owner ? () => socketService.uploadCloud() : undefined}
+          onExport={handleExport}
+        />
+        {sheet}
+      </>
+    );
+  }
+
   if (picking !== null) {
     const choices = filterChoices(rows, filter, picking);
     const all = choices.reduce((sum, { count }) => sum + count, 0);
@@ -325,14 +395,6 @@ export function ShotsPanel({
     );
   }
 
-  const handleExport = () => {
-    const stamp = new Date().toISOString().replace(/[:.]/g, '-');
-    downloadCsv(
-      `openflight-validation-${stamp}.csv`,
-      buildValidationCsv(filtered, useValidationStore.getState().entries)
-    );
-  };
-
   return (
     <div className={`panel shots-panel${showPlayer ? ' shots-panel--players' : ''}`}>
       {header}
@@ -350,15 +412,7 @@ export function ShotsPanel({
           aria-label={t('shots.recordedAria')}
           aria-rowcount={sorted.length}
         >
-          <Headings
-            columns={columns}
-            sort={sort}
-            spinEstimated={spinEstimated}
-            onSort={(column) => {
-              setSort(nextSort(sort, column));
-              pages.go(0);
-            }}
-          />
+          <Headings columns={columns} sort={sort} spinEstimated={spinEstimated} onSort={handleSort} />
           <div
             className="shots-panel__rows"
             style={{ '--rows': rowsThatFit } as CSSProperties}
@@ -382,7 +436,7 @@ export function ShotsPanel({
         <p className="page__note" role="status">
           {cloudUploadMessage}
         </p>
-        {SITE_MODE ? null : (
+        {owner ? (
           <button
             type="button"
             className="page__button"
@@ -391,29 +445,12 @@ export function ShotsPanel({
           >
             {cloudUploadState === 'running' ? t('shots.uploading') : t('shots.uploadCloud')}
           </button>
-        )}
+        ) : null}
         <button type="button" className="page__button" disabled={filtered.length === 0} onClick={handleExport}>
           {t('shots.exportCsv')}
         </button>
       </div>
-      {opened ? (
-        <ShotSheet
-          key={open}
-          shot={opened.shot}
-          number={opened.number}
-          partSwing={partSwings(practiceRecords).hasShot(opened.shot)}
-          onReplay={onReplay}
-          onClose={() => setOpen(null)}
-          onDelete={
-            opened.shot.stored
-              ? undefined
-              : () => {
-                  onDeleteShot(opened.shot);
-                  setOpen(null);
-                }
-          }
-        />
-      ) : null}
+      {sheet}
     </div>
   );
 }

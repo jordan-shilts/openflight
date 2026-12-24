@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { useArmed } from '../../hooks/useArmed';
 import { useI18n } from '../../i18n/useI18n';
 import { getEmptyValidationEntry, useValidationStore } from '../../stores/useValidationStore';
+import { useOwner } from '../../stores/useAccessStore';
 import { useUnitPreference } from '../../state/useUnitPreference';
 import type { CameraReplay, Shot } from '../../types/shot';
 import { comparatorDifference } from '../../utils/validationCsv';
@@ -77,8 +78,9 @@ function CompareFields({ shot }: { shot: Shot }) {
 }
 
 /** One ball: every number with how it was obtained or why it is missing, and what can be done with it. */
-export function ShotSheet({ shot, number, partSwing, onDelete, onReplay, onClose }: ShotSheetProps) {
+export function ShotSheet({ shot, number, partSwing, onDelete: remove, onReplay, onClose }: ShotSheetProps) {
   const { t } = useI18n();
+  const onDelete = useOwner() ? remove : undefined;
   const { unitSystem } = useUnitPreference();
   const [comparing, setComparing] = useState(false);
   const deleting = useArmed();

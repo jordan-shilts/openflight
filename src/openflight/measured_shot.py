@@ -20,6 +20,7 @@ import math
 from dataclasses import dataclass
 from types import SimpleNamespace
 
+from .measure_reasons import clean_reasons
 from .rig_setup import CAMERA_AIM_STATUSES
 from .selection_history import MAX_SWING_AGE_S
 
@@ -55,6 +56,14 @@ CLUB_SPEED_SOURCES = ("ops243",)
 # real hit; kept in the history, never sent to a simulator).
 BALL_SPEED_SOURCES = ("radar", "ops243", "camera", "estimated", "unsure")
 CAMERA_LAUNCH_ANGLE_KEYS = ("vla_deg", "hla_deg", "hla_axis_deg", "aim_yaw_deg", "bump_yaw_deg")
+# How far the line a camera sideways was measured against can be trusted
+# (``aim.AimReading.confidence``): "held" is a line carried on (scene hidden,
+# a ball line taken again blind, a chip's own ball before any line), sent
+# but to be shown as doubtful.
+CAMERA_AIM_CONFIDENCES = ("high", "held", "none")
+# What measured the line (``aim_source``) and which search found the ball
+# (``method``, e.g. "recovery_faded"): short words, kept as sent.
+CAMERA_WORD_MAX_CHARS = 24
 
 
 def _number(
@@ -182,8 +191,12 @@ class MeasuredSwing:
     club_speed_mph: float | None = None
     club_speed_source: str | None = None
     ball_speed_source: str = "radar"
-    # How long before this post the ball was hit; 0 from a recorder that doesn't say.
+    # How long before this post the ball was hit, on the recorder's monotonic clock
+    # (the kiosk dates the shot by it); 0 from a recorder that doesn't say.
     swing_age_s: float = 0.0
+    # Why the shot is unsure or estimated and why values are missing
+    # (``measure_reasons.clean_reasons``): known codes only, texts from the table.
+    reasons: dict | None = None
 
 
 def parse_measured_shot(payload: object) -> MeasuredSwing:
@@ -215,6 +228,7 @@ def parse_measured_shot(payload: object) -> MeasuredSwing:
         club_speed_source=club_speed_source,
         ball_speed_source=ball_speed_source,
         swing_age_s=_swing_age(payload),
+        reasons=clean_reasons(payload) or None,
     )
 
 
@@ -279,7 +293,11 @@ def _camera_launch(payload: dict) -> dict | None:
     The recorder sends them for every clip it fitted, accepted or not; only
     the top-level ``launch_angle_*_source`` says whether a camera angle is
     used. They are kept with the shot for analysis, and ``hits`` and
-    ``aim_status`` also set the used camera angles' confidences. Every known
+    ``aim_status`` also set the used camera angles' confidences.
+    ``aim_confidence``, ``aim_source`` and ``method`` say how doubtful the
+    sideways is (a held line, the ball found by a faded recovery search), so
+    the kiosk can show it; before, they were dropped and such a shot looked
+    like any other. Every known
     key is kept (None when absent); unknown keys are dropped, as unknown
     top-level fields are ignored.
     """
@@ -295,6 +313,11 @@ def _camera_launch(payload: dict) -> dict | None:
     diagnostics["aim_status"] = _choice(
         camera, "aim_status", CAMERA_AIM_STATUSES, label="camera_launch.aim_status"
     )
+    diagnostics["aim_confidence"] = _choice(
+        camera, "aim_confidence", CAMERA_AIM_CONFIDENCES, label="camera_launch.aim_confidence"
+    )
+    for key in ("aim_source", "method"):
+        diagnostics[key] = _text(camera, key, CAMERA_WORD_MAX_CHARS, label=f"camera_launch.{key}")
     for key in ("hits", "frames"):
         diagnostics[key] = _count(camera, key, FIT_COUNT, label=f"camera_launch.{key}")
     diagnostics["t0_ms"] = _number(camera, "t0_ms", FIT_T0_MS, label="camera_launch.t0_ms")

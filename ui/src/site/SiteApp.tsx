@@ -9,9 +9,11 @@ import { ShotsPanel } from '../components/panel/ShotsPanel';
 import { StatsPanel, type StatsView } from '../components/panel/StatsPanel';
 import { AppAlert } from '../components/panel/AppAlert';
 import { allShots } from '../components/panel/allShots';
-import type { PanelView } from '../components/panel/views';
+import { tabFor, type PanelView } from '../components/panel/views';
+import { PhoneBack } from '../components/phone/phoneBack';
 import { useI18n } from '../i18n/useI18n';
 import { filterShotsByProfile, type Shot } from '../types/shot';
+import { usePhone } from '../utils/phone';
 import type { SiteShots } from './siteData';
 import { SignIn } from './SignIn';
 import { SiteMore } from './SiteMore';
@@ -54,6 +56,7 @@ function OfflineNotice({ detail }: { detail: string }) {
 /** The monitor's screens for looking back, over the copy of its shots. */
 function Screens({ data, offline }: { data: SiteShots; offline: boolean }) {
   const { t } = useI18n();
+  const phone = usePhone();
   const signOut = useSiteStore((state) => state.signOut);
   const pickedId = useSiteStore((state) => state.playerId);
   const pickPlayer = useSiteStore((state) => state.pickPlayer);
@@ -71,8 +74,10 @@ function Screens({ data, offline }: { data: SiteShots; offline: boolean }) {
   const playersShots = filterShotsByProfile(everyShot, profileId);
   const updated = data.updated_at ? t('site.updated', { when: updatedText(data.updated_at) }) : t('site.nothingSent');
 
+  const goBack = tabFor(view) === view ? null : () => setView(tabFor(view));
+
   return (
-    <>
+    <PhoneBack value={phone ? goBack : null}>
       <main className="panel-app__main">
         <div className="app-alerts">{offline ? <OfflineNotice detail={updated} /> : null}</div>
         {view === 'session' ? (
@@ -164,7 +169,7 @@ function Screens({ data, offline }: { data: SiteShots; offline: boolean }) {
         debugRecording={false}
         powerStatus={null}
       />
-    </>
+    </PhoneBack>
   );
 }
 

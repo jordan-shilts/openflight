@@ -15,6 +15,8 @@ import pytest
 # Add tests directory to sys.path for importing test utilities like spin_synth
 sys.path.insert(0, str(Path(__file__).parent))
 
+from phones import phones  # noqa: E402, F401  pylint: disable=wrong-import-position,unused-import
+
 
 class MockSimServer:
     """Tiny TCP server that records bytes and can send scripted replies."""

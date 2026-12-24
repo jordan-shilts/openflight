@@ -1,0 +1,1892 @@
+/*
+ * The app on a phone. `data-phone` is set by utils/phone.ts, never on the
+ * monitor's own touchscreen, so nothing here can move a thing there.
+ * A phone scrolls its lists; everything a thumb taps is at least 44px.
+ */
+html[data-phone] {
+  --gap: 0.8889rem;
+  --gap-in: 0.5556rem;
+  --tile: 2.6667rem;
+  --tile-radius: 0.7rem;
+  --phone-tabs: 3.2rem;
+  -webkit-text-size-adjust: 100%;
+}
+
+html[data-phone],
+html[data-phone] body {
+  overscroll-behavior: none;
+}
+
+html[data-phone] .panel-app button {
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* ---- the name of the page and its buttons ---- */
+html[data-phone] .panel-header {
+  gap: var(--gap-in);
+  min-height: 3.3rem;
+  padding: 0.3rem var(--gap);
+  background: var(--color-bg);
+}
+
+html[data-phone] .panel-header__identity {
+  gap: 0.5rem;
+}
+
+html[data-phone] .panel-header__title {
+  font-size: 1.5rem;
+  letter-spacing: -0.01em;
+  text-transform: none;
+}
+
+html[data-phone] .panel-header__divider {
+  display: none;
+}
+
+html[data-phone] :is(.panel-header__subtitle, .panel-header__club) {
+  align-self: center;
+  padding-top: 0.45rem;
+  font-weight: 500;
+  font-size: 0.8333rem;
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+html[data-phone] .panel-header__actions {
+  gap: var(--gap-in);
+}
+
+html[data-phone] .panel-app .panel-header__actions :is(.panel-action, .page__button) {
+  height: 2.4444rem;
+  min-height: 2.4444rem;
+  border-radius: 999px;
+  font-size: 0.8333rem;
+}
+
+/* ---- pills: a choice, or a filter ---- */
+.phone-pills {
+  position: relative;
+  display: flex;
+  flex: none;
+  gap: 0.4444rem;
+  margin: 0 calc(-1 * var(--gap));
+  padding: 0 var(--gap);
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.phone-page > .phone-pills {
+  margin: 0;
+  padding-bottom: var(--gap-in);
+}
+
+.phone-pills::-webkit-scrollbar {
+  display: none;
+}
+
+.panel-app .phone-pill {
+  position: relative;
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 0.4rem;
+  min-width: 2.4444rem;
+  height: 2.4444rem;
+  padding: 0 0.9rem;
+  border: 0;
+  border-radius: 999px;
+  background: var(--color-surface);
+  color: var(--color-text);
+  font-family: inherit;
+  font-weight: 600;
+  font-size: 0.8333rem;
+  white-space: nowrap;
+}
+
+.phone-pill small {
+  color: var(--color-text-muted);
+  font-weight: 500;
+  font-size: 0.75rem;
+}
+
+.phone-pill select {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  opacity: 0;
+  /* Under 16px an iPhone zooms the page in. */
+  font-size: 16px;
+}
+
+.phone-pill:has(select:focus-visible) {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 2px;
+}
+
+.panel-app .phone-pill:is([data-active], [aria-pressed='true']) {
+  background: var(--color-text);
+  color: var(--color-bg);
+}
+
+.phone-pill[aria-pressed='true'] small {
+  color: inherit;
+}
+
+.panel-app .phone-pill--clear {
+  background: transparent;
+  color: var(--color-accent);
+}
+
+.panel-app .phone-pill--icon {
+  justify-content: center;
+  padding: 0;
+}
+
+.phone-chevron {
+  flex: none;
+  width: 0.6rem;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.panel-app .phone-icon-button {
+  display: grid;
+  place-items: center;
+  width: 2.4444rem;
+  height: 2.4444rem;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: var(--color-surface);
+  color: var(--color-text);
+}
+
+.phone-icon-button:disabled {
+  opacity: 0.4;
+}
+
+.phone-icon-button svg {
+  width: 1.2rem;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* ---- a page that scrolls under its name ---- */
+.phone-page__scroll {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  padding: 0 var(--gap) var(--gap);
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
+/* ---- a list of shots ---- */
+.phone-shots {
+  --shot-columns: 3.4rem repeat(calc(var(--columns) - 1), minmax(0, 1fr)) 4rem;
+  flex: none;
+}
+
+.phone-shots__headings,
+.phone-shot {
+  display: grid;
+  grid-template-columns: var(--shot-columns);
+  align-items: center;
+  column-gap: 0.4rem;
+}
+
+.phone-shots__headings {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  min-height: 2.5rem;
+  background: var(--color-bg);
+  border-bottom: 1px solid var(--color-border-soft);
+  color: var(--color-text-muted);
+  font-weight: 600;
+  font-size: 0.7222rem;
+  line-height: 1.15;
+}
+
+.phone-shots__headings > :not(:first-child),
+.phone-shot > :not(:first-child) {
+  text-align: right;
+}
+
+.phone-shots__headings small {
+  display: block;
+  font-weight: 500;
+  font-size: 0.6667rem;
+}
+
+.phone-shots__headings i {
+  font-style: normal;
+  font-size: 0.5556rem;
+}
+
+.panel-app .phone-shots__headings button {
+  width: calc(100% + 0.4rem);
+  min-height: 2.5rem;
+  margin-left: -0.4rem;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: right;
+}
+
+.phone-shots__headings [aria-sort='ascending'],
+.phone-shots__headings [aria-sort='descending'] {
+  color: var(--color-text);
+}
+
+.phone-shots__day {
+  padding: 1rem 0 0.35rem;
+  font-weight: 700;
+  font-size: 0.8889rem;
+}
+
+.phone-shot {
+  position: relative;
+  min-height: 3.6rem;
+  padding: 0.35rem 0;
+  border-bottom: 1px solid var(--color-border-soft);
+}
+
+.phone-shot[data-selected]::before {
+  content: '';
+  position: absolute;
+  inset: 0.7rem auto 0.7rem calc(-1 * var(--gap));
+  width: 0.25rem;
+  border-radius: 0 999px 999px 0;
+  background: var(--color-accent-block);
+}
+
+.phone-shot__club small {
+  display: block;
+  overflow: hidden;
+  color: var(--color-text-muted);
+  font-weight: 500;
+  font-size: 0.6667rem;
+  line-height: 1.2;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.panel-app .phone-shot__club button {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--color-text);
+  font-family: inherit;
+  font-weight: 700;
+  font-size: 1.1111rem;
+  line-height: 1.2;
+  text-align: left;
+}
+
+.phone-shot__club button::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+}
+
+.phone-shot:active {
+  background: var(--color-surface);
+}
+
+.phone-shot .shot-cell .page__number {
+  font-weight: 600;
+  font-size: 1.3rem;
+  line-height: 1;
+}
+
+.phone-shot .shot-cell--doubt .page__number {
+  font-size: 1.2rem;
+}
+
+.phone-shot__lead .shot-cell .page__number {
+  font-weight: 800;
+  font-size: 1.9rem;
+}
+
+.phone-shot__lead .shot-cell:not(.shot-cell--doubt) .page__number {
+  color: var(--color-accent);
+}
+
+.phone-shot__lead .shot-cell--doubt .page__number {
+  font-size: 1.7rem;
+}
+
+.phone-shot .shot-cell small,
+.phone-shot .shot-cell__why {
+  font-size: 0.6667rem;
+}
+
+.phone-shots__end {
+  display: block;
+  height: 1px;
+}
+
+/* ---- Session: the picture of the balls, then the balls ---- */
+.phone-session__top {
+  display: flex;
+  flex-direction: column;
+  flex: none;
+  gap: var(--gap-in);
+}
+
+.phone-session .segments {
+  grid-auto-columns: minmax(0, 1fr);
+  border-radius: 999px;
+}
+
+.panel-app .phone-session .segments .page__button {
+  height: 2.4444rem;
+  min-height: 2.4444rem;
+  border-radius: 999px;
+  font-size: 0.8333rem;
+}
+
+.phone-session .picture-page__picture {
+  overflow: hidden;
+  border-radius: var(--tile-radius);
+  background: var(--color-surface);
+}
+
+.phone-session .session__facts {
+  align-items: start;
+  padding: 0.8rem var(--gap) 0.7rem;
+}
+
+.phone-session .session__fact {
+  color: var(--color-text-muted);
+  font-size: 0.75rem;
+}
+
+.phone-session .session__fact > :first-child {
+  margin-bottom: 0.4rem;
+}
+
+.phone-session .session__fact .page__number {
+  color: var(--color-text);
+  font-size: 2.1rem;
+  line-height: 0.9;
+}
+
+.phone-session .session__fact .page__title {
+  color: var(--color-text);
+  font-size: 0.8333rem;
+}
+
+.phone-session .landing-picture {
+  height: 13rem;
+}
+
+/* ---- Live ---- */
+/* The page fills the screen and never scrolls: the range, the numbers, the switch, the tabs. */
+html[data-phone] .panel-header:has(.phone-pill--club) :is(.panel-header__title) {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+html[data-phone] .panel-header:has(.phone-pill--club) .panel-header__subtitle {
+  align-self: center;
+  padding: 0;
+  overflow: visible;
+}
+
+/* A finger's width around a small light. */
+html[data-phone] .panel-header:has(.phone-pill--club) .panel-header__status {
+  justify-content: center;
+  width: 2.4444rem;
+  margin: 0 -0.8222rem 0 -0.9222rem;
+}
+
+html[data-phone] .panel-app .phone-pill--club {
+  min-width: 0;
+  background: var(--color-accent-block);
+  color: var(--color-accent-fg);
+  font-weight: 700;
+}
+
+html[data-phone] .live-view-toggle {
+  position: relative;
+  z-index: 1;
+  flex: none;
+  grid-auto-columns: minmax(0, 1fr);
+  margin: var(--gap-in) var(--gap);
+  border-radius: 999px;
+}
+
+html[data-phone] .panel-app .live-view-toggle .page__button,
+html[data-phone] .panel-app .live-view-toggle .page__button:not(.live-view-toggle__next) {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.4rem;
+  width: auto;
+  height: 2.4444rem;
+  min-height: 2.4444rem;
+  border-radius: 999px;
+  font-size: 0.8333rem;
+}
+
+html[data-phone] .live-view-toggle__icon {
+  display: block;
+  width: 1.05rem;
+  height: 1.05rem;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+}
+
+html[data-phone] .live-view-toggle__label {
+  position: static;
+  width: auto;
+  height: auto;
+  clip: auto;
+}
+
+/* On the picture, so the same in both themes. */
+html[data-phone] .panel:has(> .live-panel__body--shot) {
+  background: #111a15;
+}
+
+/* The picture runs up behind the names and the state row; nothing is laid over anything. */
+html[data-phone]
+  .panel:has(> .live-panel__body)
+  > :is(.panel-header, .live-view-toggle, .measuring-banner, .sim-problem, .aim-banner, .sim-player) {
+  z-index: 2;
+}
+
+html[data-phone] .panel:has(> .live-panel__body) > .panel-header {
+  position: relative;
+  padding-top: var(--gap-in);
+  background: none;
+}
+
+/* ---- the state row and the alerts: rounded, one size smaller than on the monitor ---- */
+html[data-phone] .panel:has(> .live-panel__body) > :is(.measuring-banner, .sim-problem, .aim-banner, .sim-player) {
+  position: relative;
+  flex: none;
+  width: auto;
+  height: auto;
+  min-height: 2.4444rem;
+  max-width: none;
+  margin: 0 var(--gap) var(--gap-in);
+  padding: 0.3rem 0.9rem;
+  border: 0;
+  border-radius: var(--tile-radius);
+}
+
+html[data-phone]
+  .panel:has(> .live-panel__body)
+  .measuring-banner
+  :is(.measuring-banner__label, .measuring-banner__notice) {
+  font-size: 1.5rem;
+}
+
+html[data-phone] .panel:has(> .live-panel__body) .measuring-banner .measuring-banner__notice--not_shown {
+  font-size: 0.9444rem;
+}
+
+html[data-phone] .measuring-banner .measuring-banner__detail {
+  font-size: 0.8333rem;
+}
+
+html[data-phone] .panel--on-range > .panel-header .panel-header__identity,
+html[data-phone] #root .panel:has(> .live-panel__body) > .panel-header .panel-header__identity {
+  display: flex;
+  visibility: visible;
+}
+
+html[data-phone] .panel:has(> .live-panel__body--shot) .phone-pill:not(.phone-pill--club) {
+  background: rgba(17, 26, 21, 0.72);
+  color: #fffdf4;
+}
+
+html[data-phone] .panel:has(> .live-panel__body--shot) > .live-view-toggle {
+  background: #22312a;
+}
+
+html[data-phone] .panel:has(> .live-panel__body--shot) > .live-view-toggle .page__button {
+  color: #fffdf4;
+}
+
+html[data-phone] #root .panel:has(> .live-panel__body) > .live-view-toggle .page__button[aria-pressed='true'] {
+  background: #fffdf4;
+  color: #14140f;
+}
+
+html[data-phone='upright'] .shot-view .shot-view__hero {
+  width: 100%;
+  padding: 0.4rem var(--gap) 0;
+}
+
+html[data-phone='upright'] .shot-view__big .shot-view__digits {
+  font-size: clamp(4.5rem, min(26cqh, 34cqw), 9rem);
+}
+
+html[data-phone='upright'] .shot-view__big .shot-view__digits--long {
+  font-size: clamp(4rem, min(23cqh, 28cqw), 7.5rem);
+}
+
+/* What the number is stands beside it, so the ball's flight keeps the space under it. */
+html[data-phone='upright'] .shot-view .shot-view__big {
+  display: flex;
+  align-items: center;
+  gap: 0.7rem;
+}
+
+html[data-phone='upright'] .shot-view__caption {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.15rem;
+  margin: 0;
+  font-size: 1.1111rem;
+  line-height: 1.25;
+}
+
+html[data-phone='upright'] .shot-view .shot-view__sentence {
+  max-width: 66%;
+  margin-top: 0.3rem;
+  border-radius: var(--tile-radius);
+  font-size: 0.8333rem;
+  padding-block: 0.3em;
+}
+
+/* A small phone, or a notice above: number, words and replay still each have their place. */
+@container (max-height: 21rem) {
+  html[data-phone='upright'] .shot-view .shot-view__hero {
+    padding-top: 0.2rem;
+  }
+
+  html[data-phone='upright'] .shot-view__big .shot-view__digits {
+    font-size: 4rem;
+  }
+
+  html[data-phone='upright'] .shot-view .shot-view__caption {
+    font-size: 0.9444rem;
+  }
+
+  html[data-phone='upright'] .shot-view .shot-view__sentence {
+    margin-top: 0.1rem;
+  }
+}
+
+/* A drill's strip along the top, the number under it. */
+html[data-phone='upright'] .shot-view .drill-banner:not(.drill-banner--choices) {
+  top: 0;
+  right: var(--gap);
+  left: var(--gap);
+  max-width: none;
+  padding: 0.35rem 0.35rem 0.35rem 0.9rem;
+  border-radius: var(--tile-radius);
+}
+
+html[data-phone] .shot-view .drill-banner--large .drill-banner__number {
+  font-size: 2.6rem;
+}
+
+html[data-phone] .shot-view .drill-banner--large strong {
+  font-size: 1.5rem;
+}
+
+html[data-phone='upright'] .shot-view .shot-view__scene:has(.drill-banner) + .shot-view__stack .shot-view__hero {
+  padding-top: 5.2rem;
+}
+
+/* Three over two, so five numbers end in a full row. */
+html[data-phone='upright'] .shot-view__strip {
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+}
+
+html[data-phone='upright'] .shot-view .shot-view__stat {
+  grid-column: span 2;
+  min-height: 4.5rem;
+  padding: 0.55rem 0.7rem 0.8rem;
+}
+
+html[data-phone='upright'] .shot-view .shot-view__stat:nth-child(n + 4) {
+  grid-column: span 3;
+}
+
+html[data-phone='upright'] .shot-view__usual {
+  left: 0.7rem;
+  right: 0.7rem;
+}
+
+html[data-phone='upright'] .shot-view__stat:is(:nth-child(1), :nth-child(4)) .shot-view__usual {
+  left: var(--gap);
+}
+
+html[data-phone='upright'] .shot-view .shot-view__stat:is(:nth-child(1), :nth-child(4)) {
+  padding-left: var(--gap);
+}
+
+html[data-phone='upright'] .shot-view__label {
+  font-size: 0.7222rem;
+}
+
+html[data-phone='upright'] .shot-view__value .shot-view__digits {
+  font-size: 1.75rem;
+}
+
+html[data-phone='upright'] .shot-view__unit {
+  font-size: 0.7778rem;
+}
+
+/* With a drill as well the numbers go in one row. */
+@container (max-height: 26rem) {
+  html[data-phone='upright'] .shot-view:has(.drill-banner) .shot-view__strip {
+    grid-template-columns: repeat(5, auto);
+  }
+
+  html[data-phone='upright'] .shot-view:has(.drill-banner) .shot-view__stat:nth-child(n) {
+    grid-column: auto;
+    min-height: 3.4rem;
+    padding: 0.4rem 0.2rem 0.6rem 0.5rem;
+  }
+
+  html[data-phone='upright'] .shot-view:has(.drill-banner) .shot-view__label {
+    font-size: 0.6667rem;
+  }
+
+  html[data-phone='upright'] .shot-view:has(.drill-banner) .shot-view__value .shot-view__digits {
+    font-size: 1.2rem;
+  }
+
+  html[data-phone='upright'] .shot-view:has(.drill-banner) .shot-view__unit {
+    font-size: 0.6111rem;
+  }
+
+  html[data-phone='upright'] .shot-view:has(.drill-banner) .shot-view__usual {
+    right: 0.3rem;
+    left: 0.5rem;
+  }
+
+  html[data-phone='upright'] .shot-view:has(.drill-banner) .shot-view__big .shot-view__digits {
+    font-size: 4rem;
+  }
+}
+
+/* A question about the ball stands above its picture, which runs on behind it. */
+html[data-phone] .shot-view .drill-banner--choices {
+  position: relative;
+  inset: auto;
+  z-index: 1;
+  margin: 0 var(--gap) var(--gap-in);
+}
+
+html[data-phone] .drill-banner--choices {
+  border-radius: var(--tile-radius);
+}
+
+html[data-phone='sideways'] .shot-view .drill-banner--choices {
+  margin-top: var(--gap-in);
+}
+
+html[data-phone='sideways'] .shot-view:has(.drill-banner--choices) .flight-card {
+  top: auto;
+  bottom: 0;
+}
+
+html[data-phone='upright'] .shot-view:has(.drill-banner--choices) .shot-view__hero {
+  padding-top: 0;
+}
+
+html[data-phone='upright'] .shot-view:has(.drill-banner--choices) .shot-view__big .shot-view__digits {
+  font-size: 3rem;
+}
+
+@container (max-height: 21rem) {
+  html[data-phone='upright'] .shot-view:has(.drill-banner--choices) .flight-card {
+    display: none;
+  }
+
+  html[data-phone='upright'] #root .shot-view .drill-banner--choices strong {
+    font-size: 1.4rem;
+  }
+
+  html[data-phone='upright'] .shot-view:has(.drill-banner--choices) .shot-view__big .shot-view__digits {
+    font-size: 2.4rem;
+  }
+
+  html[data-phone='upright'] .shot-view:has(.drill-banner--choices) .shot-view__sentence {
+    margin-top: 0;
+    font-size: 0.7222rem;
+  }
+}
+
+html[data-phone] .panel-app .drill-banner--choices button {
+  padding-inline: 0.5rem;
+  white-space: nowrap;
+}
+
+/* Data: two tiles a row, the two leading ones larger. */
+html[data-phone='upright'] .live-panel__body:has(> .live-panel__grid) {
+  overflow-y: auto;
+}
+
+html[data-phone='upright'] .live-panel__grid {
+  min-height: 100%;
+  height: auto;
+  grid-template-rows: minmax(5.4rem, 1.4fr);
+  grid-auto-rows: minmax(4.4rem, 1fr);
+  padding: 0.2rem var(--gap) 0;
+  gap: 0.4444rem;
+}
+
+html[data-phone='upright'] .live-panel__grid .metric-card {
+  align-content: center;
+  align-items: start;
+  padding: 0.35rem 0.8rem;
+  border: 0;
+}
+
+html[data-phone='upright'] .live-panel__grid .metric-card--selected {
+  box-shadow: inset 0 0 0 2px var(--color-accent-block);
+}
+
+html[data-phone='upright'] .live-panel__grid .metric-card .metric-card__label {
+  font-size: 0.7222rem;
+}
+
+html[data-phone='upright'] .live-panel__grid .metric-card__value-row {
+  font-size: min(2.1rem, 26cqi, 46cqb);
+  line-height: 0.95;
+}
+
+html[data-phone='upright'] .live-panel__grid .live-panel__lead .metric-card__value-row {
+  font-size: min(3.2rem, 28cqi, 50cqb);
+}
+
+html[data-phone='upright'] .live-panel__grid .live-panel__lead .metric-card__value {
+  font-size: 1em;
+}
+
+html[data-phone='upright'] .live-panel__grid .live-panel__lead .metric-card__unit,
+html[data-phone='upright'] .live-panel__grid .metric-card__unit {
+  font-size: 0.8333rem;
+}
+
+/* The sky runs up behind the names, in both themes. */
+html[data-phone='upright'] .panel--on-range > .panel-header {
+  background: none;
+}
+
+html[data-phone] .panel:has(> .live-panel__body) .panel-header__dot--connected {
+  background: #4ade80;
+}
+
+/* Practice shots without a radar: below the names, clear of the club. */
+html[data-phone] .panel-app .panel-app__main .simulate-bubble {
+  position: absolute;
+  top: 3.7rem;
+  right: var(--gap);
+  bottom: auto;
+}
+
+/* ---- tabs ---- */
+html[data-phone] .panel-footer {
+  height: var(--phone-tabs);
+}
+
+html[data-phone] .panel-footer__power,
+html[data-phone] .panel-footer .nav__badge {
+  display: none;
+}
+
+html[data-phone] .panel-footer__tabs .nav__button {
+  position: relative;
+  flex-direction: column;
+  gap: 0.15rem;
+  padding: 0;
+  background: none;
+  color: var(--color-text-muted);
+  font-size: 0.6667rem;
+}
+
+html[data-phone] .panel-footer__tabs .nav__button .panel-icon {
+  box-sizing: content-box;
+  width: 1.25rem;
+  height: 1.25rem;
+  padding: 0.18rem 0.85rem;
+  border-radius: 999px;
+}
+
+html[data-phone] .panel-footer__tabs .nav__button--active {
+  color: var(--color-text);
+}
+
+html[data-phone] .panel-footer__tabs .nav__button--active .panel-icon {
+  background: var(--color-accent-block);
+  color: var(--color-accent-fg);
+}
+
+/* ---- a sheet comes up from the bottom, where the thumb is ---- */
+html[data-phone='upright'] .session-sheet {
+  align-items: flex-end;
+  padding: max(2.5rem, env(safe-area-inset-top)) 0 0;
+}
+
+html[data-phone='upright'] .session-sheet__box {
+  overflow-y: auto;
+  width: 100%;
+  padding: 1.1rem var(--gap) max(var(--gap), env(safe-area-inset-bottom));
+  border-radius: 1.2rem 1.2rem 0 0;
+}
+
+html[data-phone='upright'] .session-sheet__values > div {
+  min-height: 2.3rem;
+  font-size: 0.8333rem;
+}
+
+html[data-phone='upright'] .session-sheet__values small {
+  font-size: 0.6667rem;
+}
+
+html[data-phone='upright'] .session-sheet__actions {
+  position: sticky;
+  bottom: calc(-1 * max(var(--gap), env(safe-area-inset-bottom)));
+  margin-bottom: calc(-1 * max(var(--gap), env(safe-area-inset-bottom)));
+  padding-bottom: max(var(--gap), env(safe-area-inset-bottom));
+}
+
+/* Held sideways the numbers scroll under the buttons, which stay. */
+html[data-phone='sideways'] .session-sheet__box {
+  overflow-y: auto;
+}
+
+html[data-phone='sideways'] .session-sheet__box .session-sheet__actions {
+  position: sticky;
+  bottom: calc(-1 * var(--gap));
+  margin-bottom: calc(-1 * var(--gap));
+  padding-bottom: var(--gap-in);
+}
+
+html[data-phone='upright'] .session-sheet__actions :is(.panel-action, .page__button) {
+  flex: 1 1 0;
+  justify-content: center;
+  height: 2.8rem;
+  border-radius: 999px;
+  font-size: 0.8889rem;
+}
+
+/* ---- one page up ---- */
+.panel-app .phone-back {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 2.4444rem;
+  height: 2.4444rem;
+  margin: 0 -0.3rem 0 -0.7rem;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--color-text);
+}
+
+.phone-back svg {
+  height: 1.1rem;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* ---- segments and choices above a page ---- */
+html[data-phone] .segments {
+  grid-auto-columns: minmax(0, 1fr);
+  border-radius: 999px;
+}
+
+html[data-phone] .panel-app .segments .page__button {
+  height: 2.4444rem;
+  min-height: 2.4444rem;
+  border-radius: 999px;
+  font-size: 0.8333rem;
+}
+
+.phone-choices {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: var(--gap-in);
+  padding: 0 var(--gap) var(--gap-in);
+}
+
+/* ---- buttons in a page ---- */
+html[data-phone] .panel-app .page__button,
+html[data-phone] .panel-app .panel-action {
+  font-size: 0.8333rem;
+}
+
+/* ---- picking a club or a player ---- */
+html[data-phone] .picker-overlay__close {
+  border-radius: 50%;
+}
+
+.phone-picker {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+  min-height: 0;
+  padding: var(--gap);
+  overflow-y: auto;
+}
+
+.phone-picker h3 {
+  margin: 0 0 0.5rem;
+  color: var(--color-text-muted);
+  font-weight: 600;
+  font-size: 0.8333rem;
+}
+
+.phone-picker__options {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(4.2rem, 1fr));
+  gap: var(--gap-in);
+}
+
+.phone-picker .picker-overlay__option {
+  height: 3.1rem;
+  font-size: 1.1111rem;
+}
+
+.picker-overlay--wide .phone-picker__options {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.picker-overlay--wide .phone-picker .picker-overlay__option {
+  padding: 0 1rem;
+  font-size: 1rem;
+  text-align: left;
+}
+
+/* ---- Bag: the picked club's picture, then every club on one scale ---- */
+html[data-phone='upright'] .picture-page {
+  padding: 0 var(--gap) var(--gap);
+}
+
+html[data-phone='upright'] .picture-page__picture {
+  overflow: hidden;
+  border-radius: var(--tile-radius);
+  background: var(--color-surface);
+}
+
+html[data-phone='upright'] .picture-page__side {
+  padding: var(--gap-in) 0 0;
+}
+
+html[data-phone='upright'] .picture-facts {
+  min-height: 5rem;
+  padding: 0.7rem var(--gap);
+}
+
+html[data-phone='upright'] .picture-facts dt {
+  font-size: 0.7222rem;
+}
+
+html[data-phone='upright'] .landing-picture {
+  height: 12rem;
+}
+
+html[data-phone] .bag__side .switch-row {
+  gap: 0;
+  border-radius: 999px;
+  background: var(--color-surface);
+}
+
+html[data-phone] .panel-app .bag__side .switch-row .page__button {
+  height: 2.4444rem;
+  min-height: 2.4444rem;
+  border-radius: 999px;
+}
+
+html[data-phone] .panel-app .bag__side .switch-row .page__button[aria-pressed='true'] {
+  background: var(--color-text);
+  color: var(--color-bg);
+}
+
+html[data-phone] .bag__side .club-tiles {
+  display: block;
+}
+
+html[data-phone] .bag__side .club-tile {
+  display: grid;
+  grid-template-columns: 2.6rem minmax(0, 1fr) 4rem;
+  gap: 0.7rem;
+  width: 100%;
+  min-height: 2.6667rem;
+  padding: 0 0.6rem;
+  background: none;
+  text-align: left;
+}
+
+html[data-phone] .bag__side .club-tile[aria-pressed='true'] {
+  background: var(--color-surface);
+  color: var(--color-text);
+}
+
+html[data-phone] .bag__side .club-tile__name {
+  font-size: 1rem;
+}
+
+html[data-phone] .bag__side .club-tile__value {
+  grid-area: 1 / 3;
+}
+
+html[data-phone] .bag__side .club-tile__value .page__number {
+  font-size: 1.6rem;
+}
+
+html[data-phone] .bag__side .club-tile[aria-pressed='true'] :is(.page__number, .club-tile__tick) {
+  color: var(--color-accent);
+}
+
+html[data-phone] .bag__side .club-tile__track {
+  position: relative;
+  grid-area: 1 / 2;
+  inset: auto;
+  height: 0.45rem;
+}
+
+html[data-phone] .bag__side .club-tile small {
+  font-size: 0.6667rem;
+}
+
+html[data-phone] .panel-app .bag__tally {
+  height: auto;
+  background: none;
+  color: var(--color-text-muted);
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+  white-space: normal;
+}
+
+/* ---- Stats ---- */
+html[data-phone='upright'] .stats-panel {
+  display: block;
+  padding: 0 var(--gap) var(--gap);
+  overflow-y: auto;
+}
+
+html[data-phone='upright'] .stats-panel__grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-rows: none;
+  grid-auto-rows: 6.4rem;
+  gap: var(--gap-in);
+}
+
+html[data-phone='upright'] .stats-panel__grid .metric-card .metric-card__label {
+  font-size: 0.7778rem;
+}
+
+html[data-phone='upright'] .stats-panel__grid .metric-card__value {
+  font-family: var(--font-number);
+  font-weight: 800;
+  font-size: 2.8rem;
+  line-height: 0.9;
+}
+
+html[data-phone='upright'] .stats-panel__grid .metric-card__unit {
+  font-size: 0.8333rem;
+}
+
+/* Beside its page's name, a rare and final step must not outshine the page. */
+html[data-phone] .panel-app .panel-header .panel-action--danger {
+  background: var(--color-surface);
+  color: var(--color-danger);
+}
+
+/* ---- More: a list over the range ---- */
+html[data-phone] .more {
+  position: relative;
+  isolation: isolate;
+  background: #111a15;
+  color: #fffdf4;
+}
+
+html[data-phone] .more > .panel-header {
+  background: none;
+  color: #fffdf4;
+}
+
+html[data-phone] .more .panel-header__title,
+html[data-phone] .panel-app .more .phone-back {
+  color: #fffdf4;
+}
+
+html[data-phone] .more > :not(.panel-header, .more__cards, .more__trouble) {
+  z-index: -1;
+}
+
+html[data-phone] :is(.more__cards, .more__trouble) {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  padding: 0 var(--gap) var(--gap);
+  overflow-y: auto;
+}
+
+html[data-phone] .more__card {
+  display: grid;
+  flex: 0 0 auto;
+  grid-template-columns: 1.5rem minmax(0, auto) minmax(0, 1fr) 0.5rem;
+  align-items: center;
+  gap: 0.8rem;
+  min-height: 3.05rem;
+  padding: 0.3rem 0.9rem;
+  border-radius: 0;
+}
+
+/* No use once the app is on the phone itself. */
+@media (display-mode: standalone) {
+  html[data-phone] .more__card.phone-link-button {
+    display: none;
+  }
+}
+
+html[data-phone] .more__card:first-child {
+  border-radius: var(--tile-radius) var(--tile-radius) 0 0;
+}
+
+html[data-phone] .more__card:last-child {
+  border-radius: 0 0 var(--tile-radius) var(--tile-radius);
+}
+
+html[data-phone] .more__card .panel-icon {
+  width: 1.5rem;
+  height: 1.5rem;
+  margin: 0;
+}
+
+html[data-phone] .more__card .page__title {
+  font-weight: 600;
+  font-size: 1rem;
+}
+
+html[data-phone] .more__card .page__note {
+  grid-column: 3;
+  min-height: 0;
+  font-size: 0.7778rem;
+  text-align: right;
+}
+
+html[data-phone] .more__card::after {
+  content: '';
+  grid-column: 4;
+  width: 0.45rem;
+  height: 0.45rem;
+  border: solid #c9d9dc;
+  border-width: 2px 2px 0 0;
+  transform: rotate(45deg);
+}
+
+html[data-phone] .more__checks {
+  flex: none;
+  margin-bottom: var(--gap);
+}
+
+html[data-phone] .more__checks + .more__card {
+  border-radius: var(--tile-radius) var(--tile-radius) 0 0;
+}
+
+html[data-phone] .more__checks dl {
+  grid-auto-rows: minmax(3.2rem, auto);
+}
+
+/* ---- Players ---- */
+html[data-phone] .panel .profiles-panel__grid {
+  display: flex;
+  flex-direction: column;
+  gap: var(--gap-in);
+  padding: 0 var(--gap) var(--gap);
+  overflow-y: auto;
+}
+
+html[data-phone] .profiles-panel__card-wrap {
+  flex: none;
+  flex-direction: row;
+  align-items: center;
+}
+
+html[data-phone] .profiles-panel__card {
+  gap: 0.35rem;
+  padding: 0.8rem var(--gap);
+}
+
+html[data-phone] .profiles-panel__name {
+  font-size: 1.2222rem;
+}
+
+html[data-phone] .profiles-panel__fact:first-child {
+  flex-basis: auto;
+  font-size: 0.75rem;
+}
+
+html[data-phone] .profiles-panel__fact .page__number,
+html[data-phone] .profiles-panel__fact:first-child .page__number {
+  font-size: 1.4rem;
+}
+
+html[data-phone] .profiles-panel__actions {
+  flex: none;
+  flex-direction: column;
+  padding: 0.6rem var(--gap) 0.6rem 0;
+}
+
+html[data-phone] .profiles-panel__add {
+  flex: none;
+  flex-direction: row;
+  gap: 0.5rem;
+  min-height: 3.6rem;
+}
+
+html[data-phone] .profiles-panel__add > span {
+  font-size: 1.6rem;
+}
+
+/* ---- Settings: what it is joined to in one row, then a line for each choice ---- */
+html[data-phone='upright'] .settings-links {
+  flex-direction: row;
+  gap: 0.3rem;
+}
+
+html[data-phone='upright'] .settings-links__row {
+  align-self: auto;
+}
+
+html[data-phone='upright'] .settings-link {
+  flex: 1 1 0;
+}
+
+html[data-phone='upright'] .settings-link svg {
+  height: 2.2rem;
+}
+
+html[data-phone='upright'] .settings-links__line {
+  flex: 0 0 1.4rem;
+  height: 0;
+  margin-bottom: 1.6rem;
+  border: 0;
+  border-top: 0.2rem dotted var(--color-accent);
+}
+
+html[data-phone='upright'] .picture-page__side--rows {
+  gap: 0.7rem;
+  padding-top: var(--gap);
+}
+
+html[data-phone] .setting-row__title {
+  font-size: 0.8889rem;
+}
+
+html[data-phone] .panel-app .segmented-control,
+html[data-phone] .panel-app .segmented-control__button,
+html[data-phone] .panel-app .setting-row__select,
+html[data-phone] .panel-app .setting-row__sound .page__button,
+html[data-phone] .panel-app .picture-page__side--rows .switch-row .page__button {
+  border-radius: 999px;
+}
+
+html[data-phone] .panel-app .segmented-control__button--active {
+  background: var(--color-text);
+  color: var(--color-bg);
+}
+
+html[data-phone] .panel-app .segmented-control__button {
+  font-size: 0.7778rem;
+}
+
+/* ---- Club: each number beside its picture ---- */
+html[data-phone='upright'] .club-panel .panel-header__club,
+html[data-phone='upright'] .club-panel .panel-header__subtitle {
+  display: none;
+}
+
+html[data-phone='upright'] .club-panel__body:not(.club-panel__body--angles) {
+  display: flex;
+  flex-direction: column;
+  gap: var(--gap-in);
+  padding: 0 var(--gap) var(--gap);
+}
+
+html[data-phone='upright'] .club-speeds__card {
+  display: grid;
+  flex: 1 0 auto;
+  grid-template-columns: minmax(0, 1fr) 7.5rem;
+  grid-template-rows: 1fr auto auto auto 1fr;
+  column-gap: 0.6rem;
+  min-height: 6.6rem;
+  padding: 0.6rem var(--gap);
+}
+
+html[data-phone='upright'] .club-speeds__card > :not(.club-panel__diagram) {
+  grid-column: 1;
+}
+
+html[data-phone='upright'] .club-speeds__card .club-speeds__label {
+  grid-row: 2;
+}
+
+html[data-phone='upright'] .club-speeds__card .club-speeds__value {
+  grid-row: 3;
+}
+
+html[data-phone='upright'] .club-speeds__card .club-speeds__detail {
+  grid-row: 4;
+}
+
+html[data-phone='upright'] .club-speeds__card .club-panel__diagram {
+  grid-area: 1 / 2 / -1 / 3;
+  align-self: center;
+  height: 5.2rem;
+}
+
+html[data-phone='upright'] .club-speeds__value .page__number {
+  font-size: 3rem;
+}
+
+html[data-phone='upright'] .club-speeds__detail {
+  font-size: 0.75rem;
+}
+
+html[data-phone='upright'] .club-speeds__last {
+  flex: 1 0 auto;
+  grid-template-rows: auto minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.6rem;
+  height: 8rem;
+}
+
+html[data-phone='upright'] .club-speeds__last .club-speeds__label {
+  flex-direction: row;
+  align-self: auto;
+  justify-content: space-between;
+}
+
+html[data-phone='upright'] .club-speeds__bars {
+  gap: 0.35rem;
+}
+
+/* ---- Practice: a picture, then what it is and how far along ---- */
+html[data-phone='upright'] .practice__cards {
+  display: flex;
+  flex-direction: column;
+  gap: var(--gap-in);
+}
+
+html[data-phone='upright'] .page .practice__card {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 8rem;
+  grid-template-rows: 1fr auto auto 1fr;
+  gap: 0.35rem 0.6rem;
+  height: 8.2rem;
+  padding: 0.7rem var(--gap);
+}
+
+html[data-phone='upright'] .practice__card .page__title {
+  grid-area: 2 / 1;
+}
+
+html[data-phone='upright'] .practice__card .practice__progress {
+  grid-area: 3 / 1;
+  color: var(--color-text-muted);
+  font-weight: 500;
+  font-size: 0.8333rem;
+}
+
+html[data-phone='upright'] .practice__card svg {
+  grid-area: 1 / 2 / -1 / 3;
+  align-self: center;
+  height: 6rem;
+}
+
+html[data-phone='upright'] .practice .practice__title {
+  display: none;
+}
+
+/* ---- Setup ---- */
+html[data-phone] .panel.setup {
+  gap: var(--gap-in);
+  padding: 0 var(--gap) var(--gap);
+}
+
+html[data-phone] .setup > .panel-header {
+  background: none;
+  position: relative;
+  z-index: 3;
+  margin: 0 calc(-1 * var(--gap)) calc(-1 * var(--gap-in));
+}
+
+/* ---- the recap at the end ---- */
+html[data-phone='upright'] .session-recap__card {
+  min-height: 6.5rem;
+}
+
+html[data-phone='upright'] .session-sheet__actions .page__note:empty {
+  display: none;
+}
+
+html[data-phone='upright'] .session-recap + .session-sheet__actions .page__note {
+  flex: 1 1 auto;
+}
+
+/* ---- typing a name, with the phone's own keyboard below ---- */
+html[data-phone] .profile-name-modal__close {
+  border-radius: 50%;
+}
+
+html[data-phone] .profile-name-modal__input {
+  flex: none;
+  height: 3.1rem;
+}
+
+html[data-phone] .panel-app .profile-name-modal__actions .panel-action {
+  height: 2.8rem;
+  border-radius: 999px;
+  font-size: 0.8889rem;
+}
+
+/* ---- questions come up from the bottom too ---- */
+html[data-phone='upright'] :is(.clear-session-modal, .shutdown-overlay) {
+  align-items: flex-end;
+}
+
+html[data-phone='upright'] :is(.clear-session-modal__dialog, .shutdown-dialog, .shutdown-dialog--pending) {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  margin: 0;
+  padding: 1.3rem var(--gap) max(var(--gap), env(safe-area-inset-bottom));
+  border-radius: 1.2rem 1.2rem 0 0;
+}
+
+html[data-phone='upright'] .shutdown-dialog p {
+  margin-bottom: 1rem;
+}
+
+html[data-phone='upright'] .shutdown-dialog__buttons {
+  min-width: 0;
+}
+
+html[data-phone='upright'] :is(.shutdown-dialog__confirm, .shutdown-dialog__cancel),
+html[data-phone='upright'] .panel-app .clear-session-modal__actions .panel-action {
+  height: 2.9rem;
+  border-radius: 999px;
+  font-size: 0.9444rem;
+}
+
+/* ---- a notice pushes the page down, so it never covers a number or a button ---- */
+html[data-phone] .app-alerts {
+  position: static;
+  flex: none;
+  padding: var(--gap-in) var(--gap) 0;
+}
+
+html[data-phone] .app-alert {
+  gap: 0.6rem;
+  padding: 0.5rem 0.5rem 0.5rem 0.9rem;
+}
+
+html[data-phone] .app-alert__text strong {
+  font-size: 0.8889rem;
+}
+
+html[data-phone] .app-alert__button {
+  height: 2.4444rem;
+  border-radius: 999px;
+}
+
+/* ==== held sideways ==== */
+/* Height is what is short: the tabs stand along the side, and a page puts its picture beside its list. */
+html[data-phone='sideways'] .panel-app {
+  flex-direction: row-reverse;
+}
+
+html[data-phone='sideways'] .panel-app__main {
+  min-width: 0;
+}
+
+html[data-phone='sideways'] .panel-footer {
+  flex: none;
+  width: 4.6rem;
+  height: auto;
+  padding: 0;
+}
+
+html[data-phone='sideways'] .panel-app:has(.live-panel__body) .panel-footer {
+  background: #111a15;
+}
+
+html[data-phone='sideways'] .panel-footer__tabs {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
+}
+
+html[data-phone='sideways'] .panel-footer__tabs .nav__button {
+  flex: 1 1 0;
+  width: 100%;
+  min-height: 0;
+  height: auto;
+}
+
+/* ---- Live: who, what to look at and the club in one row; the state and an alert in the next ---- */
+html[data-phone='sideways'] .panel:has(> .live-view-toggle):has(> .live-panel__body) {
+  display: grid;
+  grid-template: auto auto auto minmax(0, 1fr) / repeat(2, minmax(0, 1fr));
+}
+
+html[data-phone='sideways'] .panel:has(> .live-view-toggle):has(> .live-panel__body) > .panel-header {
+  grid-area: 1 / 1 / 2 / -1;
+}
+
+html[data-phone='sideways'] .panel:has(> .live-view-toggle) > .live-view-toggle {
+  grid-area: 1 / 1 / 2 / -1;
+  z-index: 3;
+  align-self: center;
+  justify-self: center;
+  margin: 0;
+}
+
+html[data-phone='sideways'] .panel:has(> .live-view-toggle):has(> .live-panel__body) > .measuring-banner {
+  grid-area: 2 / 1;
+  align-self: stretch;
+  justify-self: stretch;
+  margin-bottom: 0;
+}
+
+html[data-phone='sideways']
+  #root
+  .panel:has(> .live-view-toggle):has(> .live-panel__body)
+  > :is(.sim-problem, .aim-banner, .sim-player) {
+  position: relative;
+  inset: auto;
+  max-width: none;
+  height: auto;
+  grid-area: 2 / 2;
+  align-self: stretch;
+  justify-self: stretch;
+  margin-bottom: 0;
+}
+
+html[data-phone='sideways']
+  #root
+  .panel:has(> .measuring-banner ~ .live-panel__body)
+  > :is(.sim-problem, .aim-banner, .sim-player) {
+  margin-left: 0;
+}
+
+html[data-phone='sideways']
+  .panel:has(> .live-view-toggle):has(> .live-panel__body):not(:has(> :is(.sim-problem, .aim-banner, .sim-player)))
+  > .measuring-banner {
+  grid-column: 1 / -1;
+}
+
+html[data-phone='sideways'] .panel > .live-panel__shot-line {
+  grid-area: 3 / 1 / 4 / -1;
+}
+
+html[data-phone='sideways'] #root .panel > .live-panel__body {
+  margin-top: 0;
+  grid-area: 4 / 1 / 5 / -1;
+}
+
+html[data-phone='sideways'] .shot-view .shot-view__stack {
+  top: var(--gap-in);
+}
+
+html[data-phone='sideways'] .panel-app .live-view-toggle .page__button {
+  padding: 0 0.7rem;
+}
+
+/* ---- Session and Bag: the picture stays, the list moves ---- */
+html[data-phone='sideways'] .phone-session__body {
+  display: grid;
+  grid-template: auto minmax(0, 1fr) / repeat(2, minmax(0, 1fr));
+  gap: var(--gap-in) var(--gap);
+  overflow: hidden;
+}
+
+html[data-phone='sideways'] .phone-session__top {
+  display: contents;
+}
+
+html[data-phone='sideways'] .phone-session .phone-shots {
+  min-height: 0;
+  overflow-y: auto;
+}
+
+html[data-phone='sideways'] .phone-session .picture-page__picture {
+  min-height: 0;
+}
+
+html[data-phone='sideways'] .phone-session .session__picture {
+  flex: 1;
+  min-height: 0;
+}
+
+html[data-phone='sideways'] .phone-session .session__facts {
+  padding: 0.5rem var(--gap);
+}
+
+html[data-phone='sideways'] .phone-session .session__fact .page__number {
+  font-size: 1.6rem;
+}
+
+html[data-phone='sideways'] .phone-session .landing-picture {
+  flex: 1;
+  height: auto;
+  min-height: 0;
+}
+
+html[data-phone='sideways'] .picture-page {
+  gap: var(--gap);
+  padding: 0 var(--gap) var(--gap);
+}
+
+html[data-phone='sideways'] .picture-page__picture {
+  overflow: hidden;
+  border-radius: var(--tile-radius);
+  background: var(--color-surface);
+}
+
+html[data-phone='sideways'] .picture-page__side {
+  padding: 0;
+  overflow-y: auto;
+}
+
+html[data-phone='sideways'] .picture-page__side > * {
+  flex: none;
+}
+
+/* ---- pages that hold more than this height: they scroll ---- */
+html[data-phone='sideways'] .stats-panel {
+  display: block;
+  overflow-y: auto;
+}
+
+html[data-phone='sideways'] .stats-panel__grid {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-auto-rows: minmax(5.4rem, 1fr);
+}
+
+/* Setup: the steps beside the page's name, so the picture gets the height. */
+html[data-phone='sideways'] .panel.setup {
+  display: grid;
+  grid-template: auto minmax(0, 1fr) / auto minmax(0, 1fr);
+  padding-top: var(--gap-in);
+}
+
+html[data-phone='sideways'] .setup > .panel-header {
+  margin: 0 0 0 calc(-1 * var(--gap));
+  padding-block: 0;
+}
+
+/* The room is behind the whole page, so its name is as light as on Live. */
+html[data-phone='sideways'] .setup--room > .panel-header {
+  --color-text: #fffdf4;
+}
+
+html[data-phone='sideways'] .setup > :not(.panel-header, .setup__tiles) {
+  grid-column: 1 / -1;
+}
+
+html[data-phone='sideways'] .setup__tiles .step-tile {
+  flex-direction: column;
+  justify-content: center;
+  gap: 0.2rem;
+  padding: 0.3rem 0.1rem;
+}
+
+html[data-phone='sideways'] .setup__tiles .step-tile__words {
+  flex: none;
+  max-width: 100%;
+  font-size: 0.6rem;
+  text-align: center;
+}
+
+html[data-phone='sideways'] .setup__tiles .step-tile__value {
+  display: none;
+}
+
+html[data-phone='sideways'] .setup-step__side {
+  overflow-y: auto;
+}
+
+html[data-phone='sideways'] .setup-step__controls {
+  flex: 1 0 auto;
+}
+
+html[data-phone='sideways'] .setup-step__text {
+  font-size: 1rem;
+}
+
+html[data-phone='sideways'] .targets__limit .stepper {
+  gap: 0;
+}
+
+html[data-phone='sideways'] .targets__limit .stepper__value {
+  font-size: 1rem;
+}
+
+html[data-phone='sideways'] .live-panel__grid .metric-card .metric-card__value-row {
+  font-size: min(1.9rem, 27cqi, 46cqb);
+}
+
+html[data-phone='sideways'] .live-panel__grid .metric-card__unit {
+  font-size: 0.7222rem;
+}
+
+/* ---- Practice: a page longer than the screen scrolls, so its button can always be reached ---- */
+html[data-phone='sideways'] .practice__running .drill-banner {
+  align-items: center;
+}
+
+html[data-phone='sideways'] .practice__running .drill-banner__text {
+  display: flex;
+}
+
+html[data-phone='sideways'] .page.practice {
+  overflow-y: auto;
+}
+
+html[data-phone='sideways'] .practice:has(.practice__running) :is(.page__columns, .proving__columns) {
+  flex: 1 0 auto;
+}
+
+html[data-phone='sideways'] .proving,
+html[data-phone='sideways'] .proving__columns {
+  flex: 1 0 auto;
+}
+
+html[data-phone='sideways'] .proving__card {
+  flex: 1 0 auto;
+  container-type: normal;
+}
+
+html[data-phone='sideways'] .proving__card strong {
+  font-size: 1.25rem;
+}
+
+html[data-phone='sideways'] .proving__card p {
+  font-size: 0.7778rem;
+}
+
+/* A small phone: the switch keeps its pictures, and a name goes under its number. */
+@media (max-width: 700px) {
+  html[data-phone='sideways'] .live-panel__grid .metric-card :is(.metric-card__label, .metric-card__meta) {
+    font-size: 0.6111rem;
+    letter-spacing: 0;
+  }
+
+  html[data-phone='sideways'] #root .live-panel__grid .metric-card__confidence-label {
+    font-size: 0.5rem;
+    letter-spacing: 0;
+  }
+
+  html[data-phone='sideways'] #root .shot-view .drill-banner--choices {
+    flex-wrap: nowrap;
+    align-items: center;
+    padding-block: 0.3rem;
+  }
+
+  html[data-phone='sideways'] #root .drill-banner--choices strong {
+    font-size: 1.1rem;
+  }
+
+  html[data-phone='sideways'] #root .drill-banner--choices small {
+    font-size: 0.6667rem;
+  }
+
+  html[data-phone='sideways'] #root .drill-banner--choices button {
+    font-size: 0.7778rem;
+  }
+
+  html[data-phone='sideways'] .shot-view:has(.drill-banner--choices) .shot-view__hero {
+    display: flex;
+    align-items: center;
+    gap: 0.8rem;
+  }
+
+  html[data-phone='sideways'] .shot-view .drill-banner--large {
+    max-width: 10.5rem;
+  }
+
+  /* Three numbers under each other need more height than there is, so the room scrolls. */
+  html[data-phone='sideways'] .panel.setup--room {
+    overflow-y: auto;
+  }
+
+  html[data-phone='sideways'] .setup--room .room {
+    min-height: 25rem;
+  }
+
+  /* A drill's box takes that corner; the two facts are back when the drill ends. */
+  html[data-phone='sideways'] .shot-view:has(.drill-banner) .flight-card dl {
+    display: none;
+  }
+
+  html[data-phone='sideways'] .panel-footer {
+    width: 3.9rem;
+  }
+
+  html[data-phone='sideways'] .live-view-toggle__label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  html[data-phone='sideways'] .panel-app .live-view-toggle .page__button {
+    width: 3.2rem;
+  }
+
+  html[data-phone='sideways'] .targets__limit .stepper {
+    grid-template-columns: 2.4444rem minmax(0, 1fr) 2.4444rem;
+  }
+
+  html[data-phone='sideways'] .targets__limit .stepper__value {
+    font-size: 0.8333rem;
+  }
+
+  html[data-phone='sideways'] .page__columns:has(.targets__limit) {
+    grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr);
+  }
+}
+
+/* The mock server's button, clear of a drill's strip and of an alert. */
+html[data-phone='upright']
+  #root
+  .panel-app__main:has(.drill-banner, .sim-player, .sim-problem, .aim-banner)
+  .simulate-bubble {
+  top: auto;
+  bottom: 13rem;
+}
+
+html[data-phone='sideways'] #root .panel-app__main:has(.shot-view .drill-banner) .simulate-bubble {
+  top: auto;
+  right: auto;
+  bottom: 40%;
+  left: 40%;
+}

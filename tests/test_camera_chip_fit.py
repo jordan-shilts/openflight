@@ -289,3 +289,36 @@ def test_camera_speed_goes_into_the_record():
     assert out["method"] == "camera_speed"
     assert isinstance(out["camera_speed_mph"], float)
     assert isinstance(out["camera_speed_sigma_mph"], float)
+
+
+# --- checking a radar's speed (camera_speed_check) ------------------------------------
+
+
+@pytest.mark.parametrize("speed_mph", [16.8, 33.0])
+def test_the_speed_check_times_a_chip_as_the_posting_fit_does(speed_mph):
+    frames, stamps, trig = make_chip_clip(speed_mps=speed_mph * MPH)
+    clip = prepared(frames, stamps, trig)
+
+    check = ff.camera_speed_check(clip, CameraGeometry())
+
+    assert check.accepted, check.status
+    assert check.camera_speed_mph == pytest.approx(speed_mph, rel=0.08)
+
+
+def test_the_speed_check_times_no_phantom():
+    for frames, stamps, trig in (
+        make_clip(flies=False, still_club=True),
+        make_clip(ball=False),
+        make_chip_clip(hidden_until_s=1.0),
+        make_lifted_ball_clip(3.0),
+    ):
+        assert not ff.camera_speed_check(prepared(frames, stamps, trig), CameraGeometry()).accepted
+
+
+def test_the_speed_check_never_times_a_full_shot_slow():
+    """A folded OPS read of a full shot is slow; the check must not agree with it."""
+    frames, stamps, trig = make_clip(3.0, 14.0)
+
+    check = ff.camera_speed_check(prepared(frames, stamps, trig), CameraGeometry())
+
+    assert not check.accepted or check.camera_speed_mph > 70.0

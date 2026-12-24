@@ -1,0 +1,11 @@
+# Lets the OpenFlight kiosk's "Shut down" button turn the monitor off.
+#
+# The server runs as a system service, outside any login session, so polkit
+# will not let it power off by itself. These are the only three commands it
+# runs as root (start brings the recorder back if a power-off is refused) (src/openflight/system_power.py), argument for argument.
+#
+# Install, as the user the kiosk runs as (OPENFLIGHT_USER is replaced with it):
+#   sed "s/OPENFLIGHT_USER/$(id -un)/" scripts/power/openflight-poweroff.sudoers > /tmp/085_openflight-poweroff
+#   sudo install -m 0440 -o root -g root /tmp/085_openflight-poweroff /etc/sudoers.d/085_openflight-poweroff
+#   sudo visudo -cf /etc/sudoers.d/085_openflight-poweroff
+OPENFLIGHT_USER ALL=(root) NOPASSWD: /usr/bin/systemctl stop openflight-swing-recorder.service, /usr/bin/systemctl start openflight-swing-recorder.service, /usr/bin/systemctl poweroff

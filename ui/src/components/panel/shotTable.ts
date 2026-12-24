@@ -14,7 +14,7 @@ import {
 import { isLoose, metricProvenance } from './provenance';
 import { shotTime } from './sessionShots';
 import { isSimulatedShot } from './usualRange';
-import { whyMissing } from './whyMissing';
+import { whyCareful, whyMissing } from './whyMissing';
 
 /** The Shots screen's table: which rows it shows, in which order, and what stands in each cell. */
 
@@ -66,7 +66,7 @@ function playerKey(shot: Shot): string {
 /** A shot whose time was not kept is on no day. */
 const NO_DAY = '';
 
-function dayKey(shot: Shot): string {
+export function dayKey(shot: Shot): string {
   return shotTime(shot)?.toDateString() ?? NO_DAY;
 }
 
@@ -234,7 +234,7 @@ function numberText(column: NumberColumn, value: number, unitSystem: UnitSystem)
 /** Beside a number that is there but cannot be trusted. The heading names what was not seen or timed. */
 function doubtNote(column: NumberColumn, shot: Shot): string | null {
   const provenance = metricProvenance(column, shot);
-  if (!isLoose(provenance)) return null;
+  if (!isLoose(provenance)) return whyCareful(column, shot);
   if (column === 'ball_speed') return t(provenance === 'unsure' ? 'shots.notConfirmed' : 'shots.notTimed');
   if (provenance === 'estimated' && (column === 'launch_v' || column === 'launch_h')) return t('shots.notSeen');
   return t(`shot.${provenance}`);

@@ -36,6 +36,22 @@ describe('useMeasuringStore', () => {
     expect(state.waitId).toBe(before + 1);
   });
 
+  it("keeps the recorder's reason with the miss, until the next swing", () => {
+    ingest({ state: 'measuring' });
+    ingest({
+      state: 'ready',
+      result: 'no_ball',
+      result_reason: 'no_ball_weak_reading',
+      result_reason_text: 'Radar reading too weak',
+    });
+    expect(store().noticeReason).toEqual({ code: 'no_ball_weak_reading', text: 'Radar reading too weak' });
+
+    ingest({ state: 'measuring' });
+    expect(store().noticeReason).toBeNull();
+    ingest({ state: 'ready', result: 'failed' });
+    expect(store()).toMatchObject({ notice: 'failed', noticeReason: null });
+  });
+
   it('joins a wait part-way through', () => {
     useMeasuringStore.getState().ingest({ state: 'measuring', expected_s: 7.3, elapsed_s: 2.5 });
 
@@ -79,6 +95,27 @@ describe('useMeasuringStore', () => {
 
     ingest({ state: 'ready', result: 'no_ball' });
     expect(store().notice).toBe('no_ball');
+  });
+
+  it('says a result is still to come until it does, and keeps both radar notices through it', () => {
+    ingest({ state: 'measuring', expected_s: 2.9 });
+    ingest({ state: 'ready', pending: true, ti_radar: 'restarting', radar_notice: 'Net too short' });
+    expect(store()).toMatchObject({ resultPending: true, tiRadar: 'restarting', radarNotice: 'Net too short' });
+
+    ingest({ state: 'ready', pending: true, ti_radar: 'needs_reset', speed_radar_ready: false });
+    expect(store()).toMatchObject({
+      resultPending: true,
+      tiRadar: 'needs_reset',
+      speedRadarArming: true,
+      notice: null,
+    });
+
+    ingest({ state: 'ready', result: 'shot' });
+    expect(store()).toMatchObject({ resultPending: false, tiRadar: 'ok', radarNotice: null });
+
+    ingest({ state: 'ready', pending: true });
+    store().goOffline();
+    expect(store().resultPending).toBe(false);
   });
 
   it('a pending Ready followed by the shot ends without a notice', () => {

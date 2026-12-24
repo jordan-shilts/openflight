@@ -1,4 +1,5 @@
 import { io, type Socket } from 'socket.io-client';
+import { useAccessStore } from '../stores/useAccessStore';
 import { useSimProblemStore } from '../stores/useSimProblemStore';
 import { useSystemStore } from '../stores/useSystemStore';
 import { useShotStore } from '../stores/useShotStore';
@@ -6,6 +7,8 @@ import { useCameraStore, type CameraCaptureSettings } from '../stores/useCameraS
 import { useRigSetupStore, type RigSetupSnapshot } from '../stores/useRigSetupStore';
 import { useMeasuringStore, type MeasuringStatusMessage } from '../stores/useMeasuringStore';
 import { useDebugStore } from '../stores/useDebugStore';
+import { useClockStore, type ClockSetMessage } from '../stores/useClockStore';
+import { clientTimeMessage } from '../utils/clientTime';
 import {
   type Shot,
   type SessionState,
@@ -46,6 +49,11 @@ class SocketService {
     if (!isMonitorsOwnScreen()) this.stopWaking = onWake(() => catchUp(socket));
   }
 
+  /** Start the connection over, so that it carries the cookies this phone has now. */
+  reconnect() {
+    this.socket?.disconnect().connect();
+  }
+
   disconnect() {
     this.stopWaking?.();
     this.stopWaking = null;
@@ -66,6 +74,13 @@ class SocketService {
       this.socket?.emit('get_radar_config');
       this.socket?.emit('get_camera_capture_settings');
       this.socket?.emit('get_profiles');
+      // The Pi has no clock battery: offer this device's time (it is used only
+      // when the Pi has no internet time and is more than 2 minutes off).
+      this.socket?.emit('client_time', clientTimeMessage());
+    });
+
+    this.socket.on('clock_set', (data: ClockSetMessage) => {
+      useClockStore.getState().ingest(data);
     });
 
     this.socket.on('disconnect', () => {
@@ -74,6 +89,16 @@ class SocketService {
       useShotStore.getState().finishShotProcessing();
       // Without the server there is no telling whether the radar is ready.
       useMeasuringStore.getState().goOffline();
+    });
+
+    this.socket.on('access', (data: { owner: boolean }) => {
+      useAccessStore.getState().hear(data.owner);
+    });
+
+    this.socket.on('not_allowed', (data: { event: string }) => {
+      useAccessStore.getState().refused();
+      // It was marked as running when asked; nothing else will end it.
+      if (data.event === 'upload_cloud') useSystemStore.getState().setCloudUploadStatus('idle', '');
     });
 
     this.socket.on('measuring_status', (data: MeasuringStatusMessage) => {
