@@ -65,12 +65,20 @@ const five = (club: string, overrides: Partial<Shot> = {}) =>
   Array.from({ length: 5 }, (_, index) => shot(`${club}-${index}`, { club, ...overrides }));
 
 describe('SessionPanel', () => {
-  it('takes the middle carry from full swings, and none from chips alone', () => {
+  it('takes the usual carry from full swings, and none from chips alone', () => {
     const chip = { ball_speed_mph: 40, carry_spin_adjusted: 30 };
     const chips = five('gw', chip).map((ball) => ({ ...ball, timestamp: `chip-${ball.timestamp}` }));
     const full = five('gw', { ball_speed_mph: 84, carry_spin_adjusted: 100 });
-    expect(render([...full, ...chips])).toMatch(/middle carry<\/span>.*?>100</);
-    expect(render(chips)).not.toContain('middle carry');
+    expect(render([...full, ...chips])).toMatch(/usual carry<\/span>.*?>100</);
+    expect(render(chips)).not.toContain('usual carry');
+  });
+
+  it('says the usual carry is estimated when too few launches were read, as the Bag does', () => {
+    const guessed = five('7-iron', { angle_source: 'estimated', launch_angle_vertical_source: 'estimated' });
+    expect(render(guessed)).toMatch(
+      /usual carry<\/span><strong class="page__number">145<\/strong> <span>yds estimated</
+    );
+    expect(render(five('7-iron'))).toMatch(/usual carry<\/span><strong class="page__number">145<\/strong> <span>yds</);
   });
 
   it('lists only this player’s balls, newest first, and pictures the same balls', () => {
@@ -86,9 +94,9 @@ describe('SessionPanel', () => {
     expect(html).toContain('<h2 class="page__title">All clubs</h2>');
     expect(html).toMatch(/All clubs<\/h2><strong class="page__number">3</);
     expect(html.match(/class="dispersion__shot/g)).toHaveLength(3);
-    // Several clubs have no pattern and no middle carry between them.
+    // Several clubs have no pattern and no usual carry between them.
     expect(html).not.toContain('dispersion__pattern');
-    expect(html).not.toContain('middle carry');
+    expect(html).not.toContain('usual carry');
   });
 
   it('keeps an unsure ball in the list, labelled, without a carry or a place in the pattern', () => {
@@ -101,8 +109,21 @@ describe('SessionPanel', () => {
     expect(html).toContain('Speed not confirmed');
     expect(html).toContain('Direction not seen');
     expect(html.match(/class="dispersion__shot/g)).toHaveLength(1);
-    expect(html).toContain('1 of 3 shown');
+    expect(html).toContain('2 of 3 shown');
+    // Its side is unknown, its distance is not.
+    expect(html).toContain('Distance only: 1');
+    expect(html.match(/<circle class="dispersion__distance"/g)).toHaveLength(1);
     expect(html.match(/<span class="page__number">145/g)).toHaveLength(2);
+  });
+
+  it('draws a ball with a guessed launch as an estimated distance, and says so only once all are drawn', () => {
+    const html = render([
+      shot('a'),
+      shot('b', { angle_source: 'estimated', launch_angle_vertical_source: 'estimated' }),
+    ]);
+    expect(html).toContain('dispersion__distance dispersion__distance--estimated');
+    expect(html).toContain('Distance only: 1');
+    expect(html).not.toContain('of 2 shown');
   });
 
   it('says why there is no pattern', () => {
@@ -138,7 +159,7 @@ describe('SessionPanel', () => {
     const html = render([...wild, ...steady], 'recap');
     expect(html).toMatch(/Steadiest club<\/h3><strong class="page__number">PW</);
     expect(html).toMatch(/Work on next<\/h3><strong class="page__number">7i</);
-    expect(html).toContain('Middle ball 6 yds right');
+    expect(html).toContain('Usually 6 yds right');
     expect(html).toContain('Keep hitting');
     expect(html).toContain('aria-label="About Balls today: 10"');
   });

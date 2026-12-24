@@ -270,12 +270,12 @@ export function BagPanel({
         label: t('bag.rowLabel', { club: name, median, unit }),
         value: median,
         bar: (
-          <span className="bag__track">
+          <span className="club-tile__track">
             <span
-              className="bag__band"
+              className="club-tile__band"
               style={{ left: `${at(carry.low)}%`, width: `${at(carry.high) - at(carry.low)}%` }}
             />
-            <span className="bag__tick" style={{ left: `${at(carry.median)}%` }} />
+            <span className="club-tile__tick" style={{ left: `${at(carry.median)}%` }} />
           </span>
         ),
       };

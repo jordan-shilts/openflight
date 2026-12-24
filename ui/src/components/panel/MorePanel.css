@@ -39,7 +39,7 @@
   min-height: 0;
   padding: var(--gap);
   border-radius: var(--tile-radius);
-  background: rgba(11, 32, 39, 0.9);
+  background: rgba(17, 26, 21, 0.9);
   color: #fffdf4;
 }
 
@@ -106,7 +106,7 @@
   padding: var(--gap);
   border: 0;
   border-radius: var(--tile-radius);
-  background: rgba(11, 32, 39, 0.9);
+  background: rgba(17, 26, 21, 0.9);
   color: #fffdf4;
   font-family: inherit;
   text-align: left;
@@ -181,5 +181,23 @@
 
   .more__checks dl {
     grid-auto-rows: 3.5rem;
+  }
+}
+
+/* An iPhone with Safari's bars showing: all four rows still fit. */
+@media (max-width: 640px) and (max-height: 760px) and (orientation: portrait) {
+  .more__cards {
+    grid-auto-rows: minmax(6.5rem, 1fr);
+    gap: var(--gap-in);
+    padding: var(--gap-in);
+  }
+
+  .more__card {
+    padding: var(--gap-in);
+  }
+
+  .more__card .panel-icon {
+    width: 1.8rem;
+    height: 1.8rem;
   }
 }

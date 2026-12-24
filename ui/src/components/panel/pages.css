@@ -116,7 +116,7 @@
   gap: 0.6rem;
   padding: 0.4rem 0.4rem 0.4rem 0.8rem;
   border-radius: 0.6rem;
-  background: rgba(11, 32, 39, 0.86);
+  background: rgba(17, 26, 21, 0.86);
   color: #fffdf4;
   text-align: left;
 }
@@ -236,7 +236,39 @@
 .dispersion__shot {
   fill: var(--page-ball);
   /* Tells balls that landed on each other apart. */
-  stroke: rgba(11, 32, 39, 0.6);
+  stroke: rgba(17, 26, 21, 0.6);
+}
+
+.dispersion__strip rect {
+  fill: rgba(17, 26, 21, 0.3);
+}
+
+.dispersion__strip-label {
+  fill: rgba(255, 250, 235, 0.85);
+  font-family: var(--font-body);
+  font-size: 12px;
+}
+
+.dispersion__distance {
+  fill: none;
+  stroke: var(--page-ball);
+  stroke-width: 1.6;
+}
+
+/* A selected ball keeps its thick ring. */
+.dispersion__strip--crowded .dispersion__distance:not(.dispersion__distance--selected) {
+  stroke-width: 1;
+}
+
+/* Worked out with a guessed launch, so fainter. */
+.dispersion__distance--estimated {
+  opacity: 0.5;
+}
+
+.dispersion__distance--selected {
+  stroke: var(--page-mark);
+  stroke-width: 3;
+  opacity: 1;
 }
 
 .dispersion__shot--selected {

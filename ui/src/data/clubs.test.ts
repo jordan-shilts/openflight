@@ -1,7 +1,16 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { ALL_CLUBS, AVERAGE_BALL_SPEEDS, BAG_CLUB_IDS, CLUBS_BY_TYPE, getClubLabel, getClubName } from './clubs';
+import {
+  ALL_CLUBS,
+  AVERAGE_BALL_SPEEDS,
+  BAG_CLUB_IDS,
+  CLEAN_SMASH,
+  CLUBS_BY_TYPE,
+  getClubLabel,
+  getClubName,
+  inBagOrder,
+} from './clubs';
 
 describe('clubs data', () => {
   it('flattens every grouped club into ALL_CLUBS', () => {
@@ -49,16 +58,31 @@ describe('getClubName', () => {
     expect(getClubName('not-a-club')).toBe('not-a-club');
   });
 
-  it('has the same average ball speeds as the server', () => {
+  it('has the same average ball speeds and clean smash as the server', () => {
     const physics = readFileSync(
       fileURLToPath(new URL('../../../src/openflight/clubs/physics.py', import.meta.url)),
       'utf8'
     );
-    const speeds = [...physics.matchAll(/ClubType\.(\w+): ClubPhysics\([\d.]+, [\d.]+, ([\d.]+),/g)].map(
-      ([, type, speed]) => [type.toLowerCase().replace(/^(iron|wood|hybrid)_(\d)$/, '$2-$1'), Number(speed)]
-    );
-    const bag = speeds.filter(([club]) => club !== 'putter' && club !== 'unknown');
-    expect(AVERAGE_BALL_SPEEDS).toEqual(Object.fromEntries(bag));
+    const rows = [...physics.matchAll(/ClubType\.(\w+): ClubPhysics\(([^)]*)\)/g)].map(([, type, numbers]) => ({
+      club: type.toLowerCase().replace(/^(iron|wood|hybrid)_(\d)$/, '$2-$1'),
+      numbers: numbers.split(',').map(Number),
+    }));
+    const bag = rows.filter(({ club }) => club !== 'putter' && club !== 'unknown');
+    expect(AVERAGE_BALL_SPEEDS).toEqual(Object.fromEntries(bag.map(({ club, numbers }) => [club, numbers[2]])));
+    expect(CLEAN_SMASH).toEqual(Object.fromEntries(bag.map(({ club, numbers }) => [club, numbers[5]])));
     expect(Object.keys(AVERAGE_BALL_SPEEDS)).toEqual(BAG_CLUB_IDS);
+  });
+});
+
+describe('inBagOrder', () => {
+  it('goes from the driver to the putter, with anything else last', () => {
+    expect(inBagOrder(['unknown', 'putter', '7-iron', 'lw', 'driver', '3-hybrid'])).toEqual([
+      'driver',
+      '3-hybrid',
+      '7-iron',
+      'lw',
+      'putter',
+      'unknown',
+    ]);
   });
 });

@@ -10,7 +10,7 @@
 .shot-view {
   --shot-ink: #fffdf4;
   --shot-dim: rgba(255, 250, 235, 0.8);
-  --shot-ground: #0b2027;
+  --shot-ground: #111a15;
   --shot-mark: #ff7352;
   flex: 1;
   min-width: 0;
@@ -59,7 +59,7 @@
   flex-direction: column;
   justify-content: center;
   padding-left: 1rem;
-  text-shadow: 0 1px 0.5rem rgba(11, 32, 39, 0.75);
+  text-shadow: 0 1px 0.5rem rgba(17, 26, 21, 0.75);
   pointer-events: none;
 }
 
@@ -135,7 +135,7 @@
 }
 
 .shot-view .shot-view__replay {
-  background: rgba(11, 32, 39, 0.72);
+  background: rgba(17, 26, 21, 0.72);
 }
 
 /* A drill in progress: top right, where the sky is. */
@@ -432,7 +432,7 @@
     max-width: 78%;
     padding: 0.4em 0.7em;
     border-radius: 0.6rem;
-    background: rgba(11, 32, 39, 0.78);
+    background: rgba(17, 26, 21, 0.78);
     font-size: 1rem;
   }
 

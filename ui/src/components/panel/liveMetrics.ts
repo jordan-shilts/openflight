@@ -58,6 +58,9 @@ export const SWING_METRIC_COUNT = 5;
  */
 export const RADAR_ONLY_METRIC_IDS: readonly string[] = ['ball_speed', 'carry', 'launch_v', 'launch_h', 'spin'];
 
+/** Only some monitors can ever read these. */
+export const EXTRA_SENSOR_IDS: readonly string[] = ['spin_axis', 'club_path', 'club_aoa'];
+
 function formatOptionalAngle(value: number | null): string {
   return value === null ? NO_VALUE : value.toFixed(1);
 }
@@ -282,6 +285,21 @@ export function buildLiveMetrics(
   return isRadarOnlyShot(shot) && !fullGrid
     ? metrics.filter((metric) => RADAR_ONLY_METRIC_IDS.includes(metric.id))
     : metrics;
+}
+
+/**
+ * The metrics no shot has ever had. On a monitor without the sensors for them they
+ * would be a row of dashes on every swing, so one tile names them all instead. As
+ * soon as any shot has one of them, all of them are back.
+ */
+export function neverRead(metrics: LiveMetric[], shots: Shot[]): LiveMetric[] {
+  const seen = shots.some(
+    (shot) =>
+      typeof shot.spin_axis_deg === 'number' ||
+      selectClubPath(shot).value !== null ||
+      selectAttackAngle(shot).value !== null
+  );
+  return seen ? [] : metrics.filter(({ id }) => EXTRA_SENSOR_IDS.includes(id));
 }
 
 /**

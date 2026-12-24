@@ -19,6 +19,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   new reason "Ball covered, not hit" (`unsure_ball_covered`), and never sent. On
   the nine saved sessions all 192 real strikes keep their verdict and none of
   the 191 non-strikes is "left" any more (18 were).
+- **The phone page loads faster and reconnects at once.** Files go over Wi-Fi
+  compressed (0.3 MB instead of 0.9 MB) and are kept by the phone, so opening it
+  again sends about 1 KB. A phone that wakes catches up right away, says so when
+  the monitor is out of reach, and never saves up a tap for later. On the Pi's
+  own Wi-Fi, "Open on your phone" shows a code that joins it, on the monitor's
+  own screen only. See [Use it on your phone](using/phone.md).
 - **Every screen redrawn for the monitor.** Five large tabs, tiles, even gaps and
   far fewer words, in one look. Nothing scrolls: long lists turn pages. More
   holds Setup, Settings, Players, Shots, Stats, Club, Phone and Troubleshooting.
@@ -26,6 +32,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   it round; pick a player, club or day. A tap on a row shows the whole shot.
 - **Setup is five steps:** Place, Level, Aim, Distances, Straight line. It opens
   on the first one that needs something.
+- **Club leads with what the monitor reads.** Club speed, ball speed and smash are
+  large, each with a picture and the difference from the player's usual, over the
+  last ten club speeds. Club path and the other angles are one tap away once a
+  shot has them; until then the "i" says why they are missing.
+- **Session shows each club's usual carry**, by the Bag's rules, with clubs from
+  driver to putter. A ball whose side was not read is a hollow dot in a strip at
+  its distance, so far more balls are in the picture.
+- **Data groups what no shot has had**, such as spin axis and club path, in one
+  tile, which leaves more room for the numbers that were read.
 - **Every missing or doubtful number says why** in a few words.
 - **Usual carries come from full swings.** Chips are still listed and counted.
 - **Every saved shot on every screen.** Bag, Session, Shots, Stats, Club and

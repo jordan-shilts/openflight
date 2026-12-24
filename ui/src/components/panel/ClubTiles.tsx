@@ -10,6 +10,8 @@ export interface ClubTile {
   label: string;
   value: ReactNode;
   note?: string;
+  /** How many balls, on a line of its own under the name and value. */
+  count?: string;
   /** Drawn along the bottom edge. */
   bar?: ReactNode;
 }
@@ -38,11 +40,11 @@ export function ClubTiles({ tiles, selected, onSelect, ariaLabel, columns, maxRo
       role="group"
       aria-label={ariaLabel}
     >
-      {pages.shown.map(({ id, name, label, value, note, bar }) => (
+      {pages.shown.map(({ id, name, label, value, note, count, bar }) => (
         <button
           key={id ?? 'all'}
           type="button"
-          className="club-tile"
+          className={`club-tile${count ? ' club-tile--counted' : ''}`}
           aria-pressed={id === selected}
           aria-label={label}
           onClick={() => onSelect(id)}
@@ -50,8 +52,14 @@ export function ClubTiles({ tiles, selected, onSelect, ariaLabel, columns, maxRo
           <span className="club-tile__name">{name}</span>
           <span className="club-tile__value">
             <span className="page__number">{value}</span>
-            {note ? <small>{note}</small> : null}
+            {note && !count ? <small>{note}</small> : null}
           </span>
+          {count ? (
+            <span className="club-tile__count">
+              <small>{count}</small>
+              {note ? <small>{note}</small> : null}
+            </span>
+          ) : null}
           {bar}
         </button>
       ))}
