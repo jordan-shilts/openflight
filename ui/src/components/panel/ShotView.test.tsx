@@ -162,8 +162,11 @@ describe('ShotView', () => {
   it('says what was not read instead of showing a zero', () => {
     const html = render(makeShot({ launch_angle_horizontal: null, club_speed_mph: null }));
 
-    expect(stat(html, 'Start direction')).toContain('Not read');
-    expect(stat(html, 'Club speed')).toContain('Not read');
+    // One small box for all of them, so the numbers that were read get the room.
+    expect(plain(html.split('shot-view__not-read"')[1])).toMatch(/^>? ?Not read ?Club speed, Start direction/);
+    expect(html).toContain('shot-view__strip--of-3');
+    expect(html.match(/shot-view__stat"/g)).toHaveLength(3);
+    expect(render(makeShot())).not.toContain('shot-view__not-read');
     expect(sentence(html)).toContain('Direction was not read.');
   });
 

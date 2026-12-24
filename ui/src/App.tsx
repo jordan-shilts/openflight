@@ -30,9 +30,8 @@ import {
   ProfilesPanel,
   ClearSessionDialog,
   SimulateBubble,
-  AimBanner,
+  LiveAlert,
   MeasuringBanner,
-  SimProblemBanner,
   MorePanel,
   MenuSheet,
   PanelFooter,
@@ -56,6 +55,8 @@ import type { Profile } from './types/profile';
 import { getClubName } from './data/clubs';
 import { getTrainingImplementLabel } from './data/trainingImplements';
 import { unlockAudioCue } from './utils/audioCue';
+import { unlockSpeech } from './utils/speech';
+import { useSpeechStore } from './stores/useSpeechStore';
 import { useLaunchDaddy, LaunchDaddyOverlay, LaunchDaddyBrand } from './components/LaunchDaddy';
 
 import { recorderStatus } from './components/panel/recorderStatus';
@@ -202,7 +203,10 @@ function AppContent() {
   }, [shotVersion, isLaunchDaddyMode, triggerExplosion]);
 
   useEffect(() => {
-    const unlock = () => unlockAudioCue();
+    const unlock = () => {
+      unlockAudioCue();
+      if (useSpeechStore.getState().speakShots) unlockSpeech();
+    };
     window.addEventListener('pointerdown', unlock, { once: true });
     window.addEventListener('keydown', unlock, { once: true });
 
@@ -414,8 +418,7 @@ function AppContent() {
                 headerAction={liveHeaderActions}
                 statusBanner={
                   <>
-                    <AimBanner />
-                    <SimProblemBanner />
+                    <LiveAlert />
                     <MeasuringBanner />
                   </>
                 }

@@ -16,7 +16,8 @@ const PHONE_PORTRAIT = { width: 390, height: 844 };
 const CLUBS = ['driver', '3-wood', '5-hybrid', '5-iron', '6-iron', '7-iron', '8-iron', '9-iron', 'pw', 'gw'];
 const STORED_SHOTS = [...CLUBS, 'lw'].flatMap((club, place) =>
   Array.from({ length: club === 'lw' ? 2 : 8 }, (_, index) => ({
-    shot_number: place * 10 + index,
+    // Far above the live shots' numbers, so none can pass for a stored one.
+    shot_number: 9000 + place * 10 + index,
     club,
     profile_name: 'Profile 1',
     ball_speed_mph: 140 - place * 6,

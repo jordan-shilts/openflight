@@ -113,10 +113,11 @@ causes a repeat. (The operating system knows which it was; read on Linux only.)
 | GSPro answered with an error | Does not send it again | "GSPro didn't get this" |
 | It left, then the link closed or 10 s passed with no reply | Does not send it again | "GSPro didn't confirm this" |
 
-![Live naming a shot GSPro missed and one that is waiting](images/missed-shots.png)
+![Live naming a shot GSPro missed, with one more waiting behind it](images/missed-shots.png)
 
-The lines name the shots, clear after a minute or on a tap, and stay away when no
-simulator has been connected since the kiosk started. Every shot is in the
+Live shows one line: the most serious trouble, with a count of what waits behind
+it. A tap clears it and shows the next; each clears by itself after a minute.
+Nothing shows when no simulator has been connected since the kiosk started. Every shot is in the
 history either way. The session log has a `sim_problem` entry for each, and a
 `sim_reply` entry with the simulator's exact words and `since_shot_s`, how long
 it took to answer.

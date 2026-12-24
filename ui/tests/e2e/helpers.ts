@@ -117,10 +117,12 @@ export async function openView(page: Page, name: string) {
     return;
   }
   await tabs.getByRole('button', { name: 'More' }).click();
-  await page
-    .locator('.more__card')
-    .filter({ has: page.locator('.page__title', { hasText: new RegExp(`^${name}`) }) })
-    .click();
+  const card = (title: string) =>
+    page.locator('.more__card').filter({ has: page.locator('.page__title', { hasText: new RegExp(`^${title}`) }) });
+  if (name === 'Camera' || name === 'Debug') {
+    await card('Troubleshooting').click();
+  }
+  await card(name).click();
 }
 
 /** Live opens on the Shot screen; the ten-tile table is one tap away. */

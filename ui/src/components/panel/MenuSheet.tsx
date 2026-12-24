@@ -6,6 +6,7 @@ import { useLocaleStore } from '../../stores/useLocaleStore';
 import { useUnitPreference } from '../../state/useUnitPreference';
 import { SegmentedControl } from '../ui/SegmentedControl';
 import { SimStatus } from '../SimStatus';
+import { SpeechSwitch } from './SpeechSwitch';
 
 interface MenuSheetProps {
   onClose: () => void;
@@ -74,6 +75,8 @@ export function MenuSheet({ onClose, onShutdown, onOpenPhoneLink }: MenuSheetPro
             ))}
           </select>
         </section>
+
+        <SpeechSwitch />
 
         <section className="menu-sheet__section menu-sheet__section--system">
           <span className="menu-sheet__section-title">{t('menu.system')}</span>
