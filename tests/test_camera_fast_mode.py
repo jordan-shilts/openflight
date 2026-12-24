@@ -5,6 +5,7 @@ the picture's geometry changes; without the driver the camera runs as before.
 """
 
 import importlib.util
+import os
 import re
 import sys
 from pathlib import Path
@@ -15,7 +16,9 @@ import pytest
 from openflight.camera.aim import SCENE_ROWS
 from openflight.camera.auto_exposure import measure_exposure
 from openflight.camera.capture_runtime import (
+    FAST_MODE_LIBCAMERA_CONFIG,
     FAST_MODE_ROWS,
+    LIBCAMERA_CONFIG_VARIABLE,
     CameraCaptureRuntime,
     CameraCaptureSettings,
     FrameGap,
@@ -91,7 +94,12 @@ def set_up(runtime, modes, monkeypatch):
     """Everything start() does before frames arrive."""
     camera = FakeCamera(modes)
     module = type(sys)("picamera2")
-    module.Picamera2 = lambda: camera
+
+    def open_camera():
+        camera.libcamera_config = os.environ.get(LIBCAMERA_CONFIG_VARIABLE)
+        return camera
+
+    module.Picamera2 = open_camera
     monkeypatch.setitem(sys.modules, "picamera2", module)
     camera.start = lambda: None
     camera.stop = lambda: None
@@ -252,6 +260,44 @@ def test_the_fast_mode_gets_at_least_the_slack_the_usual_one_has(tmp_path, monke
     runtime = runtime_for(tmp_path)
     camera = set_up(runtime, set(), monkeypatch)  # no such mode: back to the full picture
     assert [c["buffer_count"] for c in camera.configured] == [fast.camera_buffers, 8]
+    runtime.stop()
+
+
+def test_only_the_fast_mode_opens_the_camera_with_its_own_settings(tmp_path, monkeypatch):
+    monkeypatch.delenv(LIBCAMERA_CONFIG_VARIABLE, raising=False)
+    runtime = runtime_for(tmp_path)
+    camera = set_up(runtime, {(640, 240)}, monkeypatch)
+    runtime.stop()
+    assert camera.libcamera_config == str(FAST_MODE_LIBCAMERA_CONFIG)
+    assert LIBCAMERA_CONFIG_VARIABLE not in os.environ
+
+    usual = runtime_for(tmp_path, settings=CameraCaptureSettings(rotate_180=True))
+    camera = set_up(usual, set(), monkeypatch)
+    usual.stop()
+    assert camera.libcamera_config is None
+
+    monkeypatch.setenv(LIBCAMERA_CONFIG_VARIABLE, "/my/own.yaml")
+    runtime = runtime_for(tmp_path)
+    camera = set_up(runtime, {(640, 240)}, monkeypatch)
+    runtime.stop()
+    assert camera.libcamera_config == os.environ[LIBCAMERA_CONFIG_VARIABLE] == "/my/own.yaml"
+
+
+def test_the_cameras_settings_file_keeps_enough_jobs_ready():
+    text = FAST_MODE_LIBCAMERA_CONFIG.read_text(encoding="utf-8")
+    numbers = {k: float(v) for k, v in re.findall(r'"(\w+)": ([\d.]+)', text)}
+    assert re.search(r'"target": "pisp"', text) and numbers["version"] == 1.0
+    ready = numbers["num_cfe_config_queue"]
+    assert 2 / 230.0 < ready / 460.0  # more slack than the usual mode has
+    assert ready < numbers["num_cfe_config_stats_buffers"] <= 32
+
+
+def test_falling_back_keeps_the_history_for_a_late_trigger(tmp_path, monkeypatch):
+    settings = CameraCaptureSettings(fps=480.0, rotate_180=True, sensor_rows=ROWS, history_ms=100.0)
+    runtime = runtime_for(tmp_path, settings=settings)
+    set_up(runtime, set(), monkeypatch)
+    assert runtime.settings.fps == 240.0
+    assert runtime._ring._pre.maxlen == 36 + 24
     runtime.stop()
 
 

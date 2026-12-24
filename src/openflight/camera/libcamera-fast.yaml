@@ -1,0 +1,15 @@
+# Raspberry Pi camera settings for the fast mode (capture_runtime.py), read by
+# libcamera through LIBCAMERA_RPI_CONFIG_FILE. Everything else stays at its default.
+{
+        "version": 1.0,
+        "target": "pisp",
+
+        "pipeline_handler":
+        {
+                # The camera takes a frame only with a job ready for it, and libcamera
+                # keeps 2 ready: 9 ms at 230 frames a second, 4 ms at 460. On
+                # 2026-12-24 that lost 14 of 139,275 frames. 16 last 35 ms.
+                "num_cfe_config_queue": 16,
+                "num_cfe_config_stats_buffers": 24
+        }
+}

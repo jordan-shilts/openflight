@@ -36,10 +36,20 @@ the ~90 ms before. Every one of that day's real strikes passed that check
 (mean motion under 0.15% of the zone) and every address trigger failed it.
 A light switched on or off, or a door opened, moves the whole picture one
 way at once; that never fires either.
+
+"Still" is measured over the picture's own grain. With the camera's gain up and
+a lamp on the mat, grain alone changed 0.12-0.24% of the zone with nobody moving
+on 2026-12-24, against a limit of 0.24%: any swing whose moment before was a
+little grainier was ignored, with nothing saved. So the trigger keeps the zone's
+own quiet level (``_note_grain``) and asks for stillness above that.
+
+Whatever is held back is kept as a ``NearMiss``, so a swing that started nothing
+still leaves a trace of when, how much moved and why.
 """
 
 from __future__ import annotations
 
+import math
 import time
 from collections import deque
 from dataclasses import dataclass
@@ -79,7 +89,7 @@ class BallLeavesSettings:
     keep_covered_s: float = 8.0
     # Without a resting ball for this long, use the motion trigger instead.
     fallback_after_s: float = 3.0
-    # After a struck ball, neither fallback fires for this long. There is no
+    # After a struck ball, the motion fallback does not fire for this long. There is no
     # ball on the mat until the next one is teed, so the motion fallback used
     # to fire on the golfer stepping in to re-tee ~5 s after every shot
     # (2026-11-19: 40 such captures in 173 triggers, none a real shot). Each
@@ -87,6 +97,10 @@ class BallLeavesSettings:
     # swing (short dumps, ~13 s deaf). The quickest real shot came 12.1 s
     # after the one before; a newly teed ball still fires "ball left".
     fallback_hold_after_shot_s: float = 10.0
+    # Strong motion is held only while nobody can have teed up yet: two players
+    # taking turns hit 7-12 s apart (2026-12-24), and a teed ball is not always
+    # found by then.
+    strong_hold_after_shot_s: float = 5.0
     # Spots tracked at once (the ball plus glints, tees, a second ball).
     max_spots: int = 6
     min_spot_gap_px: int = 10
@@ -123,12 +137,62 @@ class BallLeavesSettings:
     quiet_skip_s: float = 0.016
     quiet_mean_share: float = 0.3
     quiet_active_share: float = 0.2
+    # Both are counted above the picture's own grain: the share of the zone that
+    # changes with nobody moving, taken as this quantile of the last few seconds
+    # (low, so a swing or a waggle in them hardly moves it) and never more than
+    # grain_max_share of min_fraction, so a zone that never rests is not "still".
+    grain_window_s: float = 4.0
+    grain_quantile: float = 0.2
+    grain_every: int = 24
+    grain_min_frames: int = 100
+    grain_max_share: float = 0.5
     # Every quarter of the picture brightening or darkening together, by this
     # much on average from one frame to the next, is the light, not a club
     # (the light switched off: 4.2 counts; LED flicker and swings at most
     # 1.5); nothing fires for lighting_settle_s.
     lighting_mean_counts: float = 2.0
     lighting_settle_s: float = 0.25
+    # Frames that would have fired but were held back are one near miss until
+    # this long passes without another.
+    near_miss_gap_s: float = 0.5
+    # A trigger's own swing goes on moving this long: no near miss of the next one.
+    near_miss_after_trigger_s: float = 1.0
+
+
+# Why a near miss started nothing (``NearMiss.held_by``).
+HELD_MOVING = "the zone was already moving"
+HELD_LIGHT = "the light changed"
+HELD_AFTER_SHOT = "just after a hit, with no ball seen"
+HELD_COOLDOWN = "still saving the last one"
+HELD_SMALL = "too little moved for a zone with a ball at rest"
+
+
+@dataclass(frozen=True)
+class NearMiss:
+    """A movement big enough to matter that started no recording, at its largest."""
+
+    at_s: float
+    fraction: float
+    held_by: str
+    # the zone's mean change in the moment before, and the most it could have been
+    before: float
+    before_limit: float
+    grain: float
+    frames: int
+    image: np.ndarray | None = None
+    ball_left: bool = False  # a resting ball was seen gone from its spot
+
+    def to_record(self) -> dict:
+        """The numbers, in percent of the zone, for the log."""
+        return {
+            "changed_pct": round(100 * self.fraction, 2),
+            "held_by": self.held_by,
+            "before_pct": round(100 * self.before, 3),
+            "before_limit_pct": round(100 * self.before_limit, 3),
+            "grain_pct": round(100 * self.grain, 3),
+            "frames": self.frames,
+            "ball_left": self.ball_left,
+        }
 
 
 def _box_mean(image: np.ndarray, radius: int) -> np.ndarray:
@@ -188,6 +252,18 @@ class BallLeavesTrigger:
         self._lighting_until = float("-inf")
         self.held_busy = 0
         self.held_lighting = 0
+        # Every frame's change over the last seconds, and the grain read from it.
+        self._changes: deque[float] = deque()
+        self._change_times: deque[float] = deque()
+        self.grain = 0.0
+        self._open_miss: dict | None = None
+        self._near_misses: deque[NearMiss] = deque(maxlen=32)
+        self._last_trigger_s = float("-inf")
+        self._before = 0.0  # the zone's mean change just before this frame
+
+    def take_near_miss(self) -> NearMiss | None:
+        """The oldest near miss not taken yet, or None."""
+        return self._near_misses.popleft() if self._near_misses else None
 
     @property
     def tracked(self) -> list[tuple[int, int]]:
@@ -217,10 +293,61 @@ class BallLeavesTrigger:
         ]
         if not recent:
             return True  # nothing seen lately (a gap in the frames): no evidence of a busy zone
-        min_fraction = self.settings.min_fraction
+        busy = self.grain + bs.motion_share * self.settings.min_fraction
         mean = sum(recent) / len(recent)
-        active = sum(1 for f in recent if f >= bs.motion_share * min_fraction) / len(recent)
-        return mean <= bs.quiet_mean_share * min_fraction and active <= bs.quiet_active_share
+        active = sum(1 for f in recent if f >= busy) / len(recent)
+        self._before = mean
+        return mean <= self._still_limit() and active <= bs.quiet_active_share
+
+    def _still_limit(self) -> float:
+        """The most the zone may change on average, just before a swing, to be still."""
+        return self.grain + self.ball_settings.quiet_mean_share * self.settings.min_fraction
+
+    def _note_grain(self, now: float, fraction: float) -> None:
+        """Keep the zone's quiet level: how much of it changes with nobody moving."""
+        bs = self.ball_settings
+        self._changes.append(fraction)
+        self._change_times.append(now)
+        while now - self._change_times[0] > bs.grain_window_s:
+            self._changes.popleft()
+            self._change_times.popleft()
+        if self._frames % bs.grain_every or len(self._changes) < bs.grain_min_frames:
+            return
+        level = float(np.quantile(np.fromiter(self._changes, dtype=np.float64), bs.grain_quantile))
+        self.grain = min(level, bs.grain_max_share * self.settings.min_fraction)
+
+    def _note_near_miss(self, now: float, fraction: float, held_by: str, image, left: bool) -> None:
+        """Add a held-back frame to the near miss it belongs to, kept at its largest,
+        or at the frame in which a ball left (``left``)."""
+        near = self._open_miss
+        if near is None:
+            near = self._open_miss = {"fraction": -math.inf, "frames": 0, "ball_left": False}
+        near["last_s"] = now
+        near["frames"] += 1
+        if left > near["ball_left"] or (left == near["ball_left"] and fraction > near["fraction"]):
+            near["ball_left"] = left
+            near.update(
+                at_s=now,
+                fraction=fraction,
+                held_by=held_by,
+                before=self._before,
+                before_limit=self._still_limit(),
+                grain=self.grain,
+                image=image,
+            )
+
+    def _close_near_miss(self, now: float, fired: bool) -> None:
+        """End the near miss once nothing was held for a while; none if the swing
+        started a recording after all."""
+        near = self._open_miss
+        if near is None:
+            return
+        if fired:
+            self._open_miss = None
+        elif now - near["last_s"] > self.ball_settings.near_miss_gap_s:
+            self._open_miss = None
+            near.pop("last_s")
+            self._near_misses.append(NearMiss(**near))
 
     def _note_lighting(self, image: np.ndarray, now: float) -> None:
         """Start the settle time when the whole picture brightens or darkens at once."""
@@ -436,6 +563,22 @@ class BallLeavesTrigger:
             spot.covered_since = None
         return None
 
+    def _motion_verdict(self, fraction: float, now: float) -> tuple[str, str]:
+        """What this frame's movement alone says: (why it fires, why it does not),
+        both empty for no movement to speak of. ``feed`` still asks for a still zone."""
+        bs = self.ball_settings
+        if fraction < self.settings.min_fraction:
+            return "", ""
+        unseen = now - max(self._last_ball_s, self._started_s) >= bs.fallback_after_s
+        after_shot = now - self._last_shot_s < bs.fallback_hold_after_shot_s
+        if unseen and not after_shot:
+            return "motion (no resting ball seen)", ""
+        if fraction >= bs.strong_motion_factor * self.settings.min_fraction:
+            if now - self._last_shot_s < bs.strong_hold_after_shot_s:
+                return "", HELD_AFTER_SHOT
+            return "strong motion", ""
+        return "", HELD_AFTER_SHOT if unseen else HELD_SMALL
+
     def feed(self, image: np.ndarray, timestamp_s: float | None = None) -> MotionSample | None:
         image = np.asarray(image)
         sample = self.motion.feed(image, timestamp_s)
@@ -450,14 +593,15 @@ class BallLeavesTrigger:
         lit_steady = now >= self._lighting_until
         zone_still = self._zone_was_still(now)
         self._motion_history.append((now, sample.fraction))
+        self._note_grain(now, sample.fraction)
         # Not the motion trigger's own armed flag: its cooldown after a waggle is
         # exactly the dead time this trigger exists to avoid.
         armed = self._frames > self.settings.warmup_frames and now >= self._cooldown_until
         may_fire = armed and zone_still and lit_steady
-        quiet = sample.fraction < self.settings.min_fraction / 4
+        quiet = sample.fraction - self.grain < self.settings.min_fraction / 4
         moving = sample.fraction >= bs.motion_share * self.settings.min_fraction
 
-        fired = False
+        fired = left_held = False
         reason = ""
         keep = []
         for spot in self._spots:
@@ -467,7 +611,7 @@ class BallLeavesTrigger:
             verdict = self._watch(spot, image, now, moving, armed)
             if verdict == "fired" and not may_fire:
                 self._count_hold(lit_steady)
-                verdict = None
+                verdict, left_held = None, True
             if verdict == "fired":
                 fired, reason = True, "ball left"
             elif verdict != "drop":
@@ -484,18 +628,26 @@ class BallLeavesTrigger:
         if self._ball_watched():
             self._last_ball_s = now
 
-        held = now - self._last_shot_s < bs.fallback_hold_after_shot_s
-        if not fired and armed and not held:
-            no_ball_for = now - max(self._last_ball_s, self._started_s)
-            if no_ball_for >= bs.fallback_after_s and sample.fraction >= self.settings.min_fraction:
-                fired, reason = True, "motion (no resting ball seen)"
-            elif sample.fraction >= bs.strong_motion_factor * self.settings.min_fraction:
-                fired, reason = True, "strong motion"
-            if fired and not may_fire:
-                self._count_hold(lit_steady)
-                fired, reason = False, ""
+        held_by = ""
+        if not fired:
+            reason, held_by = self._motion_verdict(sample.fraction, now)
+            if not held_by and reason:
+                if not armed:
+                    held_by = HELD_COOLDOWN
+                elif not may_fire:
+                    self._count_hold(lit_steady)
+                    held_by = HELD_MOVING if lit_steady else HELD_LIGHT
+                else:
+                    fired = True
+            if left_held and not fired:  # a soft strike moves too little for the above
+                held_by = HELD_MOVING if lit_steady else HELD_LIGHT
+        if held_by and self._frames > self.settings.warmup_frames:
+            if now - self._last_trigger_s > bs.near_miss_after_trigger_s:
+                self._note_near_miss(now, sample.fraction, held_by, image, left_held)
+        self._close_near_miss(now, fired)
         if fired:
             self._cooldown_until = now + self.settings.cooldown_s
+            self._last_trigger_s = now
             self.last_reason = reason
             if reason == "ball left":
                 self._last_shot_s = now
