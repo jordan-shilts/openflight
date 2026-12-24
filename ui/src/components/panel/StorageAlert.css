@@ -1,0 +1,19 @@
+/* The line itself is the .sim-player one; this adds only the amber dot. */
+.storage-alert__dot {
+  width: 0.6rem;
+  height: 0.6rem;
+  flex-shrink: 0;
+  border-radius: 50%;
+  background: var(--color-warning);
+}
+
+@media (max-width: 640px) and (orientation: portrait) {
+  .storage-alert {
+    gap: 0.5rem;
+    padding-inline: 0.75rem;
+  }
+
+  .storage-alert .panel-chip {
+    padding-inline: 8px;
+  }
+}

@@ -576,6 +576,7 @@ export const fr: Messages = {
   'shutdown.shutDown': 'Éteindre',
   'shutdown.cancel': 'Annuler',
 
+  'storage.low': 'Place pour environ {swings} coups. Allumez l’ordinateur des enregistrements.',
   'power.pluggedIn': 'Branché',
   'power.onBattery': 'Sur batterie',
   'power.label': '{source}, {percent} de batterie',
