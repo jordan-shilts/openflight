@@ -523,10 +523,13 @@ class TriggerWorker(threading.Thread):
         """Act on a motion sample: with camera triggering, a trigger starts a reading."""
         if not (sample.triggered and self.motion_triggers):
             return
+        # The swing's wall stamp is read once, here, and carried to the radar,
+        # the OPS and the clip, so a clock step can never split one swing.
+        stamp = time.time()
         # Freeze the radar first: its ring is only ~72 ms long.
         if self.on_trigger is not None:
-            self.on_trigger(time.time())
-        if self.runtime.notify_trigger():
+            self.on_trigger(stamp)
+        if self.runtime.notify_trigger(stamp):
             self.triggers += 1
             reason = getattr(self.trigger, "last_reason", "")
             why = f", {reason}" if reason else ""
@@ -1903,6 +1906,33 @@ def _ti_ball_mph(measurement) -> float | None:
 FOLDED_SPEED_TOLERANCE = 0.2
 
 
+def completed_monotonic(capture, *, fallback: float | None) -> float | None:
+    """When a capture's readout ended, on the monotonic clock.
+
+    From its trigger's monotonic time plus the readout's length (the two wall
+    stamps are carried from one reading, so their difference is never a clock
+    step); ``fallback`` when the capture has no monotonic time.
+    """
+    mono = getattr(capture, "trigger_monotonic", None)
+    trigger = getattr(capture, "trigger_timestamp", None)
+    completed = getattr(capture, "completed_timestamp", None)
+    if mono is None or trigger is None or completed is None:
+        return fallback
+    return float(mono) + max(0.0, float(completed) - float(trigger))
+
+
+def swing_age_s(capture, *, clock: Callable[[], float] = time.monotonic) -> float | None:
+    """Seconds since this swing's trigger, on the monotonic clock (None if unknown).
+
+    Sent with the shot, so the kiosk dates it at the strike on its own clock:
+    a wall-clock step between the trigger and the post can't re-date it.
+    """
+    mono = getattr(capture, "trigger_monotonic", None)
+    if mono is None:
+        return None
+    return round(max(0.0, clock() - float(mono)), 3)
+
+
 def mark_clock_busy(write=None, *, clock: Callable[[], float] = time.monotonic) -> None:
     """Tell the set-clock wrapper a swing has started, at the trigger edge itself.
 
@@ -1936,8 +1966,14 @@ class RadarWorker(threading.Thread):
             self._mark = time.monotonic()
             # The readout ended when the capture completed; the time it then
             # sat queued (a previous swing still being logged) is waited too.
-            completed = getattr(capture, "completed_timestamp", None)
-            queued_s = 0.0 if completed is None else max(0.0, time.time() - completed)
+            # (on the monotonic clock when the capture has its trigger's, so a
+            # wall-clock step meanwhile is never counted as waiting)
+            completed = completed_monotonic(capture, fallback=None)
+            if completed is not None:
+                queued_s = max(0.0, self._mark - completed)
+            else:
+                stamp = getattr(capture, "completed_timestamp", None)
+                queued_s = 0.0 if stamp is None else max(0.0, time.time() - stamp)
             self.seconds: dict[str, float] = {"queued": queued_s}
 
         def lap(self, name: str) -> float:
@@ -3114,6 +3150,9 @@ class RadarWorker(threading.Thread):
         )
         payload.update(reasons)
         record.update(reasons)
+        age = swing_age_s(capture)
+        if age is not None:
+            payload["swing_age_s"] = age
         if self.args.post_to:
             posting = time.monotonic()
             status = post_shot(self.args.post_to, payload)

@@ -2522,7 +2522,7 @@ def post_measured_shot():
 
     shot = Shot(
         ball_speed_mph=swing.ball_speed_mph,
-        timestamp=datetime.now(),
+        timestamp=_struck_at(swing.swing_age_s),
         club=monitor.current_club,
         mode=MEASURED_SHOT_MODE,
         club_speed_mph=swing.club_speed_mph,
@@ -2558,6 +2558,16 @@ def post_measured_shot():
     if rig_changed:
         _publish_rig_setup()
     return jsonify({"shot_number": shot.shot_number, "ball_speed_mph": shot.ball_speed_mph}), 201
+
+
+def _struck_at(swing_age_s: Optional[float]) -> datetime:
+    """When a posted swing was struck, on the kiosk's clock as it reads now.
+
+    The recorder times the swing's age on the monotonic clock, so a wall-clock
+    step (NTP, a client time) between the strike and the post leaves the shot
+    dated at its strike in the same frame as the log the jump re-dated.
+    """
+    return datetime.now() - timedelta(seconds=swing_age_s or 0.0)
 
 
 # A "putt" the camera or radar measured leaving this steeply, this fast, was a

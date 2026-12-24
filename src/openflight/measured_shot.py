@@ -61,6 +61,10 @@ CAMERA_AIM_CONFIDENCES = ("high", "held", "none")
 CAMERA_WORD_MAX_CHARS = 24
 
 
+# A swing is posted seconds after its strike; past this the age is not believed.
+SWING_AGE_S = (0.0, 600.0)
+
+
 def _number(
     payload: dict,
     key: str,
@@ -189,6 +193,10 @@ class MeasuredSwing:
     # Why the shot is unsure or estimated and why values are missing
     # (``measure_reasons.clean_reasons``): known codes only, texts from the table.
     reasons: dict | None = None
+    # Seconds from the strike to the post, on the recorder's monotonic clock:
+    # the kiosk dates the shot at the strike on its own clock, so a wall-clock
+    # step between the two never re-dates it.
+    swing_age_s: float | None = None
 
 
 def parse_measured_shot(payload: object) -> MeasuredSwing:
@@ -220,6 +228,7 @@ def parse_measured_shot(payload: object) -> MeasuredSwing:
         club_speed_source=club_speed_source,
         ball_speed_source=ball_speed_source,
         reasons=clean_reasons(payload) or None,
+        swing_age_s=_number(payload, "swing_age_s", SWING_AGE_S),
     )
 
 

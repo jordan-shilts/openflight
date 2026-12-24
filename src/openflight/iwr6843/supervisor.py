@@ -459,6 +459,7 @@ class SwitchingMonitor:
                 raw=None,
                 path=None,
                 error=TI_OFFLINE_ERROR,
+                trigger_monotonic=now,
             )
             self._standin.append((now + self.hold_s, capture))
             self._lock.notify_all()

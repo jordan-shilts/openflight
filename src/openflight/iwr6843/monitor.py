@@ -52,6 +52,9 @@ class IWR6843Capture:
     path: Path | None
     error: str | None = None
     temperature_report: dict[str, int] | None = None
+    # ``time.monotonic()`` at the edge. The wall stamp above is taken once, at
+    # the edge, and only labels the swing; every wait and age is timed on this.
+    trigger_monotonic: float | None = None
 
     @property
     def valid(self) -> bool:
@@ -308,7 +311,9 @@ class IWR6843CaptureMonitor:
             if edge_timestamp is None or not self._running:
                 break
             if isinstance(edge_timestamp, tuple):
-                edge_timestamp = edge_timestamp[0]
+                edge_timestamp, edge_monotonic = edge_timestamp
+            else:
+                edge_monotonic = time.monotonic()
             with self._condition:
                 self._capture_active = True
                 self._sequence += 1
@@ -344,8 +349,11 @@ class IWR6843CaptureMonitor:
             capture = IWR6843Capture(
                 sequence=sequence,
                 trigger_timestamp=edge_timestamp,
-                completed_timestamp=time.time(),
+                # carried from the edge's stamp, so a step mid-dump never
+                # splits one swing's times
+                completed_timestamp=edge_timestamp + (completed - edge_monotonic),
                 dump_duration_s=completed - start,
+                trigger_monotonic=edge_monotonic,
                 raw=raw,
                 path=path,
                 error=error,
