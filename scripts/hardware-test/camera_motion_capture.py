@@ -5050,6 +5050,7 @@ def main(argv: list[str] | None = None) -> int:
     print(f"{saved} clip(s), {worker.triggers} trigger(s), {worker.dropped} frame(s) dropped")
     if ops_club_speed is not None and ops_club_speed.rearm_times:
         print(ops_club_speed.rearm_summary())
+        print(ops_club_speed.overload_summary())
     busy_swings = getattr(radar_monitor, "busy_swings", 0)
     if busy_swings:
         print(f"{busy_swings} swing(s) came during a TI readout: measured without the TI")

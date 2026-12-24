@@ -154,6 +154,27 @@ TRIGGER_SPLIT_TOLERANCE_MS = SEGMENT_FIT_TOLERANCE * SEGMENT_SAMPLES / SAMPLE_RA
 # -0.03..+0.01 s at all three settings (1.84-1.86 s at S#16/30 ksps, 1.89 s at
 # S#6, 1.96-1.99 s at S#16/10 ksps, 41031-41078 bytes at 230400 baud).
 DUMP_TIME_SLACK_S = 0.1
+# A sample this close to either end of the 12-bit converter is a clipped one:
+# the board's rails read 3 and 4088. All 75 labelled strikes of 2026-12-23 hit
+# them at P3 (median 1% of the samples, drivers 3-6%).
+ADC_LOW_RAIL = 20
+ADC_HIGH_RAIL = 4075
+
+
+def overload_pct(i_samples, q_samples) -> Optional[float]:
+    """Percent of a dump's samples with I or Q at a converter rail; None without samples.
+
+    Clipping makes echoes that are not there and shifts the club pick, so this
+    is the number to compare when the transmit power (``P0``-``P7``) is changed.
+    """
+    count = min(len(i_samples), len(q_samples))
+    if not count:
+        return None
+    clipped = sum(
+        not (ADC_LOW_RAIL < i < ADC_HIGH_RAIL and ADC_LOW_RAIL < q < ADC_HIGH_RAIL)
+        for i, q in zip(i_samples, q_samples)
+    )
+    return round(100.0 * clipped / count, 2)
 
 
 def folding_speed_mph(sample_rate: int) -> float:
@@ -268,6 +289,8 @@ class OPSCapture:
     # the rate the dump was read at (saved, so a replay reads it the same way);
     # None when it was not read
     sample_rate_hz: Optional[int] = None
+    # share of the samples at the converter's rails (``overload_pct``)
+    overload_pct: Optional[float] = None
     processed: Optional[ProcessedCapture] = field(default=None, repr=False, compare=False)
 
     @property
@@ -814,8 +837,12 @@ class OPS243ClubSpeed(threading.Thread):
         self._needs_rearm = False
         self._in_flight: Optional[float] = None
         self._failures = 0
+        # Re-arms in a row after which the board did not tell its rate.
+        self._rate_silences = 0
         # Seconds from a camera trigger until the board was re-armed after its dump.
         self.rearm_times: deque[float] = deque(maxlen=REARM_KEEP)
+        # ``overload_pct`` of each dump with a ball in it.
+        self.overloads: deque[float] = deque(maxlen=REARM_KEEP)
         self._stop_event = threading.Event()
 
     # -- the trigger path ---------------------------------------------------
@@ -1156,6 +1183,16 @@ class OPS243ClubSpeed(threading.Thread):
             f"{statistics.median(times):.2f} s, worst {times[-1]:.2f} s"
         )
 
+    def overload_summary(self) -> str:
+        """One line on how much of the session's ball dumps the OPS243 clipped."""
+        shares = sorted(self.overloads)
+        if not shares:
+            return "OPS243: no ball dump to judge its transmit power by"
+        return (
+            f"OPS243 at P{self.transmit_power}: {len(shares)} ball dump(s), samples clipped "
+            f"median {statistics.median(shares):.1f}%, worst {shares[-1]:.1f}%"
+        )
+
     def _configure_again(self, why: str) -> None:
         """Set the board up from scratch (rate included) instead of a plain re-arm."""
         self.log(f"OPS243 off its setting ({why}); setting the OPS243 up again")
@@ -1275,6 +1312,9 @@ class OPS243ClubSpeed(threading.Thread):
 
     def _save(self, result: OPSCapture, capture: IQCapture) -> None:
         """Every dump, replayable by scripts/analysis/replay_captures.py."""
+        result.overload_pct = overload_pct(capture.i_samples, capture.q_samples)
+        if result.status == "ok" and result.overload_pct is not None:
+            self.overloads.append(result.overload_pct)
         if self.save_path is None:
             return
         self._saved += 1
@@ -1284,6 +1324,7 @@ class OPS243ClubSpeed(threading.Thread):
             "source": "ops243_club_speed",
             "shot_number": self._saved,
             "pre_trigger_segments": self.pre_trigger_segments,
+            "transmit_power": self.transmit_power,
             "sample_time": capture.sample_time,
             "trigger_time": capture.trigger_time,
             "trigger_offset_ms": capture.trigger_offset_ms,
@@ -1315,6 +1356,8 @@ class OPS243ClubSpeed(threading.Thread):
         for _attempt in range(2):
             if self.radar.rearm_rolling_buffer(pre_trigger_segments=self.pre_trigger_segments):
                 self._needs_rearm = False
+                if self._rate_dropped():
+                    return
                 with self._condition:
                     self._armed = True
                 return
@@ -1322,3 +1365,22 @@ class OPS243ClubSpeed(threading.Thread):
         self._failures += 1
         if self._failures >= MAX_CONSECUTIVE_FAILURES:
             self._turn_off("the OPS243 stopped taking re-arm commands")
+
+    def _rate_dropped(self) -> bool:
+        """Ask the board its rate after a re-arm; set it up again when it fell back.
+
+        2026-12-23 seq 85 came right after a normal dump and was sampled at the
+        10 ksps power-on default, where a full swing's speeds fold: without the
+        question, the swing itself is what finds out. A board that does not
+        answer is left as it is, and after MAX_CONSECUTIVE_FAILURES silences it
+        is not asked again: each one costs the full wait before the next swing.
+        """
+        read_rate = getattr(self.radar, "read_sample_rate", None)
+        if read_rate is None or self._rate_silences >= MAX_CONSECUTIVE_FAILURES:
+            return False
+        rate = read_rate()
+        self._rate_silences = self._rate_silences + 1 if rate is None else 0
+        if rate is None or rate == SAMPLE_RATE_KSPS * 1000:
+            return False
+        self._configure_again(f"{rate} samples a second after its re-arm")
+        return True
