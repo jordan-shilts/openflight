@@ -1,0 +1,38 @@
+/* The ring is small, the target around it is a finger wide. */
+.info-button {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: 2.75rem;
+  min-width: 44px;
+  height: 2.75rem;
+  min-height: 44px;
+  margin: -0.5rem 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--color-text-muted);
+  font: inherit;
+  cursor: pointer;
+}
+
+.info-button > span {
+  display: grid;
+  place-items: center;
+  width: 1.3rem;
+  height: 1.3rem;
+  border: 2px solid currentColor;
+  border-radius: 50%;
+  font-weight: 700;
+  font-size: 0.8rem;
+  line-height: 1;
+}
+
+.info-button__detail {
+  font-size: 0.8333rem;
+  line-height: 1.4;
+}
+
+.info-button__detail p {
+  margin: 0 0 0.5rem;
+}

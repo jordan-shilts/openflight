@@ -15,8 +15,9 @@ import {
   getRollDistanceUnit,
   getSpeedUnit,
 } from '../../utils/units';
-import { getHtmlLang, t } from '../../i18n';
+import { getHtmlLang, t, type MessageKey } from '../../i18n';
 import { selectAttackAngle, selectClubPath } from './clubDelivery';
+import { whyMissing } from './whyMissing';
 import { carryProvenance, isLoose, metricProvenance, type LooseProvenance } from './provenance';
 
 /** Placeholder for a metric the current shot has no value for. */
@@ -31,6 +32,8 @@ export interface LiveMetric {
   subtext?: string;
   /** Set when the value was not measured closely enough to trust: hollow digits and the word. */
   loose?: LooseProvenance;
+  /** Why the value is missing or loose, in a few words. */
+  reason?: string;
   confidence?: SpinQuality | null;
   /** Override confidence copy while preserving its dot level. */
   confidenceLabel?: string;
@@ -55,10 +58,24 @@ export const SWING_METRIC_COUNT = 5;
  */
 export const RADAR_ONLY_METRIC_IDS: readonly string[] = ['ball_speed', 'carry', 'launch_v', 'launch_h', 'spin'];
 
-function formatOptionalAngle(value: number | null, signed = false): string {
-  if (value === null) return NO_VALUE;
-  const prefix = signed && value >= 0 ? '+' : '';
-  return `${prefix}${value.toFixed(1)}`;
+function formatOptionalAngle(value: number | null): string {
+  return value === null ? NO_VALUE : value.toFixed(1);
+}
+
+/** "0.9° left" instead of "-0.9°"; dead straight has no side. */
+export function sidedAngle(
+  value: number | null,
+  below: MessageKey = 'shot.degreesLeft',
+  above: MessageKey = 'shot.degreesRight'
+): Pick<LiveMetric, 'value' | 'unit'> {
+  if (value === null) return { value: NO_VALUE, unit: undefined };
+  const shown = Math.abs(value).toFixed(1);
+  return { value: shown, unit: Number(shown) === 0 ? '°' : t(value > 0 ? above : below) };
+}
+
+/** Attack angle: the club coming up into the ball, or down on it. */
+export function attackAngleText(value: number | null): Pick<LiveMetric, 'value' | 'unit'> {
+  return sidedAngle(value, 'angle.down', 'angle.up');
 }
 
 function angleUnit(value: number | null): string | undefined {
@@ -138,24 +155,19 @@ function buildBallStrikeMetrics(shot: Shot, unitSystem: UnitSystem): LiveMetric[
     },
     {
       id: 'launch_v',
-      label: t('metric.vLaunch'),
+      label: t('shot.launch'),
       value: formatOptionalAngle(shot.launch_angle_vertical),
       unit: angleUnit(shot.launch_angle_vertical),
       confidence: shot.launch_angle_vertical === null ? null : angleConfidence,
     },
     {
       id: 'launch_h',
-      label: t('metric.hLaunch'),
-      value: formatOptionalAngle(shot.launch_angle_horizontal, true),
-      unit: angleUnit(shot.launch_angle_horizontal),
+      label: t('shot.direction'),
+      ...sidedAngle(shot.launch_angle_horizontal),
       subtext:
-        shot.launch_angle_horizontal === null
-          ? t('metric.notMeasured')
-          : horizontalLaunchIsCameraAssisted
-            ? 'camera assisted'
-            : undefined,
+        shot.launch_angle_horizontal !== null && horizontalLaunchIsCameraAssisted ? t('metric.fromCamera') : undefined,
       confidence: shot.launch_angle_horizontal === null ? null : angleConfidence,
-      confidenceLabel: horizontalLaunchIsCameraAssisted ? 'experimental' : undefined,
+      confidenceLabel: horizontalLaunchIsCameraAssisted ? t('confidence.experimental') : undefined,
     },
     {
       id: 'spin',
@@ -167,24 +179,21 @@ function buildBallStrikeMetrics(shot: Shot, unitSystem: UnitSystem): LiveMetric[
     {
       id: 'spin_axis',
       label: t('metric.spinAxis'),
-      value: formatOptionalAngle(shot.spin_axis_deg, true),
-      unit: angleUnit(shot.spin_axis_deg),
+      ...sidedAngle(shot.spin_axis_deg),
       subtext: shotShape(shot.spin_axis_deg),
     },
     {
       id: 'club_path',
       label: t('metric.clubPath'),
-      value: formatOptionalAngle(clubPath.value, true),
-      unit: angleUnit(clubPath.value),
+      ...sidedAngle(clubPath.value),
       subtext: clubPath.note,
       confidence: clubPath.confidence,
       confidenceLabel: clubPath.confidenceLabel,
     },
     {
       id: 'club_aoa',
-      label: t('metric.clubAoa'),
-      value: formatOptionalAngle(attack.value, true),
-      unit: angleUnit(attack.value),
+      label: t('club.attackAngle'),
+      ...attackAngleText(attack.value),
       subtext: attack.note,
       confidence: attack.confidence,
       confidenceLabel: attack.confidenceLabel,
@@ -259,7 +268,16 @@ export function buildLiveMetrics(
   }
   const metrics = buildBallStrikeMetrics(shot, unitSystem).map((metric) => {
     const provenance = metricProvenance(metric.id, shot);
-    return metric.value !== NO_VALUE && isLoose(provenance) ? { ...metric, loose: provenance } : metric;
+    const missing = metric.value === NO_VALUE;
+    const loose = !missing && isLoose(provenance) ? provenance : undefined;
+    if (!missing && !loose) return metric;
+    // Dots about how well it was read belong to a number that was.
+    return {
+      ...metric,
+      loose,
+      confidence: missing ? null : metric.confidence,
+      reason: whyMissing(metric.id, shot) ?? undefined,
+    };
   });
   return isRadarOnlyShot(shot) && !fullGrid
     ? metrics.filter((metric) => RADAR_ONLY_METRIC_IDS.includes(metric.id))
@@ -281,6 +299,11 @@ export function pinSelectedMetric(metrics: LiveMetric[], selectedId: string | nu
   const index = selectedIndex === -1 ? 0 : selectedIndex;
 
   return [metrics[index], ...metrics.filter((_, i) => i !== index)];
+}
+
+/** What a tile shows of a metric. */
+export function metricCardProps({ label, value, unit, subtext, loose, reason, confidence, confidenceLabel }: Omit<LiveMetric, 'id'>) {
+  return { label, value, unit, subtext, loose, reason, confidence, confidenceLabel };
 }
 
 // Phone lead tiles: the pinned metric plus carry, or plus the next metric when

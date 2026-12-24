@@ -16,6 +16,8 @@ export interface MetricCardProps {
   labelPosition?: 'below' | 'above';
   /** Not measured closely enough to trust: hollow digits and this word. */
   loose?: 'estimated' | 'unsure' | 'notAimed';
+  /** Why the value is missing or loose, in a few words. */
+  reason?: string;
   confidence?: SpinQuality | null;
   /** Override confidence copy while preserving its dot level. */
   confidenceLabel?: string;
@@ -39,6 +41,7 @@ export function MetricCard({
   onClick,
   selected,
   loose,
+  reason,
   className,
 }: MetricCardProps) {
   const classes = ['metric-card', `metric-card--${variant}`, `metric-card--label-${labelPosition}`];
@@ -57,11 +60,15 @@ export function MetricCard({
 
   // Dots would vouch for a value that no sensor read; a word of its own ("experimental") does not.
   const showConfidence = confidence && !(loose && !confidenceLabel);
-  const notes = [loose && t(`shot.${loose}`), subtext].filter(Boolean).join(', ');
+  const word = loose && t(`shot.${loose}`);
+  const notes = [reason ? null : word, subtext].filter(Boolean).join(', ');
   const label_ = <span className="metric-card__label">{label}</span>;
   const meta = (
     <>
       {notes ? <span className="metric-card__subtext metric-card__confidence-label">{notes}</span> : null}
+      {reason ? (
+        <span className="metric-card__reason">{[word, reason].filter(Boolean).join(': ')}</span>
+      ) : null}
       {showConfidence ? (
         <div className={`metric-card__confidence metric-card__confidence--${confidence}`}>
           {confidence !== 'experimental' ? (
@@ -71,7 +78,7 @@ export function MetricCard({
               <span className={`dot ${confidence === 'high' ? 'filled' : ''}`} />
             </span>
           ) : null}
-          <span className="metric-card__confidence-label">{confidenceLabel ?? confidence}</span>
+          <span className="metric-card__confidence-label">{confidenceLabel ?? t(`confidence.${confidence}`)}</span>
         </div>
       ) : null}
     </>

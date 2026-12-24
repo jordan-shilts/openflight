@@ -347,8 +347,6 @@ function AppContent() {
     </>
   );
 
-  const addProfileAction = <PanelAction onClick={openAddProfile}>{t('menu.addProfile')}</PanelAction>;
-
   const clearSessionAction = (
     <PanelAction variant="danger" onClick={() => setClearSessionOpen(true)}>
       {t('app.clearSession')}
@@ -455,6 +453,7 @@ function AppContent() {
           <MorePanel
             troubleOpen={currentView === 'trouble'}
             shotCount={filterShotsByProfile(everyShot, activeProfileId).length}
+            playerCount={profiles.length}
             debugRecording={debugMode}
             onOpen={setCurrentView}
             onOpenPhoneLink={() => setPhoneLinkOpen(true)}
@@ -478,7 +477,7 @@ function AppContent() {
             onSelectProfile={handleSelectProfile}
             onRenameProfile={openRenameProfile}
             onRemoveProfile={handleRemoveProfile}
-            headerAction={addProfileAction}
+            onAddProfile={openAddProfile}
           />
         )}
         {currentView === 'stats' && (

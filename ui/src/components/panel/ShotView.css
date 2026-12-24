@@ -148,8 +148,8 @@
 .shot-view__strip {
   flex: none;
   display: grid;
-  /* Five equal boxes at most; what was not read shares one narrow box after them. */
-  grid-template-columns: repeat(var(--boxes), minmax(0, 1fr));
+  /* A number that was not read keeps its box, with the reason in it. */
+  grid-template-columns: repeat(5, minmax(0, 1fr));
   gap: 1px;
   background: rgba(255, 250, 235, 0.16);
   border-top: 1px solid rgba(255, 250, 235, 0.16);
@@ -193,15 +193,6 @@
   line-height: 1;
 }
 
-/* The room the unread ones gave up. */
-.shot-view__strip:is(.shot-view__strip--of-1, .shot-view__strip--of-2, .shot-view__strip--of-3) .shot-view__digits {
-  font-size: clamp(2rem, 6vw, 2.9rem);
-}
-
-.shot-view__strip--of-4 .shot-view__digits {
-  font-size: clamp(1.8rem, 5.2vw, 2.5rem);
-}
-
 .shot-view__value .shot-view__digits--outlined {
   color: var(--shot-ground);
   -webkit-text-stroke-width: 0.06em;
@@ -213,54 +204,18 @@
   font-size: 0.6875rem;
 }
 
-.shot-view__strip:has(.shot-view__not-read) {
-  grid-template-columns: repeat(var(--boxes), minmax(0, 1fr)) minmax(5.5rem, 0.6fr);
-}
-
-.shot-view__strip--of-0 {
-  --boxes: 0;
-}
-
-.shot-view__strip--of-1 {
-  --boxes: 1;
-}
-
-.shot-view__strip--of-2 {
-  --boxes: 2;
-}
-
-.shot-view__strip--of-3 {
-  --boxes: 3;
-}
-
-.shot-view__strip--of-4 {
-  --boxes: 4;
-}
-
-.shot-view__strip--of-5 {
-  --boxes: 5;
-}
-
-.shot-view__strip--of-0:has(.shot-view__not-read) {
-  grid-template-columns: minmax(0, 1fr);
-}
-
-.shot-view__not-read {
-  display: flex;
-  flex-direction: column;
-  gap: 0.2rem;
-  min-width: 0;
-  margin: 0;
-  padding: 0.4rem 0.6rem;
-  background: var(--shot-ground);
+.shot-view__why {
+  margin-top: 0.2rem;
   color: var(--shot-dim);
-  font-weight: 500;
+  font-weight: 600;
   font-size: 0.6875rem;
-  line-height: 1.25;
+  line-height: 1.2;
 }
 
-.shot-view__missing {
-  font-weight: 700;
+/* In the number's place it stands a little larger than under one. */
+.shot-view__label + .shot-view__why {
+  margin-top: 0.4rem;
+  font-size: 0.8125rem;
 }
 
 .shot-view__usual {
@@ -439,22 +394,13 @@
 }
 
 @media (max-width: 640px) and (orientation: portrait) {
-  .shot-view__strip,
-  .shot-view__strip:has(.shot-view__not-read) {
+  .shot-view__strip {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
   /* An odd one out stretches, so the grid never ends in a hole. */
   .shot-view__stat:nth-child(odd):nth-last-child(1 of .shot-view__stat) {
     grid-column: 1 / -1;
-  }
-
-  /* One line under the numbers. */
-  .shot-view__not-read {
-    grid-column: 1 / -1;
-    flex-direction: row;
-    gap: 0.6em;
-    font-size: 0.8125rem;
   }
 
   /* Up in the sky, clear of the landing spot; the ball sits bottom right. */

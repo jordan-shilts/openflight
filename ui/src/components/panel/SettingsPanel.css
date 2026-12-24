@@ -60,7 +60,24 @@
 .setting-row__sound {
   display: grid;
   grid-template-columns: 1.4fr 1fr;
+  align-items: center;
   gap: var(--gap-in);
+}
+
+.setting-row__off {
+  color: var(--color-text-muted);
+  font-size: 0.75rem;
+  line-height: 1.2;
+}
+
+.setting-row__title:has(.info-button) {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.setting-row__title .info-button {
+  margin-right: -0.6rem;
 }
 
 .panel-app .setting-row__select {

@@ -12,12 +12,12 @@ import {
   getSpeedUnit,
 } from '../utils/units';
 import { getServerOrigin } from '../utils/serverOrigin';
+import { getClubName } from '../data/clubs';
 import { MetricCard } from './ui/MetricCard';
-import { getHtmlLang, type MessageKey } from '../i18n';
+import { buildLiveMetrics, metricCardProps, NO_VALUE, type LiveMetric } from './panel/liveMetrics';
+import type { MessageKey } from '../i18n';
 import { useI18n } from '../i18n/useI18n';
 import './DisplayMode.css';
-
-type Translate = (key: MessageKey, vars?: Record<string, string | number>) => string;
 
 interface DisplayModeProps {
   connected: boolean;
@@ -26,179 +26,21 @@ interface DisplayModeProps {
   shots: Shot[];
 }
 
-interface DisplayMetric {
-  label: string;
-  value: string;
-  unit?: string;
-  detail?: string;
-}
-
 const CAMERA_PREVIEW_URL = `${getServerOrigin()}/api/camera/preview.jpg`;
 const CAMERA_PREVIEW_REFRESH_MS = 5_000;
 const RECENT_SHOT_COUNT = 5;
 
-function formatOptionalNumber(value: number | null, digits = 1, prefixPositive = false): string {
-  if (value === null) {
-    return '--';
-  }
+const EMPTY_LABELS: readonly MessageKey[] = [
+  'metric.ballSpeed',
+  'metric.carry',
+  'metric.clubSpeed',
+  'metric.smash',
+  'shot.launch',
+  'shot.direction',
+];
 
-  const prefix = prefixPositive && value > 0 ? '+' : '';
-  return `${prefix}${value.toFixed(digits)}`;
-}
-
-function formatSpin(value: number | null): string {
-  if (value === null) {
-    return '--';
-  }
-
-  return value.toLocaleString(getHtmlLang(), { maximumFractionDigits: 0 });
-}
-
-function experimentalStatus(status: string | null | undefined): string {
-  if (!status || status === 'candidate_available') return 'experimental candidate';
-  return `experimental · ${status.replace(/^rejected_/, 'rejected: ').replaceAll('_', ' ')}`;
-}
-
-function buildMetrics(shot: Shot | null, unitSystem: 'imperial' | 'metric', t: Translate): DisplayMetric[] {
-  if (!shot) {
-    return [
-      { label: t('display.ballSpeed'), value: '--', unit: getSpeedUnit(unitSystem) },
-      { label: t('metric.carry'), value: '--', unit: getDistanceUnit(unitSystem) },
-      { label: t('display.clubSpeed'), value: '--', unit: getSpeedUnit(unitSystem) },
-      { label: t('metric.smash'), value: '--' },
-      { label: t('display.launch'), value: '--', unit: 'deg' },
-      { label: t('metric.spin'), value: '--', unit: 'rpm' },
-      { label: t('display.clubPath'), value: '--', unit: 'deg' },
-      { label: t('metric.clubAoa'), value: '--', unit: 'deg' },
-      { label: t('metric.hLaunch'), value: '--', unit: 'deg' },
-    ];
-  }
-
-  const carryYards = shot.carry_spin_adjusted ?? shot.estimated_carry_yards;
-  const fusedDeliveryAttempted = shot.experimental_fused_status != null;
-
-  return [
-    {
-      label: t('display.ballSpeed'),
-      value: formatSpeed(shot.ball_speed_mph, unitSystem, 1),
-      unit: getSpeedUnit(unitSystem),
-      detail:
-        shot.ball_speed_source === 'unsure'
-          ? t('metric.unsure')
-          : shot.ball_speed_source === 'estimated'
-            ? t('metric.estimated')
-            : undefined,
-    },
-    isPuttShot(shot)
-      ? {
-          label: t('metric.roll'),
-          value: formatRollDistance(shot.roll_distance_ft, unitSystem),
-          unit: getRollDistanceUnit(unitSystem),
-        }
-      : {
-          label: t('metric.carry'),
-          value: formatDistance(carryYards, unitSystem, 0),
-          unit: getDistanceUnit(unitSystem),
-          detail: shot.carry_spin_adjusted ? t('metric.spinAdjusted') : undefined,
-        },
-    {
-      label: t('display.clubSpeed'),
-      value: shot.club_speed_mph === null ? '--' : formatSpeed(shot.club_speed_mph, unitSystem, 1),
-      unit: shot.club_speed_mph === null ? undefined : getSpeedUnit(unitSystem),
-    },
-    {
-      label: t('metric.smash'),
-      value: shot.smash_factor === null ? '--' : shot.smash_factor.toFixed(2),
-    },
-    {
-      label: t('display.launch'),
-      value: formatOptionalNumber(shot.launch_angle_vertical),
-      unit: shot.launch_angle_vertical === null ? undefined : 'deg',
-      detail: shot.angle_source ?? undefined,
-    },
-    {
-      label: t('metric.spin'),
-      value: formatSpin(shot.spin_rpm),
-      unit: shot.spin_rpm === null ? undefined : 'rpm',
-      detail: shot.spin_quality ?? undefined,
-    },
-    {
-      label: t('display.clubPath'),
-      value: formatOptionalNumber(
-        shot.club_path_deg ??
-          shot.experimental_fused_club_path_deg ??
-          (!fusedDeliveryAttempted ? shot.experimental_club_path_deg : null) ??
-          null,
-        1,
-        true
-      ),
-      unit:
-        shot.club_path_deg == null &&
-        shot.experimental_fused_club_path_deg == null &&
-        (fusedDeliveryAttempted || shot.experimental_club_path_deg == null)
-          ? undefined
-          : 'deg',
-      detail:
-        shot.club_path_deg != null
-          ? undefined
-          : fusedDeliveryAttempted
-            ? shot.experimental_fused_club_path_deg != null
-              ? 'camera fused (exp.)'
-              : experimentalStatus(shot.experimental_fused_status)
-            : shot.experimental_club_path_deg != null || shot.experimental_club_path_status != null
-              ? experimentalStatus(shot.experimental_club_path_status)
-              : undefined,
-    },
-    {
-      label: t('metric.clubAoa'),
-      value: formatOptionalNumber(
-        shot.club_angle_deg ??
-          shot.experimental_fused_attack_angle_deg ??
-          (!fusedDeliveryAttempted ? shot.experimental_attack_angle_deg : null) ??
-          null
-      ),
-      unit:
-        shot.club_angle_deg == null &&
-        shot.experimental_fused_attack_angle_deg == null &&
-        (fusedDeliveryAttempted || shot.experimental_attack_angle_deg == null)
-          ? undefined
-          : 'deg',
-      detail:
-        shot.club_angle_deg != null
-          ? undefined
-          : fusedDeliveryAttempted
-            ? shot.experimental_fused_attack_angle_deg != null
-              ? 'camera fused (exp.)'
-              : experimentalStatus(shot.experimental_fused_status)
-            : shot.experimental_attack_angle_deg != null || shot.experimental_attack_angle_status != null
-              ? experimentalStatus(shot.experimental_attack_angle_status)
-              : undefined,
-    },
-    {
-      label: t('metric.hLaunch'),
-      value: formatOptionalNumber(shot.launch_angle_horizontal, 1, true),
-      unit: shot.launch_angle_horizontal === null ? undefined : 'deg',
-      detail:
-        shot.launch_angle_horizontal === null
-          ? t('metric.notMeasured')
-          : shot.launch_angle_horizontal_source === 'camera_assisted_experimental'
-            ? 'camera assisted (exp.)'
-            : undefined,
-    },
-  ];
-}
-
-function toMetricCard(metric: DisplayMetric, featured = false) {
-  return (
-    <MetricCard
-      key={metric.label}
-      value={metric.value}
-      unit={metric.unit}
-      label={metric.label}
-      subtext={metric.detail}
-      variant={featured ? 'emphasis' : 'default'}
-    />
-  );
+function toMetricCard(metric: Omit<LiveMetric, 'id'>, featured = false) {
+  return <MetricCard key={metric.label} {...metricCardProps(metric)} variant={featured ? 'emphasis' : 'default'} />;
 }
 
 export function DisplayMode({ connected, captureSettings, latestShot, shots }: DisplayModeProps) {
@@ -216,28 +58,9 @@ export function DisplayMode({ connected, captureSettings, latestShot, shots }: D
   }, [cameraAvailable]);
   const { unitSystem } = useUnitPreference();
   const isSwingSpeedSession = latestShot ? isSwingSpeedShot(latestShot) : false;
-  const swingStats = computeSwingSpeedStats(shots);
-  const metrics = isSwingSpeedSession
-    ? [
-        {
-          label: t('display.lastSwing'),
-          value: formatSpeed(swingStats.last_speed_mph, unitSystem, 1),
-          unit: getSpeedUnit(unitSystem),
-        },
-        {
-          label: t('metric.best'),
-          value: formatSpeed(swingStats.best_speed_mph, unitSystem, 1),
-          unit: getSpeedUnit(unitSystem),
-          detail: t('display.thisSession'),
-        },
-        {
-          label: t('metric.average'),
-          value: formatSpeed(swingStats.avg_speed_mph, unitSystem, 1),
-          unit: getSpeedUnit(unitSystem),
-        },
-        { label: t('metric.swings'), value: String(swingStats.count) },
-      ]
-    : buildMetrics(latestShot, unitSystem, t);
+  const metrics: Array<Omit<LiveMetric, 'id'>> = latestShot
+    ? buildLiveMetrics(latestShot, unitSystem, computeSwingSpeedStats(shots), { fullGrid: true })
+    : EMPTY_LABELS.map((key) => ({ label: t(key), value: NO_VALUE }));
   const recentShots = shots.slice(-RECENT_SHOT_COUNT).reverse();
   const cameraKey = `${captureSettings.available}-${captureSettings.running}`;
   const cameraError = failedCameraKey === cameraKey;
@@ -276,7 +99,7 @@ export function DisplayMode({ connected, captureSettings, latestShot, shots }: D
         <div className="display-mode__shot-panel">
           <div className="display-mode__eyebrow">{t('display.eyebrow')}</div>
           <h1 className="display-mode__title">
-            {isSwingSpeedSession ? t('display.swingSpeed') : latestShot ? latestShot.club : t('display.ready')}
+            {isSwingSpeedSession ? t('display.swingSpeed') : latestShot ? getClubName(latestShot.club) : t('live.ready')}
           </h1>
           <div className="display-mode__primary-grid">
             {toMetricCard(metrics[0], true)}
@@ -294,7 +117,7 @@ export function DisplayMode({ connected, captureSettings, latestShot, shots }: D
             <div className="display-shot-chip" key={shot.timestamp}>
               <span className="display-shot-chip__number">#{shots.length - index}</span>
               <span className="display-shot-chip__club">
-                {isSwingSpeedShot(shot) ? (shot.training_implement_label ?? shot.club) : shot.club}
+                {isSwingSpeedShot(shot) ? (shot.training_implement_label ?? shot.club) : getClubName(shot.club)}
               </span>
               <span className="display-shot-chip__stat">
                 {formatSpeed(isSwingSpeedShot(shot) ? getSwingSpeedMph(shot) : shot.ball_speed_mph, unitSystem, 0)}{' '}

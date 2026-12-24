@@ -666,15 +666,12 @@
     border-radius: var(--tile-radius);
   }
 
-  .shot-view .shot-view__stat,
-  .shot-view__not-read {
+  .shot-view .shot-view__stat {
     min-height: 20vh;
-    justify-content: center;
-    padding: 0 var(--gap-in) 0.5rem var(--gap);
+    padding: var(--gap-in) var(--gap-in) 0.5rem var(--gap);
   }
 
-  .shot-view__label,
-  .shot-view__not-read {
+  .shot-view__label {
     font-size: 0.75rem;
   }
 

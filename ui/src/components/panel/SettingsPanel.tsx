@@ -1,6 +1,6 @@
 import { useSyncExternalStore, type ReactNode } from 'react';
 import { LOCALES, type LocaleId } from '../../i18n';
-import { useI18n, type MessageKey } from '../../i18n/useI18n';
+import { useI18n } from '../../i18n/useI18n';
 import { useUnitPreference } from '../../state/useUnitPreference';
 import { useLocaleStore } from '../../stores/useLocaleStore';
 import { useSpeechStore } from '../../stores/useSpeechStore';
@@ -10,6 +10,8 @@ import type { SimStatus } from '../../types/socket';
 import { playReadyCue } from '../../utils/audioCue';
 import { simTargetLabel } from '../../utils/simTarget';
 import { hasVoice, onVoicesChange, speak } from '../../utils/speech';
+import { InfoButton } from './InfoButton';
+import { simLink, type LinkTone } from './simLink';
 import { SegmentedControl } from '../ui/SegmentedControl';
 import './SettingsPanel.css';
 
@@ -20,16 +22,6 @@ interface SettingsPanelProps {
   onOpenPhoneLink: () => void;
   /** Omit to read the store; pass it in tests, where SSR keeps the first state. */
   simStatuses?: Record<string, SimStatus>;
-}
-
-type LinkTone = 'ok' | 'waiting' | 'off';
-
-/** The connection in one or two plain words. A game that is not running is no fault. */
-function linkState({ state, away }: SimStatus): { tone: LinkTone; words: MessageKey } {
-  if (state === 'connected') return { tone: 'ok', words: 'settings.connected' };
-  if (away || state === 'disabled') return { tone: 'off', words: 'settings.notRunning' };
-  if (state === 'connecting' || state === 'reconnecting') return { tone: 'waiting', words: 'settings.connecting' };
-  return { tone: 'waiting', words: 'settings.notConnected' };
 }
 
 const NODE_ART = {
@@ -73,7 +65,7 @@ function Connections({ simStatuses, shotCount }: { simStatuses: Record<string, S
           <LinkNode art="game" title={t('settings.noGame')} />
         ) : (
           sims.map((sim) => {
-            const { tone, words } = linkState(sim);
+            const { tone, words } = simLink(sim);
             const game = sim.peer || simTargetLabel(sim.target);
             return (
               <LinkNode
@@ -95,10 +87,13 @@ function Connections({ simStatuses, shotCount }: { simStatuses: Record<string, S
   );
 }
 
-function SettingRow({ title, children }: { title: string; children: ReactNode }) {
+function SettingRow({ title, info, children }: { title: string; info?: string; children: ReactNode }) {
   return (
     <div className="setting-row">
-      <span className="setting-row__title">{title}</span>
+      <span className="setting-row__title">
+        {title}
+        {info ? <InfoButton title={title}>{info}</InfoButton> : null}
+      </span>
       {children}
     </div>
   );
@@ -171,8 +166,8 @@ export function SettingsPanel({ shotCount, onShutdown, onOpenPhoneLink, simStatu
               ))}
             </select>
           </SettingRow>
-          <SettingRow title={t('speech.title')}>
-            <div className={canSpeak ? 'setting-row__sound' : undefined}>
+          <SettingRow title={t('speech.title')} info={t(canSpeak ? 'speech.note' : 'speech.noVoice')}>
+            <div className="setting-row__sound">
               {canSpeak ? (
                 <SegmentedControl
                   ariaLabel={t('speech.title')}
@@ -183,13 +178,14 @@ export function SettingsPanel({ shotCount, onShutdown, onOpenPhoneLink, simStatu
                   ]}
                   onChange={changeSpeech}
                 />
-              ) : null}
+              ) : (
+                <span className="setting-row__off">{t('speech.voiceMissing')}</span>
+              )}
               <button type="button" className="page__button" onClick={testSound}>
                 {t('speech.testButton')}
               </button>
             </div>
           </SettingRow>
-          <p className="page__note">{t(canSpeak ? 'speech.note' : 'speech.noVoice')}</p>
           <div className="switch-row">
             <button type="button" className="page__button phone-link-button" onClick={onOpenPhoneLink}>
               {t('menu.openOnPhone')}
