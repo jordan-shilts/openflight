@@ -173,6 +173,33 @@ def test_three_hidden_swings_still_mean_the_monitor_moved(tmp_path, scene):
     assert statuses[-1] in ("moved", "unverified")
 
 
+def test_two_hidden_swings_with_the_ball_elsewhere_take_the_line_again(tmp_path, scene):
+    """Moved with the recorder running: two swings went out on the old place's
+    line (main: one). One hidden swing alone still changes nothing."""
+    aim = anchored(tmp_path, scene)
+
+    def hit(k, bearing):
+        frame = hidden(k)
+        return aim.ball_line_aim(
+            aim.read(frame, swing=f"clip-{k}"), bearing, frame, full_swing=True, swing=f"clip-{k}"
+        )
+
+    first = hit(1, -2.0)
+    assert first.target_yaw_deg == pytest.approx(0.5) and first.confidence == "held"
+    second = hit(2, -1.8)
+    assert second.target_yaw_deg == pytest.approx(-1.8) and second.confidence == "held"
+
+
+def test_two_hidden_swings_with_the_ball_on_the_line_keep_it(tmp_path, scene):
+    aim = anchored(tmp_path, scene)
+    for k in (1, 2):
+        frame = hidden(k)
+        reading = aim.ball_line_aim(
+            aim.read(frame, swing=f"clip-{k}"), -0.6, frame, full_swing=True, swing=f"clip-{k}"
+        )
+        assert reading.target_yaw_deg == pytest.approx(0.5)
+
+
 def recorder_reader(  # pylint: disable=too-many-arguments
     tmp_path, monkeypatch, accepted: bool, bearing: float, *, pitch=0.0, roll=0.0
 ):

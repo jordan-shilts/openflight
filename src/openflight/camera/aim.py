@@ -516,6 +516,8 @@ class CameraAim:  # pylint: disable=too-many-instance-attributes
     _swing_read: tuple | None = field(default=None, repr=False)
     # the swing whose ball last taught the ball line
     _ball_line_swing: object = field(default=None, repr=False)
+    # the last full swing's ball when it lay off the line under a hidden scene
+    _ball_lost_at: float | None = field(default=None, repr=False)
     # the anchored ball line: its full swings' ball directions, each at zero
     # bump of the scene taken with it (empty: not anchored since it was turned on)
     ball_line_anchor: list[float] = field(default_factory=list)
@@ -856,6 +858,7 @@ class CameraAim:  # pylint: disable=too-many-instance-attributes
         self.ball_line_anchor = []
         self.ball_line_retake = None
         self._ball_line_swing = None
+        self._ball_lost_at = None
 
     def retake_ball_line(self, reason: str) -> bool:
         """Drop the anchored ball line so the next accepted full swing's ball
@@ -939,8 +942,15 @@ class CameraAim:  # pylint: disable=too-many-instance-attributes
             bearing = _finite_or(bearing_deg, None)
             if bearing is not None and abs(bearing) > BALL_MAX_DEG:
                 bearing = None
+            moved = (
+                learn
+                and full_swing
+                and self.ball_line_anchored
+                and self._two_balls_elsewhere(reading, bearing)
+            )
             if (
                 self.ball_line_anchored
+                and not moved
                 and reading.status in BALL_LINE_FOLLOWED
                 and reading.target_yaw_deg is not None
                 and reading.bump_deg is not None
@@ -967,7 +977,8 @@ class CameraAim:  # pylint: disable=too-many-instance-attributes
             # because it measured a turn: the monitor may not have moved and
             # this is one ball's spot, so the line is "held", not "high".
             blind = self.ball_line_anchored and (
-                reading.status == "unverified"
+                moved
+                or reading.status == "unverified"
                 or (reading.status == "moved" and reading.bump_deg is None)
             )
             if full_swing and learn and quiet_mean is not None:
@@ -988,6 +999,22 @@ class CameraAim:  # pylint: disable=too-many-instance-attributes
                 # accepted) stands in, nothing taken
                 source=("ball_line_blind" if blind else "ball_line") if taken else "own_ball",
             )
+
+    def _two_balls_elsewhere(self, reading: AimReading, bearing: float | None) -> bool:
+        """Whether this swing and the one before both hid the scene and had
+        their ball off the line at the same place: the monitor was put down
+        anew. One such swing alone can be a golfer in the way; without this
+        two swings, not one, were measured from the old place's line."""
+        last, self._ball_lost_at = self._ball_lost_at, None
+        if (
+            reading.status != "scene_lost"
+            or bearing is None
+            or reading.target_yaw_deg is None
+            or abs(bearing - reading.target_yaw_deg) <= BALL_RUN_DEG
+        ):
+            return False
+        self._ball_lost_at = bearing
+        return last is not None and abs(bearing - last) <= BALL_RUN_DEG
 
     def _learn_anchor(self, zero: float) -> None:
         """One accepted full swing's ball, in the anchor's frame, while the
