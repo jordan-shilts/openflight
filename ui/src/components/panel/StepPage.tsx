@@ -14,22 +14,10 @@ interface StepPageProps {
   /** Something just went wrong: said in place of the detail. */
   error?: string | null;
   children?: ReactNode;
-  foot: ReactNode;
 }
 
-/** One step of Setup: a big picture, a big word, a line, the step's control and the way on. */
-export function StepPage({
-  id,
-  name,
-  picture,
-  tone = 'plain',
-  text,
-  detail,
-  info,
-  error,
-  children,
-  foot,
-}: StepPageProps) {
+/** One step of Setup: a big picture, a big word, a line and the step's control. */
+export function StepPage({ id, name, picture, tone = 'plain', text, detail, info, error, children }: StepPageProps) {
   return (
     <section className={`setup-step setup-step--${id}`} aria-label={name}>
       <div className="setup-step__picture">{picture}</div>
@@ -48,7 +36,6 @@ export function StepPage({
           <p className="setup-step__detail">{detail}</p>
         ) : null}
         <div className="setup-step__controls">{children}</div>
-        <div className="setup-step__foot">{foot}</div>
       </div>
     </section>
   );

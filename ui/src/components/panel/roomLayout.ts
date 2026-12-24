@@ -14,48 +14,40 @@ export interface RoomSize {
   height: number;
   /** One rem in pixels. */
   rem: number;
+  /** The steps lie over the top of the picture. */
+  underSteps: boolean;
 }
 
+/** Friendly limits. The server has the final say on what it accepts. */
+export const RANGES: Record<RoomPart, { min: number; max: number }> = {
+  ball: { min: 0.6, max: 6 },
+  net: { min: 1, max: 15 },
+  height: { min: 0.02, max: 1.5 },
+};
 /** OpenFlight's default, where the ball is drawn and minus and plus begin before it is set. */
 export const DEFAULT_BALL_DISTANCE_M = 1.575;
 /** The recorder ignores a net nearer than this past the ball: no ball flies into it. */
 export const MIN_NET_PAST_BALL_M = 1.5;
 
-const GOLFER_M = 1.75;
-const NET_M = 2.5;
-const MONITOR_M = 0.28;
-/** What a finger needs, whatever the text size. */
-const MIN_TAG_PX = 44;
-const TAG_WIDTHS_REM: Record<RoomPart, number> = { ball: 7.6, net: 7.6, height: 6.6 };
-
-export interface TagBox {
-  x: number;
-  y: number;
-  width: number;
-  height: number;
-}
-
 export interface RoomLayout {
-  /** Too low for the words over the picture: they go beside minus and plus. */
-  compact: boolean;
-  /** Pixels to a metre along the floor: ball, net and golfer are to one scale. */
+  /** Pixels to a metre along the floor. */
   scale: number;
-  ground: number;
+  floor: number;
+  /** The highest anything is drawn. */
+  top: number;
+  /** The monitor's front, where both distances start. */
   front: number;
   ballX: number;
   /** The net, or the flag that stands there with the net off. */
   endX: number;
-  monitor: { x: number; top: number; bottom: number; width: number };
-  lensY: number;
-  golfer: number;
-  netTop: number;
-  /** The top of the ball's flight. */
-  apex: number;
-  /** The two lengths, each with its own row under the floor line. */
-  rows: { ball: number; net: number };
-  tags: Record<RoomPart, TagBox>;
-  /** The middle of the free stretch from ball to net, when its length can be written there. */
-  gapX: number | null;
+  monitor: { x: number; width: number; top: number; bottom: number };
+  radar: { x: number; y: number };
+  /** The line from the floor up to the radar. */
+  heightX: number;
+  /** The two lengths, one under the other. */
+  lines: { ball: number; net: number };
+  /** Where each number stands: the middle of its top edge, or its left end for the height. */
+  numbers: Record<RoomPart, { x: number; y: number }>;
 }
 
 const clamp = (value: number, min: number, max: number) => Math.min(Math.max(value, min), Math.max(min, max));
@@ -66,87 +58,76 @@ function spanOf({ ball, net }: Room): number {
   return net === null ? shownBall * 2.4 : Math.max(net, shownBall * 1.15);
 }
 
+/*
+ * To the floor's scale the radar's 6 inches would be a few pixels. Its height
+ * is drawn larger, on a scale of its own that spreads the low heights out: it
+ * still goes up and down with the number, as far as the picture has room.
+ */
+const LOWEST = 0.12;
+const HIGHEST = 0.76;
+const HEIGHT_SPAN = Math.log(RANGES.height.max / RANGES.height.min);
+
+/** How far up the wall a height is drawn, from 0 to 1. */
+export function heightToShare(metres: number): number {
+  const share = Math.log(clamp(metres, RANGES.height.min, RANGES.height.max) / RANGES.height.min) / HEIGHT_SPAN;
+  return LOWEST + (HIGHEST - LOWEST) * share;
+}
+
+export function shareToHeight(share: number): number {
+  return RANGES.height.min * Math.exp(((share - LOWEST) / (HIGHEST - LOWEST)) * HEIGHT_SPAN);
+}
+
+/** An upright phone: its two distances stand one under the other. */
+const NARROW_REM = 34;
+
 /** Where everything goes. `fixedScale` holds the floor still while a finger drags a part along it. */
-export function roomLayout(room: Room, { width, height, rem }: RoomSize, fixedScale?: number): RoomLayout {
-  const pad = 0.6 * rem;
-  const tagHeight = Math.max(MIN_TAG_PX, 2.1 * rem);
-  const ground = height - 2 * tagHeight - 3 * pad;
-  const compact = ground < 5.5 * rem;
-  /** The headline's line stays clear. */
-  const sky = Math.max(0, ground - (compact ? 0.6 : 2.4) * rem);
+export function roomLayout(room: Room, { width, height, rem, underSteps }: RoomSize, fixedScale?: number): RoomLayout {
+  const narrow = width < NARROW_REM * rem;
+  const floor = height - (narrow ? 11.6 : 7) * rem;
+  const top = (underSteps ? 4.8 : 1) * rem;
+  const wall = floor - top;
 
-  const front = 4.2 * rem;
-  // Room for the arrow beside the net, and on a low picture for the round "i" too.
-  const farthest = width - (compact ? 4.6 : 2.4) * rem;
+  const monitorWidth = (narrow ? 3.2 : 5.5) * rem;
+  const x = (narrow ? 0.8 : 3) * rem;
+  const front = x + monitorWidth;
+  const farthest = width - (narrow ? 1.6 : 4.5) * rem;
   const scale = fixedScale ?? (farthest - front) / spanOf(room);
-  // Too tall for the picture, golfer and net shrink together.
-  const upScale = Math.min(scale, sky / NET_M);
   const at = (metres: number) => front + metres * scale;
-  const ballX = at(room.ball ?? DEFAULT_BALL_DISTANCE_M);
-  const endX = room.net === null ? farthest : at(room.net);
 
-  const monitorHeight = clamp(MONITOR_M * scale, 2 * rem, 3 * rem);
-  // High on a stand, the lens still stays in the picture.
-  const lensY = ground - clamp(room.height * scale, 0.5 * rem, sky - monitorHeight / 2);
-  const bottom = Math.min(ground, lensY + monitorHeight / 2);
-  const monitor = { x: front - 1.7 * rem, width: 1.7 * rem, top: bottom - monitorHeight, bottom };
-
-  const tag = (part: RoomPart, centre: number, y: number, minX = pad): TagBox => {
-    const tagWidth = TAG_WIDTHS_REM[part] * rem;
-    return { x: clamp(centre - tagWidth / 2, minX, width - pad - tagWidth), y, width: tagWidth, height: tagHeight };
+  const radarY = floor - heightToShare(room.height) * wall;
+  const monitor = {
+    x,
+    width: monitorWidth,
+    top: radarY - 0.24 * wall,
+    // Resting on the floor, or up on a stand.
+    bottom: Math.min(floor, radarY + 0.44 * wall),
   };
-  const ballRow = ground + pad;
-  const netRow = ballRow + tagHeight + pad;
-  const above = monitor.top - tagHeight - pad / 2;
-  const tags = {
-    // The monitor's name stands to the left of its row.
-    ball: tag('ball', (front + ballX) / 2, ballRow, front),
-    net: tag('net', (front + endX) / 2, netRow),
-    // Over the monitor, or beside it when that would reach the headline.
-    height:
-      above >= (compact ? pad : 2.4 * rem)
-        ? tag('height', front, above)
-        : tag('height', front + pad + (TAG_WIDTHS_REM.height * rem) / 2, ground - tagHeight - pad / 2),
-  };
-
-  const gapFrom = Math.max(ballX, tags.ball.x + tags.ball.width) + pad;
-  const gapX = room.net !== null && room.ball !== null && endX - gapFrom > 5 * rem ? (gapFrom + endX) / 2 : null;
+  const heightX = front + 1.3 * rem;
+  const firstNumber = floor + 2.1 * rem;
 
   return {
-    compact,
     scale,
-    ground,
+    floor,
+    top,
     front,
-    ballX,
-    endX,
+    ballX: at(room.ball ?? DEFAULT_BALL_DISTANCE_M),
+    endX: room.net === null ? farthest : at(room.net),
     monitor,
-    lensY,
-    golfer: GOLFER_M * upScale,
-    netTop: ground - NET_M * upScale,
-    apex: ground - 2 * upScale,
-    rows: { ball: ballRow + tagHeight / 2, net: netRow + tagHeight / 2 },
-    tags,
-    gapX,
+    radar: { x: front - 1.3 * rem, y: radarY },
+    heightX,
+    lines: { ball: floor + 0.8 * rem, net: floor + 1.6 * rem },
+    numbers: {
+      height: { x: heightX + 0.9 * rem, y: floor - 5.6 * rem },
+      ball: { x: narrow ? width / 2 : Math.max(0.32 * width, 8 * rem), y: firstNumber },
+      net: narrow ? { x: width / 2, y: firstNumber + 4.7 * rem } : { x: 0.75 * width, y: firstNumber },
+    },
   };
 }
 
-export interface DragOptions {
-  /** The part's place when the finger came down. */
-  from: number;
-  /** How far the finger has gone since, to the right. */
-  movedPx: number;
-  scale: number;
-  /** An inch, or a centimetre. */
-  step: number;
-  min: number;
-  max: number;
-}
-
-/** The place a drag has come to, on a whole inch or centimetre. */
-export function draggedTo({ from, movedPx, scale, step, min, max }: DragOptions): number {
-  const steps = (metres: number, round: (value: number) => number) => round(Number((metres / step).toFixed(6)));
-  const wanted = steps(from + movedPx / scale, Math.round);
-  return Number((clamp(wanted, steps(min, Math.ceil), steps(max, Math.floor)) * step).toFixed(4));
+/** A place on a whole inch or centimetre, inside the limits. */
+export function snapped(metres: number, step: number, min: number, max: number): number {
+  const steps = (value: number, round: (steps: number) => number) => round(Number((value / step).toFixed(6)));
+  return Number((clamp(steps(metres, Math.round), steps(min, Math.ceil), steps(max, Math.floor)) * step).toFixed(4));
 }
 
 /** A net nearer than any ball could be hit into: most likely measured from the ball. */

@@ -1,4 +1,7 @@
-/* Setup: a row of steps, and the open one filling the rest. Its overview is the room itself. */
+/*
+ * Setup: five steps along the top and the open one under them. Sized for a thumb
+ * from standing height. The room is one picture behind the whole page.
+ */
 .setup__hidden {
   position: absolute;
   width: 1px;
@@ -7,12 +10,17 @@
   clip-path: inset(50%);
 }
 
-.setup--steps {
+/* A plain fade behind every step; the room paints its own. */
+.panel.setup {
+  position: relative;
   gap: var(--gap);
   padding: var(--gap);
+  background: linear-gradient(var(--color-bg), var(--color-picture) 60%, var(--color-bg));
 }
 
 .setup__tiles {
+  position: relative;
+  z-index: 3;
   display: grid;
   flex: none;
   grid-template-columns: repeat(5, minmax(0, 1fr));
@@ -24,13 +32,14 @@
   position: relative;
   display: flex;
   align-items: center;
-  gap: 0.5rem;
+  justify-content: center;
+  gap: 0.45rem;
   min-width: 0;
-  min-height: max(var(--tile), 3rem);
-  padding: 0.25rem 0.5rem;
+  min-height: 3.2rem;
+  padding: 0.25rem 0.4rem;
   border: 0;
   border-radius: var(--tile-radius);
-  background: var(--color-surface);
+  background: color-mix(in srgb, currentColor 9%, transparent);
   color: var(--color-text);
   font: inherit;
   text-align: left;
@@ -38,28 +47,28 @@
 }
 
 .step-tile[aria-current] {
-  box-shadow: inset 0 0 0 3px var(--color-accent);
+  box-shadow: inset 0 -4px 0 var(--color-accent);
 }
 
 .step-tile__mark {
   display: grid;
   flex: none;
   place-items: center;
-  width: 1.4rem;
-  height: 1.4rem;
+  width: 1.1rem;
+  height: 1.1rem;
   border: 2px solid var(--color-text-muted);
   border-radius: 50%;
   font-weight: 700;
-  font-size: 0.8rem;
+  font-size: 0.7rem;
   line-height: 1;
 }
 
 .step-tile__mark svg {
-  width: 1rem;
-  height: 1rem;
+  width: 0.8rem;
+  height: 0.8rem;
   fill: none;
   stroke: currentColor;
-  stroke-width: 3.5;
+  stroke-width: 4;
   stroke-linecap: round;
   stroke-linejoin: round;
 }
@@ -78,22 +87,29 @@
 
 .step-tile__words {
   display: flex;
-  flex: 1;
   flex-direction: column;
   gap: 0.1rem;
   min-width: 0;
-  font-size: 0.8rem;
+  font-size: 0.8333rem;
   line-height: 1.1;
 }
 
 .step-tile__words strong {
-  font-weight: 700;
+  font-weight: 600;
 }
 
 .step-tile__value {
-  color: var(--color-text-muted);
   font-weight: 500;
   font-size: 0.65rem;
+}
+
+/* What is right needs no words up here; its own step has them. */
+.step-tile:is(.step-tile--done, .step-tile--off) .step-tile__value {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
 }
 
 /* ---- the open step ---- */
@@ -111,7 +127,6 @@
   min-height: 0;
   overflow: hidden;
   border-radius: var(--tile-radius);
-  background: var(--color-picture);
 }
 
 .setup-step__side {
@@ -155,12 +170,19 @@
   min-height: 0;
 }
 
-.setup-step__foot,
 .setup-step__pair {
   display: grid;
   grid-auto-columns: minmax(0, 1fr);
   grid-auto-flow: column;
   gap: var(--gap-in);
+}
+
+/* A thumb's worth, on every step. */
+.panel-app .setup-step .page__button,
+.setup-step .switch-button {
+  height: auto;
+  min-height: 4rem;
+  font-size: 1rem;
 }
 
 .tone--good {
@@ -463,20 +485,33 @@
   color: var(--color-bg);
 }
 
-/* ---- the room: every part where it stands, to scale ---- */
+/* ---- the room: one picture, three numbers ---- */
 .setup__room {
   display: grid;
   flex: 1;
   min-height: 0;
 }
 
+/* The same evening in both themes, as on Live. */
+.setup--room .step-tile,
 .room {
-  position: relative;
-  min-width: 0;
-  min-height: 0;
+  color: #fffdf4;
+}
+
+.room {
+  position: absolute;
+  inset: 0;
   overflow: hidden;
-  border-radius: var(--tile-radius);
-  background: var(--color-picture);
+  background:
+    linear-gradient(transparent calc(100% - 1.5rem), #0b120e),
+    linear-gradient(
+      #0c1c1c,
+      #17383d calc(var(--room-floor) * 0.42),
+      #3f5f5a calc(var(--room-floor) * 0.82),
+      #857c62 var(--room-floor),
+      #2f7a4c var(--room-floor),
+      #14301f
+    );
   /* Words picked up by one drag would be what the next one drags. */
   user-select: none;
 }
@@ -486,238 +521,140 @@
   inset: 0;
 }
 
-.room__head {
-  position: absolute;
-  inset: 0 0.4rem auto 0;
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 0.5rem;
-  padding: 0.6rem 0 0 0.6rem;
-  /* The parts under the words can still be tapped. */
-  pointer-events: none;
+.room-picture__empty {
+  fill: transparent;
 }
 
-.room__head > .info-button {
-  margin-left: auto;
+.room-picture__monitor {
+  fill: #0b120e;
+  stroke: #fffdf4;
+  stroke-width: 2.5;
 }
 
-.room__head > :not(.room__text) {
-  pointer-events: auto;
+.room-picture__radar {
+  fill: #ffd400;
 }
 
-.room__text {
-  margin: 0;
-  font-weight: 700;
-  font-size: 1.2rem;
-  line-height: 1.1;
+.room-picture__ball {
+  fill: #fffdf4;
+  stroke: #14140f;
+  stroke-width: 1;
 }
 
-.room__tag {
-  position: absolute;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 0.4rem;
-  padding: 0 0.3rem;
-  border: 0;
-  border-radius: var(--tile-radius);
-  background: var(--color-bg);
-  color: var(--color-text);
-  font: inherit;
-  font-weight: 600;
-  font-size: 0.75rem;
-  white-space: nowrap;
-  cursor: pointer;
-}
-
-.room__tag > strong {
-  font-weight: 700;
-  font-size: 1rem;
-  font-variant-numeric: tabular-nums;
-}
-
-.room__tag[aria-pressed='true'] {
-  background: var(--color-accent-block);
-  color: var(--color-accent-fg);
-}
-
-.room__grip {
-  position: absolute;
-  cursor: pointer;
-}
-
-/* In hand: the finger moves the part, never the page. */
-.room__grip:is([data-selected]):not(.room__grip--height) {
-  cursor: ew-resize;
-  touch-action: none;
-}
-
-.room-picture__golfer {
-  color: var(--color-text);
-  opacity: 0.35;
-}
-
-.room-picture__golfer circle {
-  fill: currentColor;
-}
-
-.room-picture__golfer path {
-  fill: none;
-  stroke: currentColor;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-}
-
-.room-picture__golfer .room-picture__body {
-  fill: currentColor;
-  stroke-width: 3;
-}
-
-.room-picture__golfer .room-picture__limb {
-  stroke-width: 9;
-}
-
-.room-picture__golfer .room-picture__arm {
-  stroke-width: 6;
-}
-
-.room-picture__golfer .room-picture__club {
-  stroke-width: 2;
-}
-
-.room-picture__length {
-  fill: none;
-  stroke: var(--page-ball);
-  stroke-width: 3;
-}
-
-/* Against the wall, not the grass. */
-.room-picture__length--up {
-  stroke: var(--color-text);
-}
-
-.room-picture__drop,
-.room-picture__gap {
-  fill: none;
-  stroke: var(--page-ball);
-  stroke-width: 1.5;
-  stroke-dasharray: 3 5;
-  opacity: 0.7;
-}
-
-.room-picture__name {
-  fill: var(--page-ball);
-  font-size: 0.75rem;
-  text-anchor: end;
-}
-
-.room-picture__gap-length {
-  fill: var(--page-ball);
-  font-weight: 600;
-  font-size: 0.8333rem;
-}
-
+.room-picture__length,
+.room-picture__level,
 .room-picture__net {
-  stroke: var(--color-text);
-  stroke-width: 6;
+  fill: none;
+  stroke: #fffdf4;
+  stroke-width: 2.5;
   stroke-linecap: round;
 }
 
-.room-picture__stand {
-  stroke: var(--color-text-muted);
+.room-picture__length--up,
+.room-picture__net {
   stroke-width: 4;
+}
+
+.room-picture__level {
+  stroke-dasharray: 2 7;
+}
+
+.room-picture .room-picture__pole {
+  stroke: #fffdf4;
 }
 
 .room-picture__arrows {
   fill: none;
-  stroke: var(--color-accent);
-  stroke-width: 5;
+  stroke: #ffd400;
+  stroke-width: 0.22;
   stroke-linecap: round;
   stroke-linejoin: round;
 }
 
-/* What is in hand is yellow: the part, its length and its number. */
-.room-picture :is(.room-picture__length, .room-picture__net, .setup-drawing__monitor)[data-selected] {
-  stroke: var(--color-accent);
-}
-
-.room-picture .room-picture__length[data-selected]:not(.room-picture__length--up) {
+/* In hand: yellow and heavier, and the others step back. */
+.room-picture :is(path, circle)[data-selected] {
   stroke: #ffd400;
+  stroke-width: 5;
 }
 
-.room-picture .setup-drawing__ball[data-selected] {
-  stroke: var(--color-accent);
-  stroke-width: 4;
+.room-picture__level[data-selected] {
+  stroke-width: 2.5;
 }
 
-/* ---- distances ---- */
-.setup-room {
-  display: flex;
-  flex: 1;
-  flex-direction: column;
-  gap: var(--gap-in);
-  min-height: 0;
+.room [data-back] {
+  opacity: 0.45;
 }
 
-.setup-room__bar {
+.room__grip {
+  position: absolute;
+  z-index: 1;
+  cursor: grab;
+  touch-action: none;
+}
+
+.room__number {
+  position: absolute;
+  z-index: 2;
   display: grid;
-  flex: none;
-  grid-template-columns: minmax(0, 1.9fr) minmax(0, 1fr);
-  gap: var(--gap);
+  justify-items: center;
+  width: max-content;
+  transform: translateX(-50%);
+  /* Only its buttons are in the way of a finger on the part behind it. */
+  pointer-events: none;
 }
 
-.distance-row {
-  display: flex;
-  align-items: center;
-  gap: var(--gap-in);
-  min-width: 0;
-  min-height: var(--tile);
+.room__number button {
+  pointer-events: auto;
 }
 
-.distance-row > .stepper {
-  flex: 1.6;
-  min-width: 0;
+.room__number--height {
+  transform: none;
 }
 
-.distance-row__name {
-  flex: 1;
-  min-width: 0;
-  font-weight: 600;
-  font-size: 0.75rem;
-  line-height: 1.15;
-}
-
-.distance-row__name small {
-  display: block;
-  color: var(--color-text-muted);
-  font-weight: 500;
-  font-size: 0.65rem;
-}
-
-/* A picture too low for words of its own has them here, in place of the name's. */
-.distance-row__name > .distance-row__words,
-.setup-room:has(.room[data-compact]) :is(.room__text, .distance-row__source) {
-  display: none;
-}
-
-.setup-room:has(.room[data-compact]) .distance-row__words {
-  display: block;
-}
-
-.panel-app .distance-row__undo {
-  flex: none;
-  padding-inline: 0.5rem;
-}
-
-.panel-app .distance-row__switch {
-  min-width: 2.6667rem;
-  height: var(--tile);
-  min-height: 44px;
+.room__pick {
+  display: grid;
+  justify-items: center;
+  min-width: 5.5rem;
   padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
   cursor: pointer;
 }
 
+.rig-length {
+  display: block;
+  font-weight: 700;
+  font-size: 2.6rem;
+  font-family: var(--font-number);
+  line-height: 3.2rem;
+  white-space: nowrap;
+}
+
+.rig-length small {
+  margin-right: 0.1em;
+  font-weight: 600;
+  font-size: 0.55em;
+}
+
+.room__number[data-selected] .rig-length {
+  color: #ffd400;
+}
+
+.room__words {
+  max-width: 17rem;
+  font-weight: 500;
+  font-size: 0.75rem;
+  line-height: 1.1;
+  text-align: center;
+}
+
+.room__words--bad {
+  color: #ff9b80;
+}
+
+/* Minus and plus, as Practice has them too. */
 .stepper {
   display: grid;
   grid-template-columns: var(--tile) minmax(0, 1fr) var(--tile);
@@ -752,6 +689,111 @@
   white-space: nowrap;
 }
 
+/* In the room they are round, yellow and the size of a thumb. */
+.room .stepper {
+  display: flex;
+  gap: 0.6rem;
+}
+
+.room .stepper__button {
+  width: 3.2rem;
+  height: 3.2rem;
+  padding: 0;
+  border-radius: 50%;
+  background: #ffd400;
+  color: #14140f;
+  font-size: 2rem;
+}
+
+.room .stepper__button:active {
+  background: #ffe566;
+}
+
+/* As wide as "14 ft 10 in", so plus stays under the thumb while the number changes. */
+.room .stepper__value {
+  min-width: 6rem;
+}
+
+.room__number--height .stepper__value {
+  min-width: 4.4rem;
+}
+
+.room__tools {
+  position: absolute;
+  top: 5rem;
+  left: 50%;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: var(--gap-in);
+  transform: translateX(-50%);
+}
+
+.room__error {
+  margin: 0;
+  color: #ff9b80;
+  font-weight: 600;
+  font-size: 0.8333rem;
+}
+
+.room__button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.6rem;
+  min-width: 6rem;
+  height: 3rem;
+  padding: 0 1rem;
+  border: 0;
+  border-radius: 1.5rem;
+  background: rgba(255, 253, 244, 0.16);
+  color: inherit;
+  font: inherit;
+  font-weight: 600;
+  font-size: 1rem;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.room__switch {
+  position: relative;
+  width: 2.4rem;
+  height: 1.4rem;
+  border-radius: 0.7rem;
+  background: rgba(255, 253, 244, 0.35);
+}
+
+.room__switch::after {
+  position: absolute;
+  top: 0.2rem;
+  left: 0.2rem;
+  width: 1rem;
+  height: 1rem;
+  border-radius: 50%;
+  background: #fffdf4;
+  content: '';
+}
+
+[aria-pressed='true'] > .room__switch {
+  background: #ffd400;
+}
+
+[aria-pressed='true'] > .room__switch::after {
+  left: 1.2rem;
+  background: #14140f;
+}
+
+.room__info {
+  position: absolute;
+  right: 0.4rem;
+  bottom: 0.8rem;
+  z-index: 2;
+}
+
+.room__info > .info-button {
+  color: inherit;
+}
+
 /* ---- straight line ---- */
 .straight-dots {
   display: flex;
@@ -779,22 +821,35 @@
   .setup-step__detail {
     font-size: 0.75rem;
   }
+
+  .panel-app .setup-step .page__button,
+  .setup-step .switch-button {
+    min-height: 3.2rem;
+  }
+}
+
+/* Over the evening sky the steps keep the dark theme's colours. */
+@media (orientation: landscape) {
+  .setup--room > .setup__tiles {
+    --color-text-muted: #b9c4bd;
+    --color-success: #4ade80;
+    --color-accent: #ffd400;
+    --color-bg: #0b120e;
+  }
 }
 
 @media (orientation: portrait) {
-  .setup--steps {
+  .panel.setup {
     overflow-y: auto;
   }
 
   /* Five across a phone: the number over the name, the value on the step itself. */
   .setup__tiles .step-tile {
     flex-direction: column;
-    justify-content: center;
     padding: 0.4rem 0.1rem;
   }
 
   .setup__tiles .step-tile__words {
-    flex: none;
     max-width: 100%;
     font-size: 0.6rem;
     text-align: center;
@@ -804,39 +859,19 @@
     display: none;
   }
 
-  .setup__room {
-    flex: none;
-    height: 20rem;
-  }
-
-  .setup-room {
-    flex: none;
-  }
-
-  .setup-room__bar {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
-  .distance-row {
-    flex-wrap: wrap;
-  }
-
-  .distance-row__name {
-    flex-basis: 100%;
-  }
-
-  /* The overview: the room, then every step with its value. */
-  .setup__overview {
+  /* The room comes first, then every step with its value. */
+  .setup--room > .setup__tiles {
     order: 1;
     grid-template-columns: minmax(0, 1fr);
   }
 
-  .setup__overview .step-tile {
+  .setup--room .step-tile {
     flex-direction: row;
     padding-inline: var(--gap);
+    color: var(--color-text);
   }
 
-  .setup__overview .step-tile__words {
+  .setup--room .step-tile .step-tile__words {
     flex: 1;
     flex-direction: row;
     align-items: center;
@@ -845,10 +880,38 @@
     text-align: left;
   }
 
-  .setup__overview .step-tile__value {
+  .setup--room .step-tile .step-tile__value {
+    position: static;
     display: block;
+    width: auto;
+    height: auto;
+    clip-path: none;
     font-size: 0.8rem;
     text-align: right;
+  }
+
+  .setup__room {
+    flex: none;
+    height: 27rem;
+  }
+
+  .room {
+    position: relative;
+    border-radius: var(--tile-radius);
+  }
+
+  /* A page that scrolls: a finger moving up or down scrolls it, until the radar is in hand. */
+  .room__grip:not(.room__grip--height[data-selected]) {
+    touch-action: pan-y;
+  }
+
+  .room__tools {
+    top: 0.6rem;
+  }
+
+  .room .stepper__button {
+    width: 2.8rem;
+    height: 2.8rem;
   }
 
   .setup-step {
