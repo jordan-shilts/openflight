@@ -1,6 +1,13 @@
 import type { HistoryRow } from '../../services/shotHistory';
 import type { Shot } from '../../types/shot';
-import { getDisplayCarryYards, hasMeasuredStartLine, isPuttShot, isSwingSpeedShot, isUnaimed } from '../../types/shot';
+import {
+  getDisplayCarryYards,
+  hasMeasuredLaunch,
+  hasMeasuredStartLine,
+  isPuttShot,
+  isSwingSpeedShot,
+  isUnaimed,
+} from '../../types/shot';
 
 /** Spin is left out: this monitor estimates it, so its spread would say nothing about the player. */
 export type UsualMetricId = 'carry' | 'ball_speed' | 'club_speed' | 'launch_v' | 'launch_h';
@@ -21,7 +28,6 @@ export type UsualRanges = Partial<Record<UsualMetricId, UsualRange>>;
 export const MIN_USUAL_SHOTS = 5;
 
 const METRIC_IDS: readonly UsualMetricId[] = ['carry', 'ball_speed', 'club_speed', 'launch_v', 'launch_h'];
-const UNTRUSTED_SPEED: ReadonlySet<string> = new Set(['unsure', 'estimated']);
 /** The history keeps full precision while a live shot is rounded to 0.1 mph. */
 const SAME_SPEED_MPH = 0.06;
 
@@ -41,20 +47,45 @@ export function usualRange(values: number[]): UsualRange | null {
     : null;
 }
 
+/** Why a shot says nothing about how far the player hits a club. */
+export type ShotProblem = 'deleted' | 'simulated' | 'unsure' | 'estimated' | 'putt';
+
+function speedProblem(source: string | null | undefined): ShotProblem | null {
+  return source === 'unsure' || source === 'estimated' ? source : null;
+}
+
 /** Made by the Simulate shot button, not hit. */
 export function isSimulatedShot(shot: Shot): boolean {
   return shot.mode === 'mock' || [shot.angle_source, shot.launch_angle_vertical_source].map(String).includes('mock');
 }
 
+export function shotProblem(shot: Shot): ShotProblem | null {
+  if (isSimulatedShot(shot)) {
+    return 'simulated';
+  }
+  return isPuttShot(shot) ? 'putt' : speedProblem(shot.ball_speed_source);
+}
+
+/** The same for a stored shot. */
+export function historyProblem(row: HistoryRow): ShotProblem | null {
+  if (row.deleted) {
+    return 'deleted';
+  }
+  if (row.source === 'simulated') {
+    return 'simulated';
+  }
+  // A putt is stored with a carry of 0.
+  return speedProblem(row.ball_speed_source) ?? (row.carry_yards === 0 ? 'putt' : null);
+}
+
 /** What a live shot adds to the usual numbers, or null when none of it can be trusted. */
 export function shotValues(shot: Shot): UsualValues | null {
-  const notABall = isSimulatedShot(shot) || isPuttShot(shot) || isSwingSpeedShot(shot);
-  if (notABall || UNTRUSTED_SPEED.has(shot.ball_speed_source ?? '')) {
+  if (shotProblem(shot) || isSwingSpeedShot(shot)) {
     return null;
   }
-  const launchRead = shot.angle_source !== 'estimated' && shot.launch_angle_vertical !== null;
+  const launchRead = hasMeasuredLaunch(shot);
   return {
-    carry: launchRead ? getDisplayCarryYards(shot) : null,
+    carry: launchRead && Number.isFinite(getDisplayCarryYards(shot)) ? getDisplayCarryYards(shot) : null,
     ball_speed: shot.ball_speed_mph,
     club_speed: shot.club_speed_mph,
     launch_v: launchRead ? shot.launch_angle_vertical : null,
@@ -64,13 +95,7 @@ export function shotValues(shot: Shot): UsualValues | null {
 
 /** The same for a stored shot. */
 export function historyValues(row: HistoryRow): UsualValues | null {
-  // A putt is stored with a carry of 0.
-  if (
-    row.deleted ||
-    row.source === 'simulated' ||
-    UNTRUSTED_SPEED.has(row.ball_speed_source ?? '') ||
-    !row.carry_yards
-  ) {
+  if (historyProblem(row) || row.carry_yards === null) {
     return null;
   }
   const launchRead = row.launch_source !== 'estimated' && row.launch_v_deg !== null;
@@ -94,13 +119,28 @@ export function isPlayersRow(row: HistoryRow, profileId: string | undefined, pro
   return Boolean(profileName) && row.profile_name === profileName;
 }
 
-/** Whether a stored shot is one that is also on screen. */
-export function isSameShot(row: HistoryRow, shot: Pick<Shot, 'shot_number' | 'ball_speed_mph'>): boolean {
+/** Far enough apart that no clock or time zone mix-up explains it. */
+const OTHER_DAY_MS = 36 * 60 * 60 * 1000;
+
+function onOtherDays(first: unknown, second: unknown): boolean {
+  // NaN when either time is missing, which is not "far apart".
+  return Math.abs(Date.parse(String(first)) - Date.parse(String(second))) > OTHER_DAY_MS;
+}
+
+/**
+ * Whether a stored shot is one that is also on screen. Shot numbers start over
+ * each session, so a match from another day is a different ball.
+ */
+export function isSameShot(
+  row: Pick<HistoryRow, 'shot_number' | 'ball_speed_mph' | 'shot_at'>,
+  shot: Pick<Shot, 'shot_number' | 'ball_speed_mph'> & { timestamp?: unknown }
+): boolean {
   return (
     row.shot_number != null &&
     row.shot_number === shot.shot_number &&
     row.ball_speed_mph !== null &&
-    Math.abs(row.ball_speed_mph - shot.ball_speed_mph) < SAME_SPEED_MPH
+    Math.abs(row.ball_speed_mph - shot.ball_speed_mph) < SAME_SPEED_MPH &&
+    !onOtherDays(row.shot_at, shot.timestamp)
   );
 }
 

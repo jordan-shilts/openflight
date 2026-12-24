@@ -36,9 +36,9 @@ function columnTexts(shots: Shot[], unitSystem: UnitSystem): Record<LeaderboardC
   const carries = statsCarryYards(shots);
 
   return {
-    avg_ball: formatSpeed(stats.avg_ball_speed, unitSystem, 1),
-    max_ball: formatSpeed(stats.max_ball_speed, unitSystem, 1),
-    avg_carry: carries.length > 0 ? formatDistance(stats.avg_carry_est, unitSystem, 0) : NO_VALUE,
+    avg_ball: stats.avg_ball_speed === null ? NO_VALUE : formatSpeed(stats.avg_ball_speed, unitSystem, 1),
+    max_ball: stats.max_ball_speed === null ? NO_VALUE : formatSpeed(stats.max_ball_speed, unitSystem, 1),
+    avg_carry: stats.avg_carry_est === null ? NO_VALUE : formatDistance(stats.avg_carry_est, unitSystem, 0),
     max_carry: carries.length > 0 ? formatDistance(Math.max(...carries), unitSystem, 0) : NO_VALUE,
   };
 }

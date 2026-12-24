@@ -48,7 +48,7 @@ describe('BagPanel', () => {
     expect(html).toContain('<dd>140 to 140 yds</dd>');
     expect(html).toContain('<dd>5 yds right</dd>');
     expect(html).toContain('Shots counted: 7.');
-    expect(html).toContain('Unsure, estimated and simulated shots are left out.');
+    expect(html).toContain('12 shots saved, all counted.');
   });
 
   it('makes no claim from two shots', () => {
@@ -84,11 +84,43 @@ describe('BagPanel', () => {
     };
     const html = render(rows('lw', 60, 6), { practiceRecords: [record] });
     expect(html).toContain('Shots counted: 5.');
-    expect(html).toContain('Half and three-quarter wedge chart balls are left out too: 1.');
+    expect(html).toContain('Left out: wedge chart part swings (1).');
   });
 
   it('counts shots without a known club instead of dropping them silently', () => {
-    expect(render([...rows('7-iron', 150), ...rows('unknown', 100, 2)])).toContain('no known club, not shown: 2.');
+    expect(render([...rows('7-iron', 150), ...rows('unknown', 100, 2)])).toContain('Left out: no bag club (2).');
+  });
+
+  it('says how many of a club’s shots are left out, and why', () => {
+    const html = render([
+      ...rows('7-iron', 150),
+      ...rows('7-iron', 149, 3, { launch_source: 'estimated' }),
+      ...rows('7-iron', 148, 1, { ball_speed_source: 'unsure' }),
+      ...rows('8-iron', 140, 2, { launch_v_deg: null }),
+    ]);
+    expect(html).toContain('Shots counted: 5. Left out: launch not read (3), unsure (1).');
+    // A club with nothing to count still shows that it was hit.
+    expect(html).toContain('0 of 5 shots so far, 2 left out');
+    expect(html).toContain('11 shots saved: 5 counted, 6 left out.');
+  });
+
+  it('uses the ball speeds of shots whose launch was not read, and calls their carry estimated', () => {
+    const html = render([
+      ...rows('driver', 250, 6, { launch_source: 'estimated', ball_speed_mph: 160 }),
+      ...rows('driver', 260, 1),
+    ]);
+    expect(html).toContain('About 250 yds, estimated (7 shots)');
+    expect(html).toContain('<dt>Median ball speed</dt><dd>160 mph</dd>');
+    expect(html).not.toContain('class="bag__band"');
+  });
+
+  it('says where other shots are when they are saved under another player', () => {
+    const others = [
+      ...rows('7-iron', 150, 4, { profile_name: 'Taylor' }),
+      ...rows('7-iron', 1, 1, { profile_name: null }),
+    ];
+    expect(render([...rows('7-iron', 150), ...others])).toContain('Saved under other players: Taylor 4, no name 1.');
+    expect(render(others)).toContain('Saved under other players: Taylor 4, no name 1.');
   });
 
   it('tells no player, still reading, unreadable and empty apart', () => {
