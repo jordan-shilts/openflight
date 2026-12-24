@@ -100,6 +100,12 @@ function overflowing(page: Page): Promise<string[]> {
   }, SLACK_PX);
 }
 
+async function openSetupStep(page: Page, name: string) {
+  await openView(page, 'Setup');
+  await page.locator('.step-tile', { hasText: name }).click();
+  await expect(page.locator('.step-tile[aria-current]')).toContainText(name);
+}
+
 const SCREENS: Record<string, (page: Page) => Promise<void>> = {
   Shot: async () => {},
   Data: openDataView,
@@ -180,7 +186,21 @@ const SCREENS: Record<string, (page: Page) => Promise<void>> = {
       route.fulfill({ contentType: 'image/svg+xml', body: aimPicture(344) })
     );
     await openView(page, 'Setup');
-    await expect(page.locator('.aim-picture__hint')).toBeVisible();
+    await expect(page.locator('.aim-picture__overlay')).toBeVisible();
+  },
+  'Setup overview': async (page) => {
+    await openSetupStep(page, 'Straight line');
+    await page.getByRole('button', { name: 'Done' }).click();
+    await expect(page.locator('.setup__overview .step-tile')).toHaveCount(5);
+  },
+  'Setup, place': (page) => openSetupStep(page, 'Place'),
+  'Setup, level': (page) => openSetupStep(page, 'Level'),
+  'Setup, distances': (page) => openSetupStep(page, 'Distances'),
+  'Setup, straight line': (page) => openSetupStep(page, 'Straight line'),
+  'Setup, more about a step': async (page) => {
+    await openSetupStep(page, 'Distances');
+    await page.getByRole('button', { name: 'About Distances' }).click();
+    await expect(page.getByRole('dialog', { name: 'Distances' })).toBeVisible();
   },
   Profiles: (page) => openView(page, 'Profiles'),
   'Name keyboard': async (page) => {

@@ -145,11 +145,11 @@ const TAB_CHECKS: Record<string, (page: Page) => Promise<void>> = {
     expect(message!.x + message!.width).toBeLessThanOrEqual(PHONE.width - 12);
   },
   Setup: async (page) => {
-    const rows = page.locator('.setup-panel__row');
-    await expect(rows).toHaveCount(4);
+    await page.locator('.step-tile', { hasText: 'Distances' }).tap();
+    const rows = page.locator('.distance-row');
+    await expect(rows).toHaveCount(3);
     for (const row of await rows.all()) {
-      // The words alone: a switch stands inside the label's box, beside them.
-      const label = row.locator('.setup-panel__label > span');
+      const label = row.locator('.distance-row__name');
       expect(await label.evaluate((node) => node.scrollWidth <= node.clientWidth)).toBe(true);
       for (const control of await row.locator('button').all()) {
         expect(overlap(await label.boundingBox(), await control.boundingBox())).toBe(false);
@@ -254,6 +254,7 @@ test.describe('phone held upright (390×844)', () => {
     expect(footer!.y + footer!.height).toBe(PHONE.height);
 
     await openTab(page, 'Setup');
+    await page.locator('.step-tile', { hasText: 'Place' }).tap();
     const location = page.getByRole('group', { name: 'Location' });
     await expect(location).toBeVisible();
     expect((await location.boundingBox())!.y).toBeGreaterThanOrEqual(SAFE_AREA.top);

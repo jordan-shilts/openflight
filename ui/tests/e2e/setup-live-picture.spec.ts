@@ -25,15 +25,18 @@ for (const viewport of [...KIOSK_VIEWPORTS, PHONE_PORTRAIT]) {
       expect(pictures).toBe(0);
       await openView(page, 'Setup');
 
-      const card = page.locator('.square-level');
+      // The ball is off the line, so Setup opens on Aim by itself.
+      const card = page.locator('.setup-step--aim');
       const image = card.getByRole('img', { name: 'Live camera picture' });
       await expect(image).toBeVisible();
       await expect(card.locator('circle')).toHaveAttribute('cx', '344');
-      await expect(card.locator('.aim-picture__hint')).toBeVisible();
+      const words = card.locator('.setup-step__text');
+      await expect(words).toHaveText('Slide it 2.6 in right');
+      await expect(card.locator('.setup-step__detail')).toBeVisible();
 
       // The whole picture is on screen without scrolling, with the lines exactly over it.
       const frame = await image.boundingBox();
-      const overlay = await card.locator('svg').boundingBox();
+      const overlay = await card.locator('.aim-picture__overlay').boundingBox();
       if (!frame || !overlay) throw new Error('the picture is not laid out');
       expect(Math.abs(frame.width / frame.height - 1.6)).toBeLessThan(0.02);
       expect(Math.abs(frame.width - overlay.width)).toBeLessThanOrEqual(1);
@@ -46,9 +49,11 @@ for (const viewport of [...KIOSK_VIEWPORTS, PHONE_PORTRAIT]) {
       expect(overflow).toBe(0);
 
       ballX = 320;
-      await expect(card.locator('.square-level__line--good').first()).toBeVisible();
+      await expect(words).toHaveClass(/tone--good/);
+      // It stays put when it comes good, and its tile gets the tick.
+      await expect(page.locator('.step-tile--done').nth(2)).toHaveAttribute('aria-current', 'step');
       await expect(card.locator('circle')).toHaveAttribute('cx', '320');
-      await expect(card.locator('.aim-picture__hint')).toHaveCount(0);
+      await expect(card.locator('.setup-step__detail')).toHaveCount(0);
 
       await openView(page, 'Live');
       await expect(card).toHaveCount(0);
@@ -56,6 +61,33 @@ for (const viewport of [...KIOSK_VIEWPORTS, PHONE_PORTRAIT]) {
       const after = pictures;
       await page.waitForTimeout(1000);
       expect(pictures).toBe(after);
+    });
+
+    test('walks through every step, and no step is ticked in the dark', async ({ page }) => {
+      const dark = { ...aimReading(320), verdict: 'too_dark', view: null };
+      await page.route('**/api/camera-aim', (route) => route.fulfill({ json: dark }));
+      await page.route('**/api/camera/preview.jpg**', (route) =>
+        route.fulfill({ contentType: 'image/svg+xml', body: aimPicture(320) })
+      );
+      await gotoApp(page);
+      await page.getByRole('button', { name: 'Close Select club' }).click();
+      await openView(page, 'Setup');
+
+      const tiles = page.locator('.step-tile');
+      const words = page.locator('.setup-step__text');
+      await expect(words).toHaveText('Too dark');
+      await expect(page.locator('.setup-step .tone--good')).toHaveCount(0);
+      await expect(tiles.nth(2)).toHaveClass(/step-tile--needs/);
+
+      await tiles.nth(0).click();
+      await expect(page.getByRole('group', { name: 'Location' })).toBeVisible();
+      for (const name of ['Level', 'Aim', 'Distances', 'Straight line']) {
+        await page.getByRole('button', { name: 'Next' }).click();
+        await expect(page.locator('.step-tile[aria-current]')).toContainText(name);
+      }
+      await page.getByRole('button', { name: 'Done' }).click();
+      await expect(page.getByRole('heading', { name: 'Still to do' })).toBeVisible();
+      await expect(tiles).toHaveCount(5);
     });
   });
 }

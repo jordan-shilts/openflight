@@ -23,7 +23,7 @@ export function InfoButton({ title, children }: { title: string; children: React
         <Sheet title={title} onClose={close}>
           <div className="info-button__detail">{children}</div>
           <div className="session-sheet__actions">
-            <button type="button" className="page__button" onClick={close}>
+            <button type="button" className="page__button page__button--primary" onClick={close}>
               {t('session.close')}
             </button>
           </div>
