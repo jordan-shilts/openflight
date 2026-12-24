@@ -45,7 +45,7 @@ touchscreen show the same shots, club and player.
 | Pick the club and who is hitting, add a player | yes | yes |
 | Save practice results | yes | yes |
 | Clear or delete shots, take practice balls out | no | yes |
-| Rename or remove players | no | yes |
+| Rename or remove players, change their bag of clubs | no | yes |
 | Setup, settings, camera, upload, simulated shots | no | yes |
 | Turn off the screen, shut down | no | yes |
 

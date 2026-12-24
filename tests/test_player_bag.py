@@ -16,6 +16,10 @@ BAG = ["driver", "5-wood", "3-hybrid", "5-iron", "putter"]
         # No telling which: taken at its word.
         (ClubType.WOOD_7, ["3-wood", "5-wood"], ClubType.WOOD_7),
         (ClubType.WOOD_3, ["driver"], ClubType.WOOD_3),
+        (ClubType.WOOD_3, ["5-wood", "7-wood"], ClubType.WOOD_3),
+        (ClubType.WOOD_3, ["3-wood"], ClubType.WOOD_3),
+        # Swapped for a 7-wood since: it was still a 5-wood.
+        (ClubType.WOOD_5, ["driver", "7-wood"], ClubType.WOOD_5),
         (ClubType.IRON_4, BAG, ClubType.IRON_4),
         (ClubType.HYBRID_5, BAG, ClubType.HYBRID_5),
         (ClubType.WOOD_3, None, ClubType.WOOD_3),

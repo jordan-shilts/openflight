@@ -105,7 +105,9 @@ Unmeasured club fields are left out instead of sent as `0`, because GSPro shows 
 
 When you change clubs in GSPro, it sends a player update (code 201). OpenFlight
 applies it: the current club used for shot tagging and the carry/spin model
-follows GSPro. The putter (`PT`) selects OpenFlight's Putter club; see
+follows GSPro. If the player's [bag](../bag-session.md#each-players-own-clubs) has
+one fairway wood and it is not a 3-wood, GSPro's `W3` is taken as that one.
+The putter (`PT`) selects OpenFlight's Putter club; see
 [Putts](index.md#putts) for how putts are scored and why the radar cannot
 capture them yet.
 

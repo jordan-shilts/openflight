@@ -13,7 +13,7 @@ from .clubs import ClubType
 
 BAG_KEY = "bag"
 
-_FAIRWAY_WOODS = (ClubType.WOOD_3, ClubType.WOOD_5, ClubType.WOOD_7)
+_OTHER_FAIRWAY_WOODS = (ClubType.WOOD_5, ClubType.WOOD_7)
 
 
 def clean_bag(raw: Any) -> Optional[list[str]]:
@@ -27,14 +27,15 @@ def clean_bag(raw: Any) -> Optional[list[str]]:
 def club_in_bag(club: ClubType, bag: Optional[Iterable[str]]) -> ClubType:
     """The club this really is for a player with this bag.
 
-    A game's bag can call the player's only fairway wood by another number:
-    GSPro sent "W3" for a 5-wood. With exactly one fairway wood in the bag, any
-    other fairway wood is that one. Every other club is taken at its word, in
-    the bag or not, because there is no telling which club it would be.
+    GSPro can call the player's only fairway wood "W3" when it is a 5-wood. With
+    no 3-wood and exactly one other fairway wood in the bag, a 3-wood is that
+    one. Every other club is taken at its word, in the bag or not, because
+    there is no telling which club it would be: a 5-wood the player has since
+    swapped for a 7-wood really was a 5-wood.
     """
-    if bag is None or club not in _FAIRWAY_WOODS:
+    if bag is None or club is not ClubType.WOOD_3 or club.value in bag:
         return club
-    carried = [wood for wood in _FAIRWAY_WOODS if wood.value in bag]
+    carried = [wood for wood in _OTHER_FAIRWAY_WOODS if wood.value in bag]
     return carried[0] if len(carried) == 1 else club
 
 

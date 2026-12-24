@@ -202,11 +202,13 @@ function AppContent() {
   // A deleted shot may already be among the stored ones; read them again so it stops counting.
   useEffect(() => socketService.onShotDeleted(() => void loadShotHistory()), [loadShotHistory]);
 
+  // A changed bag can change which club a stored shot shows under, so that reads them again too.
+  const bagsKey = JSON.stringify(profiles.map(({ id, settings }) => [id, settings.bag]));
   useEffect(() => {
     if (connected) {
       void loadShotHistory();
     }
-  }, [connected, loadShotHistory]);
+  }, [connected, bagsKey, loadShotHistory]);
 
   useEffect(() => {
     if (connected && activeProfileId) {

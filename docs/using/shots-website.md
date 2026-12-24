@@ -18,10 +18,10 @@ account.
 ## How it works
 
 1. The monitor sends its finished shot history shortly after it starts, and
-   after a shot, a deletion, a correction or a change of players. With no
+   after a shot, a deletion, a correction or a change of players or their clubs. With no
    internet it waits and tries again; a shot never waits for it.
 2. The website keeps one private file with the latest history: shots, player
-   names and practice results. Simulated and deleted shots are never sent.
+   names, the clubs in their bags and practice results. Simulated and deleted shots are never sent.
 3. A phone or computer that signed in once reads that file, and keeps the last
    copy so the shots open with no signal. It then says when they are from.
 
