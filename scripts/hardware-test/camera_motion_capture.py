@@ -2134,6 +2134,12 @@ def swing_age_s(capture, *, clock: Callable[[], float] = time.monotonic) -> floa
     return round(age, 3) if 0 <= age <= MAX_SWING_AGE_S else None
 
 
+def trigger_mono(capture) -> float:
+    """The uptime at this swing's trigger, read from its wall time when not stamped."""
+    mono = getattr(capture, "trigger_monotonic", None)
+    return mono_at(capture.trigger_timestamp) if mono is None else round(float(mono), 3)
+
+
 def mark_clock_busy(write=None, *, clock: Callable[[], float] = time.monotonic) -> None:
     """Tell the set-clock wrapper a swing has started, at the trigger edge itself.
 
@@ -3560,7 +3566,7 @@ class RadarWorker(threading.Thread):
         record = {
             "sequence": capture.sequence,
             "trigger_timestamp": capture.trigger_timestamp,
-            "mono": mono_at(capture.trigger_timestamp),  # re-dates the row after a clock jump
+            "mono": trigger_mono(capture),  # re-dates the row after a clock jump
             "dump_s": round(capture.dump_duration_s, 2),
             "dump_path": str(capture.path) if capture.path else None,
             "tee_m": self.args.tee_m,
