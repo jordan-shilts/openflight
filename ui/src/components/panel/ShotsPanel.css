@@ -309,8 +309,20 @@
   color: var(--color-text);
 }
 
-.panel-app .shot-sheet__delete {
+.panel-app .shot-sheet__delete,
+.shot-sheet__not-deleted {
   margin-left: auto;
+}
+
+.panel-app .shot-sheet__not-deleted + .shot-sheet__delete {
+  margin-left: 0;
+}
+
+/* The buttons fill the line on an upright phone. */
+html[data-phone='upright'] .shot-sheet__not-deleted {
+  order: -1;
+  width: 100%;
+  text-align: right;
 }
 
 /* Upright phone: number, player, club and time on one line, the six numbers on the next. */

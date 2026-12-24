@@ -43,11 +43,14 @@ describe('a press that needs a second one', () => {
     const { act, redraw } = setUp();
     const armed = createArmed(redraw);
     armed.press(act);
+    expect(armed.ranOut()).toBe(false);
     vi.advanceTimersByTime(ASK_MS);
     expect(armed.isArmed()).toBe(false);
+    expect(armed.ranOut()).toBe(true);
     armed.press(act);
     expect(act).not.toHaveBeenCalled();
     expect(armed.isArmed()).toBe(true);
+    expect(armed.ranOut()).toBe(false);
   });
 
   it('can be taken back, but not by a bounce of the first press', () => {
@@ -59,6 +62,7 @@ describe('a press that needs a second one', () => {
     vi.advanceTimersByTime(SETTLE_MS);
     armed.keep();
     expect(armed.isArmed()).toBe(false);
+    expect(armed.ranOut()).toBe(false);
   });
 
   it('draws nothing after it was cancelled', () => {

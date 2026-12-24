@@ -116,6 +116,11 @@ export function ShotSheet({ shot, number, partSwing, onDelete: remove, onReplay,
             {t('replay.open')}
           </PanelAction>
         ) : null}
+        {onDelete && deleting.ranOut() ? (
+          <strong className="shot-sheet__not-deleted" role="status">
+            {t('app.deletionFailed')}
+          </strong>
+        ) : null}
         {onDelete ? (
           <PanelAction variant="danger" className="shot-sheet__delete" onClick={() => deleting.press(onDelete)}>
             {t('session.delete')}
