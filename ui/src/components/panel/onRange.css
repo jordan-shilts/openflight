@@ -351,7 +351,7 @@
   }
 
   /*
-   * The monitor's own screen, a tablet or a computer: Jordan's chosen picture. Its measures are
+   * The monitor's own screen, a tablet or a computer. Its measures are
    * those of a 600 high screen, given as shares, so a lower one keeps the same proportions.
    */
   html:not([data-phone]) .shot-view__stack {
