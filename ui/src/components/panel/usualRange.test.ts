@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { HistoryRow } from '../../services/shotHistory';
 import type { Shot } from '../../types/shot';
-import { historyValues, quantile, rangeBar, shotValues, usualRanges } from './usualRange';
+import { historyValues, quantile, averageBar, rangeBar, shotValues, usualRanges } from './usualRange';
 
 function row(overrides: Partial<HistoryRow> = {}): HistoryRow {
   return {
@@ -46,7 +46,7 @@ const stored = (count: number, overrides: Partial<HistoryRow> = {}) =>
 describe('usual ranges', () => {
   it('needs five shots with the club', () => {
     expect(usualRanges(shot(), [], stored(4)).carry).toBeUndefined();
-    expect(usualRanges(shot(), [], stored(5)).carry).toEqual({ low: 130.4, high: 133.6, median: 132 });
+    expect(usualRanges(shot(), [], stored(5)).carry).toEqual({ low: 130.4, high: 133.6, median: 132, average: 132 });
   });
 
   it('counts only this player and this club', () => {
@@ -167,5 +167,22 @@ describe('full swings only', () => {
 
   it('does not measure a chip against full swings', () => {
     expect(usualRanges(shot({ ball_speed_mph: 40 }), [], full)).toEqual({});
+  });
+});
+
+describe('the slider around an average', () => {
+  const range = { low: 90, high: 104, median: 101, average: 100 };
+
+  it('keeps the average in the middle, the usual range around it and this shot in proportion', () => {
+    const bar = averageBar(range, 104);
+    expect(bar).toEqual({ left: 25, width: 35, mark: 60 });
+    expect(averageBar(range, 100).mark).toBe(50);
+    expect(averageBar(range, null).mark).toBeNull();
+  });
+
+  it('keeps a far shot on the track, and five equal shots drawable', () => {
+    expect(averageBar(range, 300).mark).toBe(94);
+    expect(averageBar(range, 0).mark).toBe(6);
+    expect(averageBar({ low: 5, high: 5, median: 5, average: 5 }, 5)).toEqual({ left: 50, width: 0, mark: 50 });
   });
 });

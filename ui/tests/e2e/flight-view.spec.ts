@@ -86,7 +86,13 @@ for (const viewport of [...KIOSK_VIEWPORTS, PHONE_PORTRAIT]) {
       const layout = await page.evaluate(() => {
         const box = (selector: string) => document.querySelector(selector)!.getBoundingClientRect();
         const label = box('.shot-view__apex');
-        const covered = ['.shot-view__sentence', '.shot-view__strip', '.panel-header__actions', '.flight-card dl'];
+        // Only a phone has the sentence.
+        const covered = [
+          '.shot-view__sentence',
+          '.shot-view__strip',
+          '.panel-header__actions',
+          '.flight-card dl',
+        ].filter((name) => document.querySelector(name));
         const root = document.documentElement;
         return {
           covered: covered.filter((name) => {

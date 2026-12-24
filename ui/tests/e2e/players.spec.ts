@@ -48,8 +48,7 @@ test.beforeEach(async () => {
   });
 });
 
-const switchButton = (page: Page) =>
-  page.locator('.panel-header').getByRole('button', { name: 'Switch player', exact: true });
+const switchButton = (page: Page) => page.locator('.panel-header').getByRole('button', { name: /^Switch player/ });
 const playerShown = (page: Page) => page.locator('.panel-header__subtitle');
 
 /** Opens the player picker from the Live header. */

@@ -51,8 +51,8 @@ lives on the Mac), and loading a course that was never downloaded.
   with no Mac it plays on the Pi. A game that is away costs one quiet
   connection attempt every 10 s and is picked up within 10 s of coming back;
   a shot hit while one is reconnecting waits up to 20 s for it.
-- Which one is it? The kiosk's Ready line ends with "Game: Mac" or "Game: Pi"
-  ("No game connected" when none is), and the game's own monitor badge and
+- Which one is it? **More**, then **Troubleshooting**, on the kiosk lists each
+  game by its place and whether it is connected (the Ready line says only when none is). The game's own monitor badge and
   browser tab lead with the place it runs on (`BIRDIE_PLACE`; the Pi's unit
   sets "Pi", a Mac says "Mac" by itself).
 - The club and the player are picked on the kiosk; every connected game

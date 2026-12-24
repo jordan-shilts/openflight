@@ -84,7 +84,7 @@ for (const viewport of [...KIOSK_VIEWPORTS, { width: 390, height: 844 }]) {
       await expect(row.getByRole('button', { name: 'Right' })).toBeVisible();
 
       const box = (await row.boundingBox())!;
-      for (const selector of ['.shot-view__scene', '.shot-view__big', '.shot-view__sentence']) {
+      for (const selector of ['.shot-view__scene', '.shot-view__big', '.shot-view__strip']) {
         expect((await page.locator(selector).boundingBox())!.y).toBeGreaterThanOrEqual(box.y + box.height - 1);
       }
       await settle(page);

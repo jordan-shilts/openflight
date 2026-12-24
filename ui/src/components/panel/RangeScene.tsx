@@ -10,7 +10,16 @@ import { apexPoint, flightAnimationMs, flightTimeAt, flownBy, type FlightPoint }
 import { carryProvenance, isLoose } from './provenance';
 import { canvasBox, paintBackdrop } from './rangeBackdrop';
 import { sideText } from './shotReadout';
-import { aboveView, drawFlight, liftToScale, project, rangeView, smoothFlight, toRangePoints } from './rangeDrawing';
+import {
+  aboveView,
+  drawFlight,
+  liftToScale,
+  project,
+  rangeView,
+  smoothFlight,
+  straightFlight,
+  toRangePoints,
+} from './rangeDrawing';
 
 interface RangeSceneProps {
   shot: Shot;
@@ -68,6 +77,12 @@ export function RangeScene({
     () => (trajectory ? liftToScale(smoothFlight(toRangePoints(trajectory)), behind, trajectory.apex_ft) : []),
     [trajectory, behind]
   );
+  /** Only a spin axis says that a ball curved; without one the flight is drawn straight and nothing is compared. */
+  const startDeg = shot.spin_axis_deg !== null && hasMeasuredStartLine(shot) ? shot.launch_angle_horizontal : null;
+  const straight = useMemo(
+    () => (startDeg === null ? undefined : straightFlight(points, startDeg)),
+    [points, startDeg]
+  );
   const earlier = useMemo(
     () =>
       earlierShots.flatMap((other) =>
@@ -82,8 +97,8 @@ export function RangeScene({
   );
   const above = useMemo(() => {
     const target: FlightPoint[] = targetYards ? [{ distance: targetYards, height: 0, lateral: 0, time: 0 }] : [];
-    return aboveView(size, [points, target, ...earlier]);
-  }, [size, points, earlier, targetYards]);
+    return aboveView(size, [points, straight ?? [], target, ...earlier]);
+  }, [size, points, straight, earlier, targetYards]);
   const provenance = carryProvenance(shot);
   const broken = !hasMeasuredStartLine(shot) || isLoose(provenance);
 
@@ -102,8 +117,10 @@ export function RangeScene({
       const overhead = ease(turned.current);
       const view = overhead === 0 ? behind : overhead === 1 ? above : { ...above, from: behind, share: overhead };
       paintBackdrop(canvas, ctx, view, unitSystem);
+      const time = flightTimeAt(elapsed, seconds);
       drawFlight(ctx, view, {
-        flown: points.length > 0 ? flownBy(points, flightTimeAt(elapsed, seconds)) : [],
+        flown: points.length > 0 ? flownBy(points, time) : [],
+        straight: straight && flownBy(straight, time),
         settled: ease(rest),
         broken,
         earlier,
@@ -132,7 +149,7 @@ export function RangeScene({
     else if (leftAt.current === null) paint(0);
     if (flies || turned.current !== goal) frame = requestAnimationFrame(step);
     return () => cancelAnimationFrame(frame);
-  }, [playing, old, targetYards, behind, above, fromAbove, points, trajectory, broken, earlier, unitSystem]);
+  }, [playing, old, targetYards, behind, above, fromAbove, points, straight, trajectory, broken, earlier, unitSystem]);
 
   const [startedAbove] = useState(fromAbove);
   const [hasTurned, setHasTurned] = useState(false);

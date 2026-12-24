@@ -55,7 +55,6 @@ function render(
         shots={shots}
         profileId="james"
         profileName="James"
-        clubLabel="DR"
         selectedMetricId={selectedMetricId}
         onSelectMetric={() => {}}
         isNewShot={isNewShot}
@@ -162,11 +161,11 @@ describe('LivePanel', () => {
     expect(html).toContain('aria-pressed="true"');
   });
 
-  it('shows the profile and club in the header', () => {
+  it('names the player in the header, and leaves the club to its button', () => {
     const html = render(makeShot(), [makeShot(), makeShot(), makeShot()]);
 
     expect(html).toContain('panel-header__subtitle">James<');
-    expect(html).toContain('panel-header__club">DR<');
+    expect(html).not.toContain('panel-header__club');
     expect(html).not.toContain('mph / yds');
     expect(html).not.toContain('Shot 03');
   });
@@ -179,7 +178,6 @@ describe('LivePanel', () => {
           shots={[]}
           profileId="james"
           profileName="James"
-          clubLabel="DR"
           headerAction={
             <button type="button" className="panel-action">
               Change club
@@ -250,7 +248,6 @@ describe('LivePanel', () => {
           shots={[swing]}
           profileId="james"
           profileName="James"
-          clubLabel="Stack 100g"
           activeTrainingImplement="stack-100g"
           onSelectMetric={() => {}}
         />
@@ -304,7 +301,6 @@ describe('LivePanel', () => {
             shots={shot ? [shot] : []}
             profileId="james"
             profileName="James"
-            clubLabel="7i"
             statusBanner={<div className="test-banner">READY</div>}
             recorder={recorderStatus(state, true)}
             shotIsOld={old}
@@ -369,7 +365,6 @@ describe('LivePanel', () => {
             shots={shots}
             profileId="james"
             profileName="James"
-            clubLabel="DR"
             onSelectMetric={() => {}}
             headerAction={headerAction}
             view="shot"
@@ -411,9 +406,7 @@ describe('LivePanel', () => {
 
   it('opens the Shot screen for a ball strike and keeps swing speed on its own tiles', () => {
     const renderShot = (shot: Shot) =>
-      renderToString(
-        <LivePanel shot={shot} shots={[shot]} profileId="james" profileName="James" clubLabel="DR" view="shot" />
-      );
+      renderToString(<LivePanel shot={shot} shots={[shot]} profileId="james" profileName="James" view="shot" />);
 
     expect(renderShot(makeShot())).toContain('class="shot-view"');
     expect(renderShot(makeShot({ mode: 'swing-speed' }))).not.toContain('class="shot-view"');

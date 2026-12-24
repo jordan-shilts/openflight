@@ -717,6 +717,30 @@
   font-size: 0.42em;
 }
 
+/* What is picked now, and that a tap changes it. */
+.live-pick {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45em;
+  max-width: 8.5rem;
+}
+
+.live-pick > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.live-pick > svg {
+  flex: none;
+  width: 0.65em;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  opacity: 0.75;
+}
+
 .switch-player__icon,
 .live-view-toggle__icon {
   display: none;

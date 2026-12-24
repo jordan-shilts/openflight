@@ -22,7 +22,6 @@ interface LivePanelProps {
   shots: Shot[];
   profileId: string;
   profileName: string;
-  clubLabel: string;
   /** Undefined outside swing-speed mode. Scopes the swing stats to one implement. */
   activeTrainingImplement?: string;
   /** Metric pinned top-left while the full table remains visible. */
@@ -30,7 +29,7 @@ interface LivePanelProps {
   onSelectMetric?: (id: string) => void;
   /** True for a freshly captured shot (not a restored session). */
   isNewShot?: boolean;
-  /** Pinned header control, e.g. Change club. */
+  /** The header's buttons; the player's and the club's say which one is on. */
   headerAction?: ReactNode;
   /** Below the body on a phone: the switch between the three views. */
   footer?: ReactNode;
@@ -62,7 +61,6 @@ export function LivePanel({
   shots,
   profileId,
   profileName,
-  clubLabel,
   activeTrainingImplement,
   selectedMetricId = null,
   onSelectMetric,
@@ -125,13 +123,7 @@ export function LivePanel({
     metrics.map((metric) => `${metric.value}:${metric.unit ?? ''}`).join('|')
   );
   const header = (
-    <PanelHeader
-      title={t('nav.live')}
-      subtitle={playerButton ?? (profileName || undefined)}
-      // The phone's club button says it.
-      club={playerButton ? undefined : clubLabel}
-      actions={headerAction}
-    />
+    <PanelHeader title={t('nav.live')} subtitle={playerButton ?? (profileName || undefined)} actions={headerAction} />
   );
 
   if (!selected) {

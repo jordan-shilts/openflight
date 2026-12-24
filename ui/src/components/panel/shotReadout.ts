@@ -128,8 +128,8 @@ export function finishSentence(shot: Shot, unitSystem: UnitSystem): string | nul
   return shot.ball_speed_source === 'unsure' || isPuttShot(shot) ? null : directionSentence(shot, unitSystem);
 }
 
-/** One plain line about the shot: against the usual carry, then where it finished. */
-export function shotSentence(shot: Shot, ranges: UsualRanges, unitSystem: UnitSystem): string {
+/** What only a sentence can say: why an unsure hit is kept back, and how a putt rolled. */
+export function specialSentence(shot: Shot, unitSystem: UnitSystem): string | null {
   if (shot.ball_speed_source === 'unsure') {
     return [asSentence(whyDoubtful(shot)), t('shot.unsureDetail')].filter(Boolean).join(' ');
   }
@@ -138,6 +138,15 @@ export function shotSentence(shot: Shot, ranges: UsualRanges, unitSystem: UnitSy
       distance: formatRollDistance(shot.roll_distance_ft, unitSystem),
       unit: getRollDistanceUnit(unitSystem),
     });
+  }
+  return null;
+}
+
+/** One plain line about the shot: against the usual carry, then where it finished. */
+export function shotSentence(shot: Shot, ranges: UsualRanges, unitSystem: UnitSystem): string {
+  const special = specialSentence(shot, unitSystem);
+  if (special !== null) {
+    return special;
   }
   return [carrySentence(shot, ranges, unitSystem), directionSentence(shot, unitSystem)]
     .filter((sentence) => sentence !== null)

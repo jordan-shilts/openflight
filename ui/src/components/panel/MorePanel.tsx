@@ -69,6 +69,7 @@ function useSystemChecks(): SystemCheck[] {
     recorder: measuring.state,
     speedRadarOff: measuring.speedRadarOff,
     speedRadarArming: measuring.speedRadarArming,
+    tiRadar: measuring.tiRadar,
     aim,
     storage,
     sims: Object.values(simStatuses),
