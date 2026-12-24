@@ -1,5 +1,5 @@
 {
-  "version": "2026-12-23 draft 2",
+  "version": "2026-12-23 draft 3",
   "title": {
     "en": "Proving run"
   },
@@ -13,6 +13,9 @@
       },
       "check": {
         "en": "Clock right, radars ready, no RESET ask"
+      },
+      "note": {
+        "en": "May fail until the accuracy fixes are in"
       }
     },
     {
@@ -46,6 +49,9 @@
       },
       "check": {
         "en": "Nothing posts"
+      },
+      "note": {
+        "en": "May fail until the accuracy fixes are in"
       }
     },
     {
@@ -94,6 +100,9 @@
       },
       "check": {
         "en": "Posts, with direction"
+      },
+      "note": {
+        "en": "May fail until the accuracy fixes are in"
       }
     },
     {
@@ -114,7 +123,7 @@
       "expect": "shot",
       "club": "5-wood",
       "do": {
-        "en": "5-wood off the mat"
+        "en": "Club says 5-wood? Hit it off the mat"
       },
       "check": {
         "en": "Posts, with direction"
@@ -129,6 +138,9 @@
       },
       "check": {
         "en": "Posted, or screen says it was missed"
+      },
+      "note": {
+        "en": "May fail until the accuracy fixes are in"
       }
     },
     {
@@ -148,7 +160,7 @@
       "expect": "shot",
       "club": "gw",
       "do": {
-        "en": "52° wedge, ball in its usual spot"
+        "en": "Club says 52°? Hit from the usual spot"
       },
       "check": {
         "en": "Posts, with direction"
@@ -160,10 +172,13 @@
       "expect": "shot",
       "club": "gw",
       "do": {
-        "en": "Ball 2 in left, same 52° swing"
+        "en": "Club says 52°? Ball 2 in left, same swing"
       },
       "check": {
         "en": "Direction not pulled by the move"
+      },
+      "note": {
+        "en": "May fail until the accuracy fixes are in"
       }
     },
     {
@@ -175,6 +190,9 @@
       },
       "check": {
         "en": "Screen off, then red light"
+      },
+      "note": {
+        "en": "May fail until the accuracy fixes are in"
       }
     }
   ]

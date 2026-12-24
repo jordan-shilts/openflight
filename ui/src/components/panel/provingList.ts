@@ -21,6 +21,8 @@ export interface ProvingStep {
   do: LocalText;
   /** What has to be right on screen afterwards. */
   check: LocalText;
+  /** A warning shown with the step, e.g. that a fix it relies on is not installed yet. */
+  note?: LocalText;
 }
 
 export interface ProvingList {
@@ -83,7 +85,12 @@ function stepProblems(step: unknown, index: number): string[] {
       `${name} has the unknown club ${JSON.stringify(step.club)}. Use one of: ${ALL_CLUBS.map((club) => club.id).join(', ')}.`
     );
   }
-  return [...problems, ...textProblems(`${name}: do`, step.do), ...textProblems(`${name}: check`, step.check)];
+  return [
+    ...problems,
+    ...textProblems(`${name}: do`, step.do),
+    ...textProblems(`${name}: check`, step.check),
+    ...(step.note === undefined ? [] : textProblems(`${name}: note`, step.note)),
+  ];
 }
 
 /** Everything wrong with a shot list, in words that say how to fix it. */

@@ -35,6 +35,7 @@ describe('checking a shot list', () => {
     ['an unknown club', list({ steps: [{ ...step, club: '5w' }] }), 'unknown club "5w". Use one of: 2-iron'],
     ['a text without English', list({ steps: [{ ...step, do: { es: 'Bola' } }] }), 'do needs an English text'],
     ['a plain text', list({ steps: [{ ...step, check: 'It shows' }] }), 'check needs an English text'],
+    ['a note without English', list({ steps: [{ ...step, note: 'Later' }] }), 'note needs an English text'],
     ['an unknown language', list({ steps: [{ ...step, do: { ...text, de: 'Ball' } }] }), 'text for "de"'],
     [
       'a line too long',

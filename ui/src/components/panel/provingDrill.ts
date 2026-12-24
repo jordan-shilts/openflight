@@ -70,7 +70,8 @@ export function provingStatus(
   }
 
   const { step } = place.runStep;
-  const progress = t('proving.progress', { number: place.number, total: ballPlaces(run).length });
+  const position = t('proving.progress', { number: place.number, total: ballPlaces(run).length });
+  const progress = step.note ? `${position}. ${localText(step.note, locale)}` : position;
   const rightOrWrong: DrillChoice[] = [
     { label: t('proving.right'), sign: 'check', onPress: () => answer('right') },
     { label: t('proving.wrong'), sign: 'cross', onPress: () => answer('wrong') },
