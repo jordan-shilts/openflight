@@ -10,6 +10,10 @@
   gap: var(--gap-in);
 }
 
+.app-alerts:empty {
+  display: none;
+}
+
 .app-alert {
   display: flex;
   align-items: center;
@@ -41,4 +45,14 @@
   flex: none;
   background: #ffffff;
   color: #6d1f1a;
+}
+
+.app-alert--warning {
+  background: #ffd60a;
+  color: #14140f;
+}
+
+.panel-app .app-alert--warning .page__button {
+  background: #14140f;
+  color: #ffffff;
 }

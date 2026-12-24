@@ -590,6 +590,8 @@ export const pt: Messages = {
   'shutdown.sleep': 'Apagar a tela',
   'shutdown.cancel': 'Cancelar',
 
+  'storage.low': 'Pouco espaço para gravações',
+  'storage.lowDetail': 'Cabem cerca de {swings} tacadas. Ligue o computador que recolhe as gravações ou mova algumas.',
   'power.pluggedIn': 'Na tomada',
   'power.onBattery': 'Na bateria',
   'power.label': '{source}, {percent} de bateria',
