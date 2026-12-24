@@ -1,0 +1,39 @@
+.storage-alert {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-lg);
+  flex-shrink: 0;
+  padding: 0.6rem 26px;
+  border-bottom: 2px solid var(--color-warning);
+  background: var(--color-surface);
+  color: var(--color-text);
+}
+
+.storage-alert div {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+  min-width: 0;
+}
+
+.storage-alert strong {
+  font-size: 1.125rem;
+}
+
+.storage-alert span {
+  font-size: 0.9375rem;
+}
+
+.storage-alert button {
+  flex-shrink: 0;
+  min-height: 3rem;
+  padding: 0 1.25rem;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}

@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import type { PowerStatus } from '../types/power';
 import type { SimShotInfo, SimStatus } from '../types/socket';
+import type { StorageStatus } from '../types/storage';
 
 interface SystemState {
   connected: boolean;
@@ -12,6 +13,7 @@ interface SystemState {
   latestSimShots: Record<string, SimShotInfo>;
   serverClub: string | null;
   powerStatus: PowerStatus | null;
+  storageStatus: StorageStatus | null;
   /** The last deleted shot is off the list, but the monitor could not mark its stored copy. */
   deletionNotSaved: boolean;
   setConnected: (connected: boolean) => void;
@@ -22,6 +24,7 @@ interface SystemState {
   setLatestSimShot: (shot: SimShotInfo) => void;
   setServerClub: (club: string | null) => void;
   setPowerStatus: (status: PowerStatus) => void;
+  setStorageStatus: (status: StorageStatus) => void;
   setDeletionNotSaved: (deletionNotSaved: boolean) => void;
 }
 
@@ -35,6 +38,7 @@ export const useSystemStore = create<SystemState>((set) => ({
   latestSimShots: {},
   serverClub: null,
   powerStatus: null,
+  storageStatus: null,
   deletionNotSaved: false,
   setConnected: (connected) => set({ connected }),
   setMockMode: (mockMode) => set({ mockMode }),
@@ -50,5 +54,6 @@ export const useSystemStore = create<SystemState>((set) => ({
     })),
   setServerClub: (serverClub) => set({ serverClub }),
   setPowerStatus: (status) => set({ powerStatus: status }),
+  setStorageStatus: (storageStatus) => set({ storageStatus }),
   setDeletionNotSaved: (deletionNotSaved) => set({ deletionNotSaved }),
 }));

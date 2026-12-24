@@ -531,6 +531,9 @@ export const en = {
   'shutdown.shutDown': 'Shut Down',
   'shutdown.cancel': 'Cancel',
 
+  'storage.low': 'Recording space is running low',
+  'storage.lowDetail':
+    'Room for about {swings} more swings. Turn on the computer that collects the recordings, or move some off.',
   'power.pluggedIn': 'Plugged in',
   'power.onBattery': 'On battery',
   'power.label': '{source}, {percent} battery',

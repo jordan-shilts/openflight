@@ -15,6 +15,7 @@ import {
 } from '../types/shot';
 import type { DebugReading, RadarConfig, DebugShotLog, SimProblem, SimShotInfo, SimStatus } from '../types/socket';
 import type { PowerStatus } from '../types/power';
+import type { StorageStatus } from '../types/storage';
 import { getServerOrigin } from '../utils/serverOrigin';
 import { handleShotMessage, handleShotUpdate, type ShotMessage, type ShotUpdateMessage } from './handleShotMessage';
 import { ingestSessionClub } from './sessionClubSync';
@@ -100,6 +101,10 @@ class SocketService {
 
     this.socket.on('power_status', (data: PowerStatus) => {
       useSystemStore.getState().setPowerStatus(data);
+    });
+
+    this.socket.on('storage_status', (data: StorageStatus) => {
+      useSystemStore.getState().setStorageStatus(data);
     });
 
     this.socket.on('sim_shot', (data: SimShotInfo) => {

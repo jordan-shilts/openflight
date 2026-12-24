@@ -8,6 +8,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **A warning before the card fills.** With under 20 GB free, the screen says
+  about how many more swings fit.
 - **A missed swing no longer passes for the last number.** While a swing is measured, and after one that gave no shot, the shown shot is dimmed and marked "Last shot"; the state row is large and colored, keeps the result until the next swing, and says when the recorder stopped. Data and Flight now outline estimated and unsure numbers like the Shot screen.
 - **Easier to use with a glove and from the mat.** Larger buttons and tabs that
   touch each other; stopping a game, deleting a ball and starting a new run

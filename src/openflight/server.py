@@ -106,6 +106,7 @@ from .status_led import (
     check_pin as check_status_led_pin,
     create_status_light,
 )
+from .storage_watch import StorageWatch
 from .swing_speed import SwingSpeedEvent
 
 # Configure logging
@@ -123,6 +124,7 @@ socketio = SocketIO(app, cors_allowed_origins="*", async_mode="threading")
 # Global state
 monitor = None
 power_monitor: Optional[PowerMonitor] = None
+storage_watch: Optional[StorageWatch] = None
 battery_provider: str | None = None
 mock_mode: bool = False
 debug_mode: bool = False
@@ -579,6 +581,8 @@ def _cleanup_hardware_for_shutdown() -> bool:
         _run_shutdown_step("IWR6843 stop", iwr6843_runtime.stop)
     if power_monitor:
         _run_shutdown_step("battery monitor stop", power_monitor.stop)
+    if storage_watch:
+        _run_shutdown_step("storage watch stop", storage_watch.stop)
     if camera_capture_runtime:
         _run_shutdown_step("camera capture stop", camera_capture_runtime.stop)
     if ble_publisher:
@@ -2916,6 +2920,18 @@ def start_power_monitor(provider: str) -> None:
     logger.info("[POWER] Battery monitoring enabled with provider=%s", provider)
 
 
+def start_storage_watch(path: Path) -> None:
+    """Warn on the screen well before recordings fill the card."""
+    global storage_watch  # pylint: disable=global-statement
+    storage_watch = StorageWatch(path, lambda status: socketio.emit("storage_status", status))
+    storage_watch.start()
+
+
+def _send_storage_status(to: str) -> None:
+    if storage_watch and storage_watch.status:
+        socketio.emit("storage_status", storage_watch.status, to=to)
+
+
 @socketio.on("connect")
 def handle_connect():
     """Send the connecting client the current state.
@@ -2931,6 +2947,7 @@ def handle_connect():
     _emit_profiles(to=sid)
     if power_monitor and power_monitor.status:
         socketio.emit("power_status", power_monitor.status.to_dict(), to=sid)
+    _send_storage_status(to=sid)
     socketio.emit("club_changed", {"club": active_club.value}, to=sid)
     _emit_measuring_status(measuring_status.snapshot(), to=sid)
     if monitor:
@@ -7066,6 +7083,8 @@ def main():
         start_power_monitor(battery_provider)
         print(f"Battery monitoring: ENABLED ({battery_provider})")
         startup_status.ready("battery", "Power monitor ready")
+
+    start_storage_watch(Path.home())
 
     global air_meter  # pylint: disable=global-statement
     if not args.no_air_meter and sys.platform.startswith("linux"):

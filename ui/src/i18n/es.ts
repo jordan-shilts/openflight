@@ -534,6 +534,9 @@ export const es: Messages = {
   'shutdown.shutDown': 'Apagar',
   'shutdown.cancel': 'Cancelar',
 
+  'storage.low': 'Queda poco espacio para grabaciones',
+  'storage.lowDetail':
+    'Caben unos {swings} golpes más. Enciende el ordenador que recoge las grabaciones o mueve algunas.',
   'power.pluggedIn': 'Enchufado',
   'power.onBattery': 'Con batería',
   'power.label': '{source}, {percent} de batería',

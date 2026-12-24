@@ -539,6 +539,9 @@ export const fr: Messages = {
   'shutdown.shutDown': 'Éteindre',
   'shutdown.cancel': 'Annuler',
 
+  'storage.low': 'Espace d’enregistrement presque plein',
+  'storage.lowDetail':
+    'Il reste de la place pour environ {swings} coups. Allumez l’ordinateur qui récupère les enregistrements ou déplacez-en.',
   'power.pluggedIn': 'Branché',
   'power.onBattery': 'Sur batterie',
   'power.label': '{source}, {percent} de batterie',
