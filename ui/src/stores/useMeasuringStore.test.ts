@@ -70,6 +70,87 @@ describe('useMeasuringStore', () => {
     expect(store().shotIsOld).toBe(true);
   });
 
+  it('keeps the wait open through a Ready that comes before the result', () => {
+    ingest({ state: 'ready' });
+    ingest({ state: 'measuring', expected_s: 2.9 });
+    ingest({ state: 'ready', pending: true });
+
+    expect(store()).toMatchObject({ state: 'ready', notice: null, shotIsOld: true });
+
+    ingest({ state: 'ready', result: 'no_ball' });
+    expect(store().notice).toBe('no_ball');
+  });
+
+  it('a pending Ready followed by the shot ends without a notice', () => {
+    ingest({ state: 'ready' });
+    ingest({ state: 'measuring', expected_s: 2.9 });
+    ingest({ state: 'ready', pending: true });
+    store().shotArrived();
+    ingest({ state: 'ready', result: 'shot' });
+    vi.advanceTimersByTime(SHOT_GRACE_MS);
+
+    expect(store()).toMatchObject({ notice: null, shotIsOld: false });
+  });
+
+  it('tells a missed swing even with the last shot on screen', () => {
+    ingest({ state: 'ready' });
+    ingest({ state: 'measuring', expected_s: 2.9 });
+    store().shotArrived();
+    ingest({ state: 'ready', result: 'missed', reason: 'the TI radar was still reading the last swing' });
+
+    expect(store().notice).toBe('missed');
+    expect(store().shotIsOld).toBe(false);
+  });
+
+  it('dims the shot on screen when the swing after it was missed', () => {
+    ingest({ state: 'ready' });
+    ingest({ state: 'measuring', expected_s: 2.9 });
+    ingest({ state: 'ready', pending: true });
+    store().shotArrived();
+    ingest({ state: 'ready', result: 'shot' });
+    ingest({ state: 'ready', result: 'missed' });
+    vi.advanceTimersByTime(SHOT_GRACE_MS);
+
+    expect(store()).toMatchObject({ notice: 'missed', shotIsOld: true });
+  });
+
+  it('tells a failed read after a shot whose result was held back', () => {
+    ingest({ state: 'ready' });
+    ingest({ state: 'measuring' });
+    ingest({ state: 'ready', pending: true });
+    ingest({ state: 'measuring' });
+    store().shotArrived(); // the first swing's, during the second one's readout
+    ingest({ state: 'ready', pending: true });
+    ingest({ state: 'ready', result: 'shot' });
+    ingest({ state: 'ready', result: 'failed' });
+    vi.advanceTimersByTime(SHOT_GRACE_MS);
+
+    expect(store()).toMatchObject({ notice: 'failed', shotIsOld: true });
+  });
+
+  it('says the swing was not read when the recorder stops between Ready and its result', () => {
+    ingest({ state: 'ready' });
+    ingest({ state: 'measuring' });
+    ingest({ state: 'ready', pending: true });
+    ingest({ state: 'offline' });
+    ingest({ state: 'ready' });
+
+    expect(store()).toMatchObject({ notice: 'failed', shotIsOld: true });
+  });
+
+  it('says the speed radar is not ready until a Ready says it is', () => {
+    ingest({ state: 'measuring', expected_s: 2.9 });
+    ingest({ state: 'ready', pending: true, speed_radar_ready: false });
+    expect(store().speedRadarArming).toBe(true);
+
+    ingest({ state: 'ready', speed_radar_ready: true });
+    expect(store().speedRadarArming).toBe(false);
+
+    ingest({ state: 'ready', speed_radar_ready: false });
+    ingest({ state: 'measuring', expected_s: 2.9 });
+    expect(store().speedRadarArming).toBe(false);
+  });
+
   it('drops the notice as soon as the next swing starts', () => {
     useMeasuringStore.getState().ingest({ state: 'ready', result: 'no_ball' });
     useMeasuringStore.getState().ingest({ state: 'measuring', expected_s: 7.3 });

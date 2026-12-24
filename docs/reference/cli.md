@@ -124,7 +124,7 @@ Where session logs go and what they capture.
 | `--session-location`, `-l` | default `range` | Location identifier for session logs (e.g., 'range', 'course', 'home') |
 | `--log-dir` | — | Directory for session logs (default: ~/openflight_sessions) |
 | `--profiles-path` | path | Profile store (default: `OPENFLIGHT_PROFILES_PATH` or `~/.config/openflight/profiles.json`) |
-| `--no-logging` | flag | Disable session logging |
+| `--no-logging` | flag | Disable session logging, and the low-space warning with it |
 
 ## Simulators & power
 

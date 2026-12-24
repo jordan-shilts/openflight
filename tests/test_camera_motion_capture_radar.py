@@ -447,7 +447,6 @@ def test_a_posted_shot_says_how_long_ago_it_was_hit(monkeypatch):
     monkeypatch.setattr(recorder.time, "time", lambda: 1007.5)
     worker = radar_worker(1.4)
     worker.args.post_to = "http://x"
-    worker.learn_analysis = lambda _shown_s: None
     payload = {"ball_speed_mph": 101.4}
 
     worker.post(SimpleNamespace(sequence=1, trigger_timestamp=1000.0), payload, "7-iron", {}, 0.0)
@@ -796,30 +795,10 @@ def test_an_implausible_dump_time_keeps_the_countdown_whatever_the_analysis_took
     assert reporter.expected_s == pytest.approx(recorder.KioskStatus.DEFAULT_EXPECTED_S)
 
 
-def test_before_the_first_shot_the_countdown_allows_the_default_analysis():
-    worker = radar_worker(1.4)
+def test_before_the_first_rearm_the_countdown_allows_the_default():
+    reporter, _sent = status_reporter()
 
-    assert worker.expected_analysis_s() == pytest.approx(recorder.ANALYSIS_S)
-
-
-def test_the_countdown_allows_the_median_of_the_last_five_shots():
-    worker = radar_worker(1.4)
-
-    for seconds in (0.9, 0.5, 0.52, 0.48, 3.0, 0.5, 0.54):
-        worker.learn_analysis(seconds)
-
-    # The last five: 0.52, 0.48, 3.0 (a late clip), 0.5, 0.54.
-    assert worker.expected_analysis_s() == pytest.approx(0.52)
-
-
-@pytest.mark.parametrize("seconds", [0.0, -0.4, 10.5, 3600.0])
-def test_an_implausible_analysis_time_is_not_learned(seconds):
-    worker = radar_worker(1.4)
-    worker.learn_analysis(0.6)
-
-    worker.learn_analysis(seconds)
-
-    assert worker.expected_analysis_s() == pytest.approx(0.6)
+    assert reporter.after_readout_s() == pytest.approx(recorder.AFTER_READOUT_S)
 
 
 def test_the_current_state_is_repeated_as_a_heartbeat_without_the_result():
@@ -874,9 +853,9 @@ class FakeStatus:
     def ready(self, result=None):
         self.calls.append(("ready", result))
 
-    def learn_wait(self, dump_s, analysis_s=None):
+    def learn_wait(self, dump_s, after_s=None):
         self.calls.append(("learn", dump_s))
-        self.analysis_s = analysis_s
+        self.after_s = after_s
 
 
 def test_a_swing_the_radar_takes_starts_the_wait_on_screen():
@@ -914,7 +893,9 @@ def test_a_measured_swing_ends_the_wait_with_a_shot(tmp_path, monkeypatch):
     assert worker.kiosk_status.calls == [("learn", 7.1), ("ready", "shot")]
 
 
-def test_a_shot_sets_the_next_countdown_from_its_own_wait(tmp_path, monkeypatch):
+def test_a_shot_sets_the_next_countdown_from_its_dump_alone(tmp_path, monkeypatch):
+    """Ready no longer waits for the analysis, so the countdown is the dump plus
+    the re-arm the reporter timed itself, whatever the analysis took."""
     worker, _used = worker_for_handle(tmp_path, None, monkeypatch)
     worker.kiosk_status = FakeStatus()
     capture = capture_for_handle()
@@ -922,29 +903,8 @@ def test_a_shot_sets_the_next_countdown_from_its_own_wait(tmp_path, monkeypatch)
 
     worker.handle(capture)
 
-    logged = json.loads((tmp_path / "radar.jsonl").read_text())
-    assert worker.kiosk_status.analysis_s == pytest.approx(logged["analysis_s"], abs=0.002)
-    assert 0.75 <= worker.kiosk_status.analysis_s < 1.5
-
-
-def test_a_swing_with_no_ball_leaves_the_countdown_as_it_was(tmp_path, monkeypatch):
-    import openflight.iwr6843.shot as shot_module
-
-    worker, _used = worker_for_handle(tmp_path, None, monkeypatch)
-    worker.kiosk_status = FakeStatus()
-    worker.learn_analysis(0.61)
-
-    def no_ball(raw, calibration, **kwargs):
-        shot = measurement(found=False)
-        shot.to_dict = lambda: {"ball_found": False}
-        return shot
-
-    monkeypatch.setattr(shot_module, "process_dump", no_ball)
-
-    worker.handle(capture_for_handle())
-
     assert worker.kiosk_status.calls[0] == ("learn", 7.1)
-    assert worker.kiosk_status.analysis_s == pytest.approx(0.61)
+    assert worker.kiosk_status.after_s is None
 
 
 def test_a_swing_with_no_ball_ends_the_wait_saying_so(tmp_path, monkeypatch):
@@ -981,7 +941,9 @@ def test_a_failed_dump_still_frees_the_screen(tmp_path, monkeypatch):
 def test_a_crash_while_measuring_still_frees_the_screen(tmp_path, monkeypatch):
     worker, _used = worker_for_handle(tmp_path, None, monkeypatch)
     worker.kiosk_status = FakeStatus()
-    monkeypatch.setattr(worker, "club_for", lambda _capture: (_ for _ in ()).throw(RuntimeError("x")))
+    monkeypatch.setattr(
+        worker, "club_for", lambda _capture: (_ for _ in ()).throw(RuntimeError("x"))
+    )
 
     with pytest.raises(RuntimeError):
         worker.handle(capture_for_handle())
@@ -1308,8 +1270,8 @@ def test_posting_the_shot_is_timed_apart_from_the_analysis(tmp_path, monkeypatch
     logged = json.loads((tmp_path / "radar.jsonl").read_text())
     assert logged["post_s"] == pytest.approx(0.25)
     assert logged["analysis_s"] == pytest.approx(0.0)
-    # The countdown runs until the shot is on the screen: analysis plus the post.
-    assert worker.expected_analysis_s() == pytest.approx(0.25)
+    # The time to the screen: analysis plus the post.
+    assert logged["shown_s"] == pytest.approx(0.25)
 
 
 def test_each_stage_is_charged_its_own_time(tmp_path, monkeypatch):

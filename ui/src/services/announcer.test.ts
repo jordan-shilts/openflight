@@ -55,6 +55,24 @@ describe('the spoken result', () => {
     expect(heard.sort()).toEqual(['(tone)', 'No ball seen']);
   });
 
+  it('sounds the tone once everything can take a swing, not before the speed radar', () => {
+    recorder.ingest({ state: 'ready' });
+    recorder.ingest({ state: 'measuring' });
+    recorder.ingest({ state: 'ready', pending: true, speed_radar_ready: false });
+    expect(heard).toEqual(['Speed radar not ready']);
+    recorder.ingest({ state: 'ready', speed_radar_ready: true });
+    expect(heard).toEqual(['Speed radar not ready', '(tone)']);
+  });
+
+  it('sounds the tone at a pending Ready, and says a missed swing', () => {
+    recorder.ingest({ state: 'ready' });
+    recorder.ingest({ state: 'measuring' });
+    recorder.ingest({ state: 'ready', pending: true });
+    expect(heard).toEqual(['(tone)']);
+    recorder.ingest({ state: 'ready', result: 'missed' });
+    expect(heard).toEqual(['(tone)', 'Swing missed']);
+  });
+
   it('says that the radar stopped answering, once', () => {
     recorder.ingest({ state: 'no_radar' });
     recorder.ingest({ state: 'no_radar' });

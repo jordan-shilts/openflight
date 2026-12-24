@@ -58,6 +58,7 @@ from .history import CloudCopy, load_history
 from .launch_monitor import SPIN_CONFIDENCE_HIGH, SPIN_CONFIDENCE_RELIABLE, Shot, summarize_shots
 from .measured_shot import ClubDelivery, parse_measured_shot
 from .measuring_status import (
+    MISSED as MEASURING_MISSED,
     NO_RADAR as MEASURING_NO_RADAR,
     OFFLINE,
     READY,
@@ -108,6 +109,7 @@ from .status_led import (
     check_pin as check_status_led_pin,
     create_status_light,
 )
+from .storage_watch import StorageWatch
 from .swing_speed import SwingSpeedEvent
 
 # Configure logging
@@ -125,6 +127,7 @@ socketio = SocketIO(app, cors_allowed_origins="*", async_mode="threading")
 # Global state
 monitor = None
 power_monitor: Optional[PowerMonitor] = None
+storage_watch: Optional[StorageWatch] = None
 battery_provider: str | None = None
 mock_mode: bool = False
 debug_mode: bool = False
@@ -581,6 +584,8 @@ def _cleanup_hardware_for_shutdown() -> bool:
         _run_shutdown_step("IWR6843 stop", iwr6843_runtime.stop)
     if power_monitor:
         _run_shutdown_step("battery monitor stop", power_monitor.stop)
+    if storage_watch:
+        _run_shutdown_step("storage watch stop", storage_watch.stop)
     if camera_capture_runtime:
         _run_shutdown_step("camera capture stop", camera_capture_runtime.stop)
     if ble_publisher:
@@ -2363,8 +2368,9 @@ measuring_status = MeasuringStatus(_on_measuring_status_change)
 def post_measuring_status():
     """Hear from the swing recorder whether it is ready or reading the radar.
 
-    A radar dump takes about seven seconds and a swing made meanwhile is not
-    measured, so the kiosk shows the wait. Same callers as measured shots.
+    A radar dump takes a few seconds and a swing made meanwhile gets no TI
+    reading, so the kiosk shows the wait; one nothing could measure comes as
+    result "missed" and goes in the session log. Same callers as measured shots.
     """
     refused = _measured_source_error()
     if refused is not None:
@@ -2374,6 +2380,13 @@ def post_measuring_status():
     except ValueError as error:
         return jsonify({"error": str(error)}), 400
     state = report.pop("state")
+    if report.get("result") == MEASURING_MISSED:
+        # A swing nothing could measure: on the screen for a moment, and in the
+        # session log for good.
+        logger.warning("Swing missed: %s", report.get("reason") or "no reason given")
+        session_log = get_session_logger()
+        if session_log is not None:
+            session_log.log_swing_missed(report.get("reason"))
     return jsonify(measuring_status.report(state, **report))
 
 
@@ -2958,6 +2971,18 @@ def start_power_monitor(provider: str) -> None:
     logger.info("[POWER] Battery monitoring enabled with provider=%s", provider)
 
 
+def start_storage_watch(path: Path) -> None:
+    """Warn on the screen well before recordings fill the card."""
+    global storage_watch  # pylint: disable=global-statement
+    storage_watch = StorageWatch(path, lambda status: socketio.emit("storage_status", status))
+    storage_watch.start()
+
+
+def _send_storage_status(to: str) -> None:
+    if storage_watch and storage_watch.status:
+        socketio.emit("storage_status", storage_watch.status, to=to)
+
+
 @socketio.on("connect")
 def handle_connect():
     """Send the connecting client the current state.
@@ -2973,6 +2998,7 @@ def handle_connect():
     _emit_profiles(to=sid)
     if power_monitor and power_monitor.status:
         socketio.emit("power_status", power_monitor.status.to_dict(), to=sid)
+    _send_storage_status(to=sid)
     socketio.emit("club_changed", {"club": active_club.value}, to=sid)
     _emit_measuring_status(measuring_status.snapshot(), to=sid)
     if monitor:
@@ -7128,6 +7154,9 @@ def main():
         start_power_monitor(battery_provider)
         print(f"Battery monitoring: ENABLED ({battery_provider})")
         startup_status.ready("battery", "Power monitor ready")
+
+    if not args.no_logging:  # with nothing recorded, the card does not fill
+        start_storage_watch(Path.home())
 
     global air_meter  # pylint: disable=global-statement
     if not args.no_air_meter and sys.platform.startswith("linux"):
