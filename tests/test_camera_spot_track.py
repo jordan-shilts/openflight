@@ -125,7 +125,7 @@ def test_too_few_frames_are_refused():
     "limits, status",
     [
         (TrackLimits(max_speed_sigma=0.001), "speed_unknown"),
-        (TrackLimits(max_width_ratio=0.5), "too_wide"),
+        (TrackLimits(max_width_ratio=0.5, max_bloom_ratio=0.5), "too_wide"),
     ],
 )
 def test_a_speed_not_known_or_spots_too_wide_are_refused(limits, status):
