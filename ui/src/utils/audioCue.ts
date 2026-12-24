@@ -25,7 +25,8 @@ export function unlockAudioCue() {
   }
 }
 
-export function playSwingCapturedCue() {
+/** Two short notes, one after the other. */
+function playNotes([first, second]: [number, number], loudness: number) {
   const context = getAudioContext();
   if (!context) return;
 
@@ -38,11 +39,11 @@ export function playSwingCapturedCue() {
   const now = context.currentTime;
 
   oscillator.type = 'sine';
-  oscillator.frequency.setValueAtTime(880, now);
-  oscillator.frequency.setValueAtTime(1175, now + 0.07);
+  oscillator.frequency.setValueAtTime(first, now);
+  oscillator.frequency.setValueAtTime(second, now + 0.07);
 
   gain.gain.setValueAtTime(0.0001, now);
-  gain.gain.exponentialRampToValueAtTime(0.85, now + 0.015);
+  gain.gain.exponentialRampToValueAtTime(loudness, now + 0.015);
   gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.18);
 
   oscillator.connect(gain);
@@ -50,3 +51,8 @@ export function playSwingCapturedCue() {
   oscillator.start(now);
   oscillator.stop(now + 0.2);
 }
+
+export const playSwingCapturedCue = () => playNotes([880, 1175], 0.85);
+
+/** Lower and softer than the shot's own cue: it sounds under the spoken result. */
+export const playReadyCue = () => playNotes([523, 659], 0.4);

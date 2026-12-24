@@ -4,9 +4,8 @@
  */
 .sim-problem {
   display: flex;
-  flex-direction: column;
-  justify-content: center;
-  gap: 0.15rem;
+  align-items: center;
+  gap: 0 0.6rem;
   flex-shrink: 0;
   width: 100%;
   min-width: 0;
@@ -22,13 +21,6 @@
   cursor: pointer;
 }
 
-.sim-problem__line {
-  display: flex;
-  align-items: baseline;
-  gap: 0 0.6rem;
-  min-width: 0;
-}
-
 .sim-problem__dot {
   width: 0.6rem;
   height: 0.6rem;
@@ -37,7 +29,7 @@
   background: var(--color-danger);
 }
 
-.sim-problem__line--waiting .sim-problem__dot {
+.sim-problem--waiting .sim-problem__dot {
   background: var(--color-warning);
 }
 
@@ -49,7 +41,7 @@
 }
 
 /* The dot carries the amber: as text it cannot be read on the light theme. */
-.sim-problem__line--waiting .sim-problem__label {
+.sim-problem--waiting .sim-problem__label {
   color: inherit;
 }
 
@@ -57,6 +49,13 @@
   min-width: 0;
   font-size: 0.8125rem;
   overflow-wrap: anywhere;
+}
+
+.sim-problem__more {
+  flex-shrink: 0;
+  margin-left: auto;
+  font-size: 0.8125rem;
+  font-weight: 700;
 }
 
 @media (max-height: 640px) {
@@ -67,10 +66,7 @@
 
 @media (max-width: 640px) and (orientation: portrait) {
   .sim-problem {
-    padding-inline: 1rem;
-  }
-
-  .sim-problem__line {
     flex-wrap: wrap;
+    padding-inline: 1rem;
   }
 }

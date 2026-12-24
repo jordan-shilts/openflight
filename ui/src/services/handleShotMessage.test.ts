@@ -8,6 +8,8 @@ const ballShot = {
   timestamp: '2026-08-23T12:00:00Z',
 } as Shot;
 
+const localStorage = { getItem: () => null } as unknown as Storage;
+
 class FakeAudioNode {
   connect() {
     return this;
@@ -63,6 +65,7 @@ describe('handleShotMessage', () => {
   it('plays a beep when a live ball shot is received', async () => {
     const context = new FakeAudioContext();
     vi.stubGlobal('window', {
+      localStorage,
       AudioContext: function AudioContext() {
         return context;
       },
@@ -98,6 +101,7 @@ describe('handleShotMessage', () => {
   it('updates late hardware metrics without replaying the shot cue', async () => {
     const context = new FakeAudioContext();
     vi.stubGlobal('window', {
+      localStorage,
       AudioContext: function AudioContext() {
         return context;
       },
@@ -126,7 +130,7 @@ describe('handleShotMessage', () => {
   });
 
   it('keeps IWR dump feedback active after provisional OPS metrics arrive', async () => {
-    vi.stubGlobal('window', {} as Window & typeof globalThis);
+    vi.stubGlobal('window', { localStorage } as Window & typeof globalThis);
 
     const { handleShotMessage } = await import('./handleShotMessage');
     const { useShotStore } = await import('../stores/useShotStore');
@@ -157,7 +161,7 @@ describe('handleShotMessage', () => {
   });
 
   it('keeps camera processing feedback active after provisional OPS metrics arrive', async () => {
-    vi.stubGlobal('window', {} as Window & typeof globalThis);
+    vi.stubGlobal('window', { localStorage } as Window & typeof globalThis);
 
     const { handleShotMessage } = await import('./handleShotMessage');
     const { useShotStore } = await import('../stores/useShotStore');
@@ -181,7 +185,7 @@ describe('handleShotMessage', () => {
   });
 
   it('clears hardware feedback immediately when enrichment is skipped', async () => {
-    vi.stubGlobal('window', {} as Window & typeof globalThis);
+    vi.stubGlobal('window', { localStorage } as Window & typeof globalThis);
 
     const { handleShotMessage, handleShotUpdate } = await import('./handleShotMessage');
     const { useShotStore } = await import('../stores/useShotStore');

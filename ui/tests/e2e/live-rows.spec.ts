@@ -34,8 +34,9 @@ for (const viewport of [...KIOSK_VIEWPORTS, { width: 390, height: 844 }]) {
         report({ ...shot, shot_number: 3, ball_speed_mph: 94, problem: 'waiting' });
       }, '/src/stores/useSimProblemStore.ts');
 
-      const lines = page.locator('.sim-problem__line');
-      await expect(lines).toHaveCount(2);
+      // One line only: the worst, with a count of what waits behind it.
+      await expect(page.locator('.sim-problem')).toHaveCount(1);
+      await expect(page.locator('.sim-problem')).toContainText('1 more');
       await expect(page.locator('.measuring-banner--fault')).toContainText('Radar not answering');
 
       // The state row owns the large type and the color; these lines only add to it.
@@ -65,6 +66,8 @@ for (const viewport of [...KIOSK_VIEWPORTS, { width: 390, height: 844 }]) {
       });
       expect(cutOff).toEqual([]);
 
+      await page.locator('.sim-problem').tap();
+      await expect(page.locator('.sim-problem')).toContainText('Waiting for GSPro');
       await page.locator('.sim-problem').tap();
       await expect(page.locator('.sim-problem')).toHaveCount(0);
     });

@@ -10,7 +10,8 @@ interface SimProblemState {
   report: (problem: SimProblem) => void;
   /** The shot went out after all. */
   sent: (target: string, shotNumber: number) => void;
-  dismiss: () => void;
+  /** Clears the ones that were on screen, or all of them. */
+  dismiss: (shown?: SimProblem[]) => void;
 }
 
 const isShot = (problem: SimProblem, target: string, shotNumber: number) =>
@@ -34,6 +35,7 @@ export const useSimProblemStore = create<SimProblemState>((set) => {
       );
     },
     sent: (target, shotNumber) => set(without(target, shotNumber)),
-    dismiss: () => set({ problems: [] }),
+    dismiss: (shown) =>
+      set((state) => ({ problems: shown ? state.problems.filter((problem) => !shown.includes(problem)) : [] })),
   };
 });
