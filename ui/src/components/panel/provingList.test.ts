@@ -27,10 +27,15 @@ describe('checking a shot list', () => {
     ['a repeated id', list({ steps: [step, step] }), 'Two steps have the id "seven"'],
     ['a count of 0', list({ steps: [{ ...step, count: 0 }] }), 'Step "seven" needs a count from 1 to 50, not 0'],
     ['a count in words', list({ steps: [{ ...step, count: '3' }] }), 'not "3"'],
-    ['an unknown expectation', list({ steps: [{ ...step, expect: 'miss' }] }), '"shot" or "nothing", not "miss"'],
+    [
+      'an unknown expectation',
+      list({ steps: [{ ...step, expect: 'miss' }] }),
+      '"shot", "nothing" or "check", not "miss"',
+    ],
     ['an unknown club', list({ steps: [{ ...step, club: '5w' }] }), 'unknown club "5w". Use one of: 2-iron'],
     ['a text without English', list({ steps: [{ ...step, do: { es: 'Bola' } }] }), 'do needs an English text'],
     ['a plain text', list({ steps: [{ ...step, check: 'It shows' }] }), 'check needs an English text'],
+    ['a note without English', list({ steps: [{ ...step, note: 'Later' }] }), 'note needs an English text'],
     ['an unknown language', list({ steps: [{ ...step, do: { ...text, de: 'Ball' } }] }), 'text for "de"'],
     [
       'a line too long',

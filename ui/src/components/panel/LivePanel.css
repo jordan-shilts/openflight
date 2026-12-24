@@ -1,0 +1,47 @@
+/* A swing came after the shot on screen and gave none (yet): it steps back but stays readable. */
+.live-panel__body {
+  --old-shot-opacity: 0.55;
+}
+
+.live-panel__body--old .metric-card__value-row,
+.live-panel__body--old .flight-view--empty,
+.live-panel__body--old .flight-chart__area,
+.live-panel__body--old .flight-chart__flight,
+.live-panel__body--old .flight-chart__apex,
+.live-panel__body--old .flight-chart__ball,
+.live-panel__body--old .flight-chart__landing,
+.live-panel__body--old .flight-chart__offline {
+  opacity: var(--old-shot-opacity);
+}
+
+/* Hollow digits are faint as they are. */
+.live-panel__body--old .metric-card__value-row:has(.metric-card__value--outlined) {
+  opacity: 0.75;
+}
+
+/* Which shot the numbers below belong to. */
+.live-panel__shot-line {
+  flex-shrink: 0;
+  display: flex;
+  align-items: baseline;
+  gap: 0.6rem;
+  min-height: 1.5rem;
+  padding: 0.1rem 18px;
+  border-top: 1px solid var(--color-border);
+  background: var(--color-surface);
+  font-size: 1rem;
+  font-weight: 600;
+  line-height: 1.3;
+}
+
+.live-panel__shot-line strong {
+  font-weight: 800;
+}
+
+@media (max-height: 420px) {
+  .live-panel__shot-line {
+    min-height: 1.2rem;
+    padding-block: 0;
+    font-size: 0.875rem;
+  }
+}

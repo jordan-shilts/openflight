@@ -18,7 +18,7 @@ describe('MeasuringBannerView', () => {
   it('asks for the radar RESET when the radar does not answer', () => {
     const html = render({ state: 'no_radar' });
 
-    expect(html).toContain('measuring-banner--no-radar');
+    expect(html).toContain('measuring-banner--fault');
     expect(html).toContain('Radar not answering');
     expect(html).toContain('Press RESET on the red radar board');
     expect(html).toContain('role="alert"');
@@ -31,7 +31,26 @@ describe('MeasuringBannerView', () => {
     expect(html).toContain('Speed radar not answering');
     expect(html).toContain('Unplug the monitor for 10 seconds');
     expect(html).toContain('role="alert"');
-    expect(html).not.toContain('Swing when you like');
+  });
+
+  it('still tells a miss while the speed radar is silent', () => {
+    const html = render({ speedRadarOff: true, notice: 'no_ball', game: 'Mac' });
+
+    expect(html).toContain('Game: Mac');
+
+    expect(html).toContain('Ready');
+    expect(html).toContain('No ball seen');
+    expect(html).toContain('Speed radar not answering');
+    expect(html).toContain('measuring-banner--fault');
+  });
+
+  it('says so when the recorder stopped or the monitor is lost, but only after one reported', () => {
+    const stopped = render({ state: 'offline', recorderSeen: true });
+    expect(stopped).toContain('Not measuring');
+    expect(stopped).toContain('The recorder stopped');
+    expect(stopped).toContain('role="alert"');
+    expect(render({ state: 'offline', recorderSeen: true, connected: false })).toContain('Lost the monitor');
+    expect(render({ state: 'offline', recorderSeen: false, connected: false })).toBe('');
   });
 
   it('says which game is getting the shots', () => {
@@ -58,12 +77,11 @@ describe('MeasuringBannerView', () => {
     expect(render({ state: 'measuring', expectedS: 7.3, game: 'Mac + Pi' })).toContain('Game: Mac + Pi');
   });
 
-  it('says Ready, and that the next swing can go', () => {
+  it('says Ready and nothing more', () => {
     const html = render();
 
     expect(html).toContain('measuring-banner--ready');
     expect(html).toContain('Ready');
-    expect(html).toContain('Swing when you like');
     expect(html).not.toContain('measuring-banner__fill');
   });
 
@@ -75,7 +93,6 @@ describe('MeasuringBannerView', () => {
     expect(html).toContain('Wait for Ready before the next swing');
     expect(html).toContain('--measuring-from:0.000');
     expect(html).toContain('--measuring-duration:7.30s');
-    expect(html).not.toContain('Swing when you like');
   });
 
   it('starts the bar part-way for a screen that joined mid-wait', () => {
@@ -97,14 +114,14 @@ describe('MeasuringBannerView', () => {
   });
 
   it.each([
-    ['no_ball', 'No ball seen on that one'],
-    ['failed', 'The radar read failed on that one'],
+    ['no_ball', 'No ball seen'],
+    ['failed', 'Swing not read'],
+    ['not_shown', 'Hit measured, but it did not reach the screen'],
   ] as const)('explains a wait that produced no shot (%s)', (notice, copy) => {
     const html = render({ notice });
 
     expect(html).toContain('Ready');
     expect(html).toContain(copy);
-    expect(html).not.toContain('Swing when you like');
   });
 
   it('announces changes to assistive tech', () => {
@@ -116,6 +133,31 @@ describe('MeasuringBannerView', () => {
     const css = readFileSync(fileURLToPath(new URL('./MeasuringBanner.css', import.meta.url)), 'utf8');
 
     expect(css).not.toMatch(/font-size:\s*[\d.]+px/);
-    expect(css).toMatch(/\.measuring-banner__label\s*{[^}]*font-size:\s*[\d.]+rem/);
+    expect(css).toMatch(/\.measuring-banner__notice\s*{[^}]*font-size:\s*2\.5rem/);
+  });
+
+  it('keeps every row readable: text at least 4.5 to 1 on its colour', () => {
+    const css = readFileSync(fileURLToPath(new URL('./MeasuringBanner.css', import.meta.url)), 'utf8');
+    const luminance = (hex: string) =>
+      [1, 3, 5]
+        .map((at) => parseInt(hex.slice(at, at + 2), 16) / 255)
+        .map((c) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4))
+        .reduce((sum, c, index) => sum + c * [0.2126, 0.7152, 0.0722][index], 0);
+    const contrast = (a: string, b: string) => {
+      const [low, high] = [luminance(a), luminance(b)].sort((x, y) => x - y);
+      return (high + 0.05) / (low + 0.05);
+    };
+    const [green, amber, red] = [...css.matchAll(/--row-ground: (#\w{6})/g)].map((match) => match[1]);
+    const [white, dark] = [...css.matchAll(/--row-ink: (#\w{6})/g)].map((match) => match[1]);
+    const fill = css.match(/__fill {[^}]*background: (#\w{6})/)?.[1] ?? '';
+
+    for (const [ink, ground] of [
+      [white, green],
+      [white, red],
+      [dark, amber],
+      [dark, fill],
+    ]) {
+      expect(contrast(ink, ground), `${ink} on ${ground}`).toBeGreaterThanOrEqual(4.5);
+    }
   });
 });

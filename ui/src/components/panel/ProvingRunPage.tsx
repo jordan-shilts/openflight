@@ -1,10 +1,12 @@
 import { useEffect, useMemo, useState } from 'react';
 import { getClubName } from '../../data/clubs';
 import { getHtmlLang } from '../../i18n';
+import { useArmed, useSettle } from '../../hooks/useArmed';
 import { useI18n } from '../../i18n/useI18n';
 import { useDrillStore } from '../../stores/useDrillStore';
 import { usePracticeStore } from '../../stores/usePracticeStore';
 import { formatSpeed, getSpeedUnit } from '../../utils/units';
+import { AnswerSign } from './AnswerSign';
 import { PracticeNotes } from './PracticeNotes';
 import type { PracticePageProps } from './practicePages';
 import { markBall, PROVING_DRILL, saveProvingEvent, shotName, startProvingDrill } from './provingDrill';
@@ -98,7 +100,10 @@ export function ProvingRunView({
   onShowShot,
 }: ProvingRunViewProps) {
   const { t, locale } = useI18n();
-  const [confirmNew, setConfirmNew] = useState(false);
+  const newRun = useArmed();
+  // The rows below a marked one slide up under the finger.
+  const rows = useSettle();
+  const settling = rows.isSettling();
   const runs = useMemo(() => readRuns(records), [records]);
   const run = currentRun(runs, list);
   const past = runs.filter((entry) => entry !== run).reverse();
@@ -107,6 +112,17 @@ export function ProvingRunView({
   const toMark = run ? unmarkedPlaces(run) : [];
   const problems = run ? wentWrong(run) : [];
 
+  const answer = (place: BallPlace, result: 'right' | 'wrong') => {
+    if (run && !rows.isSettling()) {
+      rows.start();
+      markBall(profileId, run, place, result);
+    }
+  };
+  const giveReason = (place: BallPlace, id: (typeof PROVING_REASONS)[number]) => {
+    if (run && !rows.isSettling()) {
+      saveProvingEvent(profileId, reasonEvent(run, place, id));
+    }
+  };
   const hit = () => {
     startProvingDrill(profileId);
     onShowShot();
@@ -130,8 +146,7 @@ export function ProvingRunView({
       ...(skipped > 0 ? [t('proving.skippedCount', { count: skipped })] : []),
       ...(unmarked > 0 ? [t('proving.toMarkCount', { count: unmarked })] : []),
     ].join(', ');
-  const ballTitle = (place: BallPlace) =>
-    `${t('proving.ball', { number: place.number })}: ${localText(place.runStep.step.do, locale)}`;
+  const ballTitle = (place: BallPlace) => `${place.number}. ${localText(place.runStep.step.do, locale)}`;
 
   const undoButton = run?.lastMark ? (
     <button type="button" className="page__button" onClick={() => saveProvingEvent(profileId, undoEvent(run))}>
@@ -143,7 +158,7 @@ export function ProvingRunView({
     if (!run) {
       return (
         <>
-          <small>{t('proving.ballCount', { count: list.steps.reduce((sum, step) => sum + step.count, 0) })}</small>
+          <small>{t('proving.count', { count: list.steps.reduce((sum, step) => sum + step.count, 0) })}</small>
           <strong>{t('proving.intro')}</strong>
           <p>{t('proving.introDetail')}</p>
           <div className="page__row">
@@ -197,6 +212,7 @@ export function ProvingRunView({
         <small>{t('proving.progress', { number: inPlay.number, total: ballPlaces(run).length })}</small>
         <strong>{localText(step.do, locale)}</strong>
         <p>{t('proving.lookFor', { check: localText(step.check, locale) })}</p>
+        {step.note ? <p>{localText(step.note, locale)}.</p> : null}
         <div className="page__row">
           <button
             type="button"
@@ -223,16 +239,20 @@ export function ProvingRunView({
 
   const stepRow = ({ step, balls }: RunStep) => {
     const result = score(balls);
+    // One mark says it all, beside the name.
+    const single = balls.length === 1;
     return (
       <li
         key={step.id}
-        className="proving__step"
+        className={`proving__step${single ? ' proving__step--single' : ''}`}
         aria-current={inPlay?.runStep.step.id === step.id ? 'step' : undefined}
       >
         <span className="proving__step-name">{localText(step.do, locale)}</span>
-        <span className="proving__step-score">
-          {run && result.done === result.total ? scoreText(result) : t('proving.ballCount', { count: step.count })}
-        </span>
+        {single ? null : (
+          <span className="proving__step-score">
+            {run && result.done === result.total ? scoreText(result) : `× ${step.count}`}
+          </span>
+        )}
         <span className="proving__marks">
           {balls.map((ball, index) => {
             const state = ballState(ball);
@@ -301,8 +321,10 @@ export function ProvingRunView({
                         key={result}
                         type="button"
                         className="page__button proving__answer"
-                        onClick={() => markBall(profileId, run, place, result)}
+                        aria-disabled={settling || undefined}
+                        onClick={() => answer(place, result)}
                       >
+                        <AnswerSign sign={result === 'right' ? 'check' : 'cross'} />
                         {t(`proving.${result}`)}
                       </button>
                     ))}
@@ -317,6 +339,7 @@ export function ProvingRunView({
               <h3 className="page__title">{t('proving.wentWrong')}</h3>
               {problems.map((place) => {
                 const { shot, result, reason } = place.ball;
+                const askReason = result === 'wrong' && shot !== null;
                 return (
                   <div key={place.number} className="proving__item">
                     <div className="proving__item-text">
@@ -324,10 +347,11 @@ export function ProvingRunView({
                       <span>
                         {result === 'wrong' ? null : `${t(`proving.state.${ballState(place.ball)}`)}. `}
                         {shot ? describeShot(shot) : null}
+                        {result === 'wrong' && !shot ? localText(place.runStep.step.check, locale) : null}
                       </span>
-                      {result === 'wrong' ? <span className="page__note">{t('proving.whatWasWrong')}</span> : null}
+                      {askReason ? <span className="page__note">{t('proving.whatWasWrong')}</span> : null}
                     </div>
-                    {result === 'wrong' ? (
+                    {askReason ? (
                       <div className="page__row proving__reasons">
                         {PROVING_REASONS.map((id) => (
                           <button
@@ -335,7 +359,8 @@ export function ProvingRunView({
                             type="button"
                             className="page__button"
                             aria-pressed={reason === id}
-                            onClick={() => saveProvingEvent(profileId, reasonEvent(run, place, id))}
+                            aria-disabled={settling || undefined}
+                            onClick={() => giveReason(place, id)}
                           >
                             {t(`proving.reason.${id}`)}
                           </button>
@@ -363,9 +388,10 @@ export function ProvingRunView({
               <button
                 type="button"
                 className="page__button"
-                onClick={() => (confirmNew ? startNew() : setConfirmNew(true))}
+                aria-disabled={newRun.isSettling() || undefined}
+                onClick={() => newRun.press(startNew)}
               >
-                {t(confirmNew ? 'proving.newRunConfirm' : 'proving.newRun')}
+                {t(newRun.isArmed() ? 'proving.newRunConfirm' : 'proving.newRun')}
               </button>
             ) : null}
           </div>

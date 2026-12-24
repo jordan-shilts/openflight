@@ -2,14 +2,17 @@ import type { Shot } from '../../types/shot';
 import { filterShotsByProfile } from '../../types/shot';
 import { getClubLabel } from '../../data/clubs';
 import { t } from '../../i18n';
+import type { DrillStatus } from '../../stores/useDrillStore';
 import { usePracticeStore } from '../../stores/usePracticeStore';
 import { useProfileStore } from '../../stores/useProfileStore';
 import { useShotHistoryStore } from '../../stores/useShotHistoryStore';
 import { useShotStore } from '../../stores/useShotStore';
 import { useUnitPreferenceStore } from '../../stores/useUnitPreferenceStore';
-import { runDrill, whenFinal } from './practiceDrill';
+import { createArmed } from '../../utils/armed';
+import { formatDistance, getDistanceUnit } from '../../utils/units';
+import { againText, runDrill, whenFinal } from './practiceDrill';
 import { readLanding, type BallProblem } from './practiceShot';
-import { ballResult, distanceText, problemText } from './practiceText';
+import { ballResult, depthOff, distanceText, problemText, sideOff } from './practiceText';
 import { fullSwingPool } from './shotPool';
 import {
   drawTarget,
@@ -26,8 +29,6 @@ import {
 
 /** The flag stays this long after a ball, so the result can be read against it. */
 export const RESULT_MS = 5000;
-/** How long Stop waits for the second press. */
-const ASK_MS = 6000;
 
 interface TargetDrillOptions {
   profileId: string;
@@ -67,9 +68,10 @@ export function startTargetDrill({
   let suggestion = suggestClub(pool(profileId), game.target);
   /** The ball just scored, while its flag is still out. */
   let result: TargetBall | null = null;
-  let asking = false;
+  /** Why the latest ball has to be hit again. */
+  let problem: BallProblem | null = null;
   let resultTimer: ReturnType<typeof setTimeout> | undefined;
-  let askTimer: ReturnType<typeof setTimeout> | undefined;
+  const stopping = createArmed(() => drill.refresh());
   const verdicts = new Map<string, Verdict>();
   const isFinished = () => game.balls.length >= GAME_BALLS;
 
@@ -90,8 +92,15 @@ export function startTargetDrill({
     const landing = readLanding(shot);
     if (typeof landing === 'string') {
       verdicts.set(shot.timestamp, landing);
+      problem = landing;
+      // The result still on screen was the ball before this one.
+      if (result) {
+        clearTimeout(resultTimer);
+        nextFlag();
+      }
       return;
     }
+    problem = null;
     const ball = scoreBall(target, landing, shot);
     verdicts.set(shot.timestamp, ball);
     game = { ...game, balls: [...game.balls, ball] };
@@ -118,18 +127,21 @@ export function startTargetDrill({
       : `${text} ${t('targets.flagWas', { distance: distanceText(verdict.target_yards, units()) })}`;
   };
 
-  const describe = (waitingFor: string | null) => {
+  const describe = (waitingFor: string | null): DrillStatus => {
     const count = game.balls.length;
     const score = t('targets.points', { points: totalPoints(game.balls) });
-    if (asking) {
+    if (stopping.isArmed()) {
       return {
         caption: t('targets.stopWarning'),
         headline: t('targets.stopQuestion'),
-        action: t('targets.stopConfirm'),
+        // The safe answer takes the place of Stop, under the finger.
+        action: t('targets.keepPlaying'),
+        confirm: { label: t('targets.stopConfirm'), onPress: () => stopping.press(end) },
+        settling: stopping.isSettling(),
       };
     }
     if (isFinished()) {
-      return { caption: t('targets.finished'), headline: score, action: t('targets.summary') };
+      return { caption: t('targets.finished'), headline: score, large: true, action: t('targets.summary') };
     }
     if (waitingFor !== null) {
       return {
@@ -139,13 +151,15 @@ export function startTargetDrill({
       };
     }
     if (result) {
+      const points = t('targets.points', { points: result.points });
       return {
-        caption: `${t('practice.ballOf', { ball: count, total: GAME_BALLS })}, ${t('targets.inAll', { points: totalPoints(game.balls) })}`,
-        headline: t('targets.points', { points: result.points }),
+        caption: `${points}, ${sideOff(result, units())}. ${t('practice.ballOf', { ball: count, total: GAME_BALLS })}`,
+        ...depthOff(result, units()),
+        large: true,
         action: t('practice.stop'),
       };
     }
-    const caption = [
+    const progress = [
       t('practice.ballOf', { ball: count + 1, total: GAME_BALLS }),
       count > 0 ? score : null,
       suggestion
@@ -156,17 +170,19 @@ export function startTargetDrill({
         : null,
     ];
     return {
-      caption: caption.filter((part) => part !== null).join(', '),
-      headline: t('targets.flag', {
-        distance: distanceText(game.target, units()),
-      }),
+      caption: againText(problem, count + 1) ?? progress.filter((part) => part !== null).join(', '),
+      number: formatDistance(game.target, units(), 0),
+      headline: t('targets.flag', { unit: getDistanceUnit(units()) }),
+      large: true,
+      // A shot still being read belongs to this ball, so it does not step back yet.
+      waiting: useShotStore.getState().shotProcessingShotTimestamp === null,
       action: t('practice.stop'),
     };
   };
 
   const end = () => {
     clearTimeout(resultTimer);
-    clearTimeout(askTimer);
+    stopping.cancel();
     drill.stop();
     keepGame(profileId, null);
     onEnd(isFinished() ? null : game.balls.length);
@@ -186,23 +202,19 @@ export function startTargetDrill({
       const target = game.target;
       whenFinal(shot.timestamp, (final) => {
         if (!drill.isRunning()) return;
-        asking = false;
+        stopping.cancel();
         judge(final, target);
         drill.refresh();
       });
     },
     onAction: () => {
-      if (asking || isFinished() || game.balls.length === 0) {
+      if (stopping.isArmed()) {
+        stopping.keep();
+      } else if (isFinished() || game.balls.length === 0) {
         end();
-        return;
+      } else {
+        stopping.press(end);
       }
-      asking = true;
-      clearTimeout(askTimer);
-      askTimer = setTimeout(() => {
-        asking = false;
-        drill.refresh();
-      }, ASK_MS);
-      drill.refresh();
     },
   }));
 }

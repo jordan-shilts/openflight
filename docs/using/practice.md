@@ -12,8 +12,9 @@ disconnected still count once it is back.
 ## Which balls count
 
 Only balls with a trusted carry. An unsure read, a simulated shot, or a ball
-whose speed or launch was not read does not count, and the line under the big
-number says why. If another player is chosen during a drill, the drill waits
+whose speed or launch was not read does not count. The drill's card and the line
+under the big number say why, and to hit that ball again. The card says the same
+when the camera saw no ball or the radar read failed. If another player is chosen during a drill, the drill waits
 for its own player.
 
 ## Wedge chart
@@ -45,8 +46,11 @@ A ball on the flag scores 100. The points drop with the distance between the
 landing and the flag, down to 0 at a fifth of the target distance. If the
 direction was not read, only the distance counts, and the screen says so.
 
-The flag stays for five seconds after each ball. The game is saved after ball
-ten. Stopping early saves nothing. A saved game keeps its score, even if one of
+The distance to play is the bright number at the top; the shot before it is
+dimmed while it waits. After each ball the card shows how far long or short it
+was for five seconds, with the points. The game is saved after ball ten.
+**Stop** asks first, because stopping early saves nothing. Press **Yes, stop**, or
+**Keep playing**; left alone, the game goes on. A saved game keeps its score, even if one of
 its shots is deleted later. If the page closes during a game, **Random targets**
 offers to go on with it.
 

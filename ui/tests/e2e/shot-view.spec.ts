@@ -122,7 +122,18 @@ test.describe('shot screen', () => {
     await page.locator('.shot-view__stat', { hasText: 'Club speed' }).click();
 
     await expect(page.locator('.shot-view__big')).toContainText('mph club speed');
-    await expect(page.locator('.shot-view__stat').first()).toContainText('Carry');
+    const tiles = page.locator('.shot-view__stat');
+    await expect(tiles.first()).toContainText('Ball speed');
+    await expect(tiles.nth(1)).toContainText('Carry');
+
+    // A bounce of the same tap does not swap them back.
+    await page.waitForTimeout(450);
+    await tiles.nth(2).dblclick();
+    await expect(page.locator('.shot-view__big')).toContainText('launch');
+    await expect(tiles.nth(1)).toContainText('Carry');
+    await expect(tiles.nth(2)).toContainText('Club speed');
+    await page.waitForTimeout(450);
+    await tiles.nth(2).click();
 
     await page.reload();
     await page.getByRole('button', { name: 'Close Select club' }).click();

@@ -13,6 +13,18 @@ export const LIST: ProvingList = {
   ],
 };
 
+/** Nothing to hit, one ball, one practice swing, nothing to hit. */
+export const CHECK_LIST: ProvingList = {
+  version: 'c1',
+  title: { en: 'Test run' },
+  steps: [
+    { id: 'reload', count: 1, expect: 'check', do: { en: 'Reload the screen' }, check: { en: 'It is all there' } },
+    { id: 'drive', count: 1, expect: 'shot', do: { en: 'Hit a drive' }, check: { en: 'It has a direction' } },
+    { id: 'swing', count: 1, expect: 'nothing', do: { en: 'Practice swing' }, check: { en: 'No shot shows' } },
+    { id: 'off', count: 1, expect: 'check', do: { en: 'Shut down' }, check: { en: 'The screen goes off' } },
+  ],
+};
+
 export const makeShot = (number: number, changes: Partial<Shot> = {}) =>
   ({
     shot_number: number,

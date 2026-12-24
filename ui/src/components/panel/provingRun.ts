@@ -121,6 +121,12 @@ function apply(run: ProvingRun, event: ProvingEvent, recordId: string, undone: b
     run.seen.add(shot.timestamp);
   }
   if (undone) {
+    // Not a false hit after all, but the next ball hit soon after the press.
+    const next = event.late && shot ? ballInPlay(run) : null;
+    if (next && isOpen(next.ball) && next.runStep.step.expect === 'shot') {
+      next.ball.shot = shot ?? null;
+      run.asking = next.ball;
+    }
     return;
   }
   const named = event.late ? step.balls.at(event.ball_index) : undefined;
@@ -288,7 +294,9 @@ const PRESSED_WITHIN_MS = 120_000;
  */
 function blankPlace(run: ProvingRun, shot: ProvingShot, now: number): BallPlace | null {
   const shownAt = Date.parse(shot.timestamp);
-  const blanks = ballPlaces(run).filter(({ ball }) => ball.shot === null && ball.blankAt !== null);
+  const blanks = ballPlaces(run).filter(
+    ({ ball, runStep }) => runStep.step.expect !== 'check' && ball.shot === null && ball.blankAt !== null
+  );
   const after = blanks.filter(({ ball }) => {
     const wait = ball.blankAt! - shownAt;
     return wait >= 0 && wait <= PRESSED_WITHIN_MS;
@@ -301,8 +309,8 @@ function blankPlace(run: ProvingRun, shot: ProvingShot, now: number): BallPlace 
 }
 
 /**
- * What a new shot means for the run; null when it was already counted or no
- * ball is left. While a shot waits for its mark the next one belongs to the
+ * What a new shot means for the run; null when it was already counted, no ball
+ * is left or the step at hand has no shot in it. While a shot waits for its mark the next one belongs to the
  * same step: nobody has been asked for the next step yet.
  */
 export function shotEvent(run: ProvingRun, shot: ProvingShot, now: number = Date.now()): ProvingEvent | null {
@@ -317,7 +325,7 @@ export function shotEvent(run: ProvingRun, shot: ProvingShot, now: number = Date
       : { ...event, event: 'shot' };
   }
   const place = ballInPlay(run);
-  if (!place) {
+  if (!place || place.runStep.step.expect === 'check') {
     return null;
   }
   const { balls, step } = place.runStep;

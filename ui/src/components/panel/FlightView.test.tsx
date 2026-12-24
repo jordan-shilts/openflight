@@ -171,6 +171,30 @@ describe('FlightView', () => {
     expect(html).toContain('The flight needs a launch angle and the ballistics model');
   });
 
+  it('draws no flight for an unsure read', () => {
+    const html = render(makeShot({ ball_speed_source: 'unsure' }));
+
+    expect(html).toContain('Unsure read');
+    expect(html).not.toContain('<svg');
+    expect(html).not.toContain('263');
+  });
+
+  it('keeps an unsure flight out of the earlier ones too', () => {
+    const earlier = [makeShot({ timestamp: 'a', ball_speed_source: 'unsure' }), makeShot({ timestamp: 'b' })];
+
+    expect(polylinePointCount(render(makeShot(), earlier), 'flight-chart__ghost')).toEqual([5]);
+  });
+
+  it('breaks the line of an estimated flight and names every number that rests on it', () => {
+    const html = render(makeShot({ angle_source: 'estimated' }));
+
+    expect(html).toContain('flight-chart__flight--estimated');
+    expect(html).toContain('Apex 93 ft estimated');
+    expect(html).toContain('263 yds estimated');
+    expect(html.match(/metric-card__value--outlined/g)).toHaveLength(4);
+    expect(render(makeShot())).not.toContain('estimated');
+  });
+
   it('treats a trajectory without a launch and landing point as no flight', () => {
     const html = render(makeShot({ trajectory: { ...flightOf(263.4, 92.6), points: [[0, 0, 0, 0]] } }));
 

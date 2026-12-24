@@ -8,6 +8,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **A missed swing no longer passes for the last number.** While a swing is measured, and after one that gave no shot, the shown shot is dimmed and marked "Last shot"; the state row is large and colored, keeps the result until the next swing, and says when the recorder stopped. Data and Flight now outline estimated and unsure numbers like the Shot screen.
+- **Easier to use with a glove and from the mat.** Larger buttons and tabs that
+  touch each other; stopping a game, deleting a ball and starting a new run
+  ignore a double tap; the target distance and the miss are large numbers, with
+  the last shot dimmed; and a ball that does not count says to hit it again.
 - **Live says which shots the simulator didn't get**, and which it never
   confirmed. The session log keeps the simulator's reply to each shot and how
   long it took (`sim_reply`), and every shot that did not get through

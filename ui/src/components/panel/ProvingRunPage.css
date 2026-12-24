@@ -94,20 +94,35 @@
   gap: 0.3rem;
 }
 
+.proving__step--single {
+  align-items: center;
+}
+
+.proving__step--single .proving__marks {
+  grid-column: 2;
+}
+
 .proving__mark {
   display: grid;
   place-items: center;
   width: 1.15rem;
   height: 1.15rem;
-  border: 1.5px solid var(--color-border);
   border-radius: 50%;
   font-weight: 800;
   font-size: 0.75rem;
   line-height: 1;
 }
 
+/* Small and solid: a ring would look like something to press. */
+.proving__mark--open::before {
+  width: 0.4rem;
+  height: 0.4rem;
+  border-radius: 50%;
+  background: var(--color-text-faint);
+  content: '';
+}
+
 .proving__mark--right {
-  border-color: transparent;
   background: var(--page-turf);
   color: var(--page-ball);
 }
@@ -115,13 +130,8 @@
 .proving__mark--wrong,
 .proving__mark--missed,
 .proving__mark--false_hit {
-  border-color: transparent;
   background: var(--page-mark);
   color: #14140f;
-}
-
-.proving__mark--unmarked {
-  border-color: var(--color-text);
 }
 
 .proving__section {
@@ -150,8 +160,9 @@
   line-height: 1.3;
 }
 
-.proving__answer {
-  min-width: 5.5rem;
+.page .proving__answer {
+  min-width: 6.5rem;
+  min-height: 3rem;
   font-size: 0.9375rem;
 }
 

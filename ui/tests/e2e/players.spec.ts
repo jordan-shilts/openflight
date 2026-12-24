@@ -149,7 +149,7 @@ for (const viewport of KIOSK_VIEWPORTS) {
       const title = await page.locator('.panel-header__title').boundingBox();
       const strip = await page.locator('.player-strip').boundingBox();
       const sharesTitleRow = strip!.y < title!.y + title!.height;
-      expect(sharesTitleRow).toBe(viewport.height <= 440);
+      expect(sharesTitleRow).toBe(viewport.height <= 640);
     });
   });
 }

@@ -60,6 +60,28 @@ for (const viewport of [...KIOSK_VIEWPORTS, { width: 390, height: 844 }]) {
   });
 }
 
+for (const viewport of [...KIOSK_VIEWPORTS, { width: 390, height: 844 }]) {
+  test.describe(`a target at ${viewport.width}×${viewport.height}`, () => {
+    test.use({ hasTouch: true, viewport });
+
+    test('is the number that stands out, clear of the last shot', async ({ page }) => {
+      await gotoApp(page);
+      await hitBall(page);
+      await openCard(page, 'Random targets');
+      await page.locator('.practice__start').click();
+      await expect(page.locator('.drill-banner')).toContainText('yds target');
+      await expect(page.locator('.shot-view--old')).toBeVisible();
+
+      const card = (await page.locator('.drill-banner').boundingBox())!;
+      const digits = (await page.locator('.shot-view__big .shot-view__digits').boundingBox())!;
+      const scene = (await page.locator('.shot-view__scene').boundingBox())!;
+      const beside = digits.x + digits.width <= card.x;
+      expect(beside || digits.y >= card.y + card.height).toBe(true);
+      expect(card.y + card.height).toBeLessThanOrEqual(scene.y + scene.height);
+    });
+  });
+}
+
 test('scores a target ball, and warns before a started game is dropped', async ({ page }) => {
   await openCard(page, 'Random targets');
   await page.getByRole('button', { name: 'Start 10 balls' }).click();
@@ -67,8 +89,14 @@ test('scores a target ball, and warns before a started game is dropped', async (
   await hitBall(page);
   await expect(page.locator('.shot-view__sentence')).toContainText('points.');
 
-  await page.locator('.drill-banner button').click();
-  await expect(page.locator('.drill-banner')).toContainText('Nothing is saved if you stop now');
-  await page.locator('.drill-banner button').click();
+  const banner = page.locator('.drill-banner');
+  const stop = (await banner.getByRole('button', { name: 'Stop' }).boundingBox())!;
+  const underTheFinger = [stop.x + stop.width / 2, stop.y + stop.height / 2] as const;
+  await page.mouse.dblclick(...underTheFinger);
+  await expect(banner).toContainText('Nothing is saved if you stop now');
+  const keep = (await banner.getByRole('button', { name: 'Keep playing' }).boundingBox())!;
+  expect(underTheFinger[0]).toBeGreaterThan(keep.x);
+  expect(underTheFinger[1]).toBeLessThan(keep.y + keep.height);
+  await banner.getByRole('button', { name: 'Yes, stop' }).click();
   await expect(page.getByText('Stopped after 1 ball. Nothing was saved.')).toBeVisible();
 });

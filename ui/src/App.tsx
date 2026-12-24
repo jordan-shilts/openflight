@@ -58,6 +58,7 @@ import { getTrainingImplementLabel } from './data/trainingImplements';
 import { unlockAudioCue } from './utils/audioCue';
 import { useLaunchDaddy, LaunchDaddyOverlay, LaunchDaddyBrand } from './components/LaunchDaddy';
 
+import { recorderStatus } from './components/panel/recorderStatus';
 import { forgetDeletedShot } from './components/panel/wedgeDrill';
 import { useI18n } from './i18n/useI18n';
 import './components/panel/panel.css';
@@ -66,7 +67,10 @@ import './components/panel/pages.css';
 function AppContent() {
   const { t } = useI18n();
   const { shutdown, sleepScreen } = useSocket();
-  const recorderLive = useMeasuringStore((state) => state.state !== 'offline');
+  const recorderSeen = useMeasuringStore((state) => state.recorderSeen);
+  const recorderState = useMeasuringStore((state) => state.state);
+  const shotIsOld = useMeasuringStore((state) => state.shotIsOld);
+  const recorder = recorderStatus(recorderState, recorderSeen);
   const { connected, mockMode, debugMode, latestSimShots, serverClub } = useSystemStore(
     useShallow((state) => ({
       connected: state.connected,
@@ -412,7 +416,8 @@ function AppContent() {
                     <MeasuringBanner />
                   </>
                 }
-                recorderLive={recorderLive}
+                recorder={recorder}
+                shotIsOld={shotIsOld}
                 view={shownLiveView}
                 history={shotHistory}
                 bigNumber={bigNumber}
@@ -554,8 +559,8 @@ function AppContent() {
             </div>
           </div>
         )}
-        {/* Real swings are being measured while the recorder reports; a pretend one would only mix in. */}
-        {mockMode && currentView === 'live' && !recorderLive ? (
+        {/* With a real recorder, running or stopped, a pretend shot would only mix in. */}
+        {mockMode && currentView === 'live' && !recorderSeen ? (
           <SimulateBubble
             label={isSwingSpeedMode ? t('app.simulateSwing') : t('app.simulateShot')}
             onSimulate={() => socketService.simulateShot()}

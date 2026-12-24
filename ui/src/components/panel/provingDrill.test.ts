@@ -3,16 +3,23 @@ import { useDrillStore } from '../../stores/useDrillStore';
 import { usePracticeStore } from '../../stores/usePracticeStore';
 import { useProfileStore } from '../../stores/useProfileStore';
 import { useShotStore } from '../../stores/useShotStore';
-import { saveProvingEvent, SETTLE_MS, startProvingDrill } from './provingDrill';
-import { provingList } from './provingList';
-import { makeShot } from './provingRun.fixtures';
+import { SETTLE_MS } from '../../utils/armed';
+import { saveProvingEvent, startProvingDrill } from './provingDrill';
+import { provingList, type ProvingList } from './provingList';
+import { CHECK_LIST, LIST, makeShot } from './provingRun.fixtures';
 import { ballPlaces, currentRun, LATE_MS, readRuns, startEvent } from './provingRun';
 
 const profile = (id: string) => ({ profiles: [], active_profile_id: id });
 const drill = () => useDrillStore.getState().drill!;
 const status = () => drill().describe();
 const labels = () => [...(status().choices ?? []).map(({ label }) => label), status().action];
-const run = () => currentRun(readRuns(usePracticeStore.getState().records), provingList)!;
+let list: ProvingList = LIST;
+const run = () => currentRun(readRuns(usePracticeStore.getState().records), list)!;
+const begin = (chosen: ProvingList) => {
+  list = chosen;
+  saveProvingEvent('morgan', startEvent(list, `run-${list.version}`, '2026-12-23T10:00:00Z'));
+  startProvingDrill('morgan', list);
+};
 const results = () => ballPlaces(run()).flatMap(({ ball }) => ball.result ?? (ball.shot ? ['unmarked'] : []));
 const hit = (number: number, changes = {}) => {
   useShotStore.getState().addShot(makeShot(number, changes));
@@ -30,8 +37,7 @@ beforeEach(() => {
   vi.stubGlobal('fetch', async () => new Response('{}', { status: 201 }));
   useProfileStore.getState().applySnapshot(profile('morgan'));
   usePracticeStore.setState({ profileId: 'morgan', records: [], unsaved: [] });
-  saveProvingEvent('morgan', startEvent(provingList, 'run-1', '2026-12-23T10:00:00Z'));
-  startProvingDrill('morgan');
+  begin(LIST);
 });
 
 afterEach(() => {
@@ -43,16 +49,16 @@ afterEach(() => {
 
 describe('the proving run on the Shot screen', () => {
   it('asks what to hit, then whether it was right', () => {
-    expect(status()).toMatchObject({ caption: 'Ball 1 of 18', headline: 'Driver off a low tee' });
+    expect(status()).toMatchObject({ caption: '1 of 3', headline: 'Hit a drive' });
     expect(labels()).toEqual(['It showed nothing', 'Stop']);
     hit(12);
     expect(status()).toMatchObject({
-      caption: 'Ball 1 of 18. Shot 12, Driver',
-      headline: 'A shot shows, with a direction',
+      caption: '1 of 3. Shot 12, Driver',
+      headline: 'It has a direction',
     });
     expect(labels()).toEqual(['Right', 'Wrong', 'Stop']);
     press('Right');
-    expect(status().caption).toBe('Ball 2 of 18');
+    expect(status().caption).toBe('2 of 3');
     expect(labels()).toEqual(['It showed nothing', 'Undo', 'Stop']);
     press('Undo');
     expect(labels()).toEqual(['Right', 'Wrong', 'Stop']);
@@ -86,38 +92,56 @@ describe('the proving run on the Shot screen', () => {
     expect(results()).toEqual(['right', 'unmarked']);
   });
 
+  it('looks inactive and keeps Stop shut until the buttons have settled', () => {
+    useShotStore.getState().addShot(makeShot(1));
+    expect(status().settling).toBe(true);
+    drill().onAction();
+    expect(useDrillStore.getState().drill).not.toBeNull();
+    vi.advanceTimersByTime(SETTLE_MS);
+    expect(status().settling).toBe(false);
+    drill().onAction();
+    expect(useDrillStore.getState().drill).toBeNull();
+  });
+
+  it('stays stopped when another player takes over while the buttons settle', () => {
+    useShotStore.getState().addShot(makeShot(1));
+    useProfileStore.getState().applySnapshot(profile('taylor'));
+    vi.advanceTimersByTime(SETTLE_MS);
+    expect(useDrillStore.getState().drill).toBeNull();
+  });
+
   it('points to the page for a shot that was passed over', () => {
     hit(1);
     hit(2);
     press('Wrong');
-    expect(status().caption).toBe('Ball 3 of 18. Shots to mark on the page: 1');
+    expect(status().caption).toBe('3 of 3. Shots to mark on the page: 1');
   });
 
   it('saves a shot during a practice swing as a false hit and offers to undo it', () => {
-    for (let ball = 0; ball < 15; ball += 1) press('It showed nothing');
+    for (let ball = 0; ball < 2; ball += 1) press('It showed nothing');
     expect(labels()).toEqual(['Nothing showed', 'Undo', 'Stop']);
     hit(20);
     expect(results().at(-1)).toBe('false_hit');
     expect(status().caption).toContain('Last swing saved as a false hit');
     expect(drill().sentence?.(makeShot(20))).toContain('Saved as a false hit');
     press('Undo');
-    expect(status().caption).toBe('Ball 16 of 18');
-    for (let ball = 0; ball < 3; ball += 1) press('Nothing showed');
+    expect(status().caption).toBe('3 of 3');
+    press('Nothing showed');
     expect(status().headline).toBe('All done. See the result on the page.');
     expect(labels()).toEqual(['Undo', 'Close']);
   });
 
   it('says so when a false hit shows after the last press', () => {
-    for (let ball = 0; ball < 15; ball += 1) press('It showed nothing');
-    for (let ball = 0; ball < 3; ball += 1) press('Nothing showed');
+    for (let ball = 0; ball < 2; ball += 1) press('It showed nothing');
+    press('Nothing showed');
     hit(20);
-    expect(results().slice(-3)).toEqual(['right', 'right', 'false_hit']);
+    expect(results()).toEqual(['missed', 'missed', 'false_hit']);
     expect(status().caption).toContain('Last swing saved as a false hit');
   });
 
   it('still hears that false hit when the run was closed at once', () => {
-    for (let ball = 0; ball < 15; ball += 1) press('It showed nothing');
-    for (let ball = 0; ball < 3; ball += 1) press('Nothing showed');
+    for (let ball = 0; ball < 2; ball += 1) press('It showed nothing');
+    press('Nothing showed');
     drill().onAction();
     hit(20, { profile_id: 'taylor' });
     expect(results().at(-1)).toBe('right');
@@ -125,7 +149,7 @@ describe('the proving run on the Shot screen', () => {
     expect(results().at(-1)).toBe('false_hit');
     vi.advanceTimersByTime(LATE_MS);
     hit(22);
-    expect(ballPlaces(run())).toHaveLength(18);
+    expect(ballPlaces(run())).toHaveLength(3);
   });
 
   it('goes on from the saved records after it was stopped', () => {
@@ -133,18 +157,104 @@ describe('the proving run on the Shot screen', () => {
     press('Right');
     drill().onAction();
     expect(useDrillStore.getState().drill).toBeNull();
-    startProvingDrill('morgan');
-    expect(status().caption).toBe('Ball 2 of 18');
+    startProvingDrill('morgan', LIST);
+    expect(status().caption).toBe('2 of 3');
   });
 
   it('pauses while another player is up', () => {
     useProfileStore.getState().applySnapshot(profile('taylor'));
     expect(useDrillStore.getState().drill).toBeNull();
-    expect(run().id).toBe('run-1');
+    expect(run().id).toBe('run-v1');
   });
 
   it('stays through a repeated roster message', () => {
     useProfileStore.getState().applySnapshot(profile('morgan'));
     expect(useDrillStore.getState().drill).not.toBeNull();
+  });
+});
+
+describe('a step without a swing', () => {
+  beforeEach(() => begin(CHECK_LIST));
+
+  it('says what to do and what to check, and takes the answer at once', () => {
+    expect(status()).toMatchObject({ caption: '1 of 4. It is all there', headline: 'Reload the screen' });
+    expect(labels()).toEqual(['Right', 'Wrong', 'Stop']);
+    press('Right');
+    expect(results()).toEqual(['right']);
+    expect(status()).toMatchObject({ caption: '2 of 4', headline: 'Hit a drive' });
+    press('Undo');
+    expect(status().headline).toBe('Reload the screen');
+  });
+
+  it('shows the warning a step comes with', () => {
+    const [first, ...others] = CHECK_LIST.steps;
+    begin({ ...CHECK_LIST, version: 'c2', steps: [{ ...first, note: { en: 'Not fixed yet' } }, ...others] });
+    expect(status().caption).toBe('1 of 4. Not fixed yet. It is all there');
+    press('Right');
+    expect(status().caption).toBe('2 of 4');
+  });
+
+  it('leaves a shot out of the run and says so', () => {
+    hit(1);
+    expect(results()).toEqual([]);
+    expect(status().headline).toBe('Reload the screen');
+    expect(drill().sentence?.(makeShot(1))).toContain('does not count in the run');
+    press('Right');
+    hit(2);
+    expect(status().caption).toContain('Shot 2');
+    expect(drill().sentence?.(makeShot(2))).toBeNull();
+  });
+});
+
+describe('reloading the screen during a run', () => {
+  const stored = new Map<string, string>();
+  /** The saved records come from the monitor; the running drill was only in this screen's memory. */
+  const reload = async (activeProfile = 'morgan', keepsTab = true) => {
+    const { records } = usePracticeStore.getState();
+    const kept = new Map(keepsTab ? stored : []);
+    vi.stubGlobal('fetch', async () => new Response(JSON.stringify({ records }), { status: 200 }));
+    useProfileStore.setState({ activeProfileId: '' });
+    useDrillStore.setState({ drill: null });
+    usePracticeStore.setState({ profileId: '', records: [], unsaved: [] });
+    kept.forEach((value, key) => stored.set(key, value));
+    useProfileStore.getState().applySnapshot(profile(activeProfile));
+    await vi.advanceTimersByTimeAsync(0);
+  };
+
+  beforeEach(() => {
+    stored.clear();
+    vi.stubGlobal('sessionStorage', {
+      getItem: (key: string) => stored.get(key) ?? null,
+      setItem: (key: string, value: string) => stored.set(key, value),
+      removeItem: (key: string) => stored.delete(key),
+    });
+    begin(provingList);
+  });
+
+  it('puts the row back with every mark still there', async () => {
+    const before = status().headline;
+    press(status().choices![0].label);
+    const next = status().headline;
+    expect(next).not.toBe(before);
+    await reload();
+    expect(status().headline).toBe(next);
+    expect(results()).toHaveLength(1);
+  });
+
+  it('stays away when the run was stopped, or another player is up', async () => {
+    await reload('taylor');
+    expect(useDrillStore.getState().drill).toBeNull();
+    useProfileStore.getState().applySnapshot(profile('morgan'));
+    startProvingDrill('morgan');
+    drill().onAction();
+    await reload();
+    expect(useDrillStore.getState().drill).toBeNull();
+  });
+
+  it('waits for Continue after a shutdown', async () => {
+    await reload('morgan', false);
+    expect(useDrillStore.getState().drill).toBeNull();
+    await usePracticeStore.getState().load('morgan');
+    expect(run().id).toBe(`run-${provingList.version}`);
   });
 });

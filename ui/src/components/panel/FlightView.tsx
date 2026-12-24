@@ -29,7 +29,9 @@ import {
   topViewPoints,
   type ChartFrame,
 } from './flightChart';
+import { carryProvenance, isLoose } from './provenance';
 import { sideText } from './shotReadout';
+import './FlightView.css';
 
 interface FlightViewProps {
   shot: Shot;
@@ -72,6 +74,7 @@ function FlightChart({
   unitSystem,
   carryLabel,
   ariaLabel,
+  estimatedWord,
 }: {
   trajectory: ShotTrajectory;
   ghosts: ShotTrajectory[];
@@ -80,6 +83,8 @@ function FlightChart({
   unitSystem: UnitSystem;
   carryLabel: string;
   ariaLabel: string;
+  /** Set when the flight rests on an estimate: the line is dashed and its numbers carry the word. */
+  estimatedWord: string | null;
 }) {
   const { t } = useI18n();
   const chartRef = useRef<HTMLDivElement>(null);
@@ -173,8 +178,8 @@ function FlightChart({
           ))}
         </g>
 
-        <polygon className="flight-chart__area" points={areaPoints(flown, axes, frame)} />
-        <polyline className="flight-chart__flight" points={polylinePoints(flown, axes, frame)} />
+        {estimatedWord ? null : <polygon className="flight-chart__area" points={areaPoints(flown, axes, frame)} />}
+        <polyline className={flightClass(estimatedWord)} points={polylinePoints(flown, axes, frame)} />
 
         {showApex && apex ? (
           <g className="flight-chart__apex">
@@ -190,7 +195,10 @@ function FlightChart({
               y={projectY(apex.height, axes, frame) - tickPx * 1.1}
               textAnchor="middle"
             >
-              {`${t('flight.apex')} ${convertHeightFromFeet(trajectory.apex_ft, unitSystem).toFixed(0)} ${getHeightUnit(unitSystem)}`}
+              {withWord(
+                `${t('flight.apex')} ${convertHeightFromFeet(trajectory.apex_ft, unitSystem).toFixed(0)} ${getHeightUnit(unitSystem)}`,
+                estimatedWord
+              )}
             </text>
           </g>
         ) : null}
@@ -203,12 +211,20 @@ function FlightChart({
             y={ground - ballRadius * 2}
             textAnchor={landingLabelAfter ? 'start' : 'end'}
           >
-            {carryLabel}
+            {withWord(carryLabel, estimatedWord)}
           </text>
         ) : null}
       </svg>
     </div>
   );
+}
+
+function flightClass(estimatedWord: string | null): string {
+  return estimatedWord ? 'flight-chart__flight flight-chart__flight--estimated' : 'flight-chart__flight';
+}
+
+function withWord(label: string, word: string | null): string {
+  return word ? `${label} ${word}` : label;
 }
 
 function offlineLabel(trajectory: ShotTrajectory, unitSystem: UnitSystem): string {
@@ -221,11 +237,13 @@ function FlightTopView({
   ghosts,
   time,
   unitSystem,
+  estimatedWord,
 }: {
   trajectory: ShotTrajectory;
   ghosts: ShotTrajectory[];
   time: number;
   unitSystem: UnitSystem;
+  estimatedWord: string | null;
 }) {
   const { t } = useI18n();
   const chartRef = useRef<HTMLDivElement>(null);
@@ -306,7 +324,7 @@ function FlightTopView({
         </g>
 
         <polyline
-          className="flight-chart__flight flight-chart__flight--top"
+          className={`${flightClass(estimatedWord)} flight-chart__flight--top`}
           points={topViewPoints(flown, axes, extent, frame)}
         />
         <circle className="flight-chart__ball flight-chart__ball--top" cx={ballX} cy={ballY} r={ballRadius} />
@@ -334,6 +352,7 @@ function FlightCharts({
   unitSystem,
   carryLabel,
   ariaLabel,
+  estimatedWord,
 }: {
   trajectory: ShotTrajectory;
   ghosts: ShotTrajectory[];
@@ -342,6 +361,8 @@ function FlightCharts({
   unitSystem: UnitSystem;
   carryLabel: string;
   ariaLabel: string;
+  /** Set when the flight rests on an estimate: the line is dashed and its numbers carry the word. */
+  estimatedWord: string | null;
 }) {
   const time = useFlightTime(trajectory.flight_time_s, animate);
   return (
@@ -353,9 +374,16 @@ function FlightCharts({
         unitSystem={unitSystem}
         carryLabel={carryLabel}
         ariaLabel={ariaLabel}
+        estimatedWord={estimatedWord}
       />
       {showTopView ? (
-        <FlightTopView trajectory={trajectory} ghosts={ghosts} time={time} unitSystem={unitSystem} />
+        <FlightTopView
+          trajectory={trajectory}
+          ghosts={ghosts}
+          time={time}
+          unitSystem={unitSystem}
+          estimatedWord={estimatedWord}
+        />
       ) : null}
     </>
   );
@@ -378,10 +406,23 @@ export function FlightView({ shot, earlierShots, animate, unitSystem }: FlightVi
   // An enriched shot can get its trajectory after mounting; play it when it lands.
   const [mountedWithoutTrajectory] = useState(() => !shot.trajectory);
   const ghosts = useMemo(
-    () => earlierShots.flatMap((earlier) => (earlier.trajectory ? [earlier.trajectory] : [])),
+    () =>
+      earlierShots.flatMap((earlier) =>
+        earlier.trajectory && carryProvenance(earlier) !== 'unsure' ? [earlier.trajectory] : []
+      ),
     [earlierShots]
   );
   const trajectory = shot.trajectory && shot.trajectory.points.length >= 2 ? shot.trajectory : null;
+
+  const provenance = carryProvenance(shot);
+  if (provenance === 'unsure') {
+    return (
+      <div className="flight-view flight-view--empty">
+        <span className="panel__empty-title">{t('shot.unsureTitle')}</span>
+        <span className="panel__empty-detail">{t('shot.unsureDetail')}</span>
+      </div>
+    );
+  }
 
   if (isPuttShot(shot)) {
     return (
@@ -410,6 +451,9 @@ export function FlightView({ shot, earlierShots, animate, unitSystem }: FlightVi
   const heightUnit = getHeightUnit(unitSystem);
   const carry = formatDistance(getDisplayCarryYards(shot), unitSystem, 0);
   const apex = convertHeightFromFeet(trajectory.apex_ft, unitSystem).toFixed(0);
+  // The whole flight is worked out from the same speed and angle as the carry.
+  const loose = isLoose(provenance) ? provenance : undefined;
+  const estimatedWord = loose ? t(`shot.${loose}`) : null;
 
   return (
     <div className="flight-view">
@@ -420,22 +464,25 @@ export function FlightView({ shot, earlierShots, animate, unitSystem }: FlightVi
         showTopView={hasMeasuredDirection(shot)}
         unitSystem={unitSystem}
         carryLabel={`${carry} ${distanceUnit}`}
-        ariaLabel={t('flight.chartLabel', { carry, distanceUnit, apex, heightUnit })}
+        ariaLabel={withWord(t('flight.chartLabel', { carry, distanceUnit, apex, heightUnit }), estimatedWord)}
+        estimatedWord={estimatedWord}
       />
-      <div className="flight-view__readout">
-        <MetricCard label={t('metric.carry')} value={carry} unit={distanceUnit} labelPosition="above" />
-        <MetricCard label={t('flight.apex')} value={apex} unit={heightUnit} labelPosition="above" />
+      <div className={`flight-view__readout${loose ? ' flight-view__readout--loose' : ''}`}>
+        <MetricCard label={t('metric.carry')} value={carry} unit={distanceUnit} labelPosition="above" loose={loose} />
+        <MetricCard label={t('flight.apex')} value={apex} unit={heightUnit} labelPosition="above" loose={loose} />
         <MetricCard
           label={t('flight.landingAngle')}
           value={trajectory.landing_angle_deg.toFixed(1)}
           unit="°"
           labelPosition="above"
+          loose={loose}
         />
         <MetricCard
           label={t('flight.hangTime')}
           value={trajectory.flight_time_s.toFixed(1)}
           unit="s"
           labelPosition="above"
+          loose={loose}
         />
       </div>
     </div>

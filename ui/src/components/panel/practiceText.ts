@@ -30,6 +30,26 @@ export function distanceText(yards: number, unitSystem: UnitSystem): string {
 /** "56° half". */
 export const squareName = (square: Square) => `${getClubLabel(square.club)} ${t(SWING_LABELS[square.swing])}`;
 
+/** How far past or short of the flag: "8" and "long", or only "Right distance". */
+export function depthOff(ball: TargetBall, unitSystem: UnitSystem): { number?: string; headline: string } {
+  const off = ball.carry_yards - ball.target_yards;
+  const number = formatDistance(Math.abs(off), unitSystem, 0);
+  return number === '0'
+    ? { headline: t('targets.rightDistance') }
+    : { number, headline: t(off > 0 ? 'targets.longWord' : 'targets.shortWord') };
+}
+
+/** "5 right", "on line", or that the direction was not read. */
+export function sideOff(ball: TargetBall, unitSystem: UnitSystem): string {
+  if (ball.side_yards === null) {
+    return t('targets.noDirection');
+  }
+  const distance = formatDistance(Math.abs(ball.side_yards), unitSystem, 0);
+  return distance === '0'
+    ? t('targets.onLine')
+    : t(ball.side_yards > 0 ? 'targets.right' : 'targets.left', { distance });
+}
+
 /** "8 long and 5 right. 74 points." */
 export function ballResult(ball: TargetBall, unitSystem: UnitSystem): string {
   const shown = (yards: number) => formatDistance(Math.abs(yards), unitSystem, 0);
@@ -42,9 +62,5 @@ export function ballResult(ball: TargetBall, unitSystem: UnitSystem): string {
   if (ball.side_yards === null) {
     return `${depth}. ${points}. ${t('targets.distanceOnly')}`;
   }
-  const side =
-    shown(ball.side_yards) === '0'
-      ? t('targets.onLine')
-      : t(ball.side_yards > 0 ? 'targets.right' : 'targets.left', { distance: shown(ball.side_yards) });
-  return `${t('targets.miss', { depth, side })} ${points}.`;
+  return `${t('targets.miss', { depth, side: sideOff(ball, unitSystem) })} ${points}.`;
 }

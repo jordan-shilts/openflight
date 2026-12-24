@@ -1,4 +1,4 @@
-import { useMemo, useState, type ReactNode } from 'react';
+import { useMemo, useRef, useState, type ReactNode } from 'react';
 import type { HistoryRow } from '../../services/shotHistory';
 import type { Shot } from '../../types/shot';
 import { isPuttShot } from '../../types/shot';
@@ -10,8 +10,9 @@ import type { UnitSystem } from '../../utils/units';
 import { formatDistance, formatSpeed } from '../../utils/units';
 import { DrillBanner } from './DrillBanner';
 import { RangeScene } from './RangeScene';
-import { heroStatId, isLoose, SHOT_STAT_IDS, shotSentence, shotStats, usualValue, type ShotStat } from './shotReadout';
+import { finishSentence, heroStatId, isLoose, shotSentence, shotStats, usualValue, type ShotStat } from './shotReadout';
 import { partSwings } from './shotPool';
+import { SWAP_PAUSE_MS, useStatOrder, withHero } from './statOrder';
 import { rangeBar, usualRanges, type UsualMetricId, type UsualRange } from './usualRange';
 import './ShotView.css';
 
@@ -32,6 +33,8 @@ interface ShotViewProps {
   drill?: Drill | null;
   /** Ready, measuring and warning lines, kept in view over the full screen number. */
   statusBanner?: ReactNode;
+  /** A later swing gave no shot (yet), so this one is marked as the last, not the new one. */
+  old?: boolean;
 }
 
 function formatUsual(id: UsualMetricId, value: number, unitSystem: UnitSystem): string {
@@ -99,9 +102,13 @@ export function ShotView({
   onBigNumberChange,
   drill: drillProp,
   statusBanner,
+  old = false,
 }: ShotViewProps) {
   const storeDrill = useDrillStore((state) => state.drill);
   const drill = drillProp !== undefined ? drillProp : storeDrill;
+  const drillStatus = drill?.describe();
+  // Also while a drill waits for the next ball: its target is out, and this shot was for another.
+  const isOld = old || Boolean(drillStatus?.waiting);
   const { t, locale } = useI18n();
   const [replays, setReplays] = useState(0);
   // An enriched shot can get its trajectory after mounting; play it when it lands.
@@ -126,7 +133,17 @@ export function ShotView({
 
   const unsure = shot.ball_speed_source === 'unsure';
   const hero = stats.get(heroStatId(stats, selectedMetricId));
-  const strip = SHOT_STAT_IDS.flatMap((id) => {
+  const savedOrder = useStatOrder((state) => state.order);
+  const order = hero ? withHero(savedOrder, hero.id) : savedOrder;
+  const swappedAt = useRef(-Infinity);
+  const swapIn = (id: string, now: number) => {
+    if (onSelectMetric && now - swappedAt.current >= SWAP_PAUSE_MS) {
+      swappedAt.current = now;
+      useStatOrder.setState({ order: withHero(order, id) });
+      onSelectMetric(id);
+    }
+  };
+  const strip = order.flatMap((id) => {
     const stat = stats.get(id);
     return stat && id !== hero?.id ? [stat] : [];
   });
@@ -139,8 +156,10 @@ export function ShotView({
 
   const readable = !unsure && hero.value !== null;
   const words = unsure ? t('shot.unsureTitle') : t('shot.notRead');
-  const caption = (
+  const caption = (number: string | null = null) => (
     <span className="shot-view__caption">
+      {isOld ? <span className="shot-view__last">{t('shot.last')}</span> : null}
+      {number ? <span>{number}</span> : null}
       <span>{readable ? `${hero.unit} ${hero.label.toLocaleLowerCase()}`.trim() : unsure ? null : hero.label}</span>
       {readable && hero.provenance ? (
         <span className="shot-view__provenance">{t(`shot.${hero.provenance}`)}</span>
@@ -154,10 +173,13 @@ export function ShotView({
   );
 
   const banner = drill ? <DrillBanner drill={drill} /> : null;
-  const bannerRow = Boolean(drill?.describe().choices);
+  // Two shots can read the same; the number says that a new one came.
+  const shotNumber = shot.shot_number == null ? null : t('shot.number', { number: shot.shot_number });
+  const finish = drill?.sentence?.(shot) ?? finishSentence(shot, unitSystem);
+  const bannerRow = Boolean(drillStatus?.choices);
 
   return (
-    <div className="shot-view">
+    <div className={isOld ? 'shot-view shot-view--old' : 'shot-view'}>
       {bannerRow ? banner : null}
       <div className="shot-view__scene">
         <RangeScene
@@ -168,6 +190,7 @@ export function ShotView({
           animate={animate || mountedWithoutTrajectory || replays > 0}
           unitSystem={unitSystem}
           targetYards={drill?.targetYards}
+          old={isOld}
         />
         {bannerRow ? null : banner}
         <div className="shot-view__hero">
@@ -178,7 +201,7 @@ export function ShotView({
             title={t('shot.showBig', { metric: hero.label })}
           >
             {heroNumber}
-            {caption}
+            {caption()}
           </button>
           <p className="shot-view__sentence">{drill?.sentence?.(shot) ?? shotSentence(shot, ranges, unitSystem)}</p>
         </div>
@@ -200,7 +223,7 @@ export function ShotView({
               key={stat.id}
               type="button"
               className="shot-view__stat"
-              onClick={onSelectMetric ? () => onSelectMetric(stat.id) : undefined}
+              onClick={(event) => swapIn(stat.id, event.timeStamp)}
             >
               <span className="shot-view__label">
                 {stat.label}
@@ -233,7 +256,8 @@ export function ShotView({
             title={t('shot.closeBig')}
           >
             {heroNumber}
-            {caption}
+            {caption(shotNumber)}
+            {finish ? <span className="shot-view__finish">{finish}</span> : null}
           </button>
         </div>
       ) : null}

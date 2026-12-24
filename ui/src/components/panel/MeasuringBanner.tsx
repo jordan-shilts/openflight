@@ -1,4 +1,4 @@
-import type { CSSProperties } from 'react';
+import type { CSSProperties, ReactNode } from 'react';
 import { useI18n } from '../../i18n/useI18n';
 import { useMeasuringStore, type MeasuringNotice, type MeasuringState } from '../../stores/useMeasuringStore';
 import { useSystemStore } from '../../stores/useSystemStore';
@@ -10,6 +10,10 @@ const DEFAULT_WAIT_S = 7.3;
 
 export interface MeasuringBannerViewProps {
   state: MeasuringState;
+  /** A recorder reported since the page loaded; only then is its silence a fault. */
+  recorderSeen?: boolean;
+  /** This screen still hears the server. */
+  connected?: boolean;
   expectedS: number | null;
   elapsedS: number;
   waitId: number;
@@ -23,16 +27,39 @@ export interface MeasuringBannerViewProps {
 const NOTICE_KEYS = {
   no_ball: 'measuring.noBall',
   failed: 'measuring.failed',
+  not_shown: 'measuring.notShown',
 } as const;
 
+function FaultRow({
+  word,
+  notice,
+  detail,
+  game,
+}: {
+  word: string;
+  notice?: ReactNode;
+  detail: string;
+  game?: ReactNode;
+}) {
+  return (
+    <div className="measuring-banner measuring-banner--fault" role="alert">
+      <span className="measuring-banner__label">{word}</span>
+      {notice}
+      <span className="measuring-banner__detail">{detail}</span>
+      {game}
+    </div>
+  );
+}
+
 /**
- * One line across the Live screen: green when the radar can take a swing,
- * filling amber while it reads the last one. A swing made during the read is
- * not measured, so the wait has to be readable from the mat. Renders nothing
- * when no recorder is reporting.
+ * One row across the Live screen, coloured whole so it reads from the ball:
+ * green when the radar can take a swing, filling amber while it reads the last
+ * one, red when it cannot measure. Renders nothing when no recorder ever reported.
  */
 export function MeasuringBannerView({
   state,
+  recorderSeen = state !== 'offline',
+  connected = true,
   expectedS,
   elapsedS,
   waitId,
@@ -41,7 +68,14 @@ export function MeasuringBannerView({
   speedRadarOff = false,
 }: MeasuringBannerViewProps) {
   const { t } = useI18n();
-  if (state === 'offline') return null;
+  if (state === 'offline') {
+    return recorderSeen ? (
+      <FaultRow
+        word={t('measuring.notMeasuring')}
+        detail={t(connected ? 'measuring.recorderStopped' : 'measuring.lostMonitor')}
+      />
+    ) : null;
+  }
   // Which game is getting the shots (the Mac's, the Pi's own): the same from the mat otherwise.
   const gameTag =
     game == null ? null : (
@@ -51,13 +85,7 @@ export function MeasuringBannerView({
     );
 
   if (state === 'no_radar') {
-    return (
-      <div className="measuring-banner measuring-banner--no-radar" role="alert">
-        <span className="measuring-banner__dot" aria-hidden="true" />
-        <span className="measuring-banner__label">{t('measuring.noRadar')}</span>
-        <span className="measuring-banner__detail">{t('measuring.noRadarDetail')}</span>
-      </div>
-    );
+    return <FaultRow word={t('measuring.noRadar')} detail={t('measuring.noRadarDetail')} />;
   }
 
   if (state === 'measuring') {
@@ -77,23 +105,26 @@ export function MeasuringBannerView({
     );
   }
 
-  // Takes the place of Ready: swings still go in, but soft hits are missed without it.
+  const noticeTag = notice ? (
+    <span className={`measuring-banner__notice measuring-banner__notice--${notice}`}>{t(NOTICE_KEYS[notice])}</span>
+  ) : null;
+
+  // Swings still go in, but soft hits are missed without it. A miss is told first; the radar then moves to the detail.
   if (speedRadarOff) {
     return (
-      <div className="measuring-banner measuring-banner--no-radar" role="alert">
-        <span className="measuring-banner__dot" aria-hidden="true" />
-        <span className="measuring-banner__label">{t('measuring.noSpeedRadar')}</span>
-        <span className="measuring-banner__detail">{t('measuring.noSpeedRadarDetail')}</span>
-        {gameTag}
-      </div>
+      <FaultRow
+        word={t(notice ? 'live.ready' : 'measuring.noSpeedRadar')}
+        notice={noticeTag}
+        detail={t(notice ? 'measuring.noSpeedRadar' : 'measuring.noSpeedRadarDetail')}
+        game={gameTag}
+      />
     );
   }
 
   return (
     <div className="measuring-banner measuring-banner--ready" role="status" aria-live="polite">
-      <span className="measuring-banner__dot" aria-hidden="true" />
       <span className="measuring-banner__label">{t('live.ready')}</span>
-      <span className="measuring-banner__detail">{notice ? t(NOTICE_KEYS[notice]) : t('measuring.readyDetail')}</span>
+      {noticeTag}
       {gameTag}
     </div>
   );
@@ -101,17 +132,21 @@ export function MeasuringBannerView({
 
 export function MeasuringBanner() {
   const state = useMeasuringStore((store) => store.state);
+  const recorderSeen = useMeasuringStore((store) => store.recorderSeen);
   const expectedS = useMeasuringStore((store) => store.expectedS);
   const elapsedS = useMeasuringStore((store) => store.elapsedS);
   const waitId = useMeasuringStore((store) => store.waitId);
   const notice = useMeasuringStore((store) => store.notice);
   const speedRadarOff = useMeasuringStore((store) => store.speedRadarOff);
+  const connected = useSystemStore((store) => store.connected);
   const simStatuses = useSystemStore((store) => store.simStatuses);
   const sims = Object.values(simStatuses);
   const game = sims.length ? simsReceiving(sims) : null;
   return (
     <MeasuringBannerView
       state={state}
+      recorderSeen={recorderSeen}
+      connected={connected}
       expectedS={expectedS}
       elapsedS={elapsedS}
       waitId={waitId}

@@ -74,15 +74,24 @@ both paths the same way, and reads the flight out to 3.4 m, before the net.
 Reading the radar after a swing takes about two and a half seconds with the
 recorder's default capture profile (seven with the full one), and a swing made
 during that read is not measured. With the camera-triggered recorder running,
-the Live screen shows a line under the header:
+the Live screen shows a colored row under the header, large enough to read from
+the ball:
 
-| Line | Meaning |
+| Row | Meaning |
 | --- | --- |
-| **Ready** | Swing when you like |
-| **Measuring**, filling left to right | The last swing is being read. Wait for Ready |
-| **Ready**, "No ball seen on that one" | The read finished and found no ball |
+| Green, **Ready** | It can take a swing |
+| Amber, **Measuring**, filling left to right | The last swing is being read. Wait for Ready |
+| Green, **Ready** and **No ball seen** | The read finished and found no ball |
+| Green, **Ready** and **Swing not read** | The radar read failed on that swing |
+| Green, **Ready** and **Hit measured, but it did not reach the screen** | The recorder measured a hit, but no shot arrived here |
+| Red, **Radar not answering** | Press RESET on the red radar board |
+| Red, **Speed radar not answering** | Hits may be missed. Unplug the monitor for 10 seconds. A miss is still named here |
+| Red, **Not measuring** | The recorder stopped, or the screen lost the monitor |
 
-The line disappears when the recorder stops. Radar-only swings show five tiles
+What the last swing gave stays up until the next swing or the next shot. The
+number on screen stays too, marked as the
+[last shot](shot-screen.md#the-last-shot). A setup that never had a recorder
+shows no row. Radar-only swings show five tiles
 (ball speed, carry, vertical launch, horizontal launch, spin). Club speed,
 smash, spin axis, club path and attack angle return with the OPS243.
 

@@ -6,16 +6,28 @@ import { useShotStore } from './useShotStore';
 export interface DrillStatus {
   /** Small line, e.g. "Ball 3 of 10". */
   caption: string;
-  /** Large line, e.g. "120 yds target". */
+  /** Large line, e.g. "Ball 2 of 3". */
   headline: string;
+  /** Set huge before the headline, which then only says what it is, e.g. "105" and "yds target". */
+  number?: string;
+  /** The headline has to be read from the ball, so it is set larger too. */
+  large?: boolean;
+  /** The number to play is out, so the shot before it steps back. */
+  waiting?: boolean;
+  /** The buttons just changed: presses do not count yet, and they look it. */
+  settling?: boolean;
   /** The button beside it, e.g. "Stop" or "Done". */
   action: string;
+  /** Beside the action while the drill asks to be stopped, e.g. "Yes, stop". */
+  confirm?: DrillChoice;
   /** Answers to tap for this ball. Even an empty list gives the drill its own large row, clear of the range. */
   choices?: DrillChoice[];
 }
 
 export interface DrillChoice {
   label: string;
+  /** Tells two answers apart at a glance. */
+  sign?: 'check' | 'cross';
   /** Less in the way than an answer, e.g. Undo. */
   quiet?: boolean;
   onPress: () => void;

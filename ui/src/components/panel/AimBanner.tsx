@@ -2,7 +2,7 @@ import { useI18n } from '../../i18n/useI18n';
 import { useRigSetupStore } from '../../stores/useRigSetupStore';
 import { useShotStore } from '../../stores/useShotStore';
 import { currentAimStatus } from './squareLevel';
-import './MeasuringBanner.css';
+import './AimBanner.css';
 
 const BANNERS = {
   moved: { title: 'aim.movedTitle', detail: 'aim.movedDetail' },
@@ -19,10 +19,10 @@ export function AimBannerView({ status }: { status: string | null }) {
   if (status !== 'moved' && status !== 'unset') return null;
   const banner = BANNERS[status];
   return (
-    <div className="measuring-banner measuring-banner--no-radar aim-banner" role="alert">
-      <span className="measuring-banner__dot" aria-hidden="true" />
-      <span className="measuring-banner__label">{t(banner.title)}</span>
-      <span className="measuring-banner__detail">{t(banner.detail)}</span>
+    <div className="aim-banner" role="alert">
+      <span className="aim-banner__dot" aria-hidden="true" />
+      <span className="aim-banner__label">{t(banner.title)}</span>
+      <span className="aim-banner__detail">{t(banner.detail)}</span>
     </div>
   );
 }

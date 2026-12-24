@@ -3,7 +3,7 @@ import { getClubName } from '../../data/clubs';
 import { t } from '../../i18n';
 import { usePracticeStore } from '../../stores/usePracticeStore';
 import { useUnitPreferenceStore } from '../../stores/useUnitPreferenceStore';
-import { runDrill, whenFinal } from './practiceDrill';
+import { againText, runDrill, whenFinal } from './practiceDrill';
 import { readLanding, type BallProblem } from './practiceShot';
 import { distanceText, problemText, squareName } from './practiceText';
 import { FILL_BALLS, removalsForShot, squareBalls, squareSummary, type Square } from './wedgeChart';
@@ -38,6 +38,8 @@ export function startWedgeDrill({ profileId, square, onEnd }: WedgeDrillOptions)
   };
   const wasFilled = squareBalls(chartRecords(), square).length >= FILL_BALLS;
   const verdicts = new Map<string, Verdict>();
+  /** Why the latest ball has to be hit again. */
+  let problem: BallProblem | 'other_club' | null = null;
 
   // Read back from the chart, so a ball taken out again has to be hit again.
   const ballsDone = () => {
@@ -75,11 +77,14 @@ export function startWedgeDrill({ profileId, square, onEnd }: WedgeDrillOptions)
       return;
     }
     if (typeof landing === 'string') {
+      problem = landing;
       verdicts.set(shot.timestamp, landing);
       if (landing === 'not_read' && shot.club === square.club) setAside(shot);
     } else if (shot.club !== square.club) {
+      problem = 'other_club';
       verdicts.set(shot.timestamp, 'other_club');
     } else {
+      problem = null;
       verdicts.set(shot.timestamp, 'counted');
       save(shot, landing.carry);
     }
@@ -123,8 +128,9 @@ export function startWedgeDrill({ profileId, square, onEnd }: WedgeDrillOptions)
             action: t('practice.stop'),
           };
         }
+        const again = finished ? null : againText(problem, done + 1);
         return {
-          caption: squareName(square),
+          caption: again === null ? squareName(square) : `${squareName(square)}. ${again}`,
           headline: finished ? t('wedge.saved') : t('practice.ballOf', { ball: done + 1, total: FILL_BALLS }),
           action: t(finished ? 'wedge.openChart' : 'practice.stop'),
         };
