@@ -61,6 +61,10 @@ class IWR6843Capture:
 
 # Failed dumps in a row before the monitor asks the TI whether it lost its setup.
 FAILED_DUMPS_TO_CHECK = 2
+# While a started TI is lost (silent mid-session, the kiosk asking for RESET),
+# how often the capture thread asks it ``stats``: a RESET is then found and the
+# config sent within about a second, not at the next swing.
+LOST_PROBE_S = 0.25
 
 
 class IWR6843CaptureMonitor:
@@ -115,7 +119,11 @@ class IWR6843CaptureMonitor:
         # Dumps that failed in a row, and whether the TI then stopped answering.
         self.failed_in_a_row = 0
         self.lost = False
+        # True while the whole config goes out again after a RESET (kiosk:
+        # "Radar starting, don't press RESET again").
+        self.configuring = False
         self.reconfigured = 0
+        self.lost_probe_s = LOST_PROBE_S
 
     def _report_status(self, state: str) -> None:
         """Pass a readiness change to ``status_callback``; errors never break capture."""
@@ -256,7 +264,15 @@ class IWR6843CaptureMonitor:
 
     def _capture_loop(self) -> None:
         while self._running:
-            edge_timestamp = self._events.get()
+            if self.lost:
+                try:
+                    edge_timestamp = self._events.get(timeout=self.lost_probe_s)
+                except queue.Empty:
+                    # Same thread as the dumps, so this never talks over one.
+                    self._check_after_failed_dumps()
+                    continue
+            else:
+                edge_timestamp = self._events.get()
             if edge_timestamp is None or not self._running:
                 break
             with self._condition:
@@ -331,18 +347,24 @@ class IWR6843CaptureMonitor:
         except Exception:  # pylint: disable=broad-exception-caught
             health = ""
         if "active=1" in health:
-            return  # running: a bad dump, not a lost setup
+            if self.lost:
+                logger.warning("[IWR6843] TI answers again and is running")
+            self.lost = False  # running: a bad dump, not a lost setup
+            return
         if "active=0" not in health:
             if not self.lost:
                 logger.warning("[IWR6843] TI stopped answering mid-session")
             self.lost = True
             return
+        self.configuring = True
         try:
             self.radar.send_config(str(self.config_path))
         except Exception:  # pylint: disable=broad-exception-caught
             logger.warning("[IWR6843] TI was reset; sending the config again failed", exc_info=True)
             self.lost = True
             return
+        finally:
+            self.configuring = False
         self.reconfigured += 1
         self.failed_in_a_row = 0
         self.lost = False

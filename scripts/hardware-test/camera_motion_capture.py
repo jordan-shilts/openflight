@@ -182,7 +182,9 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         help=(
             "When the TI does not take its config at start, power-cycle its USB port "
             "(sudo -n uhubctl, or the kernel's port disable file) before asking for "
-            "RESET. Only before the TI's first start, never while it records."
+            "RESET. Only before the TI's first start, never while it records. "
+            "auto is off on a Raspberry Pi 5: its USB ports share one VBUS switch, so "
+            "one port cannot cut the TI's power (uhubctl/sysfs there only re-enumerate)."
         ),
     )
     radar.add_argument(
@@ -1597,6 +1599,7 @@ class KioskStatus(threading.Thread):
         self.ti_radar_state: Callable[[], str | None] | None = None
         self._reports: queue.Queue[dict] = queue.Queue()
         self._state: str | None = None
+        self._ti_sent: str | None = None
 
     def ready(self, result: str | None = None) -> None:
         """The radar can take a swing; ``result`` says how the last wait ended."""
@@ -1632,7 +1635,8 @@ class KioskStatus(threading.Thread):
         if self.radar_notice is not None:
             report = {**report, "radar_notice": self.radar_notice()}
         if self.ti_radar_state is not None and report.get("state") != "offline":
-            report = {**report, "ti_radar": self.ti_radar_state()}
+            self._ti_sent = self.ti_radar_state()
+            report = {**report, "ti_radar": self._ti_sent}
         request = urllib.request.Request(
             self.url,
             data=json.dumps({k: v for k, v in report.items() if v is not None}).encode(),
@@ -1653,7 +1657,14 @@ class KioskStatus(threading.Thread):
                 # A short wait, so close() is noticed without waiting out a heartbeat.
                 report = self._reports.get(timeout=min(self.heartbeat_s, 0.25))
             except queue.Empty:
-                if self._state is None or time.monotonic() - last_post < self.heartbeat_s:
+                if self._state is None:
+                    continue
+                # A TI state change goes out within a quarter second, even one no
+                # callback announced (the monitor finding a RESET mid-session).
+                ti_changed = (
+                    self.ti_radar_state is not None and self.ti_radar_state() != self._ti_sent
+                )
+                if not ti_changed and time.monotonic() - last_post < self.heartbeat_s:
                     continue
                 report = {"state": self._state}
             if report.get("refresh"):
@@ -3221,14 +3232,26 @@ def supervise_radar(
     # pylint: disable=import-outside-toplevel
     from openflight.iwr6843.supervisor import SwitchingMonitor, TiStartSupervisor, UsbPortPower
 
+    probe = None
     if detect is None:
         from openflight.iwr6843.driver import IWR6843Radar
 
         detect = IWR6843Radar.detect_port
+
+        def probe(hint: str | None) -> str | None:
+            # the fast "does it answer yet" check while RESET is asked for
+            return IWR6843Radar.detect_port(window_s=0.6, prefer=hint)
+
     if make_monitor is None:
 
         def make_monitor(port: str):
             return start_radar(args, session_dir, port=port)[0]
+
+    if power is None:
+        power = UsbPortPower(args.ti_power_cycle)
+    restored = power.restore()  # a port a killed run left off
+    if restored:
+        print(f"TI radar: {restored}")
 
     # Hand each swing without the TI to the worker when the TI's dump would
     # have arrived, so the OPS243's own dump is in by then (OPS_RESULT_WAIT_S).
@@ -3237,7 +3260,8 @@ def supervise_radar(
         switch,
         detect=detect,
         make_monitor=make_monitor,
-        power=power if power is not None else UsbPortPower(args.ti_power_cycle),
+        power=power,
+        probe=probe,
         log=print,
         ask_reset_after=args.ti_ask_reset_after,
         base_backoff_s=max(args.radar_retry_s, 0.5),
@@ -3477,6 +3501,11 @@ def main(argv: list[str] | None = None) -> int:
             radar_monitor.stop()
         if ti_supervisor is not None and ti_supervisor.is_alive():
             ti_supervisor.join(timeout=10.0)
+        restore = getattr(getattr(ti_supervisor, "power", None), "restore", None)
+        if restore is not None:
+            restored = restore()  # never leave the TI's port off behind us
+            if restored:
+                print(f"TI radar: {restored}")
         if ops_club_speed is not None:
             ops_club_speed.stop()
         if kiosk_status is not None:

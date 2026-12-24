@@ -99,6 +99,8 @@ export const en = {
   'measuring.tiRestartingDetail': 'Swings still record with the camera and speed radar',
   'measuring.tiNeedsReset': 'Press RESET on the TI radar',
   'measuring.tiNeedsResetDetail': 'Red board, keep the case still. Swings still record meanwhile',
+  'measuring.tiStarting': 'Radar starting',
+  'measuring.tiStartingDetail': "Don't press RESET again",
   'measuring.noSpeedRadar': 'Speed radar not answering',
   'measuring.noSpeedRadarDetail': 'Hits may be missed. Unplug the monitor for 10 seconds',
   'measuring.game': 'Game:',

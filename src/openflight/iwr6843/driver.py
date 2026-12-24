@@ -69,25 +69,40 @@ class IWR6843Radar:
         self.ser = open_port(port, baud)
 
     @staticmethod
-    def detect_port(baud: int = BAUD) -> str | None:
-        """First serial port whose CLI answers `help` with our commands."""
+    def detect_port(
+        baud: int = BAUD, *, window_s: float = 1.5, prefer: str | None = None
+    ) -> str | None:
+        """First serial port whose CLI answers `help` with our commands.
+
+        ``prefer`` is tried first (the port the TI answered on before), and
+        ``window_s`` is how long a silent port is listened to. A port that
+        vanishes or errors mid-probe (a USB dropout) is skipped, never raised.
+        """
         candidates: list[str] = []
         for pattern in _PORT_GLOBS:
             candidates.extend(sorted(glob.glob(pattern)))
+        if prefer in candidates:
+            candidates.remove(prefer)
+            candidates.insert(0, prefer)
         for cand in candidates:
             try:
                 ser = open_port(cand, baud)
             except (OSError, serial.SerialException):
                 continue
+            resp = b""
             try:
                 ser.reset_input_buffer()
                 ser.write(b"help\n")
-                resp = b""
-                deadline = time.time() + 1.5
+                deadline = time.time() + window_s
                 while time.time() < deadline and b"sensorStart" not in resp:
                     resp += ser.read(512)
+            except (OSError, serial.SerialException):
+                continue
             finally:
-                ser.close()
+                try:
+                    ser.close()
+                except (OSError, serial.SerialException):
+                    pass
             if b"sensorStart" in resp:
                 return cand
         return None

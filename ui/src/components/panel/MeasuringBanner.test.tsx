@@ -43,11 +43,29 @@ describe('MeasuringBannerView', () => {
   });
 
   it('asks for the TI RESET once only the button is left, in place of Ready', () => {
-    const html = render({ tiRadar: 'needs_reset', speedRadarOff: true });
+    const html = render({ tiRadar: 'needs_reset' });
 
     expect(html).toContain('Press RESET on the TI radar');
     expect(html).toContain('role="alert"');
-    expect(html).not.toContain('Speed radar not answering');
+    expect(html).not.toContain('Swing when you like');
+  });
+
+  it('shows both radars when both are down: the speed radar is not hidden by the TI', () => {
+    const html = render({ tiRadar: 'needs_reset', speedRadarOff: true, game: 'Mac' });
+
+    expect(html).toContain('Press RESET on the TI radar');
+    expect(html).toContain('Speed radar not answering');
+    expect(html).toContain('Unplug the monitor for 10 seconds');
+    expect(html.match(/Game: Mac/g)).toHaveLength(1);
+  });
+
+  it('stops asking for RESET once the TI answers, and says not to press it again', () => {
+    const html = render({ tiRadar: 'starting' });
+
+    expect(html).toContain('Radar starting');
+    expect(html).toContain("Don&#x27;t press RESET again");
+    expect(html).not.toContain('Press RESET on the TI radar');
+    expect(html).not.toContain('role="alert"');
   });
 
   it("shows the recorder's Net notice as the Ready line's detail", () => {

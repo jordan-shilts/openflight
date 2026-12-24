@@ -103,6 +103,8 @@ export const fr: Messages = {
   'measuring.tiRestartingDetail': 'Les coups sont toujours enregistrés par la caméra et le radar de vitesse',
   'measuring.tiNeedsReset': 'Appuyez sur RESET sur le radar TI',
   'measuring.tiNeedsResetDetail': 'Carte rouge, sans bouger le boîtier. Les coups sont toujours enregistrés',
+  'measuring.tiStarting': 'Le radar démarre',
+  'measuring.tiStartingDetail': "N'appuyez plus sur RESET",
   'measuring.noSpeedRadar': 'Radar de vitesse muet',
   'measuring.noSpeedRadarDetail': 'Des coups peuvent manquer. Débranchez l’appareil 10 secondes',
   'measuring.game': 'Jeu :',

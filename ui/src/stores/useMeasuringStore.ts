@@ -11,9 +11,11 @@ export type MeasuringState = 'offline' | 'ready' | 'measuring' | 'no_radar';
 /**
  * The TI radar's start while the recorder already records camera + speed-radar
  * swings without it: `restarting` while it re-sends the config or power-cycles
- * the TI, `needs_reset` once only the RESET button is left.
+ * the TI, `needs_reset` once only the RESET button is left, `starting` from the
+ * moment it answers again while its config goes out (RESET must not be pressed
+ * again then: it would wipe the config being sent).
  */
-export type TiRadarState = 'ok' | 'restarting' | 'needs_reset';
+export type TiRadarState = 'ok' | 'restarting' | 'needs_reset' | 'starting';
 
 /** How the last wait ended, when that is worth telling the golfer. */
 export type MeasuringNotice = 'no_ball' | 'failed';

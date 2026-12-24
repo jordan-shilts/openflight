@@ -24,6 +24,7 @@ from openflight.iwr6843.supervisor import (
     TI_OFFLINE_ERROR,
     TI_OK,
     TI_RESTARTING,
+    TI_STARTING,
     SwitchingMonitor,
     TiStartSupervisor,
     UsbPortPower,
@@ -137,6 +138,15 @@ class NoButton:
 
     def close(self):
         pass
+
+
+@pytest.fixture(autouse=True)
+def runtime_dir(monkeypatch, tmp_path):
+    """Where UsbPortPower records a port it switched off (systemd's RuntimeDirectory)."""
+    path = tmp_path / "run"
+    path.mkdir()
+    monkeypatch.setenv("RUNTIME_DIRECTORY", str(path))
+    return path
 
 
 @pytest.fixture
@@ -283,21 +293,30 @@ def test_todays_wedged_start_is_power_cycled_and_configured_again(rig):
 def test_without_power_cycling_the_kiosk_asks_for_reset_and_a_press_is_picked_up(rig):
     rig.board.mode = "silent"
     run = supervisor_for(rig, power=UsbPortPower("off"), ask_reset_after=4)
-    presses = iter(range(100))
+    pressed = {}
+    seen = []
 
-    def press_reset_on_the_7th_wait(seconds):
+    def sleep(seconds):  # virtual time; RESET pressed 40 s into the ask
         run.sleeps.append(seconds)
-        if next(presses) == 6:
+        rig.clock.sleep(seconds)
+        asked = next((t for state, t in seen if state == TI_NEEDS_RESET), None)
+        if asked is not None and not pressed and rig.clock.now - asked > 40:
             rig.board.reset()
+            pressed["at"] = rig.clock.now
 
-    run.supervisor._sleep = press_reset_on_the_7th_wait
+    run.supervisor._sleep = sleep
+    run.supervisor.on_state = lambda state: seen.append((state, rig.clock.now))
     run.supervisor.run()
 
     assert run.supervisor.state == TI_OK
-    assert run.states == [TI_RESTARTING, TI_NEEDS_RESET, TI_OK]  # each said once
-    assert run.sleeps == [3.0, 6.0, 12.0, 24.0, 30.0, 30.0, 30.0]  # bounded backoff
+    states = [state for state, _t in seen]
+    assert states == [TI_RESTARTING, TI_NEEDS_RESET, TI_STARTING, TI_OK]  # each said once
+    assert run.sleeps[:3] == [3.0, 6.0, 12.0]  # the backoff before the ask
     assert sum("press RESET" in line for line in run.lines) == 1
     assert full_config_after(rig.board.commands, rig.board.commands.index("<reset>"))
+    # the ask ends within about a second of the TI answering, not at the next 30 s try
+    starting_at = dict(seen)[TI_STARTING]
+    assert starting_at - pressed["at"] <= 1.5
     run.switch.stop()
 
 

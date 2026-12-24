@@ -101,6 +101,8 @@ export const es: Messages = {
   'measuring.tiRestartingDetail': 'Los golpes se siguen registrando con la cámara y el radar de velocidad',
   'measuring.tiNeedsReset': 'Pulsa RESET en el radar TI',
   'measuring.tiNeedsResetDetail': 'Placa roja, no muevas la caja. Los golpes se siguen registrando',
+  'measuring.tiStarting': 'El radar está arrancando',
+  'measuring.tiStartingDetail': 'No vuelvas a pulsar RESET',
   'measuring.noSpeedRadar': 'El radar de velocidad no responde',
   'measuring.noSpeedRadarDetail': 'Se pueden perder golpes. Desenchufa el monitor 10 segundos',
   'measuring.game': 'Juego:',

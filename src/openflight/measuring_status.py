@@ -26,8 +26,10 @@ STATES = (OFFLINE, READY, MEASURING, NO_RADAR)
 # The TI's start, sent alongside ready/measuring by a recorder that records
 # camera + OPS243 swings while it brings the TI up: "restarting" while it
 # re-sends the config or power-cycles the TI, "needs_reset" once only the
-# RESET button is left. "ok" (or nothing) once the TI is capturing.
-TI_RADAR_STATES = ("ok", "restarting", "needs_reset")
+# RESET button is left, "starting" the moment the TI answers again and its
+# config goes out (the ask for RESET ends then). "ok" (or nothing) once the TI
+# is capturing.
+TI_RADAR_STATES = ("ok", "restarting", "needs_reset", "starting")
 # What the last wait ended with; sent once, alongside the "ready" that follows it.
 RESULTS = ("shot", "no_ball", "failed")
 STALE_AFTER_S = 30.0

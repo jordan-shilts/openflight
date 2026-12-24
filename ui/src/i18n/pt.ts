@@ -101,6 +101,8 @@ export const pt: Messages = {
   'measuring.tiRestartingDetail': 'As batidas continuam sendo gravadas pela câmera e pelo radar de velocidade',
   'measuring.tiNeedsReset': 'Aperte RESET no radar TI',
   'measuring.tiNeedsResetDetail': 'Placa vermelha, sem mexer a caixa. As batidas continuam sendo gravadas',
+  'measuring.tiStarting': 'O radar está iniciando',
+  'measuring.tiStartingDetail': 'Não aperte RESET de novo',
   'measuring.noSpeedRadar': 'Radar de velocidade sem resposta',
   'measuring.noSpeedRadarDetail': 'Batidas podem se perder. Desligue o monitor por 10 segundos',
   'measuring.game': 'Jogo:',

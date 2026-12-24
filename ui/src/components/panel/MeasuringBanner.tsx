@@ -88,38 +88,43 @@ export function MeasuringBannerView({
     );
   }
 
+  // Takes the place of Ready: swings still go in, but soft hits are missed without it.
+  const speedRadarBanner = speedRadarOff ? (
+    <div className="measuring-banner measuring-banner--no-radar" role="alert">
+      <span className="measuring-banner__dot" aria-hidden="true" />
+      <span className="measuring-banner__label">{t('measuring.noSpeedRadar')}</span>
+      <span className="measuring-banner__detail">{t('measuring.noSpeedRadarDetail')}</span>
+      {gameTag}
+    </div>
+  ) : null;
+
   // Takes the place of Ready: swings still go in, from the camera and the speed radar.
+  // With the speed radar down too, both lines show: each needs its own fix.
   if (tiRadar !== 'ok') {
     const reset = tiRadar === 'needs_reset';
+    const [label, detail] = reset
+      ? (['measuring.tiNeedsReset', 'measuring.tiNeedsResetDetail'] as const)
+      : tiRadar === 'starting'
+        ? (['measuring.tiStarting', 'measuring.tiStartingDetail'] as const)
+        : (['measuring.tiRestarting', 'measuring.tiRestartingDetail'] as const);
     return (
-      <div
-        className="measuring-banner measuring-banner--no-radar"
-        role={reset ? 'alert' : 'status'}
-        aria-live={reset ? undefined : 'polite'}
-      >
-        <span className="measuring-banner__dot" aria-hidden="true" />
-        <span className="measuring-banner__label">
-          {t(reset ? 'measuring.tiNeedsReset' : 'measuring.tiRestarting')}
-        </span>
-        <span className="measuring-banner__detail">
-          {t(reset ? 'measuring.tiNeedsResetDetail' : 'measuring.tiRestartingDetail')}
-        </span>
-        {gameTag}
-      </div>
+      <>
+        <div
+          className="measuring-banner measuring-banner--no-radar"
+          role={reset ? 'alert' : 'status'}
+          aria-live={reset ? undefined : 'polite'}
+        >
+          <span className="measuring-banner__dot" aria-hidden="true" />
+          <span className="measuring-banner__label">{t(label)}</span>
+          <span className="measuring-banner__detail">{t(detail)}</span>
+          {speedRadarBanner ? null : gameTag}
+        </div>
+        {speedRadarBanner}
+      </>
     );
   }
 
-  // Takes the place of Ready: swings still go in, but soft hits are missed without it.
-  if (speedRadarOff) {
-    return (
-      <div className="measuring-banner measuring-banner--no-radar" role="alert">
-        <span className="measuring-banner__dot" aria-hidden="true" />
-        <span className="measuring-banner__label">{t('measuring.noSpeedRadar')}</span>
-        <span className="measuring-banner__detail">{t('measuring.noSpeedRadarDetail')}</span>
-        {gameTag}
-      </div>
-    );
-  }
+  if (speedRadarBanner) return speedRadarBanner;
 
   return (
     <div className="measuring-banner measuring-banner--ready" role="status" aria-live="polite">

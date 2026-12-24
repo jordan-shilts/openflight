@@ -6,7 +6,14 @@ import subprocess
 import threading
 from pathlib import Path
 
-from test_iwr6843_supervisor import CONFIG, FakeRun, NoButton, rig, supervisor_for  # noqa: F401
+from test_iwr6843_supervisor import (  # noqa: F401
+    CONFIG,
+    FakeRun,
+    NoButton,
+    rig,
+    runtime_dir,
+    supervisor_for,
+)
 
 from openflight.iwr6843.monitor import IWR6843CaptureMonitor
 from openflight.iwr6843.supervisor import TI_NEEDS_RESET, TI_OK, UsbPortPower

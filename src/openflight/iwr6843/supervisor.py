@@ -12,8 +12,22 @@ camera and the OPS243 idle the whole time.
    times, with backoff);
 2. power-cycle the TI's USB port (the IWR6843LEVM is powered by that cable),
    wait for it to enumerate, and send the full config again;
-3. after ``ask_reset_after`` failed tries, ask for RESET on the kiosk, and keep
-   trying the soft start every ``max_backoff_s`` so a RESET press is picked up.
+3. after ``ask_reset_after`` failed tries, ask for RESET on the kiosk. Meanwhile
+   the CLI is probed every ``poll_s`` (``help``, nothing else): the moment a
+   TI that was silent answers, the kiosk shows TI_STARTING ("don't press RESET
+   again") and the full config goes out. A full soft start is still tried
+   every ``max_backoff_s`` for a TI that answers ``help`` but will not start.
+
+On a Raspberry Pi 5 step 2 is off by default: its four USB-A ports share one
+VBUS switch (``GANGED_VBUS_BOARDS``), so switching the TI's port alone never
+cuts the TI's power, and cutting VBUS means cutting every port, the touch
+panel's too. ``auto`` therefore means no power cycle there.
+
+Any port this process disabled is written to a small state file under the
+runtime directory (``/run/openflight-recorder``) before the write, and cleared
+once the port is on again; ``UsbPortPower.restore`` (on start and exit) and the
+unit's ExecStartPre/ExecStopPost (``scripts/power/openflight-usb-restore``)
+switch back on whatever a killed recorder left off.
 
 Every success goes through ``IWR6843CaptureMonitor.start``, which sends
 sensorStop, flushCfg, the whole profile and sensorStart and checks ``stats``
@@ -34,7 +48,9 @@ from __future__ import annotations
 
 import dataclasses
 import glob
+import json
 import logging
+import re
 import os
 import shutil
 import subprocess
@@ -51,6 +67,9 @@ logger = logging.getLogger(__name__)
 TI_OK = "ok"
 TI_RESTARTING = "restarting"
 TI_NEEDS_RESET = "needs_reset"
+# The TI answered (after a RESET, or on its own) and is being configured: the
+# kiosk stops asking for RESET at once, and says not to press it again.
+TI_STARTING = "starting"
 
 # The CP2105 bridge on the IWR6843LEVM.
 CP2105_ID = ("10c4", "ea70")
@@ -113,6 +132,39 @@ def sysfs_port_disable(hub: str, port: str) -> str:
     return f"/sys/bus/usb/devices/{hub}-0:1.0/usb{hub}-port{port}/disable"
 
 
+# Boards whose onboard USB ports share one VBUS switch, although each root hub
+# advertises per-port power switching (the xHCI's PPC bit: on the Pi 5,
+# ``hcc params 0x0240fe6d`` in dmesg, bit 3 set). uhubctl's README: VBUS goes
+# down only when every port on every onboard hub is off. Read from the Pi
+# (2026-12-23, read-only): the TI's CP2105 is usb3-port1 and the touch panel
+# (0484:5750) usb3-port2, on the same root hub.
+GANGED_VBUS_BOARDS = ("Raspberry Pi 5",)
+
+
+def board_model(path: str = "/proc/device-tree/model") -> str:
+    try:
+        with open(path, encoding="ascii", errors="replace") as handle:
+            return handle.read().strip("\x00 \n")
+    except OSError:
+        return ""
+
+
+def default_state_path() -> str | None:
+    """Where a disabled port is recorded: systemd's RuntimeDirectory (under
+    /run), else the user's runtime dir; None when neither is there."""
+    for base, sub in ((os.environ.get("RUNTIME_DIRECTORY"), ""), (os.environ.get("XDG_RUNTIME_DIR"), "openflight")):
+        if base:
+            first = base.split(":")[0]
+            return os.path.join(first, sub, "ti-usb-port-off") if sub else os.path.join(first, "ti-usb-port-off")
+    return None
+
+
+_SYSFS_DISABLE = re.compile(
+    r"^/sys/bus/usb/devices/[0-9]+(-[0-9]+(\.[0-9]+)*)?(-0)?:1\.0/"
+    r"(usb[0-9]+|[0-9]+-[0-9]+(\.[0-9]+)*)-port[0-9]+/disable$"
+)
+
+
 class UsbPortPower:
     """Power-cycle the USB port the TI hangs off.
 
@@ -122,10 +174,13 @@ class UsbPortPower:
     the commands run under ``sudo -n``: a sudo that would ask for a password
     fails at once instead of hanging the recorder.
 
-    On a Pi 5 the TI sits on a root-hub port; whether that port's power is
-    switched alone or together with the other USB-A ports is a fact of the
-    board to be read with ``uhubctl`` on the Pi. Camera (CSI), OPS243 (GPIO
-    UART) and Wi-Fi (SDIO) are not on USB; the touch panel's USB is.
+    On a Pi 5 the TI sits on root-hub port usb3-port1 and the touch panel on
+    usb3-port2; all four USB-A ports share one VBUS switch
+    (``GANGED_VBUS_BOARDS``). Switching one port there only disconnects and
+    re-enumerates the CP2105; it never cuts the TI's power, so ``auto`` is
+    ``off`` on such a board. An explicit ``uhubctl``/``sysfs`` still runs, and
+    says it only re-enumerated. Camera (CSI), OPS243 (GPIO UART) and Wi-Fi
+    (SDIO) are not on USB.
     """
 
     def __init__(
@@ -138,12 +193,21 @@ class UsbPortPower:
         which: Callable[[str], str | None] = shutil.which,
         locate: Callable[[str | None], tuple[str, str] | None] | None = None,
         sleep: Callable[[float], None] = time.sleep,
+        model: Callable[[], str] = board_model,
+        state_path: str | None = "",
     ):
         if method not in ("auto", "uhubctl", "sysfs", "off"):
             raise ValueError(f"unknown power-cycle method {method!r}")
+        board = model() or ""
+        self.ganged = any(name in board for name in GANGED_VBUS_BOARDS)
         if method == "auto":
-            method = "uhubctl" if which("uhubctl") else "sysfs"
+            if self.ganged:
+                method = "off"  # no port of this board can cut the TI's power alone
+            else:
+                method = "uhubctl" if which("uhubctl") else "sysfs"
         self.method = method
+        # "" = the default place; None = record nothing (and so cycle nothing)
+        self.state_path = default_state_path() if state_path == "" else state_path
         self.off_s = off_s
         self.sudo = list(sudo)
         self._run = run
@@ -174,6 +238,72 @@ class UsbPortPower:
             [*self.sudo, "sh", "-c", f"echo 0 > {disable}"],
         ]
 
+    # -- the record of a port left off --------------------------------------
+
+    def state_line(self, location: tuple[str, str]) -> str:
+        hub, port = location
+        if self.method == "uhubctl":
+            return f"uhubctl {hub} {port}"
+        return f"sysfs {sysfs_port_disable(hub, port)}"
+
+    def _record_off(self, location: tuple[str, str]) -> bool:
+        if not self.state_path:
+            return False
+        try:
+            os.makedirs(os.path.dirname(self.state_path), exist_ok=True)
+            tmp = self.state_path + ".tmp"
+            with open(tmp, "w", encoding="ascii") as handle:
+                handle.write(self.state_line(location) + "\n")
+                handle.flush()
+                os.fsync(handle.fileno())
+            os.replace(tmp, self.state_path)
+        except OSError:
+            logger.warning("TI USB: cannot record the port state in %s", self.state_path)
+            return False
+        return True
+
+    def _clear_record(self) -> None:
+        if self.state_path:
+            try:
+                os.unlink(self.state_path)
+            except FileNotFoundError:
+                pass
+            except OSError:
+                logger.warning("TI USB: cannot clear %s", self.state_path, exc_info=True)
+
+    def restore(self) -> str | None:
+        """Switch on a port an earlier (killed) run left off; what was done, or None."""
+        if not self.state_path:
+            return None
+        try:
+            with open(self.state_path, encoding="ascii") as handle:
+                words = handle.read().split()
+        except FileNotFoundError:
+            return None
+        except OSError as error:
+            return f"cannot read {self.state_path}: {error}"
+        command = None
+        if len(words) == 2 and words[0] == "sysfs" and _SYSFS_DISABLE.match(words[1]):
+            command = [*self.sudo, "sh", "-c", f"echo 0 > {words[1]}"]
+        elif (
+            len(words) == 3
+            and words[0] == "uhubctl"
+            and re.fullmatch(r"[0-9]+(-[0-9]+(\.[0-9]+)*)?", words[1])
+            and words[2].isdigit()
+        ):
+            command = [*self.sudo, "uhubctl", "-l", words[1], "-p", words[2], "-a", "on"]
+        if command is None:
+            self._clear_record()
+            return f"ignored a malformed {self.state_path}"
+        for attempt in range(3):
+            failure = self._run_one(command)
+            if failure is None:
+                self._clear_record()
+                return f"switched the TI's USB port back on ({' '.join(words)})"
+            if attempt < 2:
+                self._sleep(1.0)
+        return f"the TI's USB port may still be OFF ({failure}): replug the TI's USB"
+
     def cycle(self, tty: str | None) -> tuple[bool, str]:
         """One power cycle of the TI's port; (done, what happened)."""
         if not self.available:
@@ -182,6 +312,9 @@ class UsbPortPower:
         if location is None:
             return False, "TI's USB port not found (no CP2105 on USB)"
         self.last_location = location
+        if not self._record_off(location):
+            # Never switch a port off that a kill could leave off unrecorded.
+            return False, f"no runtime state file ({self.state_path!r}): port not switched"
         for command in self.commands(location):
             if command[0] == "sleep":
                 self._sleep(self.off_s)
@@ -192,7 +325,15 @@ class UsbPortPower:
                 # uhubctl killed mid-cycle): no RESET can help a TI without
                 # power, so always try to switch it back on.
                 restored = self._power_on(location)
+                if restored:
+                    self._clear_record()
                 return False, failure + ("" if restored else "; port may still be OFF: replug the TI's USB")
+        self._clear_record()
+        if self.ganged:
+            return True, (
+                f"{self.method} re-enumerated hub {location[0]} port {location[1]}"
+                " (VBUS stays on: this board's USB power is ganged)"
+            )
         return True, f"{self.method} cycled hub {location[0]} port {location[1]}"
 
     def _run_one(self, command: list[str]) -> str | None:
@@ -382,6 +523,8 @@ class TiStartSupervisor(threading.Thread):
         sleep: Callable[[float], None] | None = None,
         clock: Callable[[], float] = time.monotonic,
         port_exists: Callable[[str], bool] = os.path.exists,
+        probe: Callable[[str | None], str | None] | None = None,
+        poll_s: float = 0.25,
     ):
         super().__init__(name="ti-start", daemon=True)
         self.switch = switch
@@ -399,6 +542,12 @@ class TiStartSupervisor(threading.Thread):
         self.boot_s = boot_s
         self.quiet_s = quiet_s
         self.fixed_port = fixed_port
+        # While RESET is asked for: is the CLI answering now? (``help`` only)
+        self.probe = probe or (lambda _hint: self.detect())
+        self.poll_s = max(0.05, poll_s)
+        self._last_silent = False
+        self._soft_in_round = 0
+        self._ladder_started = 0.0
         self.stop_event = threading.Event()
         self._sleep = sleep or self.stop_event.wait
         self._clock = clock
@@ -422,8 +571,11 @@ class TiStartSupervisor(threading.Thread):
         After a RESET the monitor finds ``active=0`` on the next failed swing
         and sends the whole config again (``IWR6843CaptureMonitor``).
         """
-        if self._state == TI_OK and getattr(self.monitor, "lost", False):
-            return TI_NEEDS_RESET
+        if self._state == TI_OK:
+            if getattr(self.monitor, "configuring", False):
+                return TI_STARTING
+            if getattr(self.monitor, "lost", False):
+                return TI_NEEDS_RESET
         return self._state
 
     def _report(self, state: str) -> None:
@@ -439,7 +591,14 @@ class TiStartSupervisor(threading.Thread):
 
     def try_start(self) -> tuple[bool, str]:
         """One soft start: find the CLI, open it, send the whole config."""
-        port = self.fixed_port or self.detect()
+        try:
+            port = self.fixed_port or self.detect()
+        except Exception as error:  # pylint: disable=broad-exception-caught
+            # A USB dropout mid-probe (the port vanishes under pyserial) is one
+            # failed try, never the end of the ladder.
+            self._last_silent = True
+            return False, f"probing for the CLI failed: {error!r}"
+        self._last_silent = not port
         if not port:
             return False, "no CLI answers help on /dev/ttyUSB*"
         self.last_port = port
@@ -478,52 +637,92 @@ class TiStartSupervisor(threading.Thread):
                 return
             self._sleep(0.5)
 
+    def _wait_for_answer(self, wait_s: float) -> bool:
+        """While RESET is asked for: probe the CLI every ``poll_s`` for up to
+        ``wait_s``; True (state TI_STARTING) once a TI that was silent answers.
+
+        A TI that answered ``help`` all along (it would not start) gives no such
+        edge; it gets the full soft start when ``wait_s`` is up, as before.
+        """
+        deadline = self._clock() + wait_s
+        silent_seen = self._last_silent
+        while not self.stop_event.is_set() and self._clock() < deadline:
+            try:
+                port = self.probe(self.fixed_port or self.last_port)
+            except Exception:  # pylint: disable=broad-exception-caught
+                port = None
+            if not port:
+                silent_seen = True
+            elif silent_seen:
+                self.log(f"TI radar answers on {port} again: sending the config")
+                self._report(TI_STARTING)
+                return True
+            self._sleep(self.poll_s)
+        return False
+
     def backoff_s(self, failures: int) -> float:
         """3, 6, 12, 24, 30, 30 ... seconds after the 1st, 2nd ... failure."""
         return min(self.max_backoff_s, self.base_backoff_s * 2 ** max(0, failures - 1))
 
     def run(self) -> None:
-        started = self._clock()
-        soft_in_round = 0
+        self._ladder_started = self._clock()
+        self._soft_in_round = 0
         while not self.stop_event.is_set():
-            self.tries += 1
-            ok, detail = self.try_start()
-            if ok:
-                took = self._clock() - started
-                if self.tries > 1:
-                    self.log(
-                        f"TI radar answered on {detail} after {took:.0f} s "
-                        f"({self.tries} tries, {self.cycles_done} power cycles); config sent"
-                    )
-                self._report(TI_OK)
-                return
-            if self.stop_event.is_set():
-                return
-            soft_in_round += 1
-            self.log(f"TI radar start {self.tries} failed: {detail}")
-            can_cycle = (
-                self.power is not None
-                and self.power.available
-                and self.cycles_done < self.power_cycles
-            )
-            # RESET is asked for only once the automatic ladder is used up: the
-            # TI has never started (so it is not capturing), every power cycle
-            # has been tried, and ask_reset_after starts have failed. A RESET
-            # while the TI records wipes its setup, so it is never asked later.
-            if self.tries >= self.ask_reset_after and not can_cycle:
-                if self.state != TI_NEEDS_RESET:
-                    self.log(
-                        "TI radar still not started: press RESET on the red radar board "
-                        "(keep the case still). Camera and OPS243 swings still record."
-                    )
-                self._report(TI_NEEDS_RESET)
-            else:
-                self._report(TI_RESTARTING)
-            if soft_in_round >= self.soft_tries and can_cycle:
-                soft_in_round = 0
-                self._power_cycle()
-                continue
-            self._sleep(self.backoff_s(self.tries))
+            try:
+                if self._step():
+                    return
+            except Exception as error:  # pylint: disable=broad-exception-caught
+                # Nothing may end this thread before the TI is up: the kiosk
+                # would show its last state for the rest of the session.
+                self.log(f"TI radar start {self.tries}: unexpected error {error!r}; trying on")
+                logger.warning("TI start step failed", exc_info=True)
+                self._sleep(self.backoff_s(self.tries))
+
+    def _step(self) -> bool:
+        """One rung of the ladder; True when done (started, or stopping)."""
+        self.tries += 1
+        ok, detail = self.try_start()
+        if ok:
+            took = self._clock() - self._ladder_started
+            if self.tries > 1:
+                self.log(
+                    f"TI radar answered on {detail} after {took:.0f} s "
+                    f"({self.tries} tries, {self.cycles_done} power cycles); config sent"
+                )
+            self._report(TI_OK)
+            return True
+        if self.stop_event.is_set():
+            return True
+        self._soft_in_round += 1
+        self.log(f"TI radar start {self.tries} failed: {detail}")
+        can_cycle = (
+            self.power is not None
+            and self.power.available
+            and self.cycles_done < self.power_cycles
+        )
+        # RESET is asked for only once the automatic ladder is used up: the
+        # TI has never started (so it is not capturing), every power cycle
+        # has been tried, and ask_reset_after starts have failed. A RESET
+        # while the TI records wipes its setup, so it is never asked later.
+        if self.tries >= self.ask_reset_after and not can_cycle:
+            if self.state != TI_NEEDS_RESET:
+                self.log(
+                    "TI radar still not started: press RESET on the red radar board "
+                    "(keep the case still). Camera and OPS243 swings still record."
+                )
+            self._report(TI_NEEDS_RESET)
+        else:
+            self._report(TI_RESTARTING)
+        if self._soft_in_round >= self.soft_tries and can_cycle:
+            self._soft_in_round = 0
+            self._power_cycle()
+            return False
+        if self._state == TI_NEEDS_RESET:
+            # Poll fast, so the ask is gone within a second or two of a RESET.
+            self._wait_for_answer(self.backoff_s(self.tries))
+            return False
+        self._sleep(self.backoff_s(self.tries))
+        return False
 
 
 __all__ = [
@@ -532,8 +731,10 @@ __all__ = [
     "TI_OK",
     "TI_OFFLINE_ERROR",
     "TI_RESTARTING",
+    "TI_STARTING",
     "TiStartSupervisor",
     "UsbPortPower",
+    "board_model",
     "find_usb_device",
     "split_usb_device",
     "sysfs_port_disable",
