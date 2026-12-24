@@ -22,7 +22,7 @@ interface MorePanelProps {
   checks?: SystemCheck[];
 }
 
-function MoreCard({
+export function MoreCard({
   icon,
   title,
   detail,

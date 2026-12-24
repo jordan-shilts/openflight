@@ -3,6 +3,7 @@ import { useDebugStore } from '../../stores/useDebugStore';
 import { useLaunchDaddyStore } from '../../stores/useLaunchDaddyStore';
 import { useSystemStore } from '../../stores/useSystemStore';
 import { useI18n } from '../../i18n/useI18n';
+import { SITE_MODE } from '../../site/mode';
 import { StatusMenu } from './StatusMenu';
 
 interface PanelHeaderProps {
@@ -78,17 +79,22 @@ export function PanelHeader({
   return (
     <header className="panel-header">
       <div className="panel-header__identity">
-        <button
-          type="button"
-          className="panel-header__status"
-          onClick={toggleMenu}
-          aria-label={statusLabel}
-          aria-haspopup="dialog"
-          aria-expanded={menuOpen}
-        >
-          <span className={`panel-header__dot panel-header__dot--${status}`} aria-hidden="true" />
+        {/* The shots website has no monitor whose connection to show. */}
+        {SITE_MODE ? (
           <span className="panel-header__title">{title}</span>
-        </button>
+        ) : (
+          <button
+            type="button"
+            className="panel-header__status"
+            onClick={toggleMenu}
+            aria-label={statusLabel}
+            aria-haspopup="dialog"
+            aria-expanded={menuOpen}
+          >
+            <span className={`panel-header__dot panel-header__dot--${status}`} aria-hidden="true" />
+            <span className="panel-header__title">{title}</span>
+          </button>
+        )}
         {subtitle ? <IdentityPart className="panel-header__subtitle">{subtitle}</IdentityPart> : null}
         {club ? <IdentityPart className="panel-header__club">{club}</IdentityPart> : null}
       </div>

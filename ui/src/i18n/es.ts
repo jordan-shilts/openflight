@@ -812,4 +812,17 @@ export const es: Messages = {
   'proving.unfinished': 'Sin terminar',
   'proving.listVersion': 'Lista {version}',
   'proving.rules': 'Los golpes dudosos cuentan, guardados como dudosos. Los simulados y los de otros no.',
+
+  // The private shots website
+  'site.title': 'Tus golpes',
+  'site.pasteKey': 'Pega el enlace de acceso o su clave.',
+  'site.key': 'Clave de acceso',
+  'site.signIn': 'Entrar',
+  'site.wrongKey': 'Esa clave no es correcta.',
+  'site.unreachable': 'No se pudo acceder al sitio. Inténtalo de nuevo.',
+  'site.signOut': 'Cerrar sesión',
+  'site.offline': 'Sin conexión',
+  'site.nothingKept': 'Estos golpes aún no están guardados en este dispositivo. Inténtalo cuando haya señal.',
+  'site.updated': 'Última actualización: {when}',
+  'site.nothingSent': 'El monitor todavía no ha enviado golpes.',
 };

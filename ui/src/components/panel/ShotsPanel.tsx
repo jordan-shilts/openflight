@@ -2,6 +2,7 @@ import { useMemo, useRef, useState, type CSSProperties } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import type { MessageKey } from '../../i18n/en';
 import { useI18n } from '../../i18n/useI18n';
+import { SITE_MODE } from '../../site/mode';
 import type { PracticeRecord } from '../../services/practiceRecords';
 import { socketService } from '../../services/socketService';
 import { useUnitPreference } from '../../state/useUnitPreference';
@@ -381,14 +382,16 @@ export function ShotsPanel({
         <p className="page__note" role="status">
           {cloudUploadMessage}
         </p>
-        <button
-          type="button"
-          className="page__button"
-          disabled={cloudUploadState === 'running'}
-          onClick={() => socketService.uploadCloud()}
-        >
-          {cloudUploadState === 'running' ? t('shots.uploading') : t('shots.uploadCloud')}
-        </button>
+        {SITE_MODE ? null : (
+          <button
+            type="button"
+            className="page__button"
+            disabled={cloudUploadState === 'running'}
+            onClick={() => socketService.uploadCloud()}
+          >
+            {cloudUploadState === 'running' ? t('shots.uploading') : t('shots.uploadCloud')}
+          </button>
+        )}
         <button type="button" className="page__button" disabled={filtered.length === 0} onClick={handleExport}>
           {t('shots.exportCsv')}
         </button>

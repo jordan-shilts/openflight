@@ -10,8 +10,8 @@ import type { PowerStatus } from '../../types/power';
 interface PanelFooterProps {
   currentView: PanelView;
   onChangeView: (view: PanelView) => void;
-  /** Asks first: this only opens the confirmation. */
-  onShutdown: () => void;
+  /** Asks first: this only opens the confirmation. Omit where there is no monitor to shut down. */
+  onShutdown?: () => void;
   shotCount: number;
   debugRecording: boolean;
   /** Before the tabs while Launch Daddy mode is active. */
@@ -69,9 +69,11 @@ export function PanelFooter({
         options={options}
       />
       {powerStatus ? <PowerExperience status={powerStatus} variant="chrome" /> : null}
-      <button type="button" className="panel-footer__power" onClick={onShutdown} aria-label={t('menu.shutdown')}>
-        <PanelIcon name="power" />
-      </button>
+      {onShutdown ? (
+        <button type="button" className="panel-footer__power" onClick={onShutdown} aria-label={t('menu.shutdown')}>
+          <PanelIcon name="power" />
+        </button>
+      ) : null}
     </div>
   );
 }

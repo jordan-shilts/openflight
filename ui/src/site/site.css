@@ -1,0 +1,33 @@
+/* Only what the monitor's screens do not have: signing in, and nothing to show yet. */
+.site-page {
+  align-items: center;
+  justify-content: center;
+  padding: var(--gap);
+}
+
+.site-page__box {
+  display: flex;
+  flex-direction: column;
+  gap: var(--gap);
+  width: min(100%, 24rem);
+}
+
+.site-page__key {
+  height: var(--tile);
+  padding: 0 var(--gap);
+  border: 1px solid var(--color-border);
+  border-radius: var(--tile-radius);
+  background: var(--color-surface);
+  color: var(--color-text);
+  font: inherit;
+  /* Smaller, and an iPhone zooms in on it. */
+  font-size: max(1rem, 16px);
+}
+
+.site-about {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: var(--gap-in);
+}

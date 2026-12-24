@@ -18,8 +18,10 @@ import './SettingsPanel.css';
 interface SettingsPanelProps {
   /** Every shot kept, whoever hit it. */
   shotCount: number;
-  onShutdown: () => void;
-  onOpenPhoneLink: () => void;
+  onShutdown?: () => void;
+  onOpenPhoneLink?: () => void;
+  /** On the shots website: when the shots came and a way out, instead of what belongs to the monitor. */
+  site?: { updated: string; onSignOut: () => void };
   /** Omit to read the store; pass it in tests, where SSR keeps the first state. */
   simStatuses?: Record<string, SimStatus>;
 }
@@ -100,7 +102,13 @@ function SettingRow({ title, info, children }: { title: string; info?: string; c
 }
 
 /** Units, looks, language, sound and shutting down, beside what the monitor is connected to. */
-export function SettingsPanel({ shotCount, onShutdown, onOpenPhoneLink, simStatuses: simsProp }: SettingsPanelProps) {
+export function SettingsPanel({
+  shotCount,
+  onShutdown,
+  onOpenPhoneLink,
+  site,
+  simStatuses: simsProp,
+}: SettingsPanelProps) {
   const { t } = useI18n();
   const storeSims = useSystemStore((state) => state.simStatuses);
   const { unitSystem, setUnitSystem } = useUnitPreference();
@@ -124,10 +132,17 @@ export function SettingsPanel({ shotCount, onShutdown, onOpenPhoneLink, simStatu
       <div className="picture-page">
         <section
           className="picture-page__picture picture-page__picture--drawing"
-          aria-label={t('settings.connections')}
+          aria-label={site ? undefined : t('settings.connections')}
         >
           <h1 className="picture-page__title">{t('nav.settings')}</h1>
-          <Connections simStatuses={simsProp ?? storeSims} shotCount={shotCount} />
+          {site ? (
+            <div className="site-about">
+              <LinkNode art="saved" title={t('settings.shotsSaved')} detail={String(shotCount)} tone="ok" />
+              <p className="page__note">{site.updated}</p>
+            </div>
+          ) : (
+            <Connections simStatuses={simsProp ?? storeSims} shotCount={shotCount} />
+          )}
         </section>
         <section className="picture-page__side picture-page__side--rows">
           <SettingRow title={t('menu.units')}>
@@ -166,34 +181,42 @@ export function SettingsPanel({ shotCount, onShutdown, onOpenPhoneLink, simStatu
               ))}
             </select>
           </SettingRow>
-          <SettingRow title={t('speech.title')} info={t(canSpeak ? 'speech.note' : 'speech.noVoice')}>
-            <div className="setting-row__sound">
-              {canSpeak ? (
-                <SegmentedControl
-                  ariaLabel={t('speech.title')}
-                  value={speakShots ? 'on' : 'off'}
-                  options={[
-                    { id: 'off', label: t('speech.off') },
-                    { id: 'on', label: t('speech.on') },
-                  ]}
-                  onChange={changeSpeech}
-                />
-              ) : (
-                <span className="setting-row__off">{t('speech.voiceMissing')}</span>
-              )}
-              <button type="button" className="page__button" onClick={testSound}>
-                {t('speech.testButton')}
-              </button>
-            </div>
-          </SettingRow>
-          <div className="switch-row">
-            <button type="button" className="page__button phone-link-button" onClick={onOpenPhoneLink}>
-              {t('menu.openOnPhone')}
+          {site ? (
+            <button type="button" className="page__button page__button--danger" onClick={site.onSignOut}>
+              {t('site.signOut')}
             </button>
-            <button type="button" className="page__button page__button--danger" onClick={onShutdown}>
-              {t('menu.shutdown')}
-            </button>
-          </div>
+          ) : (
+            <>
+              <SettingRow title={t('speech.title')} info={t(canSpeak ? 'speech.note' : 'speech.noVoice')}>
+                <div className="setting-row__sound">
+                  {canSpeak ? (
+                    <SegmentedControl
+                      ariaLabel={t('speech.title')}
+                      value={speakShots ? 'on' : 'off'}
+                      options={[
+                        { id: 'off', label: t('speech.off') },
+                        { id: 'on', label: t('speech.on') },
+                      ]}
+                      onChange={changeSpeech}
+                    />
+                  ) : (
+                    <span className="setting-row__off">{t('speech.voiceMissing')}</span>
+                  )}
+                  <button type="button" className="page__button" onClick={testSound}>
+                    {t('speech.testButton')}
+                  </button>
+                </div>
+              </SettingRow>
+              <div className="switch-row">
+                <button type="button" className="page__button phone-link-button" onClick={onOpenPhoneLink}>
+                  {t('menu.openOnPhone')}
+                </button>
+                <button type="button" className="page__button page__button--danger" onClick={onShutdown}>
+                  {t('menu.shutdown')}
+                </button>
+              </div>
+            </>
+          )}
         </section>
       </div>
     </div>
