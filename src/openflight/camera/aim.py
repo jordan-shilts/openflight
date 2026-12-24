@@ -116,7 +116,11 @@ REFINE_PX = 2
 SCENE_BLOCKS = (2, 4)
 BLOCK_SEARCH_PX = 12
 BLOCK_SEARCH_Y_PX = 2
-BLOCKS_NEEDED = 3
+# 5 of the 8, not 3: a bright lamp stand moved 30-45 px drags the whole
+# region's best with it, and the 3-4 blocks it covers then out-voted the rest,
+# which are searched only near that shift (review, synthetic garage: a false
+# 3.2 deg turn, "high"). Same readings as 3 on 12-11 x2, 12-19 and 12-23.
+BLOCKS_NEEDED = 5
 BLOCK_AGREE_PX = 1.5
 # Below this the scene is not recognised (golfer in the way, lights changed,
 # monitor moved too far): the last good bump stands in, flagged.
@@ -836,6 +840,14 @@ class CameraAim:  # pylint: disable=too-many-instance-attributes
                 )
             if bearing is None or abs(bearing) > BALL_LINE_MAX_DEG:
                 return reading
+            # Taken again because the scene could not be read (hidden for
+            # LOST_CLIPS_MEAN_MOVED clips, or changed so it cannot say), not
+            # because it measured a turn: the monitor may not have moved and
+            # this is one ball's spot, so the line is "held", not "high".
+            blind = self.ball_line_anchored and (
+                reading.status == "unverified"
+                or (reading.status == "moved" and reading.bump_deg is None)
+            )
             if full_swing and learn and quiet_mean is not None:
                 self.set_straight(quiet_mean, bearing, "ball_line")
                 self.ball_line_anchor = [bearing]
@@ -849,7 +861,7 @@ class CameraAim:  # pylint: disable=too-many-instance-attributes
                 target_yaw_deg=bearing,
                 bump_deg=0.0,
                 # a chip's own ball (or Setup's look) stands in, nothing taken
-                source="ball_line" if taken else "own_ball",
+                source=("ball_line_blind" if blind else "ball_line") if taken else "own_ball",
             )
 
     def ball_line_reading(

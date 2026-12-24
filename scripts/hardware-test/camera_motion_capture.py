@@ -3316,14 +3316,19 @@ class AimCheck:
                 return 409, _refused(
                     "moving", "Something moved in the picture: step out of view and press Set again"
                 )
-            try:
-                yaw, count = self.aim.set_from_swings(image)
-            except AimSetError as error:
-                return 409, _refused(error.reason, str(error), needed=error.needed)
+            # Under the aim's own lock, with the ball line switched off in the
+            # same step: a swing measured in between (the radar thread takes
+            # only aim.lock) would otherwise take the ball line again over the
+            # line just set (method "shots" is not an anchored ball line).
+            with self.aim.lock:
+                try:
+                    yaw, count = self.aim.set_from_swings(image)
+                except AimSetError as error:
+                    return 409, _refused(error.reason, str(error), needed=error.needed)
+                if self.aim.ball_line:  # a line set by hand is the line: the ball's is off
+                    self.aim.set_ball_line(False)
             self._cached = None
         print(f"AIM: straight line set from {count} swings, {yaw:+.2f} deg from the camera axis")
-        if self.aim.ball_line:  # a line set by hand is the line: the ball's is off
-            self.aim.set_ball_line(False)
         return 200, {
             "ok": True,
             "target_yaw_deg": round(yaw, 2),
