@@ -8,6 +8,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **The screen says when the radar side stops, and the recorder starts it
+  again.** On 2026-12-19 the thread that reads the TI's swings ended after one
+  error while the camera kept arming, and nine triggers were saved with no
+  radar result and no word on the screen. The recorder now checks that thread
+  on every loop: if it ended, or one swing has been measured for over a
+  minute, the kiosk shows a radar notice, the log says why, and a fresh worker
+  reads every swing still waiting. The notice clears once a swing is read.
 - **Every real hit is kept, and what was not measured is said so** (round of
   2026-12-19: 134 triggers, 41 shots posted, 12 real hits lost). A wider camera
   search runs when the standard one fails (60 deg either side, 15 ms before

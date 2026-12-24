@@ -31,6 +31,7 @@ speed when its ball speed agrees with the TI's (openflight/ops243_club_speed.py)
 from __future__ import annotations
 
 import argparse
+import functools
 import io
 import json
 import math
@@ -2002,17 +2003,41 @@ class RadarWorker(threading.Thread):
         if notice is not None:
             record["net_notice"] = notice
 
+    # What RadarWatchdog reads: the swing being measured and since when
+    # (monotonic), how many swings were read, and why the thread ended.
+    busy_since: float | None = None
+    busy_sequence: int | None = None
+    handled = 0
+    failure: str | None = None
+
     def run(self) -> None:
-        while not self.stop_event.is_set():
-            capture = self.monitor.capture_for_shot(None, timeout_s=0.5)
-            if capture is None:
-                continue
-            try:
-                self.handle(capture)
-            except Exception:  # pylint: disable=broad-exception-caught
-                # One swing lost; this thread must live, or every later one is too.
-                print(f"RADAR #{capture.sequence}: this swing failed, on to the next")
-                traceback.print_exc()
+        try:
+            while not self.stop_event.is_set():
+                try:
+                    capture = self.monitor.capture_for_shot(None, timeout_s=0.5)
+                except Exception:  # pylint: disable=broad-exception-caught
+                    # The swings wait in the monitor's queue; try again shortly.
+                    print("RADAR: reading the next swing failed, trying again")
+                    traceback.print_exc()
+                    self.stop_event.wait(0.5)
+                    continue
+                if capture is None:
+                    continue
+                self.busy_sequence = capture.sequence
+                self.busy_since = time.monotonic()
+                try:
+                    self.handle(capture)
+                except Exception:  # pylint: disable=broad-exception-caught
+                    # One swing lost; this thread must live, or every later one is too.
+                    print(f"RADAR #{capture.sequence}: this swing failed, on to the next")
+                    traceback.print_exc()
+                finally:
+                    self.busy_since = self.busy_sequence = None
+                    self.handled += 1
+        except BaseException as error:
+            # Whatever ended the thread, the watchdog says it on the screen.
+            self.failure = repr(error)
+            raise
 
     def learn_analysis(self, seconds: float) -> None:
         """Remember how long a shot took from the end of its readout to the screen."""
@@ -4072,6 +4097,134 @@ def supervise_radar(
 OPS_RETRY_S = 10.0
 
 
+class RadarWatchdog:
+    """Keeps a RadarWorker reading the TI's swings, and says so when it stops.
+
+    On 2026-12-19 an error in one swing ended the radar thread; the camera
+    went on arming and the TI on dumping, so nine more triggers were saved with
+    no radar result and the screen never said. The worker now survives a
+    failing swing, but a thread can still end (an error outside a swing, or
+    anything that is not an Exception) or hang inside one swing. ``check``,
+    called from the recorder's loop, finds both: it shows a notice on the
+    kiosk, prints why, and starts a fresh worker. The finished dumps wait in
+    the monitor's queue, so the new worker reads every swing behind the lost
+    one; a stuck worker is told to stop and leaves once its swing returns.
+    """
+
+    # A swing's measuring takes about 2 s, 10 s at the very most (camera and
+    # OPS waits included); a minute means it will not return.
+    STUCK_S = 60.0
+    # A worker that dies at once is not restarted more often than this.
+    RESTART_GAP_S = 5.0
+
+    def __init__(
+        self,
+        make_worker: Callable[[], RadarWorker],
+        kiosk_status: KioskStatus | None = None,
+        *,
+        stuck_s: float = STUCK_S,
+        restart_gap_s: float = RESTART_GAP_S,
+        clock: Callable[[], float] = time.monotonic,
+    ):
+        self.make_worker = make_worker
+        self.kiosk_status = kiosk_status
+        self.stuck_s = stuck_s
+        self.restart_gap_s = restart_gap_s
+        self.clock = clock
+        self.worker: RadarWorker | None = None
+        self.notice: str | None = None
+        self.restarts = 0
+        self.stopping = False
+        self._last_restart: float | None = None
+        self._handled_at_restart = 0
+
+    def start(self) -> RadarWorker:
+        self.worker = self._new_worker()
+        return self.worker
+
+    def _new_worker(self) -> RadarWorker:
+        worker = self.make_worker()
+        if self.kiosk_status is not None:
+            # the worker points the kiosk at its own Net notice; ours comes first
+            self.kiosk_status.radar_notice = self.radar_notice
+        worker.start()
+        return worker
+
+    def radar_notice(self) -> str | None:
+        """The kiosk's radar notice: ours while the radar side is in trouble,
+        else the worker's own (the Net check's)."""
+        if self.notice is not None:
+            return self.notice
+        return getattr(self.worker, "net_notice", None)
+
+    def _show(self, notice: str | None) -> None:
+        if notice == self.notice:
+            return
+        self.notice = notice
+        if self.kiosk_status is not None:
+            self.kiosk_status.refresh()
+
+    def check(self) -> None:
+        """Restart the worker when it ended or is stuck; clear the notice once
+        the new one has read a swing."""
+        worker = self.worker
+        if worker is None or self.stopping or worker.stop_event.is_set():
+            return
+        now = self.clock()
+        stuck = worker.is_alive()
+        if stuck:
+            busy_since = getattr(worker, "busy_since", None)
+            if busy_since is None or now - busy_since < self.stuck_s:
+                if self.notice is not None and worker.handled > self._handled_at_restart:
+                    self._show(None)
+                return
+            sequence = worker.busy_sequence
+            print(
+                f"RADAR #{sequence}: stuck for {now - busy_since:.0f} s; a fresh radar "
+                "worker reads the swings behind it"
+            )
+            notice = (
+                f"The radar side was stuck on swing #{sequence} and was restarted; "
+                "later swings are read again"
+            )
+        else:
+            if self._last_restart is not None and now - self._last_restart < self.restart_gap_s:
+                return
+            why = getattr(worker, "failure", None)
+            print(
+                "RADAR: the radar side stopped"
+                + (f" ({why})" if why else "")
+                + "; restarting it so later swings are read"
+            )
+            notice = "The radar side stopped and was restarted; swings are read again"
+        worker.stop_event.set()  # a stuck one leaves once its swing returns
+        self._last_restart = now
+        self.restarts += 1
+        try:
+            self.worker = self._new_worker()
+        except Exception as error:  # pylint: disable=broad-exception-caught
+            print(f"RADAR: the radar side could not restart: {error!r}")
+            traceback.print_exc()
+            # the dead one stays, so the next check tries again after the gap
+            worker.stop_event.clear()
+            self._show("The radar side stopped; swings are not being measured")
+            return
+        self._handled_at_restart = 0
+        self._show(notice)
+        if stuck and self.kiosk_status is not None:
+            # the stuck swing never says it is done: end its countdown here
+            self.kiosk_status.ready()
+
+    def stop(self, timeout: float = 2.0) -> None:
+        self.stopping = True
+        worker = self.worker
+        if worker is None:
+            return
+        worker.stop_event.set()
+        if worker.is_alive():
+            worker.join(timeout=timeout)
+
+
 def start_ops243(args: argparse.Namespace, session_dir: Path):
     """Start the OPS243 club-speed worker. It connects in the background; a
     missing or silent radar prints one warning, shows on the kiosk and is tried
@@ -4146,7 +4299,7 @@ def main(argv: list[str] | None = None) -> int:
         trigger = BallLeavesTrigger(motion_settings)
     else:
         trigger = MotionTrigger(motion_settings)
-    radar_monitor = radar_worker = ball_sizes = ops_club_speed = preview = None
+    radar_monitor = radar_watchdog = ball_sizes = ops_club_speed = preview = None
     camera_launch = case_pitch = None
     worker_holder: dict[str, TriggerWorker] = {}
     ti_supervisor = None
@@ -4178,16 +4331,20 @@ def main(argv: list[str] | None = None) -> int:
                 )
             )
         case_pitch = CasePitch(args.pitch_axis) if args.pitch_axis else None
-        radar_worker = RadarWorker(
-            radar_monitor,
-            calibration,
-            args=args,
-            outdir=session_dir,
-            ball_sizes=ball_sizes,
-            case_pitch=case_pitch,
-            kiosk_status=kiosk_status,
-            camera_launch=camera_launch,
-            ops_club_speed=ops_club_speed,
+        radar_watchdog = RadarWatchdog(
+            functools.partial(
+                RadarWorker,
+                radar_monitor,
+                calibration,
+                args=args,
+                outdir=session_dir,
+                ball_sizes=ball_sizes,
+                case_pitch=case_pitch,
+                kiosk_status=kiosk_status,
+                camera_launch=camera_launch,
+                ops_club_speed=ops_club_speed,
+            ),
+            kiosk_status,
         )
         geometry = "no --tee-m: ball speed only" if args.tee_m is None else f"tee {args.tee_m} m"
         if ti_supervisor is None:
@@ -4224,8 +4381,8 @@ def main(argv: list[str] | None = None) -> int:
     )
     worker_holder["worker"] = worker
 
-    if radar_worker is not None:
-        radar_worker.start()
+    if radar_watchdog is not None:
+        radar_watchdog.start()
     runtime.start()
     if ti_supervisor is not None:
         # After the camera, so swings record while the TI is brought up.
@@ -4262,6 +4419,9 @@ def main(argv: list[str] | None = None) -> int:
                 break
             if args.duration and time.monotonic() - started >= args.duration:
                 break
+            if radar_watchdog is not None:
+                # a radar thread that ended or hangs is shown and replaced
+                radar_watchdog.check()
             capture = runtime.capture_for_shot(None, timeout_s=0.5)
             if capture is None:
                 continue
@@ -4294,9 +4454,8 @@ def main(argv: list[str] | None = None) -> int:
         if preview is not None:
             preview.close()
         runtime.stop()
-        if radar_worker is not None:
-            radar_worker.stop_event.set()
-            radar_worker.join(timeout=2.0)
+        if radar_watchdog is not None:
+            radar_watchdog.stop(timeout=2.0)
         if radar_monitor is not None:
             radar_monitor.stop()
         if ti_supervisor is not None and ti_supervisor.is_alive():
