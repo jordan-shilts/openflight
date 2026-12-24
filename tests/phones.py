@@ -1,5 +1,7 @@
 """Stand-in phones for tests: Socket.IO and HTTP clients with an address of their own."""
 
+from pathlib import Path
+
 import pytest
 
 OWN_SCREEN = "127.0.0.1"
@@ -30,7 +32,7 @@ class Phone:
 
 
 @pytest.fixture
-def phones(monkeypatch):
+def phones(monkeypatch, tmp_path):
     """Make phones that connect to the server; Flask-SocketIO's patches are undone after."""
     # Imported here, so conftest does not load the server for every test.
     from openflight import server as server_module  # pylint: disable=import-outside-toplevel
@@ -40,6 +42,10 @@ def phones(monkeypatch):
     monkeypatch.setattr(sio, "_send_eio_packet", sio._send_eio_packet)  # pylint: disable=protected-access
     monkeypatch.setattr(sio, "async_handlers", sio.async_handlers)
     monkeypatch.setattr(sio.eio, "async_handlers", sio.eio.async_handlers)
+    # An owner's phone may change settings, so what the server opens on first use is
+    # opened in a home of the test's own, never in that of whoever runs the tests.
+    monkeypatch.setattr(Path, "home", lambda: tmp_path / "home")
+    monkeypatch.setattr(server_module, "rig_setup_store", None)
     monkeypatch.setattr(server_module, "profile_store", None)
     monkeypatch.setattr(server_module, "trusted_phones", None)
     monkeypatch.setattr(server_module, "active_club", server_module.ClubType.DRIVER)
