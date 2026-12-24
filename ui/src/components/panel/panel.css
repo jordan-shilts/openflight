@@ -27,7 +27,8 @@
   border-color: var(--color-status-bar);
   border-width: env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px) 0 env(safe-area-inset-left, 0px);
   /* Header chips (Shots / Camera) set the chrome height for every screen. */
-  --panel-control-height: 32px;
+  --panel-control-height: 2.5rem;
+  --panel-header-pad: 3px;
 }
 
 .panel-app__main {
@@ -81,9 +82,10 @@
   align-items: center;
   justify-content: space-between;
   gap: var(--space-lg);
-  padding: 14px 26px 12px;
+  /* The buttons take the height, so the air around them is thin. */
+  padding: var(--panel-header-pad) 26px;
   flex-shrink: 0;
-  min-height: calc(var(--panel-control-height, 32px) + 14px + 12px);
+  min-height: calc(var(--panel-control-height) + 2 * var(--panel-header-pad));
   position: relative;
   background: var(--color-surface);
 }
@@ -99,7 +101,7 @@
   display: flex;
   align-items: center;
   gap: 10px;
-  min-height: 44px;
+  min-height: 2.75rem;
   margin: -8px 0;
   padding: 0;
   border: none;
@@ -128,7 +130,7 @@
 
 .panel-header__status-menu {
   position: absolute;
-  top: calc(var(--panel-control-height, 32px) + 26px);
+  top: calc(var(--panel-control-height) + 2 * var(--panel-header-pad));
   left: 20px;
   z-index: 21;
   min-width: 260px;
@@ -142,7 +144,7 @@
   display: flex;
   align-items: center;
   gap: var(--space-sm);
-  min-height: 44px;
+  min-height: 2.75rem;
 }
 
 .panel-header__status-label {
@@ -199,12 +201,12 @@
 .panel-header__actions {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 0.75rem;
   flex-shrink: 0;
 }
 
 .panel-header__actions .panel-action {
-  height: var(--panel-control-height, 32px);
+  height: var(--panel-control-height);
   padding: 0 14px;
   font-size: 0.625rem;
 }
@@ -227,7 +229,7 @@
 .panel-chips {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 0.6rem;
   overflow-x: auto;
   max-width: 46vw;
   scrollbar-width: none;
@@ -238,7 +240,7 @@
 }
 
 .panel-chip {
-  height: var(--panel-control-height, 32px);
+  height: var(--panel-control-height);
   padding: 0 12px;
   display: inline-flex;
   align-items: center;
@@ -276,7 +278,7 @@
   display: flex;
   align-items: center;
   gap: 1.6vw;
-  padding: 8px 2.5vw;
+  padding: 0 2.5vw;
   border-top: 1px solid var(--color-border);
   /* Lifts the tabs above a phone's home indicator; zero on the kiosk. */
   border-bottom: env(safe-area-inset-bottom, 0px) solid var(--color-surface);
@@ -285,8 +287,8 @@
 }
 
 .panel-footer__menu {
-  width: 44px;
-  height: 44px;
+  width: 2.75rem;
+  height: 2.75rem;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -317,10 +319,12 @@
 .panel-footer__tabs {
   flex: 0 0 auto;
   width: auto;
-  max-width: 64vw;
+  /* The outer tabs reach past the row's old edges; their words stay where they were. */
+  max-width: 66.4vw;
+  margin-inline: -1.2vw;
   min-width: 0;
   align-items: center;
-  gap: 1.2vw;
+  gap: 0;
   padding: 0;
   background: transparent;
   overflow-x: auto;
@@ -329,6 +333,13 @@
 
 .panel-footer__tabs::-webkit-scrollbar {
   display: none;
+}
+
+/* Drawn on the seam between two tabs, taking no room and no taps. */
+.panel-footer__tabs .panel-header__divider {
+  margin-inline: -0.5px;
+  z-index: 1;
+  pointer-events: none;
 }
 
 /* Dragged with useDragScroll, so the browser must not claim the gesture. */
@@ -355,11 +366,12 @@
   border: none;
   border-radius: 0;
   background: transparent;
-  padding: 0 0.4vw;
-  min-height: 44px;
+  /* The room between two words is all button, half to each. */
+  padding: 0 calc(1.6vw + 0.5px);
+  min-height: 2.75rem;
   gap: 0.6vw;
   font-weight: 600;
-  font-size: 0.75rem;
+  font-size: 0.875rem;
   letter-spacing: 0.08em;
   color: var(--color-text);
 }
@@ -368,6 +380,12 @@
   background: transparent;
   color: var(--color-accent);
   font-weight: 700;
+}
+
+/* Yellow words are hard to read on the light theme, so a yellow bar marks it. */
+[data-theme='light'] .panel-footer__tabs .nav__button--active {
+  color: var(--color-text);
+  box-shadow: inset 0 -3px 0 var(--color-accent);
 }
 
 .panel-footer__meta {
@@ -402,11 +420,12 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  flex: 0 0 44px;
-  width: 44px;
-  height: 44px;
+  flex: 0 0 2.75rem;
+  width: 2.75rem;
+  height: 2.75rem;
   padding: 0;
-  border: 1px solid var(--color-border);
+  /* As tall as the footer, so a box around it would touch the screen's edge. */
+  border: 1px solid transparent;
   border-radius: var(--radius);
   background: transparent;
   color: var(--color-text-muted);
@@ -485,7 +504,7 @@
 
 .shutdown-dialog__confirm,
 .shutdown-dialog__cancel {
-  min-height: 44px;
+  min-height: 2.75rem;
   padding: 0.625rem 1.5rem;
   border-radius: var(--radius);
   font: inherit;
@@ -507,7 +526,7 @@
 }
 
 .panel-action {
-  height: 44px;
+  height: 2.75rem;
   padding: 0 22px;
   display: inline-flex;
   align-items: center;
@@ -885,19 +904,19 @@
   row-gap: 8px;
 }
 
-/* A second header row; on 800x400 it moves beside the title so the grid keeps its height. */
+/* A second header row on a phone; on a kiosk it sits beside the title, so the screen keeps its height. */
 .player-strip {
   order: 1;
   flex: 1 0 100%;
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 0.6rem;
   min-width: 0;
   user-select: none;
   -webkit-user-select: none;
 }
 
-@media (max-height: 440px) {
+@media (max-height: 640px) and (orientation: landscape) {
   .panel-header:has(> .player-strip) {
     flex-wrap: nowrap;
   }
@@ -1175,8 +1194,8 @@
 
 .profiles-panel__rename,
 .profiles-panel__remove {
-  width: 44px;
-  height: 44px;
+  width: 2.75rem;
+  height: 2.75rem;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -1259,7 +1278,7 @@
 .shots-panel__row-main {
   flex: 1;
   min-width: 0;
-  height: 66px;
+  height: 3.25rem;
   padding: 0;
   background: transparent;
   border: none;
@@ -1323,7 +1342,7 @@
 .shots-panel__replay,
 .shots-panel__delete {
   flex-shrink: 0;
-  height: 44px;
+  height: 2.75rem;
   padding: 7px 8px;
   border: 1px solid var(--color-border);
   border-radius: var(--radius);
@@ -1436,11 +1455,11 @@
 .menu-sheet {
   position: absolute;
   left: 20px;
-  bottom: 66px;
+  bottom: calc(2.75rem + 8px);
   /* The footer grows by the phone's home-indicator inset; zero on the kiosk. */
   margin-bottom: env(safe-area-inset-bottom, 0px);
   width: 320px;
-  max-height: calc(100% - 86px);
+  max-height: calc(100% - 2.75rem - 16px);
   overflow-y: auto;
   background: var(--color-surface);
   border: 0px;
@@ -1533,7 +1552,7 @@
 
 .menu-sheet__select {
   width: 100%;
-  min-height: 44px;
+  min-height: 2.75rem;
   appearance: auto;
 }
 
@@ -1565,8 +1584,9 @@
 }
 
 .menu-sheet__phone-link,
+.menu-sheet__sound,
 .menu-sheet__shutdown {
-  min-height: 44px;
+  min-height: 2.75rem;
   border: 1px solid var(--color-danger-border);
   border-radius: var(--radius);
   background: transparent;
@@ -1579,7 +1599,8 @@
   cursor: pointer;
 }
 
-.menu-sheet__phone-link {
+.menu-sheet__phone-link,
+.menu-sheet__sound {
   border-color: var(--color-border);
   color: var(--color-text);
 }
@@ -1626,8 +1647,8 @@
 }
 
 .picker-overlay__close {
-  width: 44px;
-  height: 44px;
+  width: 2.75rem;
+  height: 2.75rem;
   border: 1px solid var(--color-border);
   border-radius: var(--radius);
   background: transparent;
@@ -1737,8 +1758,8 @@
 }
 
 .profile-name-modal__close {
-  width: 44px;
-  height: 44px;
+  width: 2.75rem;
+  height: 2.75rem;
   border: 1px solid var(--color-border);
   border-radius: var(--radius);
   background: transparent;
@@ -1753,7 +1774,7 @@
   box-sizing: border-box;
   flex-shrink: 0;
   width: calc(100% - 36px);
-  height: 48px;
+  height: 3rem;
   margin: 12px 18px 0;
   padding: 0 14px;
   border: 1px solid var(--color-border);
@@ -1911,7 +1932,7 @@
   right: 18px;
   bottom: 16px;
   z-index: 15;
-  min-height: 44px;
+  min-height: 2.75rem;
   padding: 0 18px;
   border: 0px;
   border-radius: 999px;
@@ -1930,17 +1951,15 @@
 
 @media (max-height: 640px) {
   .panel-header {
-    padding: 10px 18px;
-    min-height: calc(var(--panel-control-height, 32px) + 10px + 10px);
+    padding-inline: 18px;
   }
 
   .panel-header__status-menu {
-    top: calc(var(--panel-control-height, 32px) + 20px);
     left: 18px;
   }
 
   .panel-footer {
-    padding: 6px 18px;
+    padding: 0 18px;
     gap: 14px;
   }
 
@@ -1982,13 +2001,11 @@
   }
 
   .shots-panel__row-main {
-    height: 54px;
+    height: 3.25rem;
   }
 
   .menu-sheet {
     left: 12px;
-    bottom: 58px;
-    width: 300px;
   }
 
   .picker-overlay__header {
@@ -2016,12 +2033,12 @@
   }
 
   .profile-name-modal__close {
-    width: var(--panel-control-height, 32px);
-    height: var(--panel-control-height, 32px);
+    width: var(--panel-control-height);
+    height: var(--panel-control-height);
   }
 
   .profile-name-modal__input {
-    height: 44px;
+    height: 2.75rem;
     margin: 8px 18px 0;
     font-size: 1.125rem;
   }
@@ -2045,12 +2062,12 @@
   }
 }
 
-/* 800-wide kiosks are too short for the menu in one column: settings left, system right. */
-@media (max-height: 500px) and (orientation: landscape) {
+/* Kiosks are too short for the menu in one column: settings, then sound, then system. */
+@media (max-height: 640px) and (orientation: landscape) {
   .menu-sheet {
-    width: min(560px, calc(100% - 24px));
+    width: min(46rem, calc(100% - 24px));
     display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-columns: repeat(3, minmax(0, 1fr));
     grid-template-rows: repeat(3, auto);
     column-gap: 18px;
   }
@@ -2059,13 +2076,18 @@
     grid-column: 1;
   }
 
-  .menu-sheet__section--system {
+  .menu-sheet__section--speech {
     grid-column: 2;
+    grid-row: 1 / span 3;
+  }
+
+  .menu-sheet__section--system {
+    grid-column: 3;
     grid-row: 1 / span 2;
   }
 
   .menu-sheet__shutdown {
-    grid-column: 2;
+    grid-column: 3;
     grid-row: 3;
     align-self: end;
   }
@@ -2076,12 +2098,12 @@
 
 @media (max-width: 640px) and (orientation: portrait) {
   .panel-header {
-    padding-inline: 16px;
-    gap: var(--space-sm);
+    padding-inline: 10px;
+    gap: 6px;
   }
 
   .panel-header__actions {
-    gap: 6px;
+    gap: 8px;
   }
 
   .panel-header__actions .panel-action {
@@ -2119,13 +2141,38 @@
   }
 
   .panel-footer {
-    padding-inline: 10px;
-    gap: 10px;
+    padding-inline: 0;
+    gap: 0;
   }
 
+  /* Both are on More, under Units and language; the tabs need the room. */
+  .panel-footer__menu,
+  .panel-footer__power {
+    display: none;
+  }
+
+  /* Five tabs share the whole width; longer words scroll. */
   .panel-footer__tabs {
+    flex: 1 1 auto;
     max-width: 100%;
-    mask-image: linear-gradient(to right, black calc(100% - 1.5rem), transparent);
+    margin-inline: 0;
+  }
+
+  .panel-footer__tabs .panel-header__divider {
+    display: none;
+  }
+
+  .panel-footer__tabs .nav__button {
+    flex: 1 0 auto;
+    min-height: 3rem;
+    padding-inline: 0.3rem;
+    font-size: 0.875rem;
+    letter-spacing: 0.02em;
+  }
+
+  /* Session shows its own count; here it would push More off the edge. */
+  .panel-footer__tabs .nav__badge {
+    display: none;
   }
 
   /* The tabs need the room; Live tiles carry their own units. */
@@ -2157,7 +2204,7 @@
 
   .panel-header__actions .live-view-toggle {
     justify-content: center;
-    width: var(--panel-control-height, 32px);
+    width: 2.25rem;
     padding: 0;
   }
 
@@ -2286,7 +2333,7 @@
   .panel.shots-panel .panel-header__actions .panel-action {
     flex: 1;
     justify-content: center;
-    height: 44px;
+    height: 2.75rem;
   }
 
   .shots-panel__columns,
@@ -2309,7 +2356,7 @@
   }
 
   .shots-panel__row-main {
-    grid-template-rows: 52px auto;
+    grid-template-rows: calc(2.75rem + 8px) auto;
     height: auto;
     padding-bottom: 12px;
   }
@@ -2349,7 +2396,7 @@
 
   .shots-panel__field input,
   .shots-panel__field select {
-    height: 44px;
+    height: 2.75rem;
   }
 
   .panel-app__debug {

@@ -40,6 +40,59 @@ export const CLUBS_BY_TYPE: Record<string, Club[]> = {
 
 export const ALL_CLUBS: Club[] = Object.values(CLUBS_BY_TYPE).flat();
 
+/** The full swing clubs, longest first, with hybrids beside the irons they replace. */
+export const BAG_CLUB_IDS: readonly string[] = [
+  'driver',
+  '3-wood',
+  '5-wood',
+  '7-wood',
+  '2-iron',
+  '3-hybrid',
+  '3-iron',
+  '4-iron',
+  '5-hybrid',
+  '5-iron',
+  '6-iron',
+  '7-hybrid',
+  '7-iron',
+  '8-iron',
+  '9-hybrid',
+  '9-iron',
+  'pw',
+  'gw',
+  'sw',
+  'lw',
+];
+
+/** An amateur's average ball speed in mph, the same as in src/openflight/clubs/physics.py. */
+export const AVERAGE_BALL_SPEEDS: Readonly<Record<string, number>> = {
+  driver: 143,
+  '3-wood': 135,
+  '5-wood': 128,
+  '7-wood': 122,
+  '2-iron': 120,
+  '3-hybrid': 123,
+  '3-iron': 118,
+  '4-iron': 114,
+  '5-hybrid': 118,
+  '5-iron': 110,
+  '6-iron': 105,
+  '7-hybrid': 112,
+  '7-iron': 100,
+  '8-iron': 94,
+  '9-hybrid': 106,
+  '9-iron': 88,
+  pw: 82,
+  gw: 76,
+  sw: 73,
+  lw: 70,
+};
+
+/** Short name for tight spots, e.g. "7i"; the id for anything that is not a club. */
+export function getClubLabel(clubId: string): string {
+  return ALL_CLUBS.find((club) => club.id === clubId)?.label ?? clubId;
+}
+
 export function getClubName(clubId: string): string {
   return ALL_CLUBS.find((club) => club.id === clubId)?.name ?? clubId;
 }

@@ -119,9 +119,12 @@ def test_a_held_shot_expires_and_the_fast_retries_stop(monkeypatch, caplog):
     monkeypatch.setattr(transport_mod, "PENDING_SHOT_TTL_S", 0.15)
     client = TcpSimClient("127.0.0.1", free_port(), GSProCodec(), backoff_seconds=(0.01, 5.0))
     delivered = []
+    problems = []
     client.start()
     try:
-        assert client.deliver(b"{}", on_delivered=lambda: delivered.append(1)) is False
+        assert not client.deliver(
+            b"{}", on_delivered=lambda: delivered.append(1), on_problem=problems.append
+        )
         assert client.has_pending_shot
         with caplog.at_level("WARNING", logger="openflight.sim.transport"):
             assert wait_for(lambda: not client.has_pending_shot, timeout=3.0)
@@ -129,7 +132,8 @@ def test_a_held_shot_expires_and_the_fast_retries_stop(monkeypatch, caplog):
         client.stop()
 
     assert delivered == []
-    assert "dropping a shot that waited" in caplog.text
+    assert problems == [transport_mod.SHOT_EXPIRED]
+    assert "expired" in caplog.text
 
 
 def test_a_sim_that_comes_back_is_reconnected_and_gets_the_next_shot():
@@ -304,13 +308,16 @@ def kiosk(monkeypatch, tmp_path):
     monkeypatch.setattr(srv.socketio, "emit", lambda *a, **k: emitted.append(a))
     monkeypatch.setattr(srv, "get_session_logger", lambda: None)
     monkeypatch.setattr(srv, "_publish_phone_event", lambda *a, **k: None)
+    monkeypatch.setattr(srv, "last_sim_player", None)
     return srv, store, connector, emitted
 
 
-def test_a_new_name_from_the_game_becomes_the_active_profile(kiosk):
+def test_a_name_from_the_game_that_is_a_profile_becomes_the_active_one(kiosk):
     srv, store, connector, emitted = kiosk
+    store.add("Taylor")
+    store.set_active(store.list()[0].id)
 
-    srv._sim_on_inbound("gspro", PlayerUpdate(name="Taylor"))
+    srv._sim_on_inbound("gspro", PlayerUpdate(name="Taylor", named=True))
 
     assert store.get_active().name == "Taylor"
     assert [p.name for p in store.list()] == ["Morgan", "Taylor"]
@@ -320,7 +327,7 @@ def test_a_new_name_from_the_game_becomes_the_active_profile(kiosk):
 
 def test_a_known_name_is_matched_without_regard_to_case(kiosk):
     srv, store, _, _ = kiosk
-    srv._sim_on_inbound("gspro", PlayerUpdate(name="Taylor"))
+    store.add("Taylor")
 
     srv._sim_on_inbound("gspro", PlayerUpdate(name="morgan"))
 
@@ -340,7 +347,7 @@ def test_the_same_name_changes_nothing_and_sends_nothing(kiosk):
 
 def test_a_name_less_update_leaves_the_profile_alone(kiosk):
     srv, store, _, _ = kiosk
-    srv._sim_on_inbound("gspro", PlayerUpdate(name="Taylor"))
+    store.add("Taylor")
 
     srv._sim_on_inbound("gspro", PlayerUpdate())  # Open-Birdie's distance-only update
 
@@ -435,6 +442,16 @@ def test_a_first_time_post_reads_as_before():
     )
 
     assert status == "on screen as shot 3"
+
+
+def test_a_shot_that_is_not_on_the_card_yet_says_so():
+    status = recorder.post_shot(
+        "http://127.0.0.1:8080/x",
+        {},
+        opener=lambda request, timeout: Reply(b'{"shot_number": 3, "saved": false}'),
+    )
+
+    assert status == "on screen as shot 3 (not saved to the card yet)"
 
 
 # --- the monitor is master when a link starts ---------------------------------------

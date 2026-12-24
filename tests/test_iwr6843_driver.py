@@ -297,3 +297,19 @@ def test_the_silence_before_the_payload_is_waited_out(monkeypatch, silence_s):
     radar, _clock = scripted_radar([b"l3dump\r\n", silence_s, raw + b"Done\r\n"], monkeypatch)
 
     assert radar.read_dump() == raw
+
+
+def test_a_ti_that_sends_nothing_at_all_is_given_up_on_in_seconds(monkeypatch):
+    """No firmware running: the full 40 s kept the kiosk off Ready on each such swing."""
+    radar, clock = scripted_radar([], monkeypatch)
+    started = clock.now
+
+    assert radar.read_dump() == b""
+    assert 3.0 <= clock.now - started <= 4.0
+
+
+def test_an_echo_late_by_the_longest_rf_restart_seen_is_still_waited_for(monkeypatch):
+    raw = pack_dump(np.ones((2, 6, 4, 64), dtype=complex), n_tx=3, version=3)
+    radar, _clock = scripted_radar([1.5, b"l3dump\r\n", raw + b"Done\r\n"], monkeypatch)
+
+    assert radar.read_dump() == raw

@@ -81,6 +81,7 @@ from __future__ import annotations
 import json
 import logging
 import queue
+import statistics
 import threading
 import time
 from collections import deque
@@ -117,6 +118,9 @@ SMASH_RANGE = (1.0, 1.6)
 # after the shot; it is turned off instead.
 MAX_DUMP_S = 4.0
 DUMP_TIMEOUT_S = 4.0
+# Beside ops243.jsonl: camera trigger to re-armed, one line per dump.
+REARM_LOG_NAME = "ops243_rearm.jsonl"
+REARM_KEEP = 512
 # Captures a swing waits for, at most, once its own capture is in flight.
 RESULT_WAIT_S = 1.0
 # The TI radar and the OPS get the same trigger timestamp; any slack covers rounding.
@@ -770,6 +774,8 @@ class OPS243ClubSpeed(threading.Thread):
         self._needs_rearm = False
         self._in_flight: Optional[float] = None
         self._failures = 0
+        # Seconds from a camera trigger until the board was re-armed after its dump.
+        self.rearm_times: deque[float] = deque(maxlen=REARM_KEEP)
         self._stop_event = threading.Event()
 
     # -- the trigger path ---------------------------------------------------
@@ -1073,6 +1079,42 @@ class OPS243ClubSpeed(threading.Thread):
             self._configure_again(result.detail)
             return
         self._rearm()
+        self._note_rearm(timestamp, result)
+
+    def _note_rearm(self, timestamp: float, result: OPSCapture) -> None:
+        """Time from the camera trigger until this dump's re-arm, so the wait
+        before Ready is measured: kept, and saved beside the dumps."""
+        with self._condition:
+            armed = self._armed
+        if not armed:
+            return
+        seconds = self.clock() - timestamp
+        self.rearm_times.append(seconds)
+        if self.save_path is None:
+            return
+        entry = {
+            "trigger_timestamp": timestamp,
+            "status": result.status,
+            "dump_s": None if result.dump_s is None else round(result.dump_s, 3),
+            "armed_after_s": round(seconds, 3),
+        }
+        try:
+            path = self.save_path.with_name(REARM_LOG_NAME)
+            with path.open("a", encoding="utf-8") as handle:
+                handle.write(json.dumps(entry) + "\n")
+            sync_soon(path)
+        except OSError as error:
+            logger.warning("[OPS-CLUB] could not save the re-arm time: %s", error)
+
+    def rearm_summary(self) -> str:
+        """One line on how long the OPS243 took to re-arm after a trigger."""
+        times = sorted(self.rearm_times)
+        if not times:
+            return "OPS243: no re-arm timed"
+        return (
+            f"OPS243 re-armed {len(times)} time(s) after a trigger: median "
+            f"{statistics.median(times):.2f} s, worst {times[-1]:.2f} s"
+        )
 
     def _configure_again(self, why: str) -> None:
         """Set the board up from scratch (rate included) instead of a plain re-arm."""

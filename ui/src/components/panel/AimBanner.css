@@ -1,0 +1,47 @@
+/* Said in small type under the header: the shot still counts, only its side is unknown. */
+.aim-banner {
+  display: flex;
+  align-items: center;
+  gap: 0 0.6rem;
+  flex-shrink: 0;
+  min-width: 0;
+  min-height: 1.9rem;
+  padding: 0.2rem 26px;
+  border-top: 1px solid var(--color-danger-border);
+  background: var(--color-surface);
+  color: var(--color-text);
+}
+
+.aim-banner__dot {
+  width: 0.6rem;
+  height: 0.6rem;
+  flex-shrink: 0;
+  border-radius: 50%;
+  background: var(--color-danger);
+}
+
+.aim-banner__label {
+  flex-shrink: 0;
+  color: var(--color-danger);
+  font-size: 0.9375rem;
+  font-weight: 700;
+}
+
+.aim-banner__detail {
+  min-width: 0;
+  font-size: 0.8125rem;
+  overflow-wrap: anywhere;
+}
+
+@media (max-height: 640px) {
+  .aim-banner {
+    padding-inline: 18px;
+  }
+}
+
+@media (max-width: 640px) and (orientation: portrait) {
+  .aim-banner {
+    flex-wrap: wrap;
+    padding-inline: 1rem;
+  }
+}

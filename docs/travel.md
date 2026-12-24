@@ -29,7 +29,7 @@ At home the same pages are at the Pi's home address:
 ## What works without internet
 
 - Shots, the game, every course already on the Pi (`~/open-birdie-data`), skies.
-- Shot history: the page shows the Pi's own logs. Shots wait on the Pi
+- Shot history: every screen shows the Pi's own logs first. Shots wait on the Pi
   (`~/.local/share/openflight/supabase-outbox.jsonl`) and upload to Supabase
   the next time it has internet; nothing is lost and nothing is stored twice.
 

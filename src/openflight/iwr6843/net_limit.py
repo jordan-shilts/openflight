@@ -221,7 +221,9 @@ class NetWatch:
         if net is None or not self._recent:
             return None
         reach = self.ball_line_reach_m()
-        reach_text = "" if reach is None else f" (ball lines reach about {round(reach * 2) / 2:.1f} m)"
+        reach_text = (
+            "" if reach is None else f" (ball lines reach about {round(reach * 2) / 2:.1f} m)"
+        )
         if self._recent[-1].status == STATUS_TOO_SHORT:
             return (
                 f"Setup Net {net:.2f} m is too short to be radar-to-screen{reach_text}:"

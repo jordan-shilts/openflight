@@ -1,0 +1,497 @@
+/*
+ * The Shot screen: one number big enough to read from the ball, over the range
+ * it flew down. The range is a picture of dusk, so its colours stay put in both
+ * themes, and everything over it is set for a dark ground.
+ */
+.live-panel__body--shot {
+  display: flex;
+}
+
+.shot-view {
+  --shot-ink: #fffdf4;
+  --shot-dim: rgba(255, 250, 235, 0.8);
+  --shot-ground: #0b2027;
+  --shot-mark: #ff7352;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--shot-ground);
+  color: var(--shot-ink);
+}
+
+.shot-view button {
+  border: 0;
+  background: none;
+  color: inherit;
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.shot-view button:focus-visible {
+  outline: 3px solid var(--shot-mark);
+  outline-offset: -3px;
+}
+
+.shot-view__scene {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+  container-type: size;
+}
+
+.shot-view__range,
+.shot-view__range canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.shot-view__hero {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 56%;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  padding-left: 1rem;
+  text-shadow: 0 1px 0.5rem rgba(11, 32, 39, 0.75);
+  pointer-events: none;
+}
+
+.shot-view__big {
+  pointer-events: auto;
+  align-self: flex-start;
+  padding: 0;
+}
+
+.shot-view__digits {
+  font-family: var(--font-number);
+  font-weight: 800;
+  line-height: 0.8;
+}
+
+.shot-view__big .shot-view__digits {
+  display: block;
+  /* The digits' own side bearing; without this they sit right of the text below. */
+  margin-left: -0.02em;
+  font-size: clamp(5rem, min(62cqh, 27cqw), 16rem);
+}
+
+.shot-view__big .shot-view__digits--long {
+  font-size: clamp(4rem, min(62cqh, 21cqw), 13rem);
+}
+
+/* Not measured: hollow digits, so an estimate never looks like a reading. */
+.shot-view__digits--outlined {
+  color: transparent;
+  -webkit-text-stroke: 0.022em var(--shot-ink);
+}
+
+.shot-view__words {
+  display: block;
+  font-weight: 700;
+  font-size: clamp(1.75rem, 15cqh, 3.5rem);
+  line-height: 1.1;
+}
+
+.shot-view__caption {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 0.6em;
+  margin-top: 0.35em;
+  font-weight: 600;
+  font-size: 1.05rem;
+}
+
+.shot-view__provenance {
+  color: var(--shot-dim);
+  font-weight: 500;
+  font-size: 0.75em;
+}
+
+.shot-view__sentence {
+  margin: 0.4em 0 0;
+  max-width: 24em;
+  font-weight: 500;
+  font-size: clamp(0.875rem, 8.5cqh, 1.25rem);
+  line-height: 1.25;
+}
+
+.shot-view__replay {
+  position: absolute;
+  right: 0.6rem;
+  bottom: 0.5rem;
+  min-height: 44px;
+  padding: 0 0.8rem;
+  border-radius: 999px;
+  font-weight: 600;
+  font-size: 0.6875rem;
+}
+
+.shot-view .shot-view__replay {
+  background: rgba(11, 32, 39, 0.72);
+}
+
+/* A drill in progress: top right, where the sky is. */
+.shot-view .drill-banner {
+  position: absolute;
+  top: 0.6rem;
+  right: 0.6rem;
+}
+
+.shot-view__strip {
+  flex: none;
+  display: grid;
+  /* Five equal boxes at most; what was not read shares one narrow box after them. */
+  grid-template-columns: repeat(var(--boxes), minmax(0, 1fr));
+  gap: 1px;
+  background: rgba(255, 250, 235, 0.16);
+  border-top: 1px solid rgba(255, 250, 235, 0.16);
+}
+
+.shot-view .shot-view__stat {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 4rem;
+  padding: 0.4rem 0.6rem 0.75rem;
+  background: var(--shot-ground);
+}
+
+.shot-view__label {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 0.5em;
+  color: var(--shot-dim);
+  font-weight: 500;
+  font-size: 0.625rem;
+  line-height: 1.25;
+}
+
+.shot-view__label em {
+  font-style: normal;
+  opacity: 0.85;
+}
+
+.shot-view__value {
+  display: flex;
+  align-items: baseline;
+  gap: 0.25em;
+  margin-top: 0.15rem;
+  white-space: nowrap;
+}
+
+.shot-view__value .shot-view__digits {
+  font-size: clamp(1.6rem, 4.6vw, 2.2rem);
+  line-height: 1;
+}
+
+/* The room the unread ones gave up. */
+.shot-view__strip:is(.shot-view__strip--of-1, .shot-view__strip--of-2, .shot-view__strip--of-3) .shot-view__digits {
+  font-size: clamp(2rem, 6vw, 2.9rem);
+}
+
+.shot-view__strip--of-4 .shot-view__digits {
+  font-size: clamp(1.8rem, 5.2vw, 2.5rem);
+}
+
+.shot-view__value .shot-view__digits--outlined {
+  color: var(--shot-ground);
+  -webkit-text-stroke-width: 0.06em;
+  paint-order: stroke fill;
+}
+
+.shot-view__unit {
+  font-weight: 500;
+  font-size: 0.6875rem;
+}
+
+.shot-view__strip:has(.shot-view__not-read) {
+  grid-template-columns: repeat(var(--boxes), minmax(0, 1fr)) minmax(5.5rem, 0.6fr);
+}
+
+.shot-view__strip--of-0 {
+  --boxes: 0;
+}
+
+.shot-view__strip--of-1 {
+  --boxes: 1;
+}
+
+.shot-view__strip--of-2 {
+  --boxes: 2;
+}
+
+.shot-view__strip--of-3 {
+  --boxes: 3;
+}
+
+.shot-view__strip--of-4 {
+  --boxes: 4;
+}
+
+.shot-view__strip--of-5 {
+  --boxes: 5;
+}
+
+.shot-view__strip--of-0:has(.shot-view__not-read) {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.shot-view__not-read {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+  min-width: 0;
+  margin: 0;
+  padding: 0.4rem 0.6rem;
+  background: var(--shot-ground);
+  color: var(--shot-dim);
+  font-weight: 500;
+  font-size: 0.6875rem;
+  line-height: 1.25;
+}
+
+.shot-view__missing {
+  font-weight: 700;
+}
+
+.shot-view__usual {
+  position: absolute;
+  left: 0.6rem;
+  right: 0.6rem;
+  bottom: 0.4rem;
+  height: 0.25rem;
+  border-radius: 999px;
+  background: rgba(255, 250, 235, 0.16);
+}
+
+.shot-view__usual-band {
+  position: absolute;
+  inset-block: 0;
+  border-radius: 999px;
+  background: rgba(255, 250, 235, 0.62);
+}
+
+.shot-view__usual-mark {
+  position: absolute;
+  top: -0.15rem;
+  width: 0.25rem;
+  height: 0.55rem;
+  margin-left: -0.125rem;
+  border-radius: 999px;
+  background: var(--shot-mark);
+  box-shadow: 0 0 0 2px var(--shot-ground);
+}
+
+.shot-view__sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+}
+
+/* Above the header and tabs; below processing notes, the club picker and dialogs. */
+.shot-view__room {
+  position: fixed;
+  inset: 0;
+  z-index: 25;
+  display: flex;
+  flex-direction: column;
+  background: var(--shot-ground);
+}
+
+.shot-view .shot-view__room-number {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2vh;
+  text-align: center;
+}
+
+/* Nothing else is up here, so the state row takes more of the width. */
+.shot-view__room .measuring-banner {
+  flex-wrap: wrap;
+  justify-content: center;
+  padding-block: 0.3rem;
+}
+
+.shot-view__room .measuring-banner__label,
+.shot-view__room .measuring-banner__notice {
+  font-size: clamp(2.5rem, 7.5vw, 3.5rem);
+}
+
+.shot-view__room .measuring-banner__notice--not_shown,
+.shot-view__room .measuring-banner--fault .measuring-banner__detail {
+  flex: 0 1 auto;
+}
+
+.shot-view__room .measuring-banner__notice--not_shown {
+  font-size: clamp(1.2rem, 3.4vw, 1.6rem);
+}
+
+.shot-view__room .measuring-banner__detail {
+  font-size: clamp(1.1rem, 2.8vw, 1.5rem);
+}
+
+.shot-view__room .measuring-banner__game {
+  margin-left: 0;
+}
+
+.shot-view__room .shot-view__digits {
+  font-size: min(54vh, 52vw);
+}
+
+.shot-view__room .shot-view__digits--long {
+  font-size: min(54vh, 36vw);
+}
+
+.shot-view__room .shot-view__words {
+  font-size: min(20vh, 13vw);
+}
+
+.shot-view__room .shot-view__caption {
+  justify-content: center;
+  margin-top: 0;
+  font-size: clamp(1.4rem, 4.4vw, 2.1rem);
+}
+
+.shot-view__finish {
+  padding-inline: 1rem;
+  font-weight: 600;
+  font-size: clamp(1.4rem, 4.4vw, 2.1rem);
+  line-height: 1.15;
+}
+
+/* A later swing gave no shot (yet): this one steps back, its caption says so at full strength. */
+.shot-view--old .shot-view__digits,
+.shot-view--old .shot-view__words,
+.shot-view--old .shot-view__sentence,
+.shot-view--old .shot-view__finish,
+.shot-view--old .shot-view__stat > * {
+  opacity: var(--old-shot-opacity);
+}
+
+.shot-view--old .shot-view__stat .shot-view__digits {
+  opacity: 1;
+}
+
+/* Hollow digits are faint as they are. */
+.shot-view--old .shot-view__digits--outlined,
+.shot-view--old .shot-view__stat > .shot-view__value:has(.shot-view__digits--outlined) {
+  opacity: 0.75;
+}
+
+.shot-view__last {
+  padding: 0 0.45em;
+  border-radius: 0.3em;
+  background: var(--shot-ink);
+  color: var(--shot-ground);
+  font-weight: 700;
+}
+
+/* Mock mode: Simulate shot moves to the range's top corner instead of covering a number. */
+@supports (anchor-name: --shot-scene) {
+  .shot-view__scene {
+    anchor-name: --shot-scene;
+  }
+
+  .panel-app__main:has(.shot-view) .simulate-bubble {
+    position-anchor: --shot-scene;
+    top: calc(anchor(top) + 12px);
+    bottom: auto;
+  }
+
+  /* With a drill up there too, it steps down below it. */
+  .panel-app__main:has(.drill-banner) .simulate-bubble {
+    top: calc(anchor(top) + 5rem);
+  }
+
+  /* Unless the drill has its own row above the range. */
+  .panel-app__main:has(.drill-banner--choices) .simulate-bubble {
+    top: calc(anchor(top) + 12px);
+  }
+}
+
+@media (max-width: 640px) and (orientation: portrait) {
+  .shot-view__strip,
+  .shot-view__strip:has(.shot-view__not-read) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  /* An odd one out stretches, so the grid never ends in a hole. */
+  .shot-view__stat:nth-child(odd):nth-last-child(1 of .shot-view__stat) {
+    grid-column: 1 / -1;
+  }
+
+  /* One line under the numbers. */
+  .shot-view__not-read {
+    grid-column: 1 / -1;
+    flex-direction: row;
+    gap: 0.6em;
+    font-size: 0.8125rem;
+  }
+
+  /* Up in the sky, clear of the landing spot; the ball sits bottom right. */
+  .shot-view__hero {
+    width: 86%;
+    justify-content: flex-start;
+    padding-top: 1.5rem;
+  }
+
+  /* The number starts below the drill's strip. */
+  .shot-view__scene:has(.drill-banner) .shot-view__hero {
+    padding-top: 5rem;
+  }
+
+  .shot-view .drill-banner {
+    left: 0.6rem;
+    justify-content: space-between;
+  }
+
+  .shot-view__replay {
+    right: auto;
+    left: 0.6rem;
+  }
+
+  /* The sunset is as light as the words; they bring their own ground. */
+  .shot-view__sentence {
+    align-self: flex-start;
+    /* Short of the ball's flight, which leaves from the right. */
+    max-width: 78%;
+    padding: 0.4em 0.7em;
+    border-radius: 0.6rem;
+    background: rgba(11, 32, 39, 0.78);
+    font-size: 1rem;
+  }
+
+  /* Its ground stays solid when the words step back. */
+  .shot-view--old .shot-view__sentence {
+    opacity: 1;
+    color: rgba(255, 253, 244, 0.62);
+  }
+
+  .shot-view__big .shot-view__digits {
+    font-size: clamp(5rem, min(38cqh, 52cqw), 14rem);
+  }
+
+  .shot-view__big .shot-view__digits--long {
+    font-size: clamp(4rem, min(38cqh, 34cqw), 10rem);
+  }
+
+  .shot-view__value .shot-view__digits {
+    font-size: 2rem;
+  }
+}

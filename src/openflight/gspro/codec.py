@@ -10,7 +10,6 @@ from typing import List, Optional
 from openflight.clubs import ClubType
 from openflight.gspro.messages import (
     BallData,
-    ClubData,
     ShotDataOptions,
     ShotPayload,
     build_heartbeat,
@@ -110,6 +109,7 @@ class GSProCodec:
         # measured one counts; without it a path-only shot's ClubData was dropped
         # by sims that honour ContainsClubData.
         has_path = resolved.provenance.get("club_path") == "measured"
+        has_club_data = has_club_speed or has_attack or has_face or has_loft or has_path
         payload = ShotPayload(
             DeviceID=self.device_id,
             Units=self.units,
@@ -125,16 +125,10 @@ class GSProCodec:
                 VLA=round(resolved.vla, 1),
                 CarryDistance=round(resolved.carry_yards, 1),
             ),
-            ClubData=ClubData(
-                Speed=round(resolved.club_speed_mph, 1) if has_club_speed else 0.0,
-                Path=round(resolved.club_path_deg, 1),
-                AngleOfAttack=round(resolved.attack_angle_deg, 1) if has_attack else 0.0,
-                FaceToTarget=round(resolved.face_angle_deg, 1) if has_face else 0.0,
-                Loft=round(resolved.dynamic_loft_deg, 1) if has_loft else 0.0,
-            ),
+            ClubData=self._measured_club_fields(resolved, has_club_data),
             ShotDataOptions=ShotDataOptions(
                 ContainsBallData=True,
-                ContainsClubData=has_club_speed or has_attack or has_face or has_loft or has_path,
+                ContainsClubData=has_club_data,
                 LaunchMonitorIsReady=True,
                 LaunchMonitorBallDetected=True,
                 IsHeartBeat=False,
@@ -143,6 +137,39 @@ class GSProCodec:
             PlayerName=self._player_name(),
         )
         return serialize_payload(payload)
+
+    @staticmethod
+    def _measured_club_fields(resolved: ResolvedShot, has_club_data: bool) -> dict[str, float]:
+        """Only the club fields this shot actually has.
+
+        The full ClubData schema defaults AngleOfAttack, FaceToTarget, Lie, Loft,
+        Path, etc. to 0.0, and GSPro displays those zeros (and derives face-to-path
+        and similar from them) as if they were measured. Send club speed only when
+        measured, path only when the resolver did not have to fill it in, and
+        attack angle, face and loft only when measured.
+
+        A shot with no club data at all keeps the spec's ``Speed`` 0.0 placeholder
+        behind ``ContainsClubData`` false. A shot that has other club data but no
+        club speed leaves ``Speed`` out: with the flag true, 0.0 would be shown as
+        a 0 mph swing.
+        """
+        club: dict[str, float] = {}
+        speed = resolved.club_speed_mph
+        if speed is not None:
+            club["Speed"] = round(speed, 1)
+        elif not has_club_data:
+            club["Speed"] = 0.0
+        if resolved.provenance.get("club_path") != "estimated":
+            club["Path"] = round(resolved.club_path_deg, 1)
+        optional = (
+            ("AngleOfAttack", resolved.attack_angle_deg),
+            ("FaceToTarget", resolved.face_angle_deg),
+            ("Loft", resolved.dynamic_loft_deg),
+        )
+        for name, value in optional:
+            if value is not None:
+                club[name] = round(value, 1)
+        return club
 
     def parse_inbound(self, frame: bytes) -> List[InboundEvent]:
         resp = parse_response(frame)  # raises ValueError on malformed JSON
@@ -171,6 +198,7 @@ class GSProCodec:
                     handed=str(resp.Player["Handed"]) if "Handed" in resp.Player else None,
                     club=club,
                     name=None if greeting else _player_name_from(resp.Player.get("Name")),
+                    named=not greeting and "Name" in resp.Player,
                     ignored_club=ignored,
                 )
             )

@@ -33,6 +33,20 @@ export interface SimShotInfo {
   provenance: Record<string, 'measured' | 'estimated'>;
 }
 
+/** The server's `sim_problem`: a shot a simulator did not (surely) get. */
+export interface SimProblem {
+  target: string;
+  shot_number: number;
+  club: string;
+  ball_speed_mph: number;
+  /**
+   * `waiting` for a connection; `replaced` by a newer shot, `expired` before one
+   * came, `stopped` with OpenFlight or `refused` by the game, so never played;
+   * `unconfirmed`: it was sent, but the game never said it got it.
+   */
+  problem: 'waiting' | 'replaced' | 'expired' | 'stopped' | 'refused' | 'unconfirmed';
+}
+
 export interface SwingSpeedEvent {
   peak_speed_mph: number;
   timestamp: string;

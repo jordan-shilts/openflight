@@ -1,5 +1,7 @@
 import type { SessionStats, Shot } from '../types/shot';
+import { useMeasuringStore } from '../stores/useMeasuringStore';
 import { useShotStore } from '../stores/useShotStore';
+import { announceShot, announceShotUpdate } from './announcer';
 import { playSwingCapturedCue } from '../utils/audioCue';
 
 export interface ShotMessage {
@@ -22,9 +24,12 @@ export interface ShotUpdateMessage {
   };
 }
 
+const detailsFollow = (pending: Record<string, boolean> = {}) => Object.values(pending).some(Boolean);
+
 export function handleShotMessage(data: ShotMessage) {
   const shotStore = useShotStore.getState();
   shotStore.addShot(data.shot);
+  useMeasuringStore.getState().shotArrived();
   if (data.pending?.iwr6843 && data.pending?.camera) {
     shotStore.startShotProcessing('hardware_enrichment', data.shot.timestamp);
   } else if (data.pending?.iwr6843) {
@@ -33,8 +38,10 @@ export function handleShotMessage(data: ShotMessage) {
     shotStore.startShotProcessing('camera_processing', data.shot.timestamp);
   }
   playSwingCapturedCue();
+  announceShot(data.shot, detailsFollow(data.pending));
 }
 
 export function handleShotUpdate(data: ShotUpdateMessage) {
   useShotStore.getState().updateShot(data.shot);
+  announceShotUpdate(data.shot, detailsFollow(data.pending));
 }

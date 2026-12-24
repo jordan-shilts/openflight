@@ -10,6 +10,7 @@ import math
 import os
 import queue
 import random
+import signal
 import statistics
 import sys
 import threading
@@ -24,6 +25,7 @@ from flask import Flask, Response, jsonify, request, send_file, send_from_direct
 from flask_cors import CORS
 from flask_socketio import SocketIO
 
+from . import clock_sync as pi_clock, system_power
 from .ballistics import (
     display_trajectory,
     is_putt,
@@ -51,14 +53,15 @@ from .clubs.physics import (
     get_club_simulation_profile,
 )
 from .d_plane import estimate_club_delivery
+from .deleted_shots import DeletedShots, deleted_shots_path
+from .durable import wait_for_sync
+from .history import CloudCopy, load_history
 from .launch_monitor import SPIN_CONFIDENCE_HIGH, SPIN_CONFIDENCE_RELIABLE, Shot, summarize_shots
-from .measured_shot import ClubDelivery, parse_measured_shot
-from . import system_power
 from .local_origin import is_local_request
-from . import clock_sync as pi_clock
+from .measured_shot import ClubDelivery, parse_measured_shot
 from .measuring_status import (
     MEASURING,
-    MEASURING as MEASURING_SWING,
+    MISSED as MEASURING_MISSED,
     NO_RADAR as MEASURING_NO_RADAR,
     OFFLINE,
     READY,
@@ -81,10 +84,13 @@ from .phone_orientation import (
     save_phone_orientation_calibration,
 )
 from .power import SUPPORTED_BATTERY_PROVIDERS, PowerMonitor, PowerStatus
-from .profiles import ProfileStore
+from .practice_records import PracticeRecords, RecordRefused, practice_path
+from .profiles import ORIGIN_MONITOR, ProfileStore, clean_profile_name, looks_like_stand_in
 from .rig_setup import CAMERA_AIMED_STATUSES, RigSetupError, RigSetupStore
 from .rolling_buffer.monitor import estimate_carry_with_spin, get_optimal_spin_for_ball_speed
+from .selection_history import MAX_SWING_AGE_S, SelectionHistory
 from .session_logger import get_session_logger, init_session_logger, log_session_error
+from .shot_corrections import ShotCorrections, shot_corrections_path
 from .shot_stream import SSE_MIMETYPE, ShotStreamBroker, ShotStreamFull
 from .sim import (
     IncompleteShotError,
@@ -97,6 +103,7 @@ from .sim import (
     load_sim_config,
     resolve_shot,
 )
+from .sim.transport import SHOT_WAITING
 from .speed_correction import correct_ball_speed
 from .spin_estimate import calculated_spin_rpm, club_anchored_spin_rpm
 from .startup_status import StartupStatusReporter, configured_startup_components
@@ -105,6 +112,7 @@ from .status_led import (
     check_pin as check_status_led_pin,
     create_status_light,
 )
+from .storage_watch import StorageWatch
 from .swing_speed import SwingSpeedEvent
 
 # Configure logging
@@ -122,6 +130,7 @@ socketio = SocketIO(app, cors_allowed_origins="*", async_mode="threading")
 # Global state
 monitor = None
 power_monitor: Optional[PowerMonitor] = None
+storage_watch: Optional[StorageWatch] = None
 battery_provider: str | None = None
 mock_mode: bool = False
 debug_mode: bool = False
@@ -275,6 +284,8 @@ phone_shot_cache = PhoneShotCache()
 
 shutdown_lock = threading.Lock()
 shutdown_cleanup_started = False
+# systemd took the power-off: its SIGTERM is all that is left to wait for.
+power_off_accepted = threading.Event()
 # A Shut down accepted and on its way (a double tap, or REST and socket at once,
 # must not start a second one, nor an "app" exit under a power-off).
 shutdown_requested: Optional[str] = None
@@ -303,6 +314,11 @@ _shot_finalization_registered: dict[int, "_RegisteredShotFinalization"] = {}
 _shot_finalization_ready: dict[int, "_PendingShotFinalization"] = {}
 _shot_finalization_running = False
 _shot_finalization_worker: threading.Thread | None = None
+# The last shot written to the session log (shots are finalized in order).
+_shot_logged_number = 0
+# How long a recorder's post waits for its shot to be on the card. Under the
+# recorder's own 3 s timeout, so a slow card never reads as a missing kiosk.
+SHOT_SAVE_WAIT_S = 2.0
 
 
 @dataclass(frozen=True)
@@ -354,15 +370,45 @@ def _reset_shot_sequence() -> None:
     """Start shot identities at one for a newly started logging session."""
     global _shot_sequence_number  # pylint: disable=global-statement
     global _shot_finalization_running  # pylint: disable=global-statement
+    global _shot_logged_number  # pylint: disable=global-statement
 
     with _shot_sequence_lock:
         _shot_sequence_number = 0
     with _shot_finalization_condition:
+        _shot_logged_number = 0
         _shot_finalization_order.clear()
         _shot_finalization_registered.clear()
         _shot_finalization_ready.clear()
         _shot_finalization_running = False
         _shot_finalization_condition.notify_all()
+
+
+def _note_shot_logged(shot: Shot) -> None:
+    """Let a post waiting in ``_wait_until_saved`` go on."""
+    global _shot_logged_number  # pylint: disable=global-statement
+
+    if shot.shot_number is None:
+        return
+    with _shot_finalization_condition:
+        _shot_logged_number = max(_shot_logged_number, shot.shot_number)
+        _shot_finalization_condition.notify_all()
+
+
+def _wait_until_saved(shot_number: int | None, timeout_s: float) -> bool:
+    """Wait until a shot is in the session log and the log is on the card."""
+    if shot_number is None:  # nothing listens for shots, so nothing logs them
+        return True
+    give_up_at = time.monotonic() + timeout_s
+
+    def _done() -> bool:
+        return _shot_logged_number >= shot_number or not (
+            shot_number in _shot_finalization_registered or _shot_finalization_running
+        )
+
+    with _shot_finalization_condition:
+        _shot_finalization_condition.wait_for(_done, timeout=timeout_s)
+        logged = _shot_logged_number >= shot_number
+    return logged and wait_for_sync(max(0.0, give_up_at - time.monotonic()))
 
 
 def _register_shot_for_finalization(
@@ -548,15 +594,19 @@ def _cleanup_hardware_for_shutdown() -> bool:
         _run_shutdown_step("IWR6843 stop", iwr6843_runtime.stop)
     if power_monitor:
         _run_shutdown_step("battery monitor stop", power_monitor.stop)
+    if storage_watch:
+        _run_shutdown_step("storage watch stop", storage_watch.stop)
     if camera_capture_runtime:
         _run_shutdown_step("camera capture stop", camera_capture_runtime.stop)
     if ble_publisher:
         _run_shutdown_step("BLE publisher stop", ble_publisher.stop)
 
-    _run_shutdown_step("launch monitor stop", stop_monitor)
-
+    # Before the monitor ends the session log: a shot still waiting for a
+    # simulator is noted there.
     for connector in sim_connectors:
         _run_shutdown_step(f"simulator connector stop ({connector.name})", connector.stop)
+
+    _run_shutdown_step("launch monitor stop", stop_monitor)
 
     return True
 
@@ -601,6 +651,7 @@ def _power_off_after_delay(delay_s: float = 0.5) -> None:
     _run_shutdown_step("disk sync", os.sync)
     if system_power.power_off():
         logger.info("[SERVER] Power-off accepted; systemd stops the rest")
+        power_off_accepted.set()
         return
     logger.error("[SERVER] systemctl poweroff was refused; exiting so the app restarts")
     if recorder_was_running and not system_power.start_recorder():
@@ -610,8 +661,10 @@ def _power_off_after_delay(delay_s: float = 0.5) -> None:
 
 
 def _swing_in_progress() -> bool:
-    """The recorder is still reading or measuring a swing (its "measuring" state)."""
-    return measuring_status.snapshot().get("state") == MEASURING
+    """The recorder is still reading or measuring a swing: its "measuring" state,
+    and a Ready that came before that swing's result (``pending``)."""
+    status = measuring_status.snapshot()
+    return status.get("state") == MEASURING or bool(status.get("pending"))
 
 
 def _shutdown_info() -> dict:
@@ -661,6 +714,24 @@ def _begin_shutdown(target: str | None, *, force: bool = False) -> tuple[dict, i
         return {"status": "powering_off", "target": target}, 200
     threading.Thread(target=_shutdown_process_after_delay, daemon=True).start()
     return {"status": "shutting_down", "target": target}, 200
+
+
+def _shut_down_on_sigterm(_signum, _frame) -> None:
+    """Clean up when told to end, as systemd does by signalling every process.
+
+    Python's default is to end on the spot: no session end in the log, and no
+    line for a shot still waiting for a simulator. The work runs in a thread
+    because the interrupted code may hold a lock that the cleanup needs.
+    """
+    threading.Thread(target=_exit_on_sigterm, daemon=True).start()
+
+
+def _exit_on_sigterm() -> None:
+    _shutdown_process_after_delay(0)
+    # Still here: a shutdown was already under way. It ends the process itself,
+    # except after a power-off, which leaves that to this signal.
+    power_off_accepted.wait()
+    os._exit(0)
 
 
 # Max smash factor adjustment in degrees (clamped to prevent floor-dependence)
@@ -1364,15 +1435,27 @@ def _restore_saved_club() -> None:
     saved = load_saved_club()
     if saved is None or monitor is None:
         return
+    # Where the monitor keeps a history, the saved club also stands for the time
+    # before this start: a swing made just before a restart is posted after it.
+    restore = getattr(monitor, "restore_club", monitor.set_club)
     with club_selection_lock:
         try:
-            monitor.set_club(saved)
+            restore(saved)
         except Exception:  # pylint: disable=broad-exception-caught
             logger.exception("[SERVER] Could not restore the saved club %s", saved.value)
             return
         active_club = saved
     _share_club_with_sims(saved)
     logger.info("[SERVER] Restored the saved club: %s", saved.value)
+
+
+def _club_at_swing(age_s: float) -> ClubType:
+    """The club in play ``age_s`` seconds ago, when the ball was hit."""
+    club_at = getattr(monitor, "club_at", None)
+    if club_at is not None:
+        return club_at(age_s)
+    with club_selection_lock:
+        return active_club
 
 
 def current_club_selection(_payload=None):
@@ -1395,25 +1478,58 @@ def _share_player_with_sims() -> None:
             share(name)
 
 
-def _follow_sim_player(target: str, name: str) -> None:
-    """Make the profile the simulator named the active one, adding it if new.
+# The last player name a simulator gave and what the monitor made of it, for
+# the screen: {"target", "name", "followed", "reason"}; reason is "stand_in"
+# (Practice, Guest, an empty name) or "unknown" (no profile has that name).
+# None until a simulator names someone. Kept for this run only.
+last_sim_player: Optional[dict] = None
+# Socket events run side by side, so a double tap must not add a player twice.
+_add_profile_lock = threading.Lock()
 
-    The game and the monitor always show the same player, as they do the same
-    club. Names match without regard to case; a name-less update never gets here.
+
+def _sim_player_hint() -> Optional[dict]:
+    """The simulator's last player name when it was not followed, else None."""
+    if last_sim_player is None or last_sim_player["followed"]:
+        return None
+    return dict(last_sim_player)
+
+
+def _follow_sim_player(target: str, name: Optional[str]) -> None:
+    """Make the profile the simulator named the active one, when there is one.
+
+    The game and the monitor show the same player, as they do the same club,
+    so in a round every shot goes to the game's current player. A simulator
+    never adds a profile: a placeholder name (GSPro's range sends "Practice"),
+    an empty one, or a name nobody on the roster has keeps the last real
+    player, and the screen says so. Names match without regard to case.
     """
+    global last_sim_player  # pylint: disable=global-statement
     store = get_profile_store()
-    if store.get_active().name.casefold() == name.casefold():
-        return
-    match = next((p for p in store.list() if p.name.casefold() == name.casefold()), None)
-    if match is not None:
+    cleaned = (name or "").strip()
+    match = store.sim_player_match(cleaned)
+    if match is None:
+        reason = "stand_in" if looks_like_stand_in(cleaned) else "unknown"
+        logger.info(
+            "[sim] ← %s player %r not followed (%s); shots stay with %s",
+            target,
+            cleaned,
+            "a stand-in name" if reason == "stand_in" else "no profile by that name",
+            store.get_active().name,
+        )
+        state = {"target": target, "name": cleaned, "followed": False, "reason": reason}
+    else:
+        state = {"target": target, "name": match.name, "followed": True, "reason": None}
+    # The screen only says something when a name was not followed, so a
+    # followed name that is already the active player sends nothing.
+    hint_before = _sim_player_hint()
+    last_sim_player = state
+    changed = _sim_player_hint() != hint_before
+    if match is not None and store.get_active().id != match.id:
         store.set_active(match.id)
         logger.info("[sim] ← %s player: %s", target, match.name)
-    elif store.add(name) is not None:
-        logger.info("[sim] ← %s player: %s (new profile)", target, name)
-    else:
-        logger.warning("[sim] ← %s player %r could not be added as a profile", target, name)
-        return
-    _emit_profiles()
+        changed = True
+    if changed:
+        _emit_profiles()
 
 
 def _share_club_with_sims(club: ClubType) -> None:
@@ -1490,7 +1606,13 @@ def _phone_state_events() -> list[dict]:
 def api_club_selection():
     """Read or set the active club over the network (HTTP)."""
     if request.method == "GET":
-        return current_club_selection()
+        if "swing_age_s" not in request.args:
+            return current_club_selection()
+        # The recorder asks for the club its swing was made with, seconds later.
+        age_s = request.args.get("swing_age_s", type=float)
+        if age_s is None or not 0 <= age_s <= MAX_SWING_AGE_S:
+            return {"error": f"swing_age_s must be between 0 and {MAX_SWING_AGE_S:g}"}, 400
+        return {"status": "at_swing", "club": _club_at_swing(age_s).value}, 200
     return apply_club_selection(request.get_json(silent=True))
 
 
@@ -1548,7 +1670,12 @@ def api_shutdown():
             request.headers.get("Origin"),
             request.host,
         )
-        return jsonify({"error": "foreign_origin", "message": "Shut down only from this monitor's own screen or phone page"}), 403
+        return jsonify(
+            {
+                "error": "foreign_origin",
+                "message": "Shut down only from this monitor's own screen or phone page",
+            }
+        ), 403
     payload = request.get_json(silent=True) or {}
     if not isinstance(payload, dict):
         payload = {}
@@ -1984,6 +2111,7 @@ def init_kld7(
         return False
 
 
+_cloud_copy = CloudCopy()
 HISTORY_PAGE = Path(__file__).resolve().parent / "web" / "history.html"
 
 
@@ -1999,9 +2127,8 @@ def shot_history_page():
 @app.route("/api/history")
 @app.route("/history/api/history")
 def shot_history_data():
-    """Every measured shot: from Supabase when it answers, else this device's logs."""
+    """Every measured shot: this device's logs, plus any only Supabase still has."""
     from . import cloud_shots  # pylint: disable=import-outside-toplevel
-    from .history import load_history  # pylint: disable=import-outside-toplevel
 
     session_log = get_session_logger()
     log_dir = getattr(session_log, "log_dir", None) or (Path.home() / "openflight_sessions")
@@ -2010,9 +2137,56 @@ def shot_history_data():
     except (KeyError, ValueError):
         config = None
     history = load_history(
-        Path(log_dir), config=config, outbox=cloud_shots.Outbox() if config is not None else None
+        Path(log_dir),
+        config=config,
+        outbox=cloud_shots.Outbox() if config is not None else None,
+        copy=_cloud_copy,
     )
+    history["shots"] = _deleted_shots().mark(_shot_corrections().apply(history["shots"]))
     return jsonify(history), 200, {"Cache-Control": "no-store"}
+
+
+@app.route("/api/practice/<profile_id>")
+def practice_records(profile_id: str):
+    """What this player saved in practice, oldest first."""
+    try:
+        records = _practice_records().list(profile_id)
+    except OSError as error:
+        logger.error("[PRACTICE] could not read the records: %s", error)
+        return jsonify({"error": "The practice records could not be read"}), 500
+    return jsonify({"records": records}), 200, {"Cache-Control": "no-store"}
+
+
+@app.route("/api/practice/<profile_id>", methods=["POST"])
+def add_practice_record(profile_id: str):
+    """Save one wedge ball, target game or proving run for this player."""
+    if all(profile.id != profile_id for profile in get_profile_store().list()):
+        return jsonify({"error": "No such player"}), 404
+    body = request.get_json(silent=True)
+    if not isinstance(body, dict):
+        return jsonify({"error": "Send a JSON object"}), 400
+    try:
+        record = _practice_records().add(
+            profile_id, body.get("kind"), body.get("data"), body.get("id")
+        )
+    except RecordRefused as error:
+        return jsonify({"error": str(error)}), 400
+    except OSError as error:
+        logger.error("[PRACTICE] could not save a record: %s", error)
+        return jsonify({"error": "The practice record could not be saved"}), 500
+    return jsonify(record), 201
+
+
+def _deleted_shots() -> DeletedShots:
+    return DeletedShots(deleted_shots_path(get_profile_store().path))
+
+
+def _shot_corrections() -> ShotCorrections:
+    return ShotCorrections(shot_corrections_path(get_profile_store().path))
+
+
+def _practice_records() -> PracticeRecords:
+    return PracticeRecords(practice_path(get_profile_store().path))
 
 
 def _recorder_camera(path: str):
@@ -2313,8 +2487,8 @@ def _measured_source_error():
     return None
 
 
-def _emit_measuring_status(payload: dict) -> None:
-    socketio.emit("measuring_status", payload)
+def _emit_measuring_status(payload: dict, to: str | None = None) -> None:
+    socketio.emit("measuring_status", payload, to=to)
 
 
 def _on_measuring_status_change(payload: dict) -> None:
@@ -2349,7 +2523,7 @@ def _mark_swing_activity() -> None:
 
 def _clock_busy() -> bool:
     """Whether a swing may be in flight, so its OPS/TI/camera stamps must not straddle a jump."""
-    if measuring_status.snapshot().get("state") == MEASURING_SWING:
+    if _swing_in_progress():
         return True
     return time.monotonic() - _swing_activity_mono < pi_clock.IDLE_AFTER_S
 
@@ -2389,7 +2563,11 @@ def _client_time_reply(payload) -> tuple[dict, int]:
     if not isinstance(payload, dict):
         return {"action": "reject", "reason": "send a JSON object"}, 400
     epoch_ms = payload.get("epoch_ms")
-    epoch_s = epoch_ms / 1000.0 if isinstance(epoch_ms, (int, float)) and not isinstance(epoch_ms, bool) else None
+    epoch_s = (
+        epoch_ms / 1000.0
+        if isinstance(epoch_ms, (int, float)) and not isinstance(epoch_ms, bool)
+        else None
+    )
     decision = clock_service.offer(epoch_s, str(payload.get("device") or "a browser"))
     return decision.to_dict(), 400 if decision.reason == "not a time" else 200
 
@@ -2433,7 +2611,9 @@ def api_clock():
 def handle_client_time(data):
     """The kiosk page's Date.now(), sent from every browser as it connects."""
     if not is_local_request(request.headers.get("Origin"), request.host):
-        socketio.emit("client_time_result", {"action": "reject", "reason": "foreign origin"}, to=request.sid)
+        socketio.emit(
+            "client_time_result", {"action": "reject", "reason": "foreign origin"}, to=request.sid
+        )
         return
     reply, _code = _client_time_reply(data)
     socketio.emit("client_time_result", reply, to=request.sid)
@@ -2443,8 +2623,9 @@ def handle_client_time(data):
 def post_measuring_status():
     """Hear from the swing recorder whether it is ready or reading the radar.
 
-    A radar dump takes about seven seconds and a swing made meanwhile is not
-    measured, so the kiosk shows the wait. Same callers as measured shots.
+    A radar dump takes a few seconds and a swing made meanwhile gets no TI
+    reading, so the kiosk shows the wait; one nothing could measure comes as
+    result "missed" and goes in the session log. Same callers as measured shots.
     """
     refused = _measured_source_error()
     if refused is not None:
@@ -2454,8 +2635,15 @@ def post_measuring_status():
     except ValueError as error:
         return jsonify({"error": str(error)}), 400
     state = report.pop("state")
-    if state == MEASURING_SWING or report.get("result") is not None:
+    if state == MEASURING or report.get("result") is not None:
         _mark_swing_activity()
+    if report.get("result") == MEASURING_MISSED:
+        # A swing nothing could measure: on the screen for a moment, and in the
+        # session log for good.
+        logger.warning("Swing missed: %s", report.get("reason") or "no reason given")
+        session_log = get_session_logger()
+        if session_log is not None:
+            session_log.log_swing_missed(report.get("reason"))
     return jsonify(measuring_status.report(state, **report))
 
 
@@ -2473,6 +2661,9 @@ def post_measured_shot():
     Anything the payload leaves out (launch angle, club data, spin, carry)
     falls back to the usual estimates, or stays empty where nothing honest can
     stand in (club speed, club path).
+
+    The reply waits (briefly) for the shot to be in the log on the card. Its
+    ``saved`` says whether it is, so whether it would survive a power cut now.
     """
     refused = _measured_source_error()
     if refused is not None:
@@ -2483,10 +2674,14 @@ def post_measured_shot():
         return jsonify({"error": str(error)}), 400
     _mark_swing_activity()
 
+    # A club or player picked since the swing is for the next shot.
+    player = get_profile_store().active_at(swing.swing_age_s)
     shot = Shot(
         ball_speed_mph=swing.ball_speed_mph,
         timestamp=datetime.now(),
-        club=monitor.current_club,
+        club=_club_at_swing(swing.swing_age_s),
+        profile_id=player.id,
+        profile_name=player.name,
         mode=MEASURED_SHOT_MODE,
         club_speed_mph=swing.club_speed_mph,
         club_speed_source=swing.club_speed_source,
@@ -2507,6 +2702,9 @@ def post_measured_shot():
     _airborne_putt_as_chip(shot)
     _log_measured_shot_sources(shot)
     monitor.record_measured_shot(shot)
+    saved = _wait_until_saved(shot.shot_number, SHOT_SAVE_WAIT_S)
+    if not saved:
+        logger.warning("[SERVER] Shot #%s was not on the card in time", shot.shot_number)
     rig_changed = False
     if swing.horizontal_phase_rad is not None:
         # The start line before any zero: what Setup's "Set straight" averages.
@@ -2519,7 +2717,13 @@ def post_measured_shot():
         rig_changed |= get_rig_setup_store().observe_camera_aim(aim_status)
     if rig_changed:
         _publish_rig_setup()
-    return jsonify({"shot_number": shot.shot_number, "ball_speed_mph": shot.ball_speed_mph}), 201
+    return jsonify(
+        {
+            "shot_number": shot.shot_number,
+            "ball_speed_mph": shot.ball_speed_mph,
+            "saved": saved,
+        }
+    ), 201
 
 
 # A "putt" the camera or radar measured leaving this steeply, this fast, was a
@@ -2996,7 +3200,7 @@ def _delete_session_row(timestamp: str) -> bool:
     return False
 
 
-def _emit_sim_snapshot() -> None:
+def _emit_sim_snapshot(to: str | None = None) -> None:
     """Emit the current status of every configured simulator connector.
 
     The UI builds its connector buttons from ``sim_status`` events, which
@@ -3006,6 +3210,9 @@ def _emit_sim_snapshot() -> None:
     "sometimes the sim status shows, sometimes it doesn't". Replaying a snapshot
     on connect guarantees a button for every enabled connector (sim_connectors
     holds only the enabled ones) carrying its live state.
+
+    ``to`` is one client's Socket.IO session id; without it every client gets
+    the snapshot.
     """
     for connector in sim_connectors:
         socketio.emit(
@@ -3021,6 +3228,7 @@ def _emit_sim_snapshot() -> None:
                 "away": bool(getattr(connector, "away", False)),
                 "fallback": bool(getattr(connector, "fallback", False)),
             },
+            to=to,
         )
 
 
@@ -3060,22 +3268,42 @@ def start_power_monitor(provider: str) -> None:
     logger.info("[POWER] Battery monitoring enabled with provider=%s", provider)
 
 
+def start_storage_watch(path: Path) -> None:
+    """Warn on the screen well before recordings fill the card."""
+    global storage_watch  # pylint: disable=global-statement
+    storage_watch = StorageWatch(path, lambda status: socketio.emit("storage_status", status))
+    storage_watch.start()
+
+
+def _send_storage_status(to: str) -> None:
+    if storage_watch and storage_watch.status:
+        socketio.emit("storage_status", storage_watch.status, to=to)
+
+
 @socketio.on("connect")
 def handle_connect():
-    """Handle client connection."""
+    """Send the connecting client the current state.
+
+    Every event is addressed to that client. A broadcast does not reach a
+    client whose connect handler is still running (python-socketio 5.19.1),
+    and the clients already connected have this state.
+    """
     print("Client connected")
-    _emit_sim_snapshot()
-    _emit_profiles()
+    sid = request.sid
+    _emit_sim_snapshot(to=sid)
+    _send_recent_sim_problems(to=sid)
+    _emit_profiles(to=sid)
     if power_monitor and power_monitor.status:
-        socketio.emit("power_status", power_monitor.status.to_dict())
-    socketio.emit("club_changed", {"club": active_club.value})
-    _emit_measuring_status(measuring_status.snapshot())
+        socketio.emit("power_status", power_monitor.status.to_dict(), to=sid)
+    _send_storage_status(to=sid)
+    socketio.emit("club_changed", {"club": active_club.value}, to=sid)
+    _emit_measuring_status(measuring_status.snapshot(), to=sid)
     notice = clock_service.recent_notice() if clock_service is not None else None
     if notice is not None:
-        socketio.emit("clock_set", notice, to=request.sid)
+        socketio.emit("clock_set", notice, to=sid)
     if monitor:
-        socketio.emit("session_state", _session_state_payload(include_runtime_meta=True))
-        socketio.emit("trigger_status", _get_trigger_status())
+        socketio.emit("session_state", _session_state_payload(include_runtime_meta=True), to=sid)
+        socketio.emit("trigger_status", _get_trigger_status(), to=sid)
 
 
 @socketio.on("disconnect")
@@ -3101,14 +3329,17 @@ def _payload_dict(data) -> dict:
     return data if isinstance(data, dict) else {}
 
 
-def _emit_profiles() -> None:
+def _emit_profiles(to: str | None = None) -> None:
     """Broadcast the authoritative roster + selection.
 
     Sent after every mutation, including rejected ones, so a stale client
     self-heals on the next round trip instead of needing an error event.
+
+    ``to`` is one client's Socket.IO session id; without it every client gets
+    the roster. The phones get it either way.
     """
     snapshot = get_profile_store().snapshot()
-    socketio.emit("profiles", snapshot)
+    socketio.emit("profiles", {**snapshot, "sim_player": _sim_player_hint()}, to=to)
     _publish_phone_event(build_profiles_event(snapshot))
     _share_player_with_sims()
 
@@ -3148,7 +3379,27 @@ def handle_set_active_profile(data=None):
 @socketio.on("add_profile")
 def handle_add_profile(data=None):
     """Add a profile and make it active."""
-    get_profile_store().add(_payload_dict(data).get("name"))
+    global last_sim_player  # pylint: disable=global-statement
+    store = get_profile_store()
+    name = _payload_dict(data).get("name")
+    with _add_profile_lock:
+        asked = clean_profile_name(name).casefold()
+        from_sim = clean_profile_name(last_sim_player["name"]) if last_sim_player else ""
+        is_sims = bool(asked) and asked == from_sim.casefold()
+        # A second tap on "Add Riley" picks that player instead of making a namesake.
+        match = store.sim_player_match(name) if is_sims else None
+        if match is not None:
+            store.set_active(match.id)
+        else:
+            match = store.add(name, origin=ORIGIN_MONITOR)
+        if is_sims and match is not None:
+            # The game's player is on the roster and active: it is followed now.
+            last_sim_player = {
+                **last_sim_player,
+                "name": match.name,
+                "followed": True,
+                "reason": None,
+            }
     _emit_profiles()
 
 
@@ -3267,7 +3518,11 @@ def handle_get_session():
 
 
 def apply_delete_shot(payload):
-    """Delete one recorded shot or swing-speed rep, keyed by its timestamp."""
+    """Delete one recorded shot or swing-speed rep, keyed by its timestamp.
+
+    Only the session forgets it. Stored copies stay as they are and the shot
+    history marks them ``deleted``.
+    """
     timestamp = payload.get("timestamp") if isinstance(payload, dict) else None
     deleted = _delete_session_row(timestamp)
 
@@ -3275,7 +3530,17 @@ def apply_delete_shot(payload):
         socketio.emit("delete_shot_error", {"error": "Shot not found"})
         return {"error": "Shot not found"}, 404
 
+    try:
+        _deleted_shots().add(timestamp)
+        remembered = True
+    except OSError as error:
+        remembered = False
+        logger.error("[HISTORY] could not remember a deleted shot: %s", error)
+
     socketio.emit("session_state", _session_state_payload())
+    # The stored shots now carry the mark, so a screen can read them again.
+    # When the mark could not be saved, the screen says that the shot still counts.
+    socketio.emit("shot_deleted", {"timestamp": timestamp, "remembered": remembered})
     # Remembered so a phone that is away now hears of it when it reconnects.
     phone_shot_cache.remember_deletion(timestamp)
     _publish_phone_event(build_shot_deleted_event(timestamp))
@@ -3460,7 +3725,10 @@ def handle_set_radar_config(data):
 def handle_shutdown(data=None):
     """Cleanly shut down the server and all hardware (``{"target": "system"}`` powers off)."""
     if not is_local_request(request.headers.get("Origin"), request.host):
-        logger.warning("[SERVER] Shutdown refused (WebSocket): foreign origin %r", request.headers.get("Origin"))
+        logger.warning(
+            "[SERVER] Shutdown refused (WebSocket): foreign origin %r",
+            request.headers.get("Origin"),
+        )
         socketio.emit("shutdown_error", {"error": "foreign_origin"}, to=request.sid)
         return
     target = data.get("target") if isinstance(data, dict) else None
@@ -3508,6 +3776,7 @@ def _forward_shot_to_simulators(shot: Shot) -> None:
 
     def _delivered_to(connector) -> Callable[[], None]:
         def _on_delivered() -> None:
+            _recent_sim_problems.pop((connector.name, resolved.shot_number), None)
             sl = get_session_logger()
             if sl:
                 sl.log_sim_send(
@@ -3546,6 +3815,17 @@ def _forward_shot_to_simulators(shot: Shot) -> None:
 
         return _on_delivered
 
+    def _problem_with(connector) -> Callable[[str], None]:
+        def _on_problem(problem: str) -> None:
+            sl = get_session_logger()
+            if sl:
+                sl.log_sim_problem(
+                    target=connector.name, shot_number=resolved.shot_number, problem=problem
+                )
+            _emit_sim_problem(connector, resolved.shot_number, shot, problem)
+
+        return _on_problem
+
     # A shot plays in one place: a stand-in sim (config/sim.json "fallback", the
     # launch monitor's own copy of the game) is fed only while no other is connected.
     main_sim_up = any(
@@ -3560,7 +3840,11 @@ def _forward_shot_to_simulators(shot: Shot) -> None:
         # ack in microseconds; a held shot goes out later on the connector's
         # own thread.
         try:
-            sent_now = connector.deliver_shot(resolved, on_delivered=_delivered_to(connector))
+            sent_now = connector.deliver_shot(
+                resolved,
+                on_delivered=_delivered_to(connector),
+                on_problem=_problem_with(connector),
+            )
         except Exception as e:  # pylint: disable=broad-except
             # deliver_shot never raises by contract; a broken connector still
             # must not take the shot pipeline or the other connectors down.
@@ -3573,10 +3857,46 @@ def _forward_shot_to_simulators(shot: Shot) -> None:
                 connector.name,
                 resolved.shot_number,
             )
-            socketio.emit(
-                "sim_shot_waiting",
-                {"target": connector.name, "shot_number": resolved.shot_number},
-            )
+            _emit_sim_problem(connector, resolved.shot_number, shot, SHOT_WAITING)
+
+
+# Problems still worth showing, for a screen that connects late or reloads:
+# (target, shot number) -> (when, payload).
+SIM_PROBLEM_SHOWN_S = 60.0
+_recent_sim_problems: dict[tuple[str, int], tuple[float, dict]] = {}
+
+
+def _send_recent_sim_problems(to: str) -> None:
+    """Give one newly connected screen the lines the others are showing."""
+    now = time.monotonic()
+    for at, payload in list(_recent_sim_problems.values()):
+        if now - at < SIM_PROBLEM_SHOWN_S:
+            socketio.emit("sim_problem", payload, to=to)
+
+
+def _emit_sim_problem(connector, sim_shot_number: int, shot: Shot, problem: str) -> None:
+    """Tell the screen a shot is waiting for a simulator, or that it missed it.
+
+    Said only of a sim that has been connected since the kiosk started: with no
+    game running at all there is nothing for a shot to miss.
+    """
+    if not getattr(connector, "was_connected", True):
+        return
+    payload = {
+        "target": connector.name,
+        # The number the simulator knows it by, as in "sim_shot".
+        "shot_number": sim_shot_number,
+        # How the golfer knows it.
+        "club": shot.club.value,
+        "ball_speed_mph": shot.ball_speed_mph,
+        "problem": problem,
+    }
+    now = time.monotonic()
+    for key, (at, _payload) in list(_recent_sim_problems.items()):
+        if now - at >= SIM_PROBLEM_SHOWN_S:
+            _recent_sim_problems.pop(key, None)
+    _recent_sim_problems[(connector.name, sim_shot_number)] = (now, payload)
+    socketio.emit("sim_problem", payload)
 
 
 def _sim_on_status(target: str, event) -> None:
@@ -3628,8 +3948,17 @@ def _sim_on_status(target: str, event) -> None:
 def _sim_on_inbound(target: str, event) -> None:
     """Apply an inbound simulator event (player/club update, error, ack)."""
     global active_club  # pylint: disable=global-statement
+    if isinstance(event, (ShotAck, SimError)) and event.since_shot_s is not None:
+        sl = get_session_logger()
+        if sl:
+            sl.log_sim_reply(
+                target=target,
+                ok=isinstance(event, ShotAck) and event.ok,
+                message=event.message,
+                since_shot_s=event.since_shot_s,
+            )
     if isinstance(event, PlayerUpdate):
-        if event.name:
+        if event.name is not None or event.named:
             _follow_sim_player(target, event.name)
         sim_player_state.apply(event)
         club_value = sim_player_state.club.value
@@ -4937,6 +5266,7 @@ def _finalize_shot_detected(
                     ),
                 },
             )
+        _note_shot_logged(shot)
     except Exception as e:
         logger.warning("[SERVER] Failed to log shot: %s", e, exc_info=True)
         log_session_error(
@@ -5320,9 +5650,10 @@ def on_shot_detected(shot: Shot) -> None:
 def _handle_shot_detected(shot: Shot) -> None:
     """Publish OPS metrics promptly, then enrich optional hardware data."""
     _assign_shot_number(shot)
-    active_profile = get_profile_store().get_active()
-    shot.profile_id = active_profile.id
-    shot.profile_name = active_profile.name
+    if not shot.profile_id:  # a recorder's swing already has its player at the swing
+        active_profile = get_profile_store().get_active()
+        shot.profile_id = active_profile.id
+        shot.profile_name = active_profile.name
     logger.info("[SERVER] Shot callback: %.1f mph", shot.ball_speed_mph)
 
     if not _has_slow_shot_enrichment(shot):
@@ -5781,6 +6112,7 @@ class MockLaunchMonitor:
         self._shot_callback = None
         self._processing_callback = None
         self._current_club = ClubType.DRIVER
+        self._club_history = SelectionHistory(self._current_club)
 
     def connect(self):
         """Connect to mock radar (no-op)."""
@@ -5977,6 +6309,16 @@ class MockLaunchMonitor:
     def set_club(self, club: ClubType):
         """Set the current club for future shots."""
         self._current_club = club
+        self._club_history.record(club)
+
+    def restore_club(self, club: ClubType):
+        """Start on the club in use before a restart, for swings made then too."""
+        self._current_club = club
+        self._club_history = SelectionHistory(club)
+
+    def club_at(self, age_s: float) -> ClubType:
+        """The club that was selected ``age_s`` seconds ago."""
+        return self._club_history.at(age_s)
 
     @property
     def current_club(self) -> ClubType:
@@ -7127,6 +7469,9 @@ def main():
         print(f"Battery monitoring: ENABLED ({battery_provider})")
         startup_status.ready("battery", "Power monitor ready")
 
+    if not args.no_logging:  # with nothing recorded, the card does not fill
+        start_storage_watch(Path.home())
+
     global air_meter  # pylint: disable=global-statement
     if not args.no_air_meter and sys.platform.startswith("linux"):
         from .air_meter import AirMeter, GoveeScanner  # pylint: disable=import-outside-toplevel
@@ -7177,6 +7522,7 @@ def main():
     print()
     startup_status.start("server", "Starting OpenFlight server")
 
+    previous_sigterm = signal.signal(signal.SIGTERM, _shut_down_on_sigterm)
     try:
         # Note: Flask debug mode (reloader) is disabled to prevent duplicate processes
         # fighting over the serial port. OpenFlight --debug enables verbose logging only.
@@ -7185,6 +7531,7 @@ def main():
         )
     finally:
         _cleanup_hardware_for_shutdown()
+        signal.signal(signal.SIGTERM, previous_sigterm)
 
 
 if __name__ == "__main__":

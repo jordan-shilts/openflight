@@ -54,6 +54,16 @@ describe('squareLine', () => {
     expect(squareLine(report({ verdict: 'too_dark' }), t)).toEqual({ tone: 'bad', text: 'Too dark' });
   });
 
+  it('says why no ball can be seen before saying it cannot', () => {
+    const ball_line = { ball_seen: false, used: false };
+    const says = (verdict: CameraAimReport['verdict']) => squareLine(report({ verdict, ball_line }), t)?.text;
+
+    expect(says('too_dark')).toBe('Too dark');
+    expect(says('level')).toBe('Level the monitor');
+    expect(says('hold_still')).toBe('Hold still');
+    expect(says('square')).toBe("Can't see the ball");
+  });
+
   it('says how far to slide the monitor to stand behind the ball', () => {
     const near = squareLine(
       report({

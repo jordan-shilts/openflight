@@ -1,14 +1,20 @@
 import { useMemo, type ReactNode } from 'react';
+import type { HistoryRow } from '../../services/shotHistory';
 import type { Shot } from '../../types/shot';
 import { computeSwingSpeedStats, filterShotsByProfile, isRadarOnlyShot, isSwingSpeedShot } from '../../types/shot';
 import { useUnitPreference } from '../../state/useUnitPreference';
 import { useI18n } from '../../i18n/useI18n';
 import { useSharedFitFontSize } from '../../hooks/useFitFontSize';
 import { MetricCard } from '../ui/MetricCard';
+import { useDrillStore } from '../../stores/useDrillStore';
+import { DrillBanner } from './DrillBanner';
 import { FlightView } from './FlightView';
 import { PanelHeader } from './PanelHeader';
+import { ShotView } from './ShotView';
 import { buildLiveMetrics, leadMetricIds, pinSelectedMetric } from './liveMetrics';
 import type { LiveView } from './liveView';
+import type { RecorderStatus } from './recorderStatus';
+import './LivePanel.css';
 
 interface LivePanelProps {
   shot: Shot | null;
@@ -28,10 +34,18 @@ interface LivePanelProps {
   playerStrip?: ReactNode;
   /** Ready / measuring line for the camera-triggered radar recorder. */
   statusBanner?: ReactNode;
-  /** True while that recorder is reporting; the banner then speaks for readiness. */
-  recorderLive?: boolean;
+  /** How that recorder is doing; null when none ever reported. */
+  recorder?: RecorderStatus | null;
+  /** A swing came after the shown shot and gave none (yet): the shot is marked as the last one. */
+  shotIsOld?: boolean;
   view?: LiveView;
+  /** Stored shots from earlier sessions, for the Shot screen's usual ranges. */
+  history?: HistoryRow[];
+  bigNumber?: boolean;
+  onBigNumberChange?: (big: boolean) => void;
 }
+
+const NO_HISTORY: HistoryRow[] = [];
 
 /**
  * Ten-metric table. Tapping a tile selects it: the title turns accent yellow
@@ -50,11 +64,16 @@ export function LivePanel({
   headerAction,
   playerStrip,
   statusBanner,
-  recorderLive = false,
+  recorder = null,
+  shotIsOld = false,
   view = 'metrics',
+  history = NO_HISTORY,
+  bigNumber = false,
+  onBigNumberChange,
 }: LivePanelProps) {
   const { locale, t } = useI18n();
   const { unitSystem } = useUnitPreference();
+  const drill = useDrillStore((state) => state.drill);
   const profileShots = useMemo(() => filterShotsByProfile(shots, profileId), [shots, profileId]);
   const displayedShot = profileShots[profileShots.length - 1] ?? null;
   const earlierShots = useMemo(() => profileShots.slice(0, -1), [profileShots]);
@@ -92,7 +111,15 @@ export function LivePanel({
   const header = (
     <PanelHeader
       title={t('nav.live')}
-      subtitle={profileName}
+      subtitle={
+        profileName ? (
+          <>
+            {/* The name comes last in every language, so a phone can drop the words and keep it. */}
+            <span className="live-panel__saving">{t('live.savingAs', { name: '' })}</span>
+            {profileName}
+          </>
+        ) : undefined
+      }
       club={clubLabel}
       actions={headerAction}
       toolbar={playerStrip}
@@ -105,26 +132,63 @@ export function LivePanel({
         {header}
         {statusBanner}
         <div className="panel__body panel__body--empty live-panel__empty">
-          {recorderLive ? (
-            // The banner already says Ready or Measuring; don't say it twice.
-            <span className="panel__empty-detail live-panel__empty-detail">{t('measuring.firstSwing')}</span>
-          ) : (
-            <>
-              <span className="panel__empty-title live-panel__empty-title">{t('live.ready')}</span>
-              <span className="panel__empty-detail live-panel__empty-detail">{t('live.readyDetail')}</span>
-            </>
+          {drill ? <DrillBanner drill={drill} /> : null}
+          <span className="panel__empty-title live-panel__empty-title">{t(recorder?.word ?? 'live.ready')}</span>
+          {recorder?.fault ? null : (
+            <span className="panel__empty-detail live-panel__empty-detail">
+              {t(recorder ? 'measuring.firstSwing' : 'live.readyDetail')}
+            </span>
           )}
         </div>
       </div>
     );
   }
 
+  if (view === 'shot' && displayedShot && !isSwingSpeedShot(displayedShot)) {
+    return (
+      <div className="panel">
+        {header}
+        {bigNumber ? null : statusBanner}
+        <div className="panel__body live-panel__body live-panel__body--shot">
+          <ShotView
+            key={displayedShot.timestamp}
+            shot={displayedShot}
+            earlierShots={earlierShots}
+            history={history}
+            animate={isProfileNewShot}
+            unitSystem={unitSystem}
+            selectedMetricId={selectedMetricId}
+            onSelectMetric={onSelectMetric}
+            bigNumber={bigNumber}
+            onBigNumberChange={onBigNumberChange}
+            statusBanner={statusBanner}
+            old={shotIsOld}
+          />
+        </div>
+      </div>
+    );
+  }
+
+  // Always there with a recorder, so the numbers do not jump when a swing starts.
+  const shotLine =
+    recorder === null || !displayedShot ? null : (
+      <div className="live-panel__shot-line">
+        {shotIsOld ? <strong>{t('shot.last')}</strong> : null}
+        {displayedShot.shot_number == null ? null : (
+          <span>{t('shot.number', { number: displayedShot.shot_number })}</span>
+        )}
+        {displayedShot.ball_speed_source === 'unsure' ? <span>{t('metric.unsure')}</span> : null}
+      </div>
+    );
+  const bodyClass = `panel__body live-panel__body${shotIsOld ? ' live-panel__body--old' : ''}`;
+
   if (view === 'flight' && displayedShot) {
     return (
       <div className="panel">
         {header}
         {statusBanner}
-        <div className="panel__body live-panel__body live-panel__body--flight">
+        {shotLine}
+        <div className={`${bodyClass} live-panel__body--flight`}>
           <FlightView
             key={displayedShot.timestamp}
             shot={displayedShot}
@@ -141,7 +205,8 @@ export function LivePanel({
     <div className="panel">
       {header}
       {statusBanner}
-      <div className="panel__body live-panel__body">
+      {shotLine}
+      <div className={bodyClass}>
         {isProfileNewShot ? <div className="shot-flash" /> : null}
         <div ref={gridRef} className={`live-panel__grid live-panel__grid--of-${metrics.length}`}>
           {metrics.map((metric) => (
@@ -151,7 +216,7 @@ export function LivePanel({
               value={metric.value}
               unit={metric.unit}
               subtext={metric.subtext}
-              estimated={metric.estimated}
+              loose={metric.loose}
               confidence={metric.confidence}
               confidenceLabel={metric.confidenceLabel}
               labelPosition="above"

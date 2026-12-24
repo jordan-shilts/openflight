@@ -1770,38 +1770,110 @@ class TestShotToDict:
         assert result["spin_rejection_reason"] == "SNR too low (2.96, need 3.0)"
 
 
+@pytest.fixture
+def socket_client(monkeypatch):
+    """Connect Socket.IO test clients to the server, as the UI does.
+
+    Flask-SocketIO's test client replaces the server's packet sender and makes
+    its handlers synchronous; monkeypatch puts both back.
+    """
+    sio = server_module.socketio.server
+    monkeypatch.setattr(sio, "_send_packet", sio._send_packet)  # pylint: disable=protected-access
+    monkeypatch.setattr(sio, "async_handlers", sio.async_handlers)
+    monkeypatch.setattr(sio.eio, "async_handlers", sio.eio.async_handlers)
+    clients = []
+
+    def connect():
+        client = server_module.socketio.test_client(server_module.app)
+        clients.append(client)
+        return client
+
+    yield connect
+    for client in clients:
+        if client.is_connected():
+            client.disconnect()
+
+
 class TestSessionStateClub:
     """Connect snapshots must include the active club so a UI reload can restore it."""
 
     @staticmethod
-    def _connect_session_state(monkeypatch, monitor):
-        emitted = []
+    def _connect_session_state(monkeypatch, socket_client, monitor):
         monkeypatch.setattr(server_module, "monitor", monitor)
         monkeypatch.setattr(server_module, "mock_mode", True)
         monkeypatch.setattr(server_module, "debug_mode", False)
         monkeypatch.setattr(server_module, "power_monitor", None)
-        monkeypatch.setattr(server_module, "_emit_sim_snapshot", lambda: None)
+        monkeypatch.setattr(server_module, "sim_connectors", [])
         monkeypatch.setattr(server_module, "get_session_logger", lambda: None)
-        monkeypatch.setattr(
-            server_module.socketio, "emit", lambda *args, **kwargs: emitted.append(args)
-        )
-        server_module.handle_connect()
-        return next(data for name, data in emitted if name == "session_state")
+        received = socket_client().get_received()
+        return next(event["args"][0] for event in received if event["name"] == "session_state")
 
-    def test_connect_session_state_includes_current_club(self, monkeypatch):
+    def test_connect_session_state_includes_current_club(self, monkeypatch, socket_client):
         """Reload/dismiss keeps the server club, not a reset to driver."""
         monitor = MockLaunchMonitor()
         monitor.set_club(ClubType.IRON_7)
 
-        payload = self._connect_session_state(monkeypatch, monitor)
+        payload = self._connect_session_state(monkeypatch, socket_client, monitor)
 
         assert payload["club"] == "7-iron"
 
-    def test_connect_session_state_defaults_to_driver(self, monkeypatch):
+    def test_connect_session_state_defaults_to_driver(self, monkeypatch, socket_client):
         """A fresh monitor with no set_club still reports driver."""
-        payload = self._connect_session_state(monkeypatch, MockLaunchMonitor())
+        payload = self._connect_session_state(monkeypatch, socket_client, MockLaunchMonitor())
 
         assert payload["club"] == "driver"
+
+
+class TestConnectSnapshot:
+    """The connect handler's state has to reach the client that is connecting."""
+
+    @staticmethod
+    def _serve(monkeypatch, *, connectors=(), power=None):
+        monkeypatch.setattr(server_module, "monitor", MockLaunchMonitor())
+        monkeypatch.setattr(server_module, "mock_mode", True)
+        monkeypatch.setattr(server_module, "debug_mode", False)
+        monkeypatch.setattr(server_module, "active_club", ClubType.DRIVER)
+        monkeypatch.setattr(server_module, "power_monitor", power)
+        monkeypatch.setattr(server_module, "sim_connectors", list(connectors))
+        monkeypatch.setattr(server_module, "get_session_logger", lambda: None)
+
+    def test_a_connecting_client_receives_the_current_state(self, monkeypatch, socket_client):
+        """python-socketio 5.19.1 no longer delivers a broadcast to a client whose
+        connect handler is still running; the UI then never learned it was in mock mode."""
+        connector = SimpleNamespace(
+            name="gspro", state=SimpleNamespace(value="connected"), host="127.0.0.1", port=921
+        )
+        power = SimpleNamespace(status=SimpleNamespace(to_dict=lambda: {"state": "battery"}))
+        self._serve(monkeypatch, connectors=[connector], power=power)
+
+        received = {event["name"]: event["args"][0] for event in socket_client().get_received()}
+
+        assert set(received) == {
+            "sim_status",
+            "profiles",
+            "power_status",
+            "club_changed",
+            "measuring_status",
+            "session_state",
+            "trigger_status",
+        }
+        assert received["session_state"]["mock_mode"] is True
+        assert received["session_state"]["debug_mode"] is False
+        assert received["sim_status"]["target"] == "gspro"
+        assert received["power_status"] == {"state": "battery"}
+        assert received["club_changed"] == {"club": "driver"}
+
+    def test_a_connect_sends_nothing_to_the_clients_already_connected(
+        self, monkeypatch, socket_client
+    ):
+        """The state is addressed to the newcomer; the others already have it."""
+        self._serve(monkeypatch)
+        first = socket_client()
+        first.get_received()
+
+        socket_client()
+
+        assert first.get_received() == []
 
 
 class TestSwingSpeedMode:
@@ -5846,7 +5918,7 @@ class TestFlightTrajectoryPayload:
             def is_connected(self):
                 return True
 
-            def deliver_shot(self, resolved, on_delivered=None):
+            def deliver_shot(self, resolved, **_callbacks):
                 self.sent.append(resolved)
                 return True
 
@@ -5966,6 +6038,7 @@ class TestShutdownPowerOff:
         )
         monkeypatch.setattr(server_module, "shutdown_cleanup_started", False)
         monkeypatch.setattr(server_module, "shutdown_requested", None)
+        monkeypatch.setattr(server_module, "power_off_accepted", threading.Event())
         started = []
         monkeypatch.setattr(
             server_module.threading,
@@ -6018,6 +6091,23 @@ class TestShutdownPowerOff:
         # before the fix the recorder got its stop mid-swing
         assert pi.calls[:4] == ["swing measuring", "swing measuring", "swing ready", "recorder"]
         assert pi.calls[-1] == "poweroff"
+
+    def test_the_sigterm_of_an_accepted_power_off_ends_the_server(self, pi, monkeypatch):
+        """The hardware is already stopped by then: ignored, systemd would wait out its
+        stop timeout (90 s) before the monitor went dark."""
+        monkeypatch.setattr(server_module.time, "sleep", lambda _s: None)
+
+        def cleanup():
+            first = not server_module.shutdown_cleanup_started
+            server_module.shutdown_cleanup_started = True
+            return first
+
+        monkeypatch.setattr(server_module, "_cleanup_hardware_for_shutdown", cleanup)
+        server_module._power_off_after_delay(0)
+        assert pi.calls[-1] == "poweroff"
+
+        server_module._exit_on_sigterm()
+        assert pi.calls[-1] == "exit 0"
 
     def test_shutdown_info_says_what_the_button_does(self, pi):
         response = server_module.app.test_client().get("/api/shutdown")
@@ -6113,6 +6203,22 @@ class TestShutdownPowerOff:
         assert response.status_code == 409
         assert response.get_json()["error"] == "swing_in_progress"
         assert pi.started == []
+
+    def test_a_ready_before_its_result_is_still_a_swing_in_progress(self, pi, monkeypatch):
+        """Ready says the radars can take the next swing; the last one is still measured."""
+        monkeypatch.setattr(server_module, "_swing_activity_mono", -1e9)
+        pi.status.report("measuring")
+        pi.status.report("ready", pending=True)
+        pi.status.report("ready", ti_radar="needs_reset")  # a heartbeat changes nothing
+
+        client = server_module.app.test_client()
+        assert client.get("/api/shutdown").get_json()["swing_in_progress"] is True
+        assert client.post("/api/shutdown", json={"target": "system"}).status_code == 409
+        assert server_module._clock_busy() is True
+
+        pi.status.report("ready", result="shot")
+        assert client.get("/api/shutdown").get_json()["swing_in_progress"] is False
+        assert server_module._clock_busy() is False
 
     def test_shutdown_force_overrides_a_swing_in_progress(self, pi):
         pi.status.report("measuring", expected_s=7.0)

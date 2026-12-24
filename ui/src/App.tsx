@@ -1,8 +1,11 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useMemo } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import { useSocket, ShutdownRequestError, type ShutdownMode } from './hooks/useSocket';
 import { useSystemStore } from './stores/useSystemStore';
 import { useShotStore } from './stores/useShotStore';
+import { useShotHistoryStore } from './stores/useShotHistoryStore';
+import { usePracticeStore } from './stores/usePracticeStore';
+import { useValidationStore } from './stores/useValidationStore';
 import { useMeasuringStore } from './stores/useMeasuringStore';
 import { useCameraStore } from './stores/useCameraStore';
 import { useDebugStore } from './stores/useDebugStore';
@@ -18,7 +21,9 @@ import { ShutdownDialog, type ShutdownState } from './components/ShutdownDialog'
 import { CameraReplayDialog } from './components/CameraReplayDialog';
 import { ClockNotice } from './components/ClockNotice';
 import {
+  BagPanel,
   CameraPanel,
+  SessionPanel,
   SetupPanel,
   LivePanel,
   LiveViewToggle,
@@ -26,8 +31,9 @@ import {
   ProfilesPanel,
   ClearSessionDialog,
   SimulateBubble,
-  AimBanner,
+  LiveAlert,
   MeasuringBanner,
+  MorePanel,
   MenuSheet,
   PanelFooter,
   PanelHeader,
@@ -35,6 +41,7 @@ import {
   PickerOverlay,
   PhoneLinkOverlay,
   PlayerStrip,
+  PracticePanel,
   ClubPanel,
   ShotsPanel,
   StatsPanel,
@@ -49,16 +56,26 @@ import type { Profile } from './types/profile';
 import { getClubName } from './data/clubs';
 import { getTrainingImplementLabel } from './data/trainingImplements';
 import { unlockAudioCue } from './utils/audioCue';
+import { unlockSpeech } from './utils/speech';
+import { useSpeechStore } from './stores/useSpeechStore';
 import { useLaunchDaddy, LaunchDaddyOverlay, LaunchDaddyBrand } from './components/LaunchDaddy';
 
+import { recorderStatus } from './components/panel/recorderStatus';
+import { allShots } from './components/panel/allShots';
+import { forgetDeletedShot } from './components/panel/wedgeDrill';
 import { useI18n } from './i18n/useI18n';
 import './components/panel/panel.css';
+import './components/panel/pages.css';
 
 function AppContent() {
   const { t } = useI18n();
   const { shutdown, getShutdownInfo, sleepScreen } = useSocket();
-  const recorderLive = useMeasuringStore((state) => state.state !== 'offline');
-  const swingMeasuring = useMeasuringStore((state) => state.state === 'measuring');
+  const recorderSeen = useMeasuringStore((state) => state.recorderSeen);
+  const recorderState = useMeasuringStore((state) => state.state);
+  const shotIsOld = useMeasuringStore((state) => state.shotIsOld);
+  const speedRadarArming = useMeasuringStore((state) => state.speedRadarArming);
+  const recorder = recorderStatus(recorderState, recorderSeen, speedRadarArming);
+  const resultPending = useMeasuringStore((state) => state.resultPending);
   const { connected, mockMode, debugMode, latestSimShots, serverClub } = useSystemStore(
     useShallow((state) => ({
       connected: state.connected,
@@ -133,7 +150,14 @@ function AppContent() {
   const [profileDialogName, setProfileDialogName] = useState('');
   const [clearSessionOpen, setClearSessionOpen] = useState(false);
   const [statsView, setStatsView] = useState<StatsView>('me');
-  const [liveView, setLiveView] = useState<LiveView>('metrics');
+  const [liveView, setLiveView] = useState<LiveView>('shot');
+  const [bigNumber, setBigNumber] = useState(false);
+  const shotHistory = useShotHistoryStore((state) => state.rows);
+  const loadShotHistory = useShotHistoryStore((state) => state.load);
+  const deletionNotSaved = useSystemStore((state) => state.deletionNotSaved);
+  const shotHistoryStatus = useShotHistoryStore((state) => state.status);
+  const practiceRecords = usePracticeStore((state) => state.records);
+  const loadPracticeRecords = usePracticeStore((state) => state.load);
   const { activeReplay, openReplay, closeReplay, reportPlaybackError } = useCameraReplayController();
 
   // Reflect a server-pushed club change (e.g. the club changed in the connected
@@ -156,8 +180,25 @@ function AppContent() {
     return socketService.onSessionCleared(() => {
       setClearSessionOpen(false);
       setCurrentView('live');
+      // The cleared shots left the screen but still count towards the usual ranges.
+      void loadShotHistory();
     });
-  }, []);
+  }, [loadShotHistory]);
+
+  // A deleted shot may already be among the stored ones; read them again so it stops counting.
+  useEffect(() => socketService.onShotDeleted(() => void loadShotHistory()), [loadShotHistory]);
+
+  useEffect(() => {
+    if (connected) {
+      void loadShotHistory();
+    }
+  }, [connected, loadShotHistory]);
+
+  useEffect(() => {
+    if (connected && activeProfileId) {
+      void loadPracticeRecords(activeProfileId);
+    }
+  }, [connected, activeProfileId, loadPracticeRecords]);
 
   // Trigger explosion when a new shot is detected in Launch Daddy mode
   useEffect(() => {
@@ -168,7 +209,10 @@ function AppContent() {
   }, [shotVersion, isLaunchDaddyMode, triggerExplosion]);
 
   useEffect(() => {
-    const unlock = () => unlockAudioCue();
+    const unlock = () => {
+      unlockAudioCue();
+      if (useSpeechStore.getState().speakShots) unlockSpeech();
+    };
     window.addEventListener('pointerdown', unlock, { once: true });
     window.addEventListener('keydown', unlock, { once: true });
 
@@ -187,6 +231,12 @@ function AppContent() {
     // The server refuses to remove the active profile; don't offer it either.
     if (profileId === activeProfileId) return;
     socketService.removeProfile(profileId);
+  };
+
+  const handleDeleteShot = (timestamp: string) => {
+    useValidationStore.getState().removeEntry(timestamp);
+    socketService.deleteShot(timestamp);
+    void forgetDeletedShot(activeProfileId, timestamp);
   };
 
   const openAddProfile = () => {
@@ -215,13 +265,23 @@ function AppContent() {
     closeProfileDialog();
   };
 
+  const selectClub = (id: string) => {
+    setSelectedClub(id);
+    socketService.setClub(id);
+  };
+
+  const showShotScreen = () => {
+    setCurrentView('live');
+    setLiveView('shot');
+    setBigNumber(false);
+  };
+
   const handlePickerSelect = (id: string) => {
     if (isSwingSpeedMode) {
       setSelectedTrainingImplement(id);
       socketService.setTrainingImplement(id);
     } else {
-      setSelectedClub(id);
-      socketService.setClub(id);
+      selectClub(id);
     }
     setPickerOpen(false);
   };
@@ -273,6 +333,8 @@ function AppContent() {
   };
 
   const profileShots = filterShotsByProfile(shots, activeProfileId);
+  // One list for every screen that shows or counts shots, so their totals agree.
+  const everyShot = useMemo(() => allShots(shots, shotHistory, profiles), [shots, shotHistory, profiles]);
   const profileLatestShot = profileShots[profileShots.length - 1] ?? null;
   const profileIsNewShot = Boolean(
     isNewShot && latestShot && profileLatestShot && latestShot.timestamp === profileLatestShot.timestamp
@@ -335,12 +397,27 @@ function AppContent() {
         </div>
       )}
 
+      {deletionNotSaved && (
+        <div className="iwr-alert" role="alert">
+          <div>
+            <strong>{t('app.deletionNotSaved')}</strong>
+            <span>{t('app.deletionNotSavedDetail')}</span>
+          </div>
+          <button type="button" onClick={() => useSystemStore.getState().setDeletionNotSaved(false)}>
+            {t('live.dismiss')}
+          </button>
+        </div>
+      )}
+
       {showShutdown ? (
         <ShutdownDialog
           state={shutdownState}
           mode={shutdownMode}
-          // The live measuring state takes over once the socket reports it.
-          swingInProgress={swingMeasuring || (serverSwingInProgress && !recorderLive)}
+          // The live state takes over once the socket reports it: a swing is
+          // over when its result is in, which can be after the next Ready.
+          swingInProgress={
+            recorderState === 'measuring' || (serverSwingInProgress && (recorderState === 'offline' || resultPending))
+          }
           errorCode={shutdownErrorCode}
           onConfirm={handleShutdown}
           onCancel={closeShutdown}
@@ -377,17 +454,21 @@ function AppContent() {
                 headerAction={liveHeaderActions}
                 statusBanner={
                   <>
-                    <AimBanner />
+                    <LiveAlert profileName={activeProfileName} onAddPlayer={(name) => socketService.addProfile(name)} />
                     <MeasuringBanner />
                   </>
                 }
-                recorderLive={recorderLive}
+                recorder={recorder}
+                shotIsOld={shotIsOld}
                 view={shownLiveView}
+                history={shotHistory}
+                bigNumber={bigNumber}
+                onBigNumberChange={setBigNumber}
                 playerStrip={
                   <PlayerStrip
                     profiles={profiles}
                     activeProfileId={activeProfileId}
-                    shots={shots}
+                    shots={everyShot}
                     onSelectProfile={(profileId) => socketService.setActiveProfile(profileId)}
                     onAddProfile={openAddProfile}
                   />
@@ -397,9 +478,32 @@ function AppContent() {
             {debugMode && <SimShotBadges latestSimShots={latestSimShots} />}
           </>
         )}
+        {currentView === 'practice' && (
+          <PracticePanel
+            profileId={activeProfileId}
+            profileName={activeProfileName}
+            shots={shots}
+            history={shotHistory}
+            connected={connected}
+            swingSpeedMode={isSwingSpeedMode}
+            onShowLive={() => setCurrentView('live')}
+            onShowShot={showShotScreen}
+            onShowPractice={() => setCurrentView('practice')}
+            onSelectClub={selectClub}
+          />
+        )}
+        {currentView === 'more' && (
+          <MorePanel
+            profileName={activeProfileName}
+            shotCount={filterShotsByProfile(everyShot, activeProfileId).length}
+            debugRecording={debugMode}
+            onOpen={setCurrentView}
+            onOpenMenu={() => setMenuOpen(true)}
+          />
+        )}
         {currentView === 'club' && (
           <ClubPanel
-            shots={shots}
+            shots={everyShot}
             profileId={activeProfileId}
             profileName={activeProfileName}
             clubLabel={activeImplementLabel}
@@ -410,7 +514,7 @@ function AppContent() {
           <ProfilesPanel
             profiles={profiles}
             activeProfileId={activeProfileId}
-            shots={shots}
+            shots={everyShot}
             loaded={profilesLoaded}
             onSelectProfile={handleSelectProfile}
             onRenameProfile={openRenameProfile}
@@ -420,7 +524,7 @@ function AppContent() {
         )}
         {currentView === 'stats' && (
           <StatsPanel
-            shots={shots}
+            shots={everyShot}
             activeClub={selectedClub}
             profileId={activeProfileId}
             profileName={activeProfileName}
@@ -432,14 +536,37 @@ function AppContent() {
         )}
         {currentView === 'shots' && (
           <ShotsPanel
-            shots={shots}
+            shots={everyShot}
             profileId={activeProfileId}
             profileName={activeProfileName}
             clubLabel={activeImplementLabel}
-            onDeleteShot={(timestamp) => socketService.deleteShot(timestamp)}
+            onDeleteShot={handleDeleteShot}
             onReplayShot={(shot) => {
               if (shot.camera_replay) openReplay(shot.camera_replay);
             }}
+          />
+        )}
+        {currentView === 'bag' && (
+          <BagPanel
+            // A new player starts on their own club.
+            key={activeProfileId}
+            shots={shots}
+            profileId={activeProfileId}
+            profileName={activeProfileName}
+            history={shotHistory}
+            historyStatus={shotHistoryStatus}
+            practiceRecords={practiceRecords}
+            onRetryHistory={() => void loadShotHistory()}
+          />
+        )}
+        {currentView === 'session' && (
+          <SessionPanel
+            key={activeProfileId}
+            shots={everyShot}
+            profileId={activeProfileId}
+            profileName={activeProfileName}
+            practiceRecords={practiceRecords}
+            onDeleteShot={handleDeleteShot}
           />
         )}
         {currentView === 'camera' && (
@@ -473,8 +600,8 @@ function AppContent() {
             </div>
           </div>
         )}
-        {/* Real swings are being measured while the recorder reports; a pretend one would only mix in. */}
-        {mockMode && currentView === 'live' && !recorderLive ? (
+        {/* With a real recorder, running or stopped, a pretend shot would only mix in. */}
+        {mockMode && currentView === 'live' && !recorderSeen ? (
           <SimulateBubble
             label={isSwingSpeedMode ? t('app.simulateSwing') : t('app.simulateShot')}
             onSimulate={() => socketService.simulateShot()}
@@ -536,7 +663,7 @@ function AppContent() {
         onChangeView={setCurrentView}
         onOpenMenu={() => setMenuOpen((open) => !open)}
         menuOpen={menuOpen}
-        shotCount={profileShots.length}
+        shotCount={filterShotsByProfile(everyShot, activeProfileId).length}
         debugRecording={debugMode}
         brand={isLaunchDaddyMode ? <LaunchDaddyBrand /> : undefined}
         onShutdown={openShutdown}

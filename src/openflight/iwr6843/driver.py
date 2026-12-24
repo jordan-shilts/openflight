@@ -43,6 +43,11 @@ _PORT_GLOBS = ("/dev/ttyUSB*", "/dev/tty.SLAB_USBtoUART*")
 #   250 ms (``l3_freezeHwaAfterPostFrames``).
 # 1.0 s is four times that limit; a short dump now costs 1.2 s, not 4.2 s.
 STALL_TOLERANCE_S = 1.0
+# How long a TI may send nothing at all, not even the command's echo, before a
+# dump is given up on. It echoes in milliseconds unless its RF restart after the
+# last dump runs long (up to 1.47 s, above). A TI without its firmware running
+# never answers, and the full 40 s kept the kiosk off Ready on every such swing.
+SILENT_TOLERANCE_S = 3.0
 
 logger = logging.getLogger(__name__)
 
@@ -201,14 +206,18 @@ class IWR6843Radar:
             raise RuntimeError(f"IWR6843 did not enter active capture mode: {health.strip()}")
 
     def read_dump(
-        self, timeout_s: float = 40.0, stall_tolerance_s: float = STALL_TOLERANCE_S
+        self,
+        timeout_s: float = 40.0,
+        stall_tolerance_s: float = STALL_TOLERANCE_S,
+        silent_tolerance_s: float = SILENT_TOLERANCE_S,
     ) -> bytes:
         """Fire `l3dump` and return one dump: complete, or what arrived of it.
 
         Syncs on the ILD1 magic past the CLI echo and sizes the read from the
         dump's own header, so any firmware geometry works. A dump that goes
         silent for ``stall_tolerance_s`` before its declared size is returned
-        short (see ``STALL_TOLERANCE_S``).
+        short (see ``STALL_TOLERANCE_S``), and one that never starts empty
+        (``SILENT_TOLERANCE_S``).
         """
         self.ser.reset_input_buffer()
         self.ser.write(b"l3dump\n")
@@ -222,7 +231,7 @@ class IWR6843Radar:
             if chunk:
                 buf.extend(chunk)
                 last = time.time()
-            elif buf and time.time() - last > stall_tolerance_s:
+            elif time.time() - last > (stall_tolerance_s if buf else silent_tolerance_s):
                 break
             if expected is None:
                 idx = buf.find(MAGIC)

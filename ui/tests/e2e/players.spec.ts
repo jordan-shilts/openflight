@@ -3,6 +3,7 @@ import type { Socket } from 'socket.io-client';
 import {
   expect,
   gotoApp,
+  openDataView,
   KIOSK_VIEWPORTS,
   overflowingLiveMetricMetadata,
   overflowingLiveMetricValues,
@@ -11,6 +12,7 @@ import {
   simulateShot,
   waitForEvent,
   withControlSocket,
+  openView,
 } from './helpers';
 
 interface ProfilesSnapshot {
@@ -59,6 +61,7 @@ test.describe('player strip', () => {
     await gotoApp(page);
     await dismissPicker(page);
 
+    await openDataView(page);
     await expect(page.locator('.live-panel__grid .metric-card')).toHaveCount(10);
     await expect(page.locator('.player-strip')).toHaveCount(0);
   });
@@ -80,7 +83,8 @@ test.describe('player strip', () => {
     await expect(strip.getByRole('button', { name: 'Alex 1' })).toHaveAttribute('aria-pressed', 'true');
     await expect(strip.getByRole('button', { name: 'Profile 1 0' })).toHaveAttribute('aria-pressed', 'false');
     await expect(page.locator('.panel-header__title')).toHaveText('Live');
-    await expect(page.locator('.panel-header__subtitle')).toHaveText('Alex');
+    await expect(page.locator('.panel-header__subtitle')).toHaveText('Saving as Alex');
+    await openDataView(page);
     await expect(page.locator('.live-panel__grid .metric-card')).toHaveCount(10);
   });
 
@@ -118,7 +122,7 @@ test.describe('player strip', () => {
     await page.mouse.up();
 
     await expect.poll(async () => scroller.evaluate((node) => node.scrollLeft)).toBeGreaterThan(0);
-    await expect(page.locator('.panel-header__subtitle')).toHaveText('Profile 1');
+    await expect(page.locator('.panel-header__subtitle')).toHaveText('Saving as Profile 1');
     await expect(page.getByRole('button', { name: 'Add profile' })).toBeVisible();
   });
 });
@@ -137,6 +141,7 @@ for (const viewport of KIOSK_VIEWPORTS) {
       await dismissPicker(page);
 
       await expect(page.locator('.player-strip')).toBeVisible();
+      await openDataView(page);
       await expect(page.locator('.live-panel__grid .metric-card')).toHaveCount(10);
       expect(await overflowingLiveMetricValues(page)).toEqual([]);
       expect(await overflowingLiveMetricMetadata(page)).toEqual([]);
@@ -144,7 +149,7 @@ for (const viewport of KIOSK_VIEWPORTS) {
       const title = await page.locator('.panel-header__title').boundingBox();
       const strip = await page.locator('.player-strip').boundingBox();
       const sharesTitleRow = strip!.y < title!.y + title!.height;
-      expect(sharesTitleRow).toBe(viewport.height <= 440);
+      expect(sharesTitleRow).toBe(viewport.height <= 640);
     });
   });
 }
@@ -162,7 +167,7 @@ test.describe('player strip on a touchscreen', () => {
     await dismissPicker(page);
     await page.getByRole('button', { name: 'Alex 0' }).tap();
 
-    await expect(page.locator('.panel-header__subtitle')).toHaveText('Alex');
+    await expect(page.locator('.panel-header__subtitle')).toHaveText('Saving as Alex');
   });
 });
 
@@ -180,7 +185,7 @@ test.describe('stats leaderboard', () => {
 
     await gotoApp(page);
     await dismissPicker(page);
-    await page.getByRole('button', { name: 'Stats', exact: true }).click();
+    await openView(page, 'Stats');
     await expect(page.locator('.stats-panel__grid .metric-card')).toHaveCount(6);
 
     await page.getByRole('button', { name: 'Leaderboard' }).click();

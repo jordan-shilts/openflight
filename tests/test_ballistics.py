@@ -22,6 +22,7 @@ from openflight.ballistics import (
     TrajectoryPoint,
     _cd,
     _cl,
+    _derivatives,
     _poly,
     display_trajectory,
     is_putt,
@@ -310,6 +311,22 @@ class TestDisplayTrajectory:
         assert len(points) == len(traj.points)
         assert points[-1][0] == pytest.approx(traj.carry_yards, abs=0.05)
 
+    def test_a_chip_leaves_in_a_smooth_line(self):
+        """Tenths of a yard drew a chip's start line as a visible staircase."""
+        chip = LaunchConditions(
+            ball_speed_mph=24.0,
+            launch_angle_v=38.0,
+            launch_angle_h=-3.0,
+            spin_rpm=3000,
+            spin_axis_deg=0.0,
+            spin_source="measured",
+        )
+
+        points = display_trajectory(simulate(chip))["points"]
+
+        slopes = [y / x for x, _, y, _ in points if x > 1.0]
+        assert max(slopes) - min(slopes) < 0.015
+
     def test_lateral_offset_follows_the_curve(self):
         traj = simulate(_driver(axis=10.0))
 
@@ -399,3 +416,35 @@ class TestAeroCoefficientSafeguards:
         assert 30.0 < traj.carry_yards < 90.0, (
             f"lob wedge carry {traj.carry_yards:.1f} yd is not plausible"
         )
+
+
+def _reference_rk4_step(state, omega, axis, air_density, dt):
+    """The generator-expression RK4 step that _rk4_step replaced (kept for equality)."""
+    k1 = _derivatives(state, omega, axis, air_density)
+    s2 = tuple(state[i] + 0.5 * dt * k1[i] for i in range(6))
+    k2 = _derivatives(s2, omega, axis, air_density)
+    s3 = tuple(state[i] + 0.5 * dt * k2[i] for i in range(6))
+    k3 = _derivatives(s3, omega, axis, air_density)
+    s4 = tuple(state[i] + dt * k3[i] for i in range(6))
+    k4 = _derivatives(s4, omega, axis, air_density)
+    return tuple(state[i] + (dt / 6.0) * (k1[i] + 2 * k2[i] + 2 * k3[i] + k4[i]) for i in range(6))
+
+
+class TestRk4StepExactness:
+    """The unrolled RK4 step must be bit-identical to the reference step."""
+
+    @pytest.mark.parametrize("speed", [60.0, 120.0, 175.0])
+    @pytest.mark.parametrize("spin", [0.0, 2500.0, 9000.0])
+    @pytest.mark.parametrize("angle", [4.0, 18.0, 40.0])
+    def test_simulate_equals_reference_step(self, monkeypatch, speed, spin, angle):
+        conditions = LaunchConditions(
+            ball_speed_mph=speed,
+            launch_angle_v=angle,
+            launch_angle_h=2.5,
+            spin_rpm=spin,
+            spin_axis_deg=-8.0,
+            spin_source="measured",
+        )
+        new = simulate(conditions)
+        monkeypatch.setattr("openflight.ballistics._rk4_step", _reference_rk4_step)
+        assert simulate(conditions) == new

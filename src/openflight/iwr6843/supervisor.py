@@ -42,16 +42,17 @@ camera swing has been seen for ``quiet_s``.
 trigger becomes an invalid capture (``raw=None``) at once, which
 ``RadarWorker.measure`` already turns into a camera + OPS243 shot
 (``camera_strike``). When the TI comes up it takes over the next trigger.
+A TI that stops answering mid-session hands them back until it is running
+again, so no swing waits out a dump that is not coming.
 """
 
 from __future__ import annotations
 
 import dataclasses
 import glob
-import json
 import logging
-import re
 import os
+import re
 import shutil
 import subprocess
 import threading
@@ -152,10 +153,17 @@ def board_model(path: str = "/proc/device-tree/model") -> str:
 def default_state_path() -> str | None:
     """Where a disabled port is recorded: systemd's RuntimeDirectory (under
     /run), else the user's runtime dir; None when neither is there."""
-    for base, sub in ((os.environ.get("RUNTIME_DIRECTORY"), ""), (os.environ.get("XDG_RUNTIME_DIR"), "openflight")):
+    for base, sub in (
+        (os.environ.get("RUNTIME_DIRECTORY"), ""),
+        (os.environ.get("XDG_RUNTIME_DIR"), "openflight"),
+    ):
         if base:
             first = base.split(":")[0]
-            return os.path.join(first, sub, "ti-usb-port-off") if sub else os.path.join(first, "ti-usb-port-off")
+            return (
+                os.path.join(first, sub, "ti-usb-port-off")
+                if sub
+                else os.path.join(first, "ti-usb-port-off")
+            )
     return None
 
 
@@ -327,7 +335,9 @@ class UsbPortPower:
                 restored = self._power_on(location)
                 if restored:
                     self._clear_record()
-                return False, failure + ("" if restored else "; port may still be OFF: replug the TI's USB")
+                return False, failure + (
+                    "" if restored else "; port may still be OFF: replug the TI's USB"
+                )
         self._clear_record()
         if self.ganged:
             return True, (
@@ -395,10 +405,26 @@ class SwitchingMonitor:
         self._stopped = False
         self.on_stop: Callable[[], None] | None = None
 
+    @staticmethod
+    def _takes_triggers(monitor) -> bool:
+        """Whether this monitor's TI can read a swing out. One that went silent
+        mid-session (``lost``) or is getting its config again after a RESET
+        (``configuring``) cannot: its dump would only time out, or hold frames
+        from after the swing."""
+        return monitor is not None and not (
+            getattr(monitor, "lost", False) or getattr(monitor, "configuring", False)
+        )
+
     @property
     def live(self) -> bool:
         """Whether the TI itself is taking the triggers."""
-        return self._monitor is not None
+        return self._takes_triggers(self._monitor)
+
+    @property
+    def capture_busy(self) -> bool:
+        """Whether the TI is reading out a dump now; never while it is not up."""
+        monitor = self._monitor
+        return monitor is not None and bool(getattr(monitor, "capture_busy", False))
 
     @property
     def port(self) -> str:
@@ -429,7 +455,8 @@ class SwitchingMonitor:
     def notify_trigger(self, timestamp: float | None = None) -> bool:
         """A camera trigger: to the TI when it is up, else a capture without it."""
         monitor = self._monitor
-        if monitor is not None:
+        # A TI still busy with a dump refuses, and ``ReadoutQueue`` keeps the swing.
+        if monitor is not None and (self._takes_triggers(monitor) or self.capture_busy):
             accepted = monitor.notify_trigger(timestamp)
             if accepted:
                 self._last_trigger_mono = self._clock()
@@ -441,6 +468,8 @@ class SwitchingMonitor:
             self._last_edge = edge
             self._last_trigger_mono = now = self._clock()
             self._sequence += 1
+            if self._monitor is not None:
+                self._offset += 1  # the TI's own count does not know this swing
             capture = IWR6843Capture(
                 sequence=self._sequence,
                 trigger_timestamp=edge,
@@ -696,9 +725,7 @@ class TiStartSupervisor(threading.Thread):
         self._soft_in_round += 1
         self.log(f"TI radar start {self.tries} failed: {detail}")
         can_cycle = (
-            self.power is not None
-            and self.power.available
-            and self.cycles_done < self.power_cycles
+            self.power is not None and self.power.available and self.cycles_done < self.power_cycles
         )
         # RESET is asked for only once the automatic ladder is used up: the
         # TI has never started (so it is not capturing), every power cycle

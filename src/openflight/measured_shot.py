@@ -15,11 +15,15 @@ be true or false when present, as ``vertical_single_channel`` always was.
 
 from __future__ import annotations
 
+import logging
 import math
 from dataclasses import dataclass
 from types import SimpleNamespace
 
 from .rig_setup import CAMERA_AIM_STATUSES
+from .selection_history import MAX_SWING_AGE_S
+
+logger = logging.getLogger(__name__)
 
 BALL_SPEED_MPH = (5.0, 250.0)
 CLUB_SPEED_MPH = (5.0, 200.0)
@@ -37,6 +41,7 @@ FIT_COUNT = (0, 10_000)
 FIT_T0_MS = (-1000.0, 1000.0)
 FIT_SCORE = (0.0, 1_000_000.0)
 CAMERA_STATUS_MAX_CHARS = 40
+SWING_AGE_S = (0.0, MAX_SWING_AGE_S)
 # Which sensor read a launch axis. Absent means "radar", as before the camera.
 LAUNCH_SOURCES = ("radar", "camera")
 CLUB_DELIVERY_SOURCES = ("camera",)
@@ -185,6 +190,8 @@ class MeasuredSwing:
     club_speed_mph: float | None = None
     club_speed_source: str | None = None
     ball_speed_source: str = "radar"
+    # How long before this post the ball was hit; 0 from a recorder that doesn't say.
+    swing_age_s: float = 0.0
 
 
 def parse_measured_shot(payload: object) -> MeasuredSwing:
@@ -215,7 +222,21 @@ def parse_measured_shot(payload: object) -> MeasuredSwing:
         club_speed_mph=club_speed,
         club_speed_source=club_speed_source,
         ball_speed_source=ball_speed_source,
+        swing_age_s=_swing_age(payload),
     )
+
+
+def _swing_age(payload: dict) -> float:
+    """``swing_age_s``, or 0 when it makes no sense.
+
+    Unlike a bad measurement it refuses nothing: it only says which club and
+    player to file the shot under, and a real strike is worth more than that.
+    """
+    try:
+        return _number(payload, "swing_age_s", SWING_AGE_S) or 0.0
+    except ValueError as error:
+        logger.warning("Ignoring a swing age: %s", error)
+        return 0.0
 
 
 def _launch(payload: dict) -> MeasuredLaunch:

@@ -1,6 +1,7 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import type { Shot, ShotTrajectory } from '../../types/shot';
-import { getDisplayCarryYards, isPuttShot } from '../../types/shot';
+import { getDisplayCarryYards, hasMeasuredStartLine, isPuttShot } from '../../types/shot';
+import { useChartSize, useFlightTime, type ChartSize } from '../../hooks/useFlightPlayback';
 import { useI18n } from '../../i18n/useI18n';
 import type { UnitSystem } from '../../utils/units';
 import {
@@ -17,7 +18,6 @@ import {
   areaPoints,
   axisTicks,
   flightAxes,
-  flightTimeAt,
   flownBy,
   formatTick,
   lateralExtent,
@@ -29,6 +29,9 @@ import {
   topViewPoints,
   type ChartFrame,
 } from './flightChart';
+import { carryProvenance, isLoose } from './provenance';
+import { sideText } from './shotReadout';
+import './FlightView.css';
 
 interface FlightViewProps {
   shot: Shot;
@@ -36,12 +39,6 @@ interface FlightViewProps {
   /** Play the flight once on mount; otherwise draw it landed. */
   animate: boolean;
   unitSystem: UnitSystem;
-}
-
-interface ChartSize {
-  width: number;
-  height: number;
-  rem: number;
 }
 
 /** Used until the first measurement, and for server rendering in tests. */
@@ -70,61 +67,6 @@ function topViewFrame(size: ChartSize): ChartFrame {
 /** Used until the first measurement, and for server rendering in tests. */
 const DEFAULT_TOP_SIZE: ChartSize = { width: 800, height: 72, rem: 16 };
 
-function prefersReducedMotion(): boolean {
-  return typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches === true;
-}
-
-function useChartSize(ref: RefObject<HTMLDivElement | null>, initial: ChartSize = DEFAULT_SIZE): ChartSize {
-  const [size, setSize] = useState(initial);
-
-  useLayoutEffect(() => {
-    const element = ref.current;
-    if (!element) {
-      return undefined;
-    }
-    // ResizeObserver also reports the initial size right after observe().
-    const observer = new ResizeObserver(() => {
-      if (element.clientWidth === 0 || element.clientHeight === 0) {
-        return;
-      }
-      setSize({
-        width: element.clientWidth,
-        height: element.clientHeight,
-        rem: parseFloat(getComputedStyle(document.documentElement).fontSize) || initial.rem,
-      });
-    });
-    observer.observe(element);
-    return () => observer.disconnect();
-  }, [ref, initial.rem]);
-
-  return size;
-}
-
-function useFlightTime(flightTimeS: number, animate: boolean): number {
-  const [playing] = useState(() => animate && !prefersReducedMotion());
-  const [time, setTime] = useState(0);
-
-  useEffect(() => {
-    if (!playing) {
-      return undefined;
-    }
-    let frame = 0;
-    let start: number | null = null;
-    const step = (now: number) => {
-      start ??= now;
-      const shown = flightTimeAt(now - start, flightTimeS);
-      setTime(shown);
-      if (shown < flightTimeS) {
-        frame = requestAnimationFrame(step);
-      }
-    };
-    frame = requestAnimationFrame(step);
-    return () => cancelAnimationFrame(frame);
-  }, [playing, flightTimeS]);
-
-  return playing ? time : flightTimeS;
-}
-
 function FlightChart({
   trajectory,
   ghosts,
@@ -132,6 +74,7 @@ function FlightChart({
   unitSystem,
   carryLabel,
   ariaLabel,
+  estimatedWord,
 }: {
   trajectory: ShotTrajectory;
   ghosts: ShotTrajectory[];
@@ -140,10 +83,12 @@ function FlightChart({
   unitSystem: UnitSystem;
   carryLabel: string;
   ariaLabel: string;
+  /** Set when the flight rests on an estimate: the line is dashed and its numbers carry the word. */
+  estimatedWord: string | null;
 }) {
   const { t } = useI18n();
   const chartRef = useRef<HTMLDivElement>(null);
-  const size = useChartSize(chartRef);
+  const size = useChartSize(chartRef, DEFAULT_SIZE);
 
   const points = useMemo(() => toFlightPoints(trajectory, unitSystem), [trajectory, unitSystem]);
   const ghostPoints = useMemo(() => ghosts.map((ghost) => toFlightPoints(ghost, unitSystem)), [ghosts, unitSystem]);
@@ -233,8 +178,8 @@ function FlightChart({
           ))}
         </g>
 
-        <polygon className="flight-chart__area" points={areaPoints(flown, axes, frame)} />
-        <polyline className="flight-chart__flight" points={polylinePoints(flown, axes, frame)} />
+        {estimatedWord ? null : <polygon className="flight-chart__area" points={areaPoints(flown, axes, frame)} />}
+        <polyline className={flightClass(estimatedWord)} points={polylinePoints(flown, axes, frame)} />
 
         {showApex && apex ? (
           <g className="flight-chart__apex">
@@ -250,7 +195,10 @@ function FlightChart({
               y={projectY(apex.height, axes, frame) - tickPx * 1.1}
               textAnchor="middle"
             >
-              {`${t('flight.apex')} ${convertHeightFromFeet(trajectory.apex_ft, unitSystem).toFixed(0)} ${getHeightUnit(unitSystem)}`}
+              {withWord(
+                `${t('flight.apex')} ${convertHeightFromFeet(trajectory.apex_ft, unitSystem).toFixed(0)} ${getHeightUnit(unitSystem)}`,
+                estimatedWord
+              )}
             </text>
           </g>
         ) : null}
@@ -263,7 +211,7 @@ function FlightChart({
             y={ground - ballRadius * 2}
             textAnchor={landingLabelAfter ? 'start' : 'end'}
           >
-            {carryLabel}
+            {withWord(carryLabel, estimatedWord)}
           </text>
         ) : null}
       </svg>
@@ -271,17 +219,16 @@ function FlightChart({
   );
 }
 
-/** How far the flight lands from the target line, e.g. "12 yds right". */
-function offlineLabel(trajectory: ShotTrajectory, unitSystem: UnitSystem, t: ReturnType<typeof useI18n>['t']): string {
-  const lateralYd = trajectory.points[trajectory.points.length - 1][2];
-  const distance = formatDistance(Math.abs(lateralYd), unitSystem, 0);
-  if (Number(distance) === 0) {
-    return t('flight.onLine');
-  }
-  return t(lateralYd > 0 ? 'flight.offlineRight' : 'flight.offlineLeft', {
-    distance,
-    unit: getDistanceUnit(unitSystem),
-  });
+function flightClass(estimatedWord: string | null): string {
+  return estimatedWord ? 'flight-chart__flight flight-chart__flight--estimated' : 'flight-chart__flight';
+}
+
+function withWord(label: string, word: string | null): string {
+  return word ? `${label} ${word}` : label;
+}
+
+function offlineLabel(trajectory: ShotTrajectory, unitSystem: UnitSystem): string {
+  return sideText(trajectory.points[trajectory.points.length - 1][2], unitSystem);
 }
 
 /** Looking down on the flight: the target line along the middle, the ball curving off it. */
@@ -290,11 +237,13 @@ function FlightTopView({
   ghosts,
   time,
   unitSystem,
+  estimatedWord,
 }: {
   trajectory: ShotTrajectory;
   ghosts: ShotTrajectory[];
   time: number;
   unitSystem: UnitSystem;
+  estimatedWord: string | null;
 }) {
   const { t } = useI18n();
   const chartRef = useRef<HTMLDivElement>(null);
@@ -328,7 +277,7 @@ function FlightTopView({
   const fitsBelow = labelBelow <= frame.height - tickPx * 0.3;
   const fitsAbove = labelAbove - tickPx >= tickPx * 0.3;
   const labelY = ball.lateral >= 0 ? (fitsBelow ? labelBelow : labelAbove) : fitsAbove ? labelAbove : labelBelow;
-  const offline = offlineLabel(trajectory, unitSystem, t);
+  const offline = offlineLabel(trajectory, unitSystem);
   const extentLabel = `${formatTick(extent)} ${getDistanceUnit(unitSystem)}`;
 
   return (
@@ -375,7 +324,7 @@ function FlightTopView({
         </g>
 
         <polyline
-          className="flight-chart__flight flight-chart__flight--top"
+          className={`${flightClass(estimatedWord)} flight-chart__flight--top`}
           points={topViewPoints(flown, axes, extent, frame)}
         />
         <circle className="flight-chart__ball flight-chart__ball--top" cx={ballX} cy={ballY} r={ballRadius} />
@@ -403,6 +352,7 @@ function FlightCharts({
   unitSystem,
   carryLabel,
   ariaLabel,
+  estimatedWord,
 }: {
   trajectory: ShotTrajectory;
   ghosts: ShotTrajectory[];
@@ -411,6 +361,8 @@ function FlightCharts({
   unitSystem: UnitSystem;
   carryLabel: string;
   ariaLabel: string;
+  /** Set when the flight rests on an estimate: the line is dashed and its numbers carry the word. */
+  estimatedWord: string | null;
 }) {
   const time = useFlightTime(trajectory.flight_time_s, animate);
   return (
@@ -422,9 +374,16 @@ function FlightCharts({
         unitSystem={unitSystem}
         carryLabel={carryLabel}
         ariaLabel={ariaLabel}
+        estimatedWord={estimatedWord}
       />
       {showTopView ? (
-        <FlightTopView trajectory={trajectory} ghosts={ghosts} time={time} unitSystem={unitSystem} />
+        <FlightTopView
+          trajectory={trajectory}
+          ghosts={ghosts}
+          time={time}
+          unitSystem={unitSystem}
+          estimatedWord={estimatedWord}
+        />
       ) : null}
     </>
   );
@@ -435,11 +394,7 @@ function FlightCharts({
  * an estimated start line and no spin axis every shot would be drawn dead straight.
  */
 function hasMeasuredDirection(shot: Shot): boolean {
-  const startMeasured =
-    shot.launch_angle_horizontal !== null &&
-    shot.angle_source !== 'estimated' &&
-    shot.launch_angle_horizontal_source !== 'estimated';
-  return startMeasured || shot.spin_axis_deg !== null;
+  return hasMeasuredStartLine(shot) || shot.spin_axis_deg !== null;
 }
 
 /**
@@ -451,10 +406,23 @@ export function FlightView({ shot, earlierShots, animate, unitSystem }: FlightVi
   // An enriched shot can get its trajectory after mounting; play it when it lands.
   const [mountedWithoutTrajectory] = useState(() => !shot.trajectory);
   const ghosts = useMemo(
-    () => earlierShots.flatMap((earlier) => (earlier.trajectory ? [earlier.trajectory] : [])),
+    () =>
+      earlierShots.flatMap((earlier) =>
+        earlier.trajectory && carryProvenance(earlier) !== 'unsure' ? [earlier.trajectory] : []
+      ),
     [earlierShots]
   );
   const trajectory = shot.trajectory && shot.trajectory.points.length >= 2 ? shot.trajectory : null;
+
+  const provenance = carryProvenance(shot);
+  if (provenance === 'unsure') {
+    return (
+      <div className="flight-view flight-view--empty">
+        <span className="panel__empty-title">{t('shot.unsureTitle')}</span>
+        <span className="panel__empty-detail">{t('shot.unsureDetail')}</span>
+      </div>
+    );
+  }
 
   if (isPuttShot(shot)) {
     return (
@@ -483,6 +451,9 @@ export function FlightView({ shot, earlierShots, animate, unitSystem }: FlightVi
   const heightUnit = getHeightUnit(unitSystem);
   const carry = formatDistance(getDisplayCarryYards(shot), unitSystem, 0);
   const apex = convertHeightFromFeet(trajectory.apex_ft, unitSystem).toFixed(0);
+  // The whole flight is worked out from the same speed and angle as the carry.
+  const loose = isLoose(provenance) ? provenance : undefined;
+  const estimatedWord = loose ? t(`shot.${loose}`) : null;
 
   return (
     <div className="flight-view">
@@ -493,22 +464,25 @@ export function FlightView({ shot, earlierShots, animate, unitSystem }: FlightVi
         showTopView={hasMeasuredDirection(shot)}
         unitSystem={unitSystem}
         carryLabel={`${carry} ${distanceUnit}`}
-        ariaLabel={t('flight.chartLabel', { carry, distanceUnit, apex, heightUnit })}
+        ariaLabel={withWord(t('flight.chartLabel', { carry, distanceUnit, apex, heightUnit }), estimatedWord)}
+        estimatedWord={estimatedWord}
       />
-      <div className="flight-view__readout">
-        <MetricCard label={t('metric.carry')} value={carry} unit={distanceUnit} labelPosition="above" />
-        <MetricCard label={t('flight.apex')} value={apex} unit={heightUnit} labelPosition="above" />
+      <div className={`flight-view__readout${loose ? ' flight-view__readout--loose' : ''}`}>
+        <MetricCard label={t('metric.carry')} value={carry} unit={distanceUnit} labelPosition="above" loose={loose} />
+        <MetricCard label={t('flight.apex')} value={apex} unit={heightUnit} labelPosition="above" loose={loose} />
         <MetricCard
           label={t('flight.landingAngle')}
           value={trajectory.landing_angle_deg.toFixed(1)}
           unit="°"
           labelPosition="above"
+          loose={loose}
         />
         <MetricCard
           label={t('flight.hangTime')}
           value={trajectory.flight_time_s.toFixed(1)}
           unit="s"
           labelPosition="above"
+          loose={loose}
         />
       </div>
     </div>

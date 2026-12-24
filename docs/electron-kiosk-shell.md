@@ -44,7 +44,7 @@ switches from Chromium to Electron, browser-local `localStorage` looks empty:
 | Validation annotations (comparator device, speed, notes) | `localStorage` key `openflight-validation-entries` | No |
 
 **Before** switching a validation unit to Electron, export the Shots CSV
-(**Export CSV** on the Shots tab) while still on Chromium. After the switch,
+(**Export CSV** under **More**, **Shots**) while still on Chromium. After the switch,
 re-enter units, theme, language, and the pinned metric once.
 
 This is an accepted one-time reset, not a silent migration. Chromium's LevelDB

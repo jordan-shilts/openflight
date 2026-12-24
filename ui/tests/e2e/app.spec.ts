@@ -2,12 +2,14 @@ import { test } from '@playwright/test';
 import {
   expect,
   gotoApp,
+  openDataView,
   KIOSK_VIEWPORTS,
   resetSession,
   setClub,
   simulateShot,
   waitForEvent,
   withControlSocket,
+  openView,
 } from './helpers';
 
 /** Dismiss the club picker that opens on every load, keeping the default club. */
@@ -46,7 +48,7 @@ test('stays usable when websocket upgrade fails and socket.io falls back to poll
   await page.getByLabel('Close status').click();
   await expect(statusMenu).toBeHidden();
 
-  await page.getByRole('button', { name: 'Shots' }).click();
+  await openView(page, 'Shots');
   await page.getByLabel('Server connected').click();
   await expect(page.getByRole('dialog', { name: 'System status' })).toBeVisible();
 });
@@ -64,7 +66,7 @@ test('supports club selection choose and dismiss flows against mock backend', as
     await simulateShot(socket);
   });
 
-  await page.getByRole('button', { name: 'Shots' }).click();
+  await openView(page, 'Shots');
   await expect(page.locator('.shots-panel__row')).toHaveCount(1);
   await expect(page.getByText('7-iron')).toBeVisible();
 
@@ -79,6 +81,7 @@ test('supports club selection choose and dismiss flows against mock backend', as
 test('renders live shot data and mock-mode simulate flow', async ({ page }) => {
   await gotoApp(page);
   await dismissPicker(page);
+  await openDataView(page);
 
   await expect(page.getByRole('button', { name: 'Simulate shot' })).toBeVisible();
   await expect(page.getByText('Ready', { exact: true })).toBeVisible();
@@ -110,6 +113,7 @@ test('does not keep the previous metric title yellow after selecting a new hero'
 
   await gotoApp(page);
   await dismissPicker(page);
+  await openDataView(page);
 
   await page.locator('.metric-card--interactive').filter({ hasText: 'Club speed' }).click();
 
@@ -127,6 +131,7 @@ test('pins a tapped metric top-left and remembers it', async ({ page }) => {
 
   await gotoApp(page);
   await dismissPicker(page);
+  await openDataView(page);
 
   await expect(page.locator('.metric-card--selected')).toContainText('Ball speed');
   await expect(page.locator('.live-panel__spotlight')).toHaveCount(0);
@@ -140,6 +145,7 @@ test('pins a tapped metric top-left and remembers it', async ({ page }) => {
 
   await page.reload();
   await dismissPicker(page);
+  await openDataView(page);
   await expect(page.locator('.metric-card--selected')).toContainText('Club speed');
   await expect(page.locator('.live-panel__grid .metric-card').first()).toContainText('Club speed');
 });
@@ -156,16 +162,16 @@ test('switches between primary navigation views', async ({ page }) => {
 
   await expect(page.locator('.panel-footer__units')).toHaveText('mph / yds');
   await expect(page.locator('.panel-footer__count')).toHaveCount(0);
-  await expect(page.getByRole('button', { name: 'Shots' })).toContainText('2');
+  await expect(page.getByRole('button', { name: 'Session' })).toContainText('2');
 
-  await page.getByRole('button', { name: 'Profiles' }).click();
+  await openView(page, 'Profiles');
   await expect(page.getByRole('region', { name: 'Profiles' })).toBeVisible();
   await expect(page.locator('.panel-header').getByRole('button', { name: 'Add profile' })).toBeVisible();
   await expect(page.locator('.panel-footer__units')).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Simulate shot' })).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Change club' })).toHaveCount(0);
 
-  await page.getByRole('button', { name: 'Stats' }).click();
+  await openView(page, 'Stats');
   await expect(page.getByText('Avg ball')).toBeVisible();
   await expect(page.locator('.panel-header').getByRole('button', { name: 'Clear session' })).toBeVisible();
   await expect(page.locator('.panel-footer__units')).toHaveText('mph / yds');
@@ -173,7 +179,7 @@ test('switches between primary navigation views', async ({ page }) => {
   await expect(page.getByRole('button', { name: 'Simulate shot' })).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Change club' })).toHaveCount(0);
 
-  await page.getByRole('button', { name: 'Shots' }).click();
+  await openView(page, 'Shots');
   await expect(page.locator('.shots-panel__row')).toHaveCount(2);
   await expect(page.getByText('7-iron')).toBeVisible();
   await expect(page.locator('.panel-footer__units')).toHaveText('mph / yds');
@@ -181,13 +187,13 @@ test('switches between primary navigation views', async ({ page }) => {
   await expect(page.getByRole('button', { name: 'Simulate shot' })).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Change club' })).toHaveCount(0);
 
-  await page.getByRole('button', { name: 'Camera' }).click();
+  await openView(page, 'Camera');
   await expect(page.getByRole('heading', { name: 'Camera Not Available' })).toBeVisible();
   await expect(page.locator('.panel-footer__units')).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Simulate shot' })).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Change club' })).toHaveCount(0);
 
-  await page.getByRole('button', { name: 'Debug' }).click();
+  await openView(page, 'Debug');
   await expect(page.getByRole('heading', { name: 'System Status' })).toBeVisible();
   await expect(page.getByText('mock')).toBeVisible();
   await expect(page.locator('.panel-header').getByRole('button', { name: 'Record' })).toBeVisible();
@@ -195,7 +201,7 @@ test('switches between primary navigation views', async ({ page }) => {
   await expect(page.getByRole('button', { name: 'Simulate shot' })).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Change club' })).toHaveCount(0);
 
-  await page.getByRole('button', { name: 'Live' }).click();
+  await openView(page, 'Live');
   await expect(page.getByRole('button', { name: 'Simulate shot' })).toBeVisible();
   await expect(page.locator('.panel-header').getByRole('button', { name: 'Change club' })).toBeVisible();
   await expect(page.locator('.panel-footer').getByRole('button', { name: 'Change club' })).toHaveCount(0);
@@ -207,7 +213,7 @@ test('selecting a profile opens Live and does not offer delete on the active pro
   await gotoApp(page);
   await dismissPicker(page);
 
-  await page.getByRole('button', { name: 'Profiles' }).click();
+  await openView(page, 'Profiles');
   await page.getByRole('button', { name: 'Add profile' }).click();
   await page.getByPlaceholder('Name').fill('Alex');
   await page.getByRole('dialog', { name: 'Add profile' }).getByRole('button', { name: 'Add profile' }).click();
@@ -217,14 +223,14 @@ test('selecting a profile opens Live and does not offer delete on the active pro
 
   await page.locator('.profiles-panel__card').filter({ hasText: 'Profile 1' }).click();
   await expect(page.locator('.panel-header__title')).toHaveText('Live');
-  await expect(page.locator('.panel-header__subtitle')).toHaveText('Profile 1');
+  await expect(page.locator('.panel-header__subtitle')).toHaveText('Saving as Profile 1');
 });
 
 test('does not allow deleting a profile that still has shots', async ({ page }) => {
   await gotoApp(page);
   await dismissPicker(page);
 
-  await page.getByRole('button', { name: 'Profiles' }).click();
+  await openView(page, 'Profiles');
   await page.getByRole('button', { name: 'Add profile' }).click();
   await page.getByPlaceholder('Name').fill('Alex');
   await page.getByRole('dialog', { name: 'Add profile' }).getByRole('button', { name: 'Add profile' }).click();
@@ -234,7 +240,7 @@ test('does not allow deleting a profile that still has shots', async ({ page }) 
   });
 
   await page.locator('.profiles-panel__card').filter({ hasText: 'Profile 1' }).click();
-  await page.getByRole('button', { name: 'Profiles' }).click();
+  await openView(page, 'Profiles');
 
   await expect(page.getByLabel('Remove Alex')).toHaveCount(0);
 
@@ -253,7 +259,7 @@ test('does not allow deleting a profile that still has shots', async ({ page }) 
 
   await expect(page.locator('.profiles-panel__card').filter({ hasText: 'Alex' })).toBeVisible();
   await page.locator('.profiles-panel__card').filter({ hasText: 'Alex' }).click();
-  await page.getByRole('button', { name: 'Shots' }).click();
+  await openView(page, 'Shots');
   await expect(page.locator('.shots-panel__row')).toHaveCount(1);
   await expect(page.locator('.shots-panel__profile-name')).toHaveText('Alex');
 });
@@ -266,7 +272,7 @@ test('confirms before clearing and only removes that profile, then returns to Li
   await gotoApp(page);
   await dismissPicker(page);
 
-  await page.getByRole('button', { name: 'Profiles' }).click();
+  await openView(page, 'Profiles');
   await page.getByRole('button', { name: 'Add profile' }).click();
   await page.getByPlaceholder('Name').fill('Alex');
   await page.getByRole('dialog', { name: 'Add profile' }).getByRole('button', { name: 'Add profile' }).click();
@@ -276,7 +282,7 @@ test('confirms before clearing and only removes that profile, then returns to Li
     await simulateShot(socket);
   });
 
-  await page.getByRole('button', { name: 'Stats' }).click();
+  await openView(page, 'Stats');
   await page.locator('.panel-header').getByRole('button', { name: 'Clear session' }).click();
 
   const dialog = page.getByRole('dialog', { name: "Clear Alex's session?" });
@@ -294,12 +300,12 @@ test('confirms before clearing and only removes that profile, then returns to Li
     .click();
 
   await expect(page.locator('.panel-header__title')).toHaveText('Live');
-  await expect(page.locator('.panel-header__subtitle')).toHaveText('Alex');
+  await expect(page.locator('.panel-header__subtitle')).toHaveText('Saving as Alex');
   await expect(page.getByText('Ready', { exact: true })).toBeVisible();
 
-  await page.getByRole('button', { name: 'Profiles' }).click();
+  await openView(page, 'Profiles');
   await page.locator('.profiles-panel__card').filter({ hasText: 'Profile 1' }).click();
-  await page.getByRole('button', { name: 'Shots' }).click();
+  await openView(page, 'Shots');
   await expect(page.locator('.shots-panel__row')).toHaveCount(1);
 });
 
@@ -313,7 +319,7 @@ test('clear-session confirmation is a centered overlay at 800×480', async ({ pa
   await gotoApp(page);
   await dismissPicker(page);
 
-  await page.getByRole('button', { name: 'Stats' }).click();
+  await openView(page, 'Stats');
   await page.locator('.panel-header').getByRole('button', { name: 'Clear session' }).click();
 
   const dialog = page.getByRole('dialog', { name: "Clear Profile 1's session?" });
@@ -358,7 +364,7 @@ test('clear-session confirmation is a centered overlay at 800×480', async ({ pa
   await expect(dialog).toHaveCount(0);
   await expect(page.locator('.panel-header__title')).toHaveText('Stats');
 
-  await page.getByRole('button', { name: 'Shots' }).click();
+  await openView(page, 'Shots');
   await expect(page.locator('.shots-panel__row')).toHaveCount(1);
 });
 
@@ -366,7 +372,7 @@ test('clicking the rename control opens the rename dialog and renames the profil
   await gotoApp(page);
   await dismissPicker(page);
 
-  await page.getByRole('button', { name: 'Profiles' }).click();
+  await openView(page, 'Profiles');
   await page.getByRole('button', { name: 'Add profile' }).click();
   await page.getByRole('textbox').fill('Rnage');
   await page.getByRole('button', { name: 'Add profile' }).last().click();
@@ -389,7 +395,7 @@ test('types a new profile name with the on-screen keyboard', async ({ page }) =>
   await gotoApp(page);
   await dismissPicker(page);
 
-  await page.getByRole('button', { name: 'Profiles' }).click();
+  await openView(page, 'Profiles');
   await page.getByRole('button', { name: 'Add profile' }).click();
 
   const dialog = page.getByRole('dialog', { name: 'Add profile' });
@@ -410,7 +416,7 @@ test('pressing Enter in the name dialog confirms the rename', async ({ page }) =
   await gotoApp(page);
   await dismissPicker(page);
 
-  await page.getByRole('button', { name: 'Profiles' }).click();
+  await openView(page, 'Profiles');
   await page.getByRole('button', { name: 'Add profile' }).click();
   await page.getByRole('textbox').fill('Rnage');
   await page.getByRole('button', { name: 'Add profile' }).last().click();
@@ -427,7 +433,7 @@ test('renaming a profile keeps its shots', async ({ page }) => {
   await gotoApp(page);
   await dismissPicker(page);
 
-  await page.getByRole('button', { name: 'Profiles' }).click();
+  await openView(page, 'Profiles');
   await page.getByRole('button', { name: 'Add profile' }).click();
   await page.getByRole('textbox').fill('Rnage');
   await page.getByRole('button', { name: 'Add profile' }).last().click();
@@ -448,7 +454,7 @@ test('renaming a profile keeps its shots', async ({ page }) => {
   await expect(page.locator('.profiles-panel__card').filter({ hasText: 'Rnage' })).toHaveCount(0);
 
   await renamedCard.click();
-  await page.getByRole('button', { name: 'Shots' }).click();
+  await openView(page, 'Shots');
   await expect(page.locator('.shots-panel__row')).toHaveCount(1);
   await expect(page.locator('.shots-panel__profile-name')).toHaveText('Range');
 });
@@ -464,7 +470,7 @@ test('scrolls the shots list by dragging on a row', async ({ page }) => {
 
   await gotoApp(page);
   await dismissPicker(page);
-  await page.getByRole('button', { name: 'Shots' }).click();
+  await openView(page, 'Shots');
 
   const list = page.getByRole('region', { name: 'Recorded shots' });
   await expect(list.locator('.shots-panel__row')).toHaveCount(16);
@@ -495,7 +501,7 @@ test('scrolls stats club chips by dragging without changing the filter', async (
 
   await gotoApp(page);
   await dismissPicker(page);
-  await page.getByRole('button', { name: 'Stats' }).click();
+  await openView(page, 'Stats');
 
   const chips = page.getByRole('group', { name: 'Filter by club' });
   const scroller = chips.locator('.stats-panel__chip-scroll');
@@ -521,7 +527,7 @@ test('expands a shot row to reveal its validation fields', async ({ page }) => {
 
   await gotoApp(page);
   await dismissPicker(page);
-  await page.getByRole('button', { name: 'Shots' }).click();
+  await openView(page, 'Shots');
 
   // 7b's row has no room for the fields inline, so they live behind a tap.
   await expect(page.locator('.shots-panel__validation')).toHaveCount(0);
@@ -543,7 +549,7 @@ test.describe('shots list on a touchscreen', () => {
 
     await gotoApp(page);
     await dismissPicker(page);
-    await page.getByRole('button', { name: 'Shots' }).click();
+    await openView(page, 'Shots');
 
     await expect(page.locator('.shots-panel__validation')).toHaveCount(0);
     await page.locator('.shots-panel__row-main').first().tap();
@@ -564,7 +570,7 @@ test.describe('stats club chips on a touchscreen', () => {
 
     await gotoApp(page);
     await dismissPicker(page);
-    await page.getByRole('button', { name: 'Stats' }).click();
+    await openView(page, 'Stats');
 
     await expect(page.getByRole('button', { name: '7-IRON (1)' })).toHaveAttribute('aria-pressed', 'true');
     await page.getByRole('button', { name: 'DRIVER (1)' }).tap();
@@ -648,6 +654,7 @@ test('unit toggle in the menu sheet updates displayed units', async ({ page }) =
 
   await gotoApp(page);
   await dismissPicker(page);
+  await openDataView(page);
 
   await expect(page.locator('.metric-card--selected .metric-card__unit')).toHaveText('mph');
   await expect(page.locator('.metric-card').filter({ hasText: 'Carry' }).locator('.metric-card__unit')).toHaveText(

@@ -150,6 +150,12 @@ class IWR6843CaptureMonitor:
         value = getattr(self._button, "is_pressed", None)
         return None if value is None else bool(value)
 
+    @property
+    def capture_busy(self) -> bool:
+        """Whether a dump is queued or being read, so a trigger now is refused."""
+        with self._condition:
+            return self._capture_active or not self._events.empty()
+
     def start(self, *, armed: bool = True) -> None:
         """Configure the radar and GPIO, optionally arming trigger capture."""
         if self._running:

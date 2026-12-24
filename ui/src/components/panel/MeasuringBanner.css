@@ -1,78 +1,106 @@
-/* Ready / measuring line on the Live screen. One row; read from the mat. */
-
+/*
+ * The state row on the Live screen, read from the ball. The whole row carries
+ * the colour, the same in both themes, with its own text colours: each pair
+ * holds at least 4.5:1, and dark text holds on both halves of the amber bar.
+ */
 .measuring-banner {
+  --row-ground: #14713a;
+  --row-ink: #ffffff;
   position: relative;
   display: flex;
   align-items: center;
-  gap: 0.6rem;
+  gap: 0 0.8rem;
   flex-shrink: 0;
   min-width: 0;
-  min-height: 1.9rem;
+  min-height: 2.75rem;
   padding: 0.2rem 26px;
   overflow: hidden;
-  border-top: 1px solid var(--color-border);
-  background: var(--color-surface);
-  color: var(--color-text);
+  background: var(--row-ground);
+  color: var(--row-ink);
+  line-height: 1.1;
   isolation: isolate;
 }
 
+.measuring-banner--measuring {
+  --row-ground: #ffe3a1;
+  --row-ink: #1b1400;
+}
+
+.measuring-banner--fault {
+  --row-ground: #b42318;
+  flex-wrap: wrap;
+}
+
+.measuring-banner__label,
+.measuring-banner__notice {
+  font-family: var(--font-number);
+  font-weight: 800;
+  font-size: 2.5rem;
+  line-height: 1;
+}
+
 .measuring-banner__label {
-  flex-shrink: 0;
-  font-size: 0.9375rem;
-  font-weight: 700;
-  letter-spacing: 0.14em;
+  letter-spacing: 0.03em;
   text-transform: uppercase;
+}
+
+.measuring-banner--ready .measuring-banner__label,
+.measuring-banner--measuring .measuring-banner__label {
+  flex-shrink: 0;
+}
+
+.measuring-banner__notice {
+  min-width: 0;
+  font-weight: 700;
+}
+
+/* A sentence, not two words: two lines in the height of one. */
+.measuring-banner__notice--not_shown {
+  flex: 1 1 0;
+  font-size: 1.3rem;
 }
 
 .measuring-banner__detail {
   min-width: 0;
-  overflow: hidden;
-  color: var(--color-text-muted);
-  font-size: 0.8125rem;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  font-size: 1rem;
+  font-weight: 600;
 }
 
-.measuring-banner__dot {
-  width: 0.6rem;
-  height: 0.6rem;
-  flex-shrink: 0;
-  border-radius: 50%;
-  background: var(--color-success);
-  box-shadow: 0 0 0.5rem var(--color-success);
+/* Beside the fault in two short lines when there is room, else below it. */
+.measuring-banner--fault .measuring-banner__detail {
+  flex: 1 1 13rem;
 }
 
-.measuring-banner--ready .measuring-banner__label {
-  color: var(--color-success);
-}
-
-/* The banner itself is the progress bar: the fill grows left to right. */
+/* The row itself is the progress bar: the fill grows left to right. */
 .measuring-banner__fill {
   position: absolute;
   inset: 0;
   z-index: -1;
-  background: color-mix(in srgb, var(--color-warning) 40%, transparent);
+  background: #f0a000;
   transform: scaleX(var(--measuring-from, 0));
   transform-origin: left center;
   animation: measuring-banner-fill var(--measuring-duration, 7.3s) linear forwards;
-}
-
-.measuring-banner--measuring {
-  border-top-color: var(--color-warning);
-}
-
-.measuring-banner--measuring .measuring-banner__label {
-  color: var(--color-warning);
-}
-
-.measuring-banner--measuring .measuring-banner__detail {
-  color: var(--color-text);
 }
 
 @keyframes measuring-banner-fill {
   to {
     transform: scaleX(1);
   }
+}
+
+/* Which game is getting the shots, at the right end of the row. */
+.measuring-banner__game {
+  margin-left: auto;
+  font-size: 0.875rem;
+  font-weight: 700;
+  text-align: right;
+}
+
+.measuring-banner__game--none {
+  padding: 0.15em 0.6em;
+  border-radius: 999px;
+  background: #1b1400;
+  color: #ffd166;
 }
 
 /* Kiosk heights tighten the side padding along with the panel header. */
@@ -82,34 +110,37 @@
   }
 }
 
-.measuring-banner--no-radar {
-  border-top-color: var(--color-error, #e5484d);
+/* The shortest kiosk (800x400) needs the height for the numbers. */
+@media (max-height: 420px) {
+  .measuring-banner {
+    min-height: 2.35rem;
+    padding-block: 0;
+  }
+
+  .measuring-banner__label,
+  .measuring-banner__notice {
+    font-size: 2.2rem;
+  }
+
+  .measuring-banner__notice--not_shown {
+    font-size: 1.2rem;
+  }
 }
 
-.measuring-banner--no-radar .measuring-banner__dot {
-  background: var(--color-error, #e5484d);
-  box-shadow: 0 0 0.5rem var(--color-error, #e5484d);
-}
+@media (max-width: 640px) and (orientation: portrait) {
+  .measuring-banner {
+    flex-wrap: wrap;
+    padding-inline: 1rem;
+  }
 
-.measuring-banner--no-radar .measuring-banner__label {
-  color: var(--color-error, #e5484d);
-}
+  .measuring-banner__label,
+  .measuring-banner__notice {
+    font-size: 2rem;
+  }
 
-.measuring-banner--no-radar .measuring-banner__detail {
-  color: var(--color-text);
-}
-
-/* Which game is getting the shots, at the right end of the line. */
-.measuring-banner__game {
-  flex-shrink: 0;
-  margin-left: auto;
-  padding-left: 0.6rem;
-  font-size: 0.8125rem;
-  font-weight: 700;
-  letter-spacing: 0.06em;
-  white-space: nowrap;
-}
-
-.measuring-banner__game--none {
-  color: var(--color-warning);
+  .measuring-banner__notice--not_shown {
+    flex-basis: 100%;
+    order: 1;
+    font-size: 1.2rem;
+  }
 }

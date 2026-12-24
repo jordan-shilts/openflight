@@ -55,11 +55,7 @@ export function ShutdownDialog({
   }
 
   const hasError = state === 'error';
-  const title = hasError
-    ? t('shutdown.error')
-    : system
-      ? t('shutdown.systemConfirm')
-      : t('shutdown.confirm');
+  const title = hasError ? t('shutdown.error') : system ? t('shutdown.systemConfirm') : t('shutdown.confirm');
   const detail = hasError
     ? errorCode === 'swing_in_progress'
       ? t('shutdown.swingInProgress')
@@ -82,10 +78,7 @@ export function ShutdownDialog({
         aria-describedby="shutdown-dialog-detail"
       >
         <p id="shutdown-dialog-title">{title}</p>
-        <span
-          id="shutdown-dialog-detail"
-          className={hasError ? 'shutdown-dialog__error' : 'shutdown-dialog__detail'}
-        >
+        <span id="shutdown-dialog-detail" className={hasError ? 'shutdown-dialog__error' : 'shutdown-dialog__detail'}>
           {detail}
         </span>
         {blocked ? (

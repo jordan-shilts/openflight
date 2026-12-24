@@ -1,4 +1,5 @@
 import { io, type Socket } from 'socket.io-client';
+import { useSimProblemStore } from '../stores/useSimProblemStore';
 import { useSystemStore } from '../stores/useSystemStore';
 import { useShotStore } from '../stores/useShotStore';
 import { useCameraStore, type CameraCaptureSettings } from '../stores/useCameraStore';
@@ -14,8 +15,9 @@ import {
   type TriggerDiagnosticUpdate,
   type TriggerStatus,
 } from '../types/shot';
-import type { DebugReading, RadarConfig, DebugShotLog, SimShotInfo, SimStatus } from '../types/socket';
+import type { DebugReading, RadarConfig, DebugShotLog, SimProblem, SimShotInfo, SimStatus } from '../types/socket';
 import type { PowerStatus } from '../types/power';
+import type { StorageStatus } from '../types/storage';
 import { getServerOrigin } from '../utils/serverOrigin';
 import { handleShotMessage, handleShotUpdate, type ShotMessage, type ShotUpdateMessage } from './handleShotMessage';
 import { ingestSessionClub } from './sessionClubSync';
@@ -28,6 +30,7 @@ const SOCKET_URL = getServerOrigin();
 class SocketService {
   private socket: Socket | null = null;
   private sessionClearedListeners = new Set<() => void>();
+  private shotDeletedListeners = new Set<() => void>();
 
   connect() {
     if (this.socket) return;
@@ -109,8 +112,17 @@ class SocketService {
       useSystemStore.getState().setPowerStatus(data);
     });
 
+    this.socket.on('storage_status', (data: StorageStatus) => {
+      useSystemStore.getState().setStorageStatus(data);
+    });
+
     this.socket.on('sim_shot', (data: SimShotInfo) => {
       useSystemStore.getState().setLatestSimShot(data);
+      useSimProblemStore.getState().sent(data.target, data.shot_number);
+    });
+
+    this.socket.on('sim_problem', (data: SimProblem) => {
+      useSimProblemStore.getState().report(data);
     });
 
     this.socket.on('sim_send_failed', (data: { target: string; reason: string }) => {
@@ -133,6 +145,7 @@ class SocketService {
       console.log('Session state received:', data);
       // Need to get latest state of setShots
       useShotStore.getState().setShots(data.shots);
+      useMeasuringStore.getState().sessionRead();
 
       const systemStore = useSystemStore.getState();
       if (data.mock_mode !== undefined) {
@@ -185,6 +198,11 @@ class SocketService {
       this.sessionClearedListeners.forEach((listener) => listener());
     });
 
+    this.socket.on('shot_deleted', (data?: { remembered?: boolean }) => {
+      useSystemStore.getState().setDeletionNotSaved(data?.remembered === false);
+      this.shotDeletedListeners.forEach((listener) => listener());
+    });
+
     this.socket.on('trigger_diagnostic', (data: TriggerDiagnostic) => {
       const debugStore = useDebugStore.getState();
       debugStore.addTriggerDiagnostic(data);
@@ -212,6 +230,14 @@ class SocketService {
     this.sessionClearedListeners.add(listener);
     return () => {
       this.sessionClearedListeners.delete(listener);
+    };
+  }
+
+  /** Runs once the stored shots say the shot was deleted. */
+  onShotDeleted(listener: () => void) {
+    this.shotDeletedListeners.add(listener);
+    return () => {
+      this.shotDeletedListeners.delete(listener);
     };
   }
 

@@ -4,7 +4,9 @@ import type { ReactNode } from 'react';
 import { renderToString } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import type { Shot } from '../../types/shot';
+import type { MeasuringState } from '../../stores/useMeasuringStore';
 import { LivePanel } from './LivePanel';
+import { recorderStatus } from './recorderStatus';
 
 /** React SSR splits interpolated text with comment markers; drop them. */
 function text(html: string): string {
@@ -145,11 +147,11 @@ describe('LivePanel', () => {
     expect(html).not.toContain('shot-flash');
   });
 
-  it('marks estimated tiles with an icon instead of provenance copy', () => {
+  it('outlines estimated tiles and says so', () => {
     const html = render(makeShot({ angle_source: 'estimated', spin_source: 'calculated' }));
 
-    expect(html).toContain('metric-card__estimated');
-    expect(html).not.toContain('>estimated<');
+    expect(html.match(/metric-card__value--outlined/g)?.length).toBeGreaterThanOrEqual(3);
+    expect(html).toContain('>estimated<');
     expect(html).not.toContain('>radar<');
   });
 
@@ -163,7 +165,7 @@ describe('LivePanel', () => {
   it('shows the profile and club in the header', () => {
     const html = render(makeShot(), [makeShot(), makeShot(), makeShot()]);
 
-    expect(html).toContain('panel-header__subtitle">James<');
+    expect(html).toContain('panel-header__subtitle"><span class="live-panel__saving">Saving as </span>James<');
     expect(html).toContain('panel-header__club">DR<');
     expect(html).not.toContain('mph / yds');
     expect(html).not.toContain('Shot 03');
@@ -314,7 +316,11 @@ describe('LivePanel', () => {
   });
 
   describe('with the swing recorder reporting', () => {
-    function renderWithBanner(shot: Shot | null, view: 'metrics' | 'flight' = 'metrics') {
+    function renderWithBanner(
+      shot: Shot | null,
+      view: 'metrics' | 'flight' = 'metrics',
+      { state = 'ready', old = false }: { state?: MeasuringState; old?: boolean } = {}
+    ) {
       return text(
         renderToString(
           <LivePanel
@@ -324,7 +330,8 @@ describe('LivePanel', () => {
             profileName="James"
             clubLabel="7i"
             statusBanner={<div className="test-banner">READY</div>}
-            recorderLive
+            recorder={recorderStatus(state, true)}
+            shotIsOld={old}
             view={view}
           />
         )
@@ -359,13 +366,34 @@ describe('LivePanel', () => {
       expect(html).toContain('test-banner');
     });
 
-    it('lets the line say Ready before the first swing, not the empty state too', () => {
+    it('shows the state large before the first swing', () => {
+      const word = (html: string) => html.match(/live-panel__empty-title">([^<]*)</)?.[1];
       const html = renderWithBanner(null);
 
-      expect(html).toContain('test-banner');
+      expect(word(html)).toBe('Ready');
       expect(html).toContain('Your first swing will show here');
-      expect(html).not.toContain('live-panel__empty-title');
-      expect(html).not.toContain('Start a shot or swing speed session');
+      expect(word(renderWithBanner(null, 'metrics', { state: 'measuring' }))).toBe('Measuring');
+    });
+
+    it('never says Ready there once the recorder stopped', () => {
+      const html = renderWithBanner(null, 'metrics', { state: 'offline' });
+
+      expect(html).toContain('Not measuring');
+      expect(html).not.toContain('live-panel__empty-title">Ready');
+      expect(html).not.toContain('Your first swing');
+    });
+
+    it('names the shot above the numbers, as the last one after a swing that gave none', () => {
+      const shot = makeShot({ shot_number: 24 });
+
+      expect(renderWithBanner(shot)).toContain('<span>Shot 24</span>');
+      expect(renderWithBanner(shot)).not.toContain('Last shot');
+      for (const view of ['metrics', 'flight'] as const) {
+        const html = renderWithBanner(shot, view, { old: true });
+        expect(html).toContain('<strong>Last shot</strong><span>Shot 24</span>');
+        expect(html).toContain('live-panel__body--old');
+      }
+      expect(render(shot)).not.toContain('live-panel__shot-line');
     });
   });
 
@@ -435,5 +463,15 @@ describe('LivePanel', () => {
       expect(html).toContain('live-panel__grid');
       expect(html).not.toContain('flight-chart');
     });
+  });
+
+  it('opens the Shot screen for a ball strike and keeps swing speed on its own tiles', () => {
+    const renderShot = (shot: Shot) =>
+      renderToString(
+        <LivePanel shot={shot} shots={[shot]} profileId="james" profileName="James" clubLabel="DR" view="shot" />
+      );
+
+    expect(renderShot(makeShot())).toContain('class="shot-view"');
+    expect(renderShot(makeShot({ mode: 'swing-speed' }))).not.toContain('class="shot-view"');
   });
 });

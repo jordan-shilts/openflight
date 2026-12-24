@@ -1,5 +1,8 @@
 """The kiosk's ready/measuring status for the camera-triggered radar recorder."""
 
+import json
+from types import SimpleNamespace
+
 import pytest
 
 from openflight import server as server_module
@@ -176,7 +179,9 @@ def kiosk(monkeypatch):
     FakeTimer.created = []
     events = []
     monkeypatch.setattr(
-        server_module.socketio, "emit", lambda event, payload=None: events.append((event, payload))
+        server_module.socketio,
+        "emit",
+        lambda event, payload=None, **_kwargs: events.append((event, payload)),
     )
     tracker = MeasuringStatus(server_module._emit_measuring_status, timer_factory=FakeTimer)
     monkeypatch.setattr(server_module, "measuring_status", tracker)
@@ -230,9 +235,11 @@ def test_a_bad_report_is_a_400_that_names_the_field(kiosk):
     assert kiosk == []
 
 
-def test_a_new_screen_is_told_the_current_state(kiosk):
+def test_a_new_screen_is_told_the_current_state(kiosk, monkeypatch):
     post({"state": "ready"})
     kiosk.clear()
+    # handle_connect addresses its snapshot to the connecting client's session id
+    monkeypatch.setattr(server_module, "request", SimpleNamespace(sid="screen-1"))
 
     server_module.handle_connect()
 
@@ -323,3 +330,150 @@ def test_the_speed_radar_flag_must_be_a_boolean():
     assert "speed_radar_ok" not in parse_report({"state": "ready"})
     with pytest.raises(ValueError, match="speed_radar_ok"):
         parse_report({"state": "ready", "speed_radar_ok": "no"})
+
+
+# -- a swing the radars could not measure -----------------------------------
+
+
+def test_a_missed_swing_reaches_the_screen_and_the_session_log(kiosk, monkeypatch):
+    """A swing made while the radars still read out the last one is never
+    dropped without a word: the screen says it was missed, the log keeps why."""
+    logged = []
+    monkeypatch.setattr(
+        server_module,
+        "get_session_logger",
+        lambda: SimpleNamespace(log_swing_missed=logged.append),
+    )
+
+    response = post(
+        {"state": "ready", "result": "missed", "reason": "the TI radar was still reading"}
+    )
+
+    assert response.status_code == 200
+    assert kiosk == [
+        (
+            "measuring_status",
+            {"state": "ready", "result": "missed", "reason": "the TI radar was still reading"},
+        )
+    ]
+    assert logged == ["the TI radar was still reading"]
+
+
+def test_a_missed_swing_without_a_session_log_is_still_shown(kiosk, monkeypatch):
+    monkeypatch.setattr(server_module, "get_session_logger", lambda: None)
+
+    assert post({"state": "ready", "result": "missed"}).status_code == 200
+    assert kiosk[-1][1]["result"] == "missed"
+
+
+def test_the_session_log_keeps_a_missed_swing(tmp_path):
+    from openflight.session_logger import SessionLogger
+
+    session = SessionLogger(log_dir=tmp_path)
+    session.start_session()
+    session.log_swing_missed("the TI radar was still reading")
+    session.end_session()
+
+    entries = [
+        json.loads(line)
+        for path in tmp_path.rglob("*.jsonl")
+        for line in path.read_text().splitlines()
+    ]
+    missed = [entry for entry in entries if entry["type"] == "swing_missed"]
+    assert missed and missed[0]["reason"] == "the TI radar was still reading"
+
+
+# -- Ready before the result, and the speed radar still re-arming ---------------
+
+
+def test_a_ready_before_the_result_says_it_is_pending(status):
+    tracker, changes, _now = status
+    tracker.report("measuring", expected_s=2.9)
+    tracker.report("ready", pending=True)
+    tracker.report("ready")  # a heartbeat leaves it pending
+    tracker.report("ready", result="no_ball")
+
+    assert changes[1:] == [
+        {"state": "ready", "pending": True},
+        {"state": "ready", "result": "no_ball"},
+    ]
+    assert tracker.snapshot() == {"state": "ready"}
+
+
+def test_ready_says_when_the_speed_radar_has_not_rearmed(status):
+    tracker, changes, _now = status
+    tracker.report("measuring", expected_s=2.9)
+    tracker.report("ready", pending=True, speed_radar_ready=False)
+    tracker.report("ready", speed_radar_ready=False)  # no news
+    tracker.report("ready", speed_radar_ready=True)
+
+    assert changes[1:] == [
+        {"state": "ready", "pending": True, "speed_radar_ready": False},
+        {"state": "ready", "pending": True},
+    ]
+
+
+@pytest.mark.parametrize(
+    ("payload", "message"),
+    [
+        ({"state": "ready", "pending": "yes"}, "pending must be true or false"),
+        ({"state": "measuring", "pending": True}, "pending only comes with state ready"),
+        ({"state": "ready", "pending": True, "result": "shot"}, "still to come"),
+        ({"state": "ready", "speed_radar_ready": 1}, "speed_radar_ready must be"),
+    ],
+)
+def test_bad_ready_flags_are_refused(payload, message):
+    with pytest.raises(ValueError, match=message):
+        parse_report(payload)
+
+
+def test_the_flags_pass_through_the_endpoint(kiosk):
+    post({"state": "measuring", "expected_s": 2.9})
+    response = post({"state": "ready", "pending": True, "speed_radar_ready": False})
+
+    assert response.status_code == 200
+    assert kiosk[-1] == (
+        "measuring_status",
+        {"state": "ready", "pending": True, "speed_radar_ready": False},
+    )
+
+
+def test_a_result_that_never_comes_stops_being_pending():
+    """The recorder killed between Ready and the result, back before it went stale."""
+    now = [100.0]
+    status = MeasuringStatus(lambda _payload: None, clock=lambda: now[0], timer_factory=FakeTimer)
+    status.report("measuring")
+    status.report("ready", pending=True)
+    now[0] += 5.0
+    status.report("ready")
+    assert status.snapshot() == {"state": "ready", "pending": True}
+
+    now[0] += 30.0
+    assert status.snapshot() == {"state": "ready"}
+
+
+def test_every_radar_field_reaches_the_screen_at_once():
+    sent = []
+    status = MeasuringStatus(sent.append, timer_factory=FakeTimer)
+    report = parse_report(
+        {
+            "state": "ready",
+            "result": "missed",
+            "reason": "why",
+            "ti_radar": "restarting",
+            "radar_notice": "Net too short",
+            "speed_radar_ready": False,
+        }
+    )
+    status.report(report.pop("state"), **report)
+
+    assert sent == [
+        {
+            "state": "ready",
+            "result": "missed",
+            "reason": "why",
+            "ti_radar": "restarting",
+            "radar_notice": "Net too short",
+            "speed_radar_ready": False,
+        }
+    ]

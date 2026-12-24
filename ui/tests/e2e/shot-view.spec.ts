@@ -1,0 +1,155 @@
+import { test } from '@playwright/test';
+import { expect, gotoApp, KIOSK_VIEWPORTS, resetSession, setClub, simulateShot, withControlSocket } from './helpers';
+
+const PHONE_PORTRAIT = { width: 390, height: 844 };
+
+/** Twenty stored 7 irons for the seeded profile, spread over a believable range. */
+const STORED_SHOTS = Array.from({ length: 20 }, (_, index) => ({
+  shot_number: 900 + index,
+  club: '7-iron',
+  profile_name: 'Profile 1',
+  ball_speed_mph: 98 + index * 0.6,
+  club_speed_mph: 74 + index * 0.4,
+  launch_v_deg: 16 + index * 0.3,
+  launch_h_deg: -3 + index * 0.3,
+  carry_yards: 130 + index,
+  source: 'measured',
+  launch_source: 'camera',
+  ball_speed_source: 'ops243',
+  launch_angle_horizontal_source: 'camera',
+}));
+
+async function openLive(page: import('@playwright/test').Page) {
+  await page.route('**/api/history', (route) =>
+    route.fulfill({
+      json: { shots: STORED_SHOTS, sessions: [] },
+      headers: { 'access-control-allow-origin': '*' },
+    })
+  );
+  await gotoApp(page);
+  await page.getByRole('button', { name: 'Close Select club' }).click();
+}
+
+for (const viewport of [...KIOSK_VIEWPORTS, PHONE_PORTRAIT]) {
+  test.describe(`shot screen at ${viewport.width}×${viewport.height}`, () => {
+    test.use({ hasTouch: true, viewport });
+
+    test.beforeEach(async () => {
+      await withControlSocket(async (socket) => {
+        await resetSession(socket);
+        await setClub(socket, '7-iron');
+        await simulateShot(socket);
+      });
+    });
+
+    test('fits the big number, the range and every other number without overlap', async ({ page }) => {
+      await openLive(page);
+
+      await expect(page.locator('.shot-view__big')).toContainText('yds carry');
+      await expect(page.locator('.shot-view__stat')).toHaveCount(5);
+      await expect(page.locator('.shot-view__usual')).toHaveCount(4);
+
+      // The widest number the screen can show is a wedge's spin, in any spot.
+      await page.locator('.shot-view__stat', { hasText: 'Spin' }).click();
+      await expect(page.locator('.shot-view__big')).toContainText('rpm spin');
+      await page.locator('.shot-view__stat .shot-view__digits').evaluateAll((all) => {
+        for (const digits of all) digits.textContent = '10,000';
+      });
+      await page.locator('.shot-view__big .shot-view__digits').evaluate((digits) => {
+        digits.textContent = '10,000';
+      });
+      const problems = await page.evaluate(() => {
+        const found: string[] = [];
+        const tooWide = (element: Element) => element.scrollWidth > element.clientWidth + 1;
+        for (const stat of document.querySelectorAll('.shot-view__stat')) {
+          if (tooWide(stat)) found.push(`${stat.textContent} does not fit`);
+        }
+        const scene = document.querySelector('.shot-view__scene')!.getBoundingClientRect();
+        for (const name of ['.shot-view__big', '.shot-view__sentence', '.shot-view__replay']) {
+          const box = document.querySelector(name)!.getBoundingClientRect();
+          if (box.top < scene.top - 1 || box.bottom > scene.bottom + 1 || box.right > scene.right + 1) {
+            found.push(`${name} leaves the scene`);
+          }
+        }
+        if (tooWide(document.documentElement)) found.push('the page scrolls sideways');
+        return found;
+      });
+      expect(problems).toEqual([]);
+
+      await page.locator('.shot-view__big').click();
+      const room = page.locator('.shot-view__room .shot-view__digits');
+      await room.evaluate((digits) => {
+        digits.textContent = '10,000';
+      });
+      const digits = await room.boundingBox();
+      expect(digits!.x).toBeGreaterThanOrEqual(0);
+      expect(digits!.x + digits!.width).toBeLessThanOrEqual(viewport.width);
+    });
+
+    test('fills the screen with one number and keeps it there for the next shot', async ({ page }) => {
+      await openLive(page);
+      await page.locator('.shot-view__big').click();
+
+      const room = page.locator('.shot-view__room');
+      await expect(room).toBeVisible();
+      expect(await room.boundingBox()).toEqual({ x: 0, y: 0, ...viewport });
+      const digits = await room.locator('.shot-view__digits').boundingBox();
+      expect(digits!.width).toBeLessThanOrEqual(viewport.width);
+
+      await withControlSocket(async (socket) => {
+        await simulateShot(socket);
+      });
+      await expect(page.locator('.shot-view__stat')).toHaveCount(5);
+      await expect(room).toBeVisible();
+
+      await room.click();
+      await expect(room).toHaveCount(0);
+    });
+  });
+}
+
+test.describe('shot screen', () => {
+  test.use({ viewport: { width: 1024, height: 600 } });
+
+  test('swaps a tapped number into the big spot and remembers it', async ({ page }) => {
+    await withControlSocket(async (socket) => {
+      await resetSession(socket);
+      await setClub(socket, '7-iron');
+      await simulateShot(socket);
+    });
+    await openLive(page);
+
+    await page.locator('.shot-view__stat', { hasText: 'Club speed' }).click();
+
+    await expect(page.locator('.shot-view__big')).toContainText('mph club speed');
+    const tiles = page.locator('.shot-view__stat');
+    await expect(tiles.first()).toContainText('Ball speed');
+    await expect(tiles.nth(1)).toContainText('Carry');
+
+    // A bounce of the same tap does not swap them back.
+    await page.waitForTimeout(450);
+    await tiles.nth(2).dblclick();
+    await expect(page.locator('.shot-view__big')).toContainText('launch');
+    await expect(tiles.nth(1)).toContainText('Carry');
+    await expect(tiles.nth(2)).toContainText('Club speed');
+    await page.waitForTimeout(450);
+    await tiles.nth(2).click();
+
+    await page.reload();
+    await page.getByRole('button', { name: 'Close Select club' }).click();
+    await expect(page.locator('.shot-view__big')).toContainText('mph club speed');
+  });
+
+  test('still shows the shot when the stored shots cannot be read', async ({ page }) => {
+    await withControlSocket(async (socket) => {
+      await resetSession(socket);
+      await simulateShot(socket);
+    });
+    await page.route('**/api/history', (route) => route.fulfill({ status: 500, body: 'no' }));
+    await gotoApp(page);
+    await page.getByRole('button', { name: 'Close Select club' }).click();
+
+    await expect(page.locator('.shot-view__stat')).toHaveCount(5);
+    await expect(page.locator('.shot-view__usual')).toHaveCount(0);
+  });
+});

@@ -55,8 +55,10 @@ sys.path.insert(0, str(REPO_ROOT / "src"))
 
 import numpy as np  # noqa: E402
 
-from openflight.camera import lens as camera_lens  # noqa: E402
-from openflight.clock_sync import RecorderClockNotes  # noqa: E402
+from openflight.camera import (  # noqa: E402
+    lens as camera_lens,
+    setup_checks,
+)
 from openflight.camera.aim import (  # noqa: E402
     FULL_SWING_MIN_MPH,
     AimReading,
@@ -64,6 +66,7 @@ from openflight.camera.aim import (  # noqa: E402
     CameraAim,
     ball_bearing_deg,
 )
+from openflight.camera.aim_view import aim_view  # noqa: E402
 from openflight.camera.ball_leaves_trigger import BallLeavesTrigger  # noqa: E402
 from openflight.camera.capture_runtime import (  # noqa: E402
     CameraCaptureRuntime,
@@ -92,7 +95,6 @@ from openflight.camera.motion_trigger import (  # noqa: E402
     MotionTrigger,
     MotionTriggerSettings,
 )
-from openflight.camera import setup_checks  # noqa: E402
 from openflight.camera.self_geometry import (  # noqa: E402
     CalibrationFile,
     CameraCalibration,
@@ -104,6 +106,7 @@ from openflight.camera.square_level import (  # noqa: E402
     slide_deg,
 )
 from openflight.camera.strike_check import StrikeCheck, check_strike_in_clip  # noqa: E402
+from openflight.clock_sync import RecorderClockNotes  # noqa: E402
 from openflight.clubs.physics import get_club_physics  # noqa: E402
 from openflight.durable import sync_soon, wait_for_sync  # noqa: E402
 from openflight.ops243_club_speed import (  # noqa: E402
@@ -111,6 +114,7 @@ from openflight.ops243_club_speed import (  # noqa: E402
     club_type_of,
     physical_smash,
 )
+from openflight.selection_history import MAX_SWING_AGE_S  # noqa: E402
 
 
 def parse_roi(value: str) -> tuple[float, float, float, float]:
@@ -473,6 +477,14 @@ class TriggerWorker(threading.Thread):
         self.stop_event = threading.Event()
         self._saved_aim = False
         self._aim_frames: list[np.ndarray] | None = []
+        # When the motion trigger leaves its cooldown after the last trigger.
+        self._armed_after = float("-inf")
+        self._clock = time.monotonic
+
+    @property
+    def camera_armed(self) -> bool:
+        """Whether a swing now would trigger the camera (its cooldown is over)."""
+        return self._clock() >= self._armed_after
 
     def listen(self, frame) -> None:
         """Camera-thread hook: hand the frame over without blocking."""
@@ -521,6 +533,8 @@ class TriggerWorker(threading.Thread):
         """Act on a motion sample: with camera triggering, a trigger starts a reading."""
         if not (sample.triggered and self.motion_triggers):
             return
+        cooldown_s = getattr(getattr(self.trigger, "settings", None), "cooldown_s", 0.0)
+        self._armed_after = self._clock() + cooldown_s
         # Freeze the radar first: its ring is only ~72 ms long.
         if self.on_trigger is not None:
             self.on_trigger(time.time())
@@ -1108,7 +1122,13 @@ class CameraLaunchReader:
         if refused is not None and self.aim.ball_line:
             record["ball_line_refused"] = refused
         self._ball_line_inputs = (
-            swing, aim, bearing, quiet_mean, full_swing, prepared.ball, refused
+            swing,
+            aim,
+            bearing,
+            quiet_mean,
+            full_swing,
+            prepared.ball,
+            refused,
         )
         aim = self.aim.ball_line_aim(aim, bearing, quiet_mean, full_swing=full_swing, learn=False)
         return prepared, aim, geometry
@@ -1635,8 +1655,22 @@ def rig_geometry(
     return geometry if isinstance(geometry, dict) and "tee_range_m" in geometry else None
 
 
-def kiosk_club(url: str, *, opener=urllib.request.urlopen) -> str | None:
-    """The club selected on the kiosk, or None when it can't be read."""
+def swing_age_s(trigger_timestamp: float) -> float | None:
+    """Seconds since the swing, or None when the clock was set in between."""
+    age = time.time() - trigger_timestamp
+    return round(age, 3) if 0 <= age <= MAX_SWING_AGE_S else None
+
+
+def kiosk_club(
+    url: str, age_s: float | None = None, *, opener=urllib.request.urlopen
+) -> str | None:
+    """The club selected on the kiosk ``age_s`` seconds ago (now, without it).
+
+    None when it can't be read. A kiosk that doesn't know ``swing_age_s``
+    answers with its club now.
+    """
+    if age_s is not None:
+        url = f"{url}{'&' if '?' in url else '?'}swing_age_s={age_s}"
     try:
         with opener(url, timeout=2.0) as response:
             club = json.loads(response.read() or b"{}").get("club")
@@ -1696,18 +1730,22 @@ def post_shot(
         except ValueError as error:
             return f"kiosk reply unreadable ({error})"
         again = f" (kiosk was restarting: try {tries})" if tries > 1 else ""
-        return f"on screen as shot {body.get('shot_number')}{again}"
+        unsaved = " (not saved to the card yet)" if body.get("saved") is False else ""
+        return f"on screen as shot {body.get('shot_number')}{again}{unsaved}"
 
 
 UART_BAUD = 1_041_667
 UART_BITS_PER_BYTE = 10  # start + 8 data + stop
 RADAR_RX_CHANNELS = 4
 RADAR_RESET_HINT = "press RESET on the red radar board (keep the case still)"
-# From the end of the readout to the shot on the screen, before any shot has
-# been timed (RadarWorker then teaches the countdown its real analysis time).
-# Pi 5, replay of the 82 camera-read shots of 2026-11-19: 0.32 s median, 0.42 s
-# worst, before the kiosk calls and the live camera loop's share of the CPU.
-ANALYSIS_S = 0.5
+# From the end of the TI readout to Ready on the screen, before one has been
+# timed: the OPS243 is usually still re-arming (its dump, 1.9 s, processing and
+# a 0.55 s re-arm, against the TI's 2.4 s). KioskStatus then learns it.
+AFTER_READOUT_S = 0.5
+# Longest the Ready waits for the speed radar to re-arm after the TI is free.
+REARM_WAIT_S = 2.0
+# Which notice wins when two swings' results meet in one Ready.
+RESULT_RANK = {None: 0, "shot": 1, "no_ball": 2, "failed": 3, "missed": 4}
 
 
 def dump_seconds_from_config(path: Path) -> float | None:
@@ -1745,16 +1783,29 @@ def dump_seconds_from_config(path: Path) -> float | None:
 
 
 class KioskStatus(threading.Thread):
-    """Tells the kiosk when the radar is ready and when it is busy with a dump.
+    """Tells the kiosk when the radars can take a swing and when they are busy.
 
     Posts happen on this thread so the trigger path never waits on HTTP, and the
     current state is repeated as a heartbeat: the kiosk drops back to "offline"
     when the heartbeats stop, so it never shows Ready for a dead recorder.
+
+    Ready comes as soon as everything can take the next swing (``rearmed``):
+    the camera's trigger is out of its cooldown, the TI's readout is over and
+    the OPS243 has re-armed. It is marked ``pending`` while the last swing's
+    analysis goes on; the result follows with a second Ready (``ready(result)``).
+    A result whose Ready would cut into the next swing's readout is held and
+    goes out with the next swing's result instead.
+
+    The camera and the TI are always waited for. The OPS243 is waited for up
+    to REARM_WAIT_S: past that, Ready goes out saying the speed radar is not
+    ready (``speed_radar_ready`` false), and a plain Ready follows once it is.
     """
 
-    # The default profile's 7.0 s dump plus analysis, for when the profile's own
-    # size cannot be read; the first real dump corrects it either way.
+    # The default profile's 7.0 s dump plus the re-arm, for when the profile's
+    # own size cannot be read; the first real dump corrects it either way.
     DEFAULT_EXPECTED_S = 7.5
+    # How many re-arm times the countdown's allowance is the median of.
+    AFTER_KEEP = 5
 
     def __init__(
         self,
@@ -1763,12 +1814,14 @@ class KioskStatus(threading.Thread):
         dump_s: float | None = None,
         heartbeat_s: float = 10.0,
         opener=urllib.request.urlopen,
+        clock: Callable[[], float] = time.time,
     ):
         super().__init__(name="kiosk-status", daemon=True)
         self.url = url
         self.heartbeat_s = heartbeat_s
         self.opener = opener
-        self.expected_s = self.DEFAULT_EXPECTED_S if dump_s is None else dump_s + ANALYSIS_S
+        self.clock = clock
+        self.expected_s = self.DEFAULT_EXPECTED_S if dump_s is None else dump_s + AFTER_READOUT_S
         self.stop_event = threading.Event()
         # Whether the OPS243 answers (``OPS243ClubSpeed.enabled``), asked on every
         # report; None on a rig without one.
@@ -1779,13 +1832,84 @@ class KioskStatus(threading.Thread):
         # The TI's start state (supervisor.TI_OK / TI_RESTARTING / TI_NEEDS_RESET),
         # asked on every report; None when the TI is not supervised.
         self.ti_radar_state: Callable[[], str | None] | None = None
+        self._ti_sent: str | None = None
+        # Asked for by ``refresh``. A flag, not a queued report: a queued one would
+        # make a Ready being settled look superseded, and drop it.
+        self._refresh_due = threading.Event()
+        # Whether the TI is reading out a dump now (``ReadoutQueue.capture_busy``).
+        self.radar_busy: Callable[[], bool] | None = None
+        # Whether the OPS243 would take a trigger now (``OPS243ClubSpeed.armed``).
+        self.speed_radar_armed: Callable[[], bool] | None = None
+        # Whether the camera trigger is out of its cooldown (``TriggerWorker.camera_armed``).
+        self.camera_armed: Callable[[], bool] | None = None
+        # A Ready went out before the OPS243 re-armed; cleared once it has.
+        self._ops_arming = False
         self._reports: queue.Queue[dict] = queue.Queue()
         self._state: str | None = None
-        self._ti_sent: str | None = None
+        self._lock = threading.Lock()
+        self._held: dict | None = None
+        self._recent_after_s: deque[float] = deque(maxlen=self.AFTER_KEEP)
 
-    def ready(self, result: str | None = None) -> None:
-        """The radar can take a swing; ``result`` says how the last wait ended."""
-        self._reports.put({"state": "ready", "result": result})
+    def _reading_out(self) -> bool:
+        busy = self.radar_busy
+        try:
+            return bool(busy()) if busy is not None else False
+        except Exception:  # pylint: disable=broad-exception-caught
+            return False
+
+    def _camera_ready(self) -> bool:
+        armed = self.camera_armed
+        try:
+            return True if armed is None else bool(armed())
+        except Exception:  # pylint: disable=broad-exception-caught
+            return True
+
+    def _speed_radar_ready(self) -> bool:
+        armed, ok = self.speed_radar_armed, self.speed_radar_ok
+        try:
+            if ok is not None and not ok():
+                return True  # an OPS that does not answer is not waited for
+            return True if armed is None else bool(armed())
+        except Exception:  # pylint: disable=broad-exception-caught
+            return True
+
+    def ready(self, result: str | None = None, reason: str | None = None) -> None:
+        """The last swing's wait is over; ``result`` says how it ended.
+
+        Sent once the speed radar has re-armed too. While the TI is already
+        reading out a newer swing the screen stays on that wait, and the
+        result goes out with the next Ready (a missed swing is never dropped).
+        """
+        self._reports.put({"state": "ready", "result": result, "reason": reason})
+
+    def rearmed(self, completed_timestamp: float | None = None, *, pending: bool = False) -> None:
+        """The TI's readout is over: Ready once the camera and the speed radar
+        can take a swing too.
+
+        ``completed_timestamp`` (the end of the readout) times the re-arm for
+        the next countdown, and marks the Ready as ``pending``: the swing's
+        result is still coming. ``pending`` alone says so for a swing the TI
+        does not read out (``radar_trigger``), which times nothing."""
+        report = {"state": "ready", "result": None, "_completed": completed_timestamp}
+        if pending or completed_timestamp is not None:
+            report["pending"] = True
+        self._reports.put(report)
+
+    def _merge_held(self, report: dict) -> dict:
+        """``report`` with the held result, keeping the one that matters more (caller locks).
+
+        ``_shot_first`` marks a miss that came after a held shot: the shot is
+        told first, or the screen takes the miss for that shot's own and drops it."""
+        held, self._held = self._held, None
+        if held is None:
+            return report
+        if report.get("result") != "shot" and (
+            held.get("result") == "shot" or held.get("_shot_first")
+        ):
+            report = {**report, "_shot_first": True}
+        if RESULT_RANK.get(held.get("result"), 0) > RESULT_RANK.get(report.get("result"), 0):
+            return {**report, "result": held["result"], "reason": held.get("reason")}
+        return report
 
     def measuring(self) -> None:
         """A swing froze the radar; the dump is on its way."""
@@ -1800,18 +1924,30 @@ class KioskStatus(threading.Thread):
         self._reports.put({"state": "no_radar"})
 
     def refresh(self) -> None:
-        """Send the current state again now, e.g. when the TI's state changed."""
-        self._reports.put({"refresh": True})
+        """Send the current state again now, e.g. when the TI's state changed.
 
-    def learn_wait(self, dump_s: float, analysis_s: float = ANALYSIS_S) -> None:
+        Says nothing about a swing: a held result, or a Ready still waiting
+        for the radars, goes out in its own time."""
+        self._refresh_due.set()
+
+    def after_readout_s(self) -> float:
+        """What the countdown allows after the readout: the median of the last
+        few re-arms, or AFTER_READOUT_S before the first one."""
+        with self._lock:
+            recent = list(self._recent_after_s)
+        return statistics.median(recent) if recent else AFTER_READOUT_S
+
+    def learn_wait(self, dump_s: float, after_s: float | None = None) -> None:
         """Set the next countdown from the last dump's real duration plus the
-        time recent shots took from the end of the readout to the screen
-        (``RadarWorker.expected_analysis_s``; ANALYSIS_S until one is measured)."""
+        time from the end of the readout to Ready (``after_readout_s``)."""
         if 0.5 <= dump_s <= 30.0:
-            self.expected_s = dump_s + analysis_s
+            self.expected_s = dump_s + (self.after_readout_s() if after_s is None else after_s)
 
     def post(self, report: dict) -> bool:
-        """Send one report; False when the kiosk did not take it."""
+        """Send one report; False when the kiosk did not take it.
+
+        Every report carries the radars' state now, so any one answers a ``refresh``."""
+        self._refresh_due.clear()
         if self.speed_radar_ok is not None:
             report = {**report, "speed_radar_ok": bool(self.speed_radar_ok())}
         if self.radar_notice is not None:
@@ -1819,9 +1955,12 @@ class KioskStatus(threading.Thread):
         if self.ti_radar_state is not None and report.get("state") != "offline":
             self._ti_sent = self.ti_radar_state()
             report = {**report, "ti_radar": self._ti_sent}
+        if self.speed_radar_armed is not None and report.get("state") == "ready":
+            report = {**report, "speed_radar_ready": not self._ops_arming}
+        body = {k: v for k, v in report.items() if v is not None and not k.startswith("_")}
         request = urllib.request.Request(
             self.url,
-            data=json.dumps({k: v for k, v in report.items() if v is not None}).encode(),
+            data=json.dumps(body).encode(),
             headers={"Content-Type": "application/json"},
             method="POST",
         )
@@ -1832,28 +1971,80 @@ class KioskStatus(threading.Thread):
             return False
         return True
 
+    def _settle_ready(self, report: dict) -> dict | None:
+        """The Ready to send once the camera, the TI and the speed radar can
+        take a swing; None when a newer report (a new swing's wait, the result
+        that follows) makes it moot. A result that is not sent is held for the
+        next result."""
+        # The speed radar's grace runs from when the camera is ready: a swing the TI
+        # does not read out is settled from its trigger on, not from a readout's end.
+        ops_deadline = time.monotonic() + REARM_WAIT_S
+        moot = False
+        while True:
+            now = time.monotonic()
+            if not self._camera_ready():
+                ops_deadline = now + REARM_WAIT_S
+            elif self._speed_radar_ready() or now >= ops_deadline:
+                break
+            if not self._reports.empty() or self.stop_event.wait(0.02):
+                moot = True
+                break
+        # Asked outside the lock: the TI monitor holds its own lock when it
+        # calls ``rearmed``, so the two locks are never taken in turn here.
+        moot = moot or self._reading_out()
+        with self._lock:
+            if report.get("result") is not None:
+                report = self._merge_held(report)
+            if moot:
+                if report.get("result") is not None:
+                    self._held = report
+                return None
+        # Past the cap with the OPS243 still re-arming: the screen says so.
+        self._ops_arming = not self._speed_radar_ready()
+        completed = report.get("_completed")
+        if completed is not None:
+            after_s = self.clock() - completed
+            if 0.0 <= after_s <= REARM_WAIT_S + 3.0:
+                with self._lock:
+                    self._recent_after_s.append(after_s)
+        return report
+
+    def _check_ops_armed(self) -> None:
+        """After a Ready that said the speed radar was not ready: say when it is."""
+        if not self._ops_arming or not self._speed_radar_ready():
+            return
+        self._ops_arming = False
+        if self._state == "ready":
+            self.post({"state": "ready"})
+
     def run(self) -> None:
         last_post = time.monotonic()
         while not self.stop_event.is_set():
             try:
                 # A short wait, so close() is noticed without waiting out a heartbeat.
-                report = self._reports.get(timeout=min(self.heartbeat_s, 0.25))
+                wait_s = 0.05 if self._ops_arming else 0.25
+                report = self._reports.get(timeout=min(self.heartbeat_s, wait_s))
             except queue.Empty:
+                self._check_ops_armed()
                 if self._state is None:
                     continue
                 # A TI state change goes out within a quarter second, even one no
                 # callback announced (the monitor finding a RESET mid-session).
-                ti_changed = (
+                refresh = self._refresh_due.is_set() or (
                     self.ti_radar_state is not None and self.ti_radar_state() != self._ti_sent
                 )
-                if not ti_changed and time.monotonic() - last_post < self.heartbeat_s:
+                if not refresh and time.monotonic() - last_post < self.heartbeat_s:
                     continue
-                report = {"state": self._state}
-            if report.get("refresh"):
-                if self._state is None:
+                report = {"state": self._state, "_heartbeat": True}
+            if report["state"] == "ready" and not report.get("_heartbeat"):
+                report = self._settle_ready(report)
+                if report is None:
                     continue
-                report = {"state": self._state}
+            if self._refresh_due.is_set() and self._state and not report.get("_heartbeat"):
+                self.post({"state": self._state})  # what was asked for, before moving on
             self._state = report["state"]
+            if report.get("_shot_first"):
+                self.post({"state": "ready", "result": "shot"})
             self.post(report)
             last_post = time.monotonic()
 
@@ -1877,6 +2068,10 @@ def _ti_ball_mph(measurement) -> float | None:
     )
 
 
+# A TI ball this fraction of an OPS dump's folding speed or faster says the OPS's
+# low-rate read can be a folded one (``RadarWorker.ops_ball_heard``).
+FOLDED_TI_FRACTION = 0.9
+
 # An OPS speed read at a low rate (10 ksps: everything over ~70 mph folds to a
 # slower speed) stands only when the camera's own timing of the ball
 # (``camera_speed_check``) is within this fraction of it. A follow test cannot
@@ -1889,11 +2084,6 @@ FOLDED_SPEED_TOLERANCE = 0.2
 
 class RadarWorker(threading.Thread):
     """Analyze each TI dump with the radar-only pipeline as it arrives."""
-
-    # The kiosk's countdown allows for the analysis what the last few shots
-    # took (their median, so one late clip or slow post does not move it).
-    ANALYSIS_KEEP = 5
-    ANALYSIS_MAX_S = 10.0
 
     class Stages:
         """Where one swing's time went, from the end of its readout on.
@@ -1954,7 +2144,6 @@ class RadarWorker(threading.Thread):
         self.tx_order = tx_order_from_config(args.iwr6843_config)
         self.results_path = outdir / "radar.jsonl"
         self.stop_event = threading.Event()
-        self.recent_analysis_s: deque[float] = deque(maxlen=self.ANALYSIS_KEEP)
         from openflight.iwr6843.net_limit import NetWatch  # pylint: disable=import-outside-toplevel
 
         # Whether Setup's Net cuts the TI ball line (a wrong Net must never
@@ -1999,20 +2188,6 @@ class RadarWorker(threading.Thread):
                 # One swing lost; this thread must live, or every later one is too.
                 print(f"RADAR #{capture.sequence}: this swing failed, on to the next")
                 traceback.print_exc()
-
-    def learn_analysis(self, seconds: float) -> None:
-        """Remember how long a shot took from the end of its readout to the screen."""
-        if not 0.0 < seconds <= self.ANALYSIS_MAX_S:
-            return
-        if getattr(self, "recent_analysis_s", None) is None:
-            self.recent_analysis_s = deque(maxlen=self.ANALYSIS_KEEP)
-        self.recent_analysis_s.append(seconds)
-
-    def expected_analysis_s(self) -> float:
-        """What the next countdown should allow after the readout: the median
-        of the last few shots, or ANALYSIS_S before the first one."""
-        recent = getattr(self, "recent_analysis_s", None)
-        return statistics.median(recent) if recent else ANALYSIS_S
 
     def decode(self, raw: bytes):
         """The capture decoded once, shared by the ball track and the launch analysis.
@@ -2262,10 +2437,10 @@ class RadarWorker(threading.Thread):
         measurement.confirmed_by = "speed radar and camera"
         return True
 
-    def current_club(self) -> str | None:
-        """The kiosk's selected club when it can be read, else --club."""
+    def club_for(self, capture) -> str | None:
+        """The kiosk's club when this swing was made, if it can be read, else --club."""
         if self.args.club_from:
-            club = kiosk_club(self.args.club_from)
+            club = kiosk_club(self.args.club_from, swing_age_s(capture.trigger_timestamp))
             if club is not None:
                 return club
         return self.args.club
@@ -2891,7 +3066,9 @@ class RadarWorker(threading.Thread):
         )
 
     @staticmethod
-    def carry_ti_launch(payload: dict, held_payload: dict | None, measurement, record: dict) -> dict:
+    def carry_ti_launch(
+        payload: dict, held_payload: dict | None, measurement, record: dict
+    ) -> dict:
         """A strike posted at the OPS's ball keeps the TI's launch of the same ball.
 
         2026-12-23 #57 (seq 83) style: the TI read the ball and its angles, the
@@ -2909,7 +3086,9 @@ class RadarWorker(threading.Thread):
         if "ti_ball_overruled" in record:
             return payload
         ti_ball = held_payload.get("ball_speed_mph")
-        if ti_ball is None or abs(ti_ball - payload["ball_speed_mph"]) > ball_tolerance_mph(ti_ball):
+        if ti_ball is None or abs(ti_ball - payload["ball_speed_mph"]) > ball_tolerance_mph(
+            ti_ball
+        ):
             return payload
         out = dict(payload)
         for key in TI_LAUNCH_KEYS:
@@ -3024,6 +3203,11 @@ class RadarWorker(threading.Thread):
     def post(self, capture, payload: dict, club: str | None, record: dict, shown_s: float) -> str:
         """Send one shot to the kiosk, log it and learn from it; returns "shot"."""
         if self.args.post_to:
+            # The readout took seconds: the kiosk files the shot under the club and
+            # player in play when the ball was hit, not the ones picked since.
+            age_s = swing_age_s(capture.trigger_timestamp)
+            if age_s is not None:
+                payload = {**payload, "swing_age_s": age_s}
             posting = time.monotonic()
             status = post_shot(self.args.post_to, payload)
             post_s = time.monotonic() - posting
@@ -3031,7 +3215,7 @@ class RadarWorker(threading.Thread):
             record["kiosk"] = status
             record["post_s"] = round(post_s, 3)
             shown_s += post_s
-        self.learn_analysis(shown_s)
+        record["shown_s"] = round(shown_s, 3)
         # Only full radar readings feed the next estimate: an estimate would feed
         # itself, and a camera-timed ball is a chip, never the club's usual shot.
         if payload.get("ball_speed_source") not in ("estimated", "camera", "unsure"):
@@ -3039,17 +3223,66 @@ class RadarWorker(threading.Thread):
         return "shot"
 
     def handle(self, capture) -> None:
-        """Measure one capture, then tell the kiosk the radar is ready again."""
+        """Measure one capture, then tell the kiosk how it ended.
+
+        The screen already said Ready when the radars re-armed (the TI
+        monitor's status callback); this Ready carries the result."""
         result = "failed"
+        self.missed_reason_last = None
         try:
             result = self.measure(capture)
         finally:
             if self.kiosk_status is not None:
                 if capture.valid:
-                    self.kiosk_status.learn_wait(
-                        capture.dump_duration_s, self.expected_analysis_s()
-                    )
-                self.kiosk_status.ready(result)
+                    self.kiosk_status.learn_wait(capture.dump_duration_s)
+                reason = self.missed_reason_last if result == "missed" else None
+                if reason is None:
+                    self.kiosk_status.ready(result)
+                else:
+                    self.kiosk_status.ready(result, reason)
+
+    def measure_busy_swing(self, capture, club: str | None, record: dict, stages) -> str:
+        """A swing the TI was too busy to read (``ReadoutQueue``): "shot", "no_ball" or "missed".
+
+        The camera and the OPS243 measure it as any swing the TI did not read
+        (``measure_without_ti``). When they post nothing, the swing is called a
+        miss unless the camera saw the resting ball stay put, and the screen
+        says so: a real strike is never dropped without a word.
+        """
+        print(
+            f"RADAR #{capture.sequence}: the TI radar was still reading the last swing;"
+            " the camera and the speed radar measure this one"
+        )
+        record["error"] = capture.error
+        record["readout_busy"] = True
+        payload = self.measure_without_ti(capture, club, record)
+        if "camera_strike" in record:
+            stages.lap("strike")
+        if payload is not None:
+            return self.post(capture, payload, club, record, stages.total())
+        sizes = self.ball_sizes
+        left = None if sizes is None else sizes.left_near(capture.trigger_timestamp)
+        if left is False:
+            print(f"RADAR #{capture.sequence}: no strike in it, the camera saw the ball stay")
+            return "no_ball"
+        reason = self.missed_reason(capture)
+        print(f"RADAR #{capture.sequence}: SWING MISSED: {reason}")
+        record["missed"] = reason
+        self.missed_reason_last = reason
+        return "missed"
+
+    def missed_reason(self, capture) -> str:
+        """Why a swing made during the readout got no shot, in a few words."""
+        ops = getattr(self, "ops_club_speed", None)
+        near = getattr(ops, "near", None)
+        seen = None if near is None else near(capture.trigger_timestamp)
+        if ops is None:
+            speed_radar = "there is no speed radar"
+        elif seen is None or seen.status == "refused":
+            speed_radar = "the speed radar was still re-arming"
+        else:
+            speed_radar = f"the speed radar saw no strike ({seen.status})"
+        return f"the TI radar was still reading the last swing, {speed_radar}"
 
     def strike_without_ti(self, capture, club: str | None, record: dict, **rig) -> dict | None:
         """The strike decision for a swing with no TI reading (its dump failed,
@@ -3062,13 +3295,35 @@ class RadarWorker(threading.Thread):
             payload = self.unsure_hit(capture, None, club, record, **rig)
         return payload
 
+    def measure_without_ti(self, capture, club: str | None, record: dict) -> dict | None:
+        """The shot for a swing the TI sent no dump for (not up yet, a failed
+        dump, or busy reading out the last one), or None.
+
+        Setup's distances and the case tilt hold without the TI: the camera's
+        launch angles rest on them as on any other shot.
+        """
+        case_pitch, case_roll = self.read_case_tilt()
+        geometry = self.swing_geometry(capture, case_pitch)
+        record["rig"] = geometry
+        record["case_pitch_deg"] = None if case_pitch is None else round(case_pitch, 3)
+        record["case_roll_deg"] = None if case_roll is None else round(case_roll, 3)
+        rig = {
+            "geometry": geometry,
+            "case_pitch_deg": case_pitch,
+            "case_roll_deg": case_roll,
+        }
+        payload = self.strike_without_ti(capture, club, record, **rig)
+        return self.unsure_unless_seen(capture, None, payload, record, **rig)
+
     def measure(self, capture) -> str:
         """Print and log one capture's result: "shot", "no_ball" or "failed"."""
-        from openflight.iwr6843.shot import process_dump  # pylint: disable=import-outside-toplevel
+        # pylint: disable=import-outside-toplevel
+        from openflight.iwr6843.readout_queue import TI_BUSY_ERROR
+        from openflight.iwr6843.shot import process_dump
 
         result = "failed"
         stages = self.Stages(capture)
-        club = self.current_club()
+        club = self.club_for(capture)
         camera_launch = getattr(self, "camera_launch", None)
         record = {
             "sequence": capture.sequence,
@@ -3078,33 +3333,12 @@ class RadarWorker(threading.Thread):
             "tee_m": self.args.tee_m,
             "club": club,
         }
-        if not capture.valid:
+        if not capture.valid and capture.error == TI_BUSY_ERROR:
+            result = self.measure_busy_swing(capture, club, record, stages)
+        elif not capture.valid:
             print(f"RADAR #{capture.sequence}: capture failed: {capture.error}")
             record["error"] = capture.error
-            # Setup's distances and the case tilt hold without the TI: the
-            # camera's launch angles rest on them as on any other shot.
-            case_pitch, case_roll = self.read_case_tilt()
-            geometry = self.swing_geometry(capture, case_pitch)
-            record["rig"] = geometry
-            record["case_pitch_deg"] = None if case_pitch is None else round(case_pitch, 3)
-            record["case_roll_deg"] = None if case_roll is None else round(case_roll, 3)
-            payload = self.strike_without_ti(
-                capture,
-                club,
-                record,
-                geometry=geometry,
-                case_pitch_deg=case_pitch,
-                case_roll_deg=case_roll,
-            )
-            payload = self.unsure_unless_seen(
-                capture,
-                None,
-                payload,
-                record,
-                geometry=geometry,
-                case_pitch_deg=case_pitch,
-                case_roll_deg=case_roll,
-            )
+            payload = self.measure_without_ti(capture, club, record)
             if payload is not None:
                 result = self.post(capture, payload, club, record, stages.total())
         else:
@@ -3302,15 +3536,41 @@ class RadarWorker(threading.Thread):
         return result
 
 
+def rearm_notice(kiosk_status: KioskStatus) -> Callable[[str], None]:
+    """The TI monitor's status callback: its readout is over, so Ready can show
+    (``KioskStatus.rearmed``) while the analysis goes on.
+
+    Arming at start is not told: the camera is not running yet, and ``main``
+    says Ready once it is."""
+    from openflight.measuring_status import (  # pylint: disable=import-outside-toplevel
+        MEASURING,
+        READY,
+    )
+
+    last = {"state": None}
+
+    def on_status(state: str) -> None:
+        if state == READY and last["state"] == MEASURING:
+            kiosk_status.rearmed(time.time())
+        last["state"] = state
+
+    return on_status
+
+
 def radar_trigger(
     monitor, kiosk_status: KioskStatus | None, ops_club_speed=None
 ) -> Callable[[float], bool]:
     """Freeze the radar on a swing and, when it took the trigger, start the wait on screen.
 
-    A trigger that arrives while a dump is in flight is refused by the monitor
-    and changes nothing: the screen is already showing the wait. A trigger the
-    TI takes also goes to the OPS243 (only queued there; its thread sends S!),
-    so the two radars dump on the same swings and are deaf at the same times.
+    ``monitor`` is the ``ReadoutQueue``: a trigger the TI refuses while it reads
+    out the last swing becomes a swing without the TI, measured by the camera
+    and the OPS243. A taken trigger also goes to the OPS243 (only queued there;
+    its thread sends S!, or keeps a "refused" note while it re-arms). A
+    trigger nothing takes (an echo, a radar not armed) changes nothing.
+
+    Ready follows the end of the readout (``rearm_notice``). A swing with no
+    readout to wait for asks for it here, so it comes once the camera and the
+    OPS243 have re-armed, whatever state the TI is in.
     """
 
     def on_trigger(timestamp: float) -> bool:
@@ -3319,6 +3579,10 @@ def radar_trigger(
             ops_club_speed.trigger(timestamp)
         if accepted and kiosk_status is not None:
             kiosk_status.measuring()
+            if not getattr(monitor, "capture_busy", True):
+                # No readout whose end would say Ready: the TI is not up, or its
+                # dump ended while this swing was being taken.
+                kiosk_status.rearmed(pending=True)
         return accepted
 
     return on_trigger
@@ -3610,6 +3874,7 @@ class AimCheck:
                 square = self.square_reading(still[0])
                 body = self._square_body(square, still, check)
             body["level"] = level_report(tilt.pitch_deg, tilt.roll_deg, calibration)
+            body["view"] = self._aim_view(square, still)
             self._cached = (now, body)
             return {**body, "age_s": 0.0, "stale": False}
 
@@ -3643,6 +3908,14 @@ class AimCheck:
             ball_distance_m=None if square is None else square.distance_m,
             setup_check=check,
         )
+
+    def _aim_view(self, square: "SquareReading | None", still) -> dict | None:
+        """What Setup draws over the live picture (``aim_view``), from the same
+        reading the verdict rests on. Only a ball the ball line used is drawn."""
+        if square is None:
+            return None
+        ball = None if square.bearing_deg is None else square.teed
+        return aim_view(self.aim, square.reading, square.geometry, still[0].shape, ball)
 
     def _slid_behind_ball(self, square: "SquareReading | None", body: dict) -> bool:
         """Whether Setup just saw the monitor slid from beside the ball to
@@ -3740,7 +4013,9 @@ class PreviewServer(threading.Thread):
 
     The recorder owns the camera, so the kiosk cannot open it; the kiosk asks
     here instead (``--recorder-camera-url``). A JPEG is made only when asked,
-    and the tab polls every few seconds, so this costs nothing between asks.
+    so this costs nothing between asks. Setup asks a few times a second; while
+    a swing is being captured the last JPEG is served again, so watching the
+    picture never takes time from the swing.
     For the camera's self-calibration it also serves an averaged still
     (``/still.npy?frames=N``) and the case tilt (``/tilt.json?samples=N``),
     since only the recorder may hold the camera and the tilt sensor.
@@ -3764,12 +4039,21 @@ class PreviewServer(threading.Thread):
         self.httpd = ThreadingHTTPServer((host, port), self._handler())
         self.httpd.daemon_threads = True
         self.port = self.httpd.server_address[1]
+        self._last_jpeg: bytes | None = None
+
+    def preview_jpeg(self) -> bytes | None:
+        """The camera's picture now, or the last one while a swing is captured."""
+        if self._last_jpeg is not None and getattr(self.runtime, "capture_busy", False):
+            return self._last_jpeg
+        self._last_jpeg = self.runtime.capture_preview_jpeg()
+        return self._last_jpeg
 
     def _handler(self):
         runtime = self.runtime
         case_pitch = self.case_pitch
         still_timeout_s = self.still_timeout_s
         aim_check = self.aim_check
+        preview_jpeg = self.preview_jpeg
 
         class Handler(BaseHTTPRequestHandler):
             def do_GET(self):  # noqa: N802 (http.server's name)
@@ -3781,7 +4065,7 @@ class PreviewServer(threading.Thread):
                 elif path == "/tilt.json":
                     self._tilt(query)
                 elif path == "/preview.jpg":
-                    jpeg = runtime.capture_preview_jpeg()
+                    jpeg = preview_jpeg()
                     if jpeg is None:
                         self._send(503, b"Camera not running", "text/plain")
                     else:
@@ -3860,7 +4144,7 @@ class PreviewServer(threading.Thread):
                 self.end_headers()
                 self.wfile.write(body)
 
-            def log_message(self, *_args):  # quiet: the tab polls every few seconds
+            def log_message(self, *_args):  # quiet: the screen polls
                 return
 
         return Handler
@@ -3910,11 +4194,13 @@ def start_radar(
     trigger_observers: list[Callable[[float], None]] | None = None,
     *,
     port: str | None = None,
+    status_callback: Callable[[str], None] | None = None,
 ):
     """Configure the TI radar; return (monitor, calibration).
 
     With --trigger camera the radar takes software triggers from the camera;
     with --trigger sound it listens to the sound sensor's GATE on --sound-pin.
+    ``status_callback`` hears the monitor's ready/measuring/offline changes.
     The monitor's start sends the whole profile (sensorStop, flushCfg, every
     line, sensorStart) and checks the TI is capturing, so this is also how a
     TI is brought back after a power cycle or RESET.
@@ -3933,6 +4219,7 @@ def start_radar(
         button_factory=None if sound else NoTriggerInput,
         save_dumps=True,
         trigger_observers=trigger_observers if sound else None,
+        status_callback=status_callback,
     )
     try:
         monitor.start(armed=True)
@@ -3978,7 +4265,12 @@ def supervise_radar(
     if make_monitor is None:
 
         def make_monitor(port: str):
-            return start_radar(args, session_dir, port=port)[0]
+            return start_radar(
+                args,
+                session_dir,
+                port=port,
+                status_callback=None if kiosk_status is None else rearm_notice(kiosk_status),
+            )[0]
 
     if power is None:
         power = UsbPortPower(args.ti_power_cycle)
@@ -4105,11 +4397,21 @@ def main(argv: list[str] | None = None) -> int:
                 args,
                 session_dir,
                 trigger_observers=[sound_trigger(worker_holder, kiosk_status, ops_club_speed)],
+                status_callback=None if kiosk_status is None else rearm_notice(kiosk_status),
             )
         else:
-            radar_monitor, calibration, ti_supervisor = supervise_radar(
-                args, session_dir, kiosk_status
-            )
+            switch, calibration, ti_supervisor = supervise_radar(args, session_dir, kiosk_status)
+            # pylint: disable-next=import-outside-toplevel
+            from openflight.iwr6843.readout_queue import ReadoutQueue
+
+            # A swing in the TI's readout gets the camera (and the OPS243 when it
+            # is ready) instead of vanishing (ReadoutQueue). It stands in front of
+            # the supervised radar, so it holds whichever monitor that has.
+            radar_monitor = ReadoutQueue(switch, log=print)
+        if kiosk_status is not None:
+            kiosk_status.radar_busy = lambda: radar_monitor.capture_busy
+            if ops_club_speed is not None:
+                kiosk_status.speed_radar_armed = lambda: ops_club_speed.armed
         ball_sizes = BallSizes()
         if not args.no_camera_launch:
             camera_launch = CameraLaunchReader(args, ball_sizes)
@@ -4168,6 +4470,9 @@ def main(argv: list[str] | None = None) -> int:
         gate_state=(lambda: radar_monitor.trigger_input_active) if sound else None,
     )
     worker_holder["worker"] = worker
+    if kiosk_status is not None and not sound:
+        # Ready waits for the camera's cooldown too, not only the radars.
+        kiosk_status.camera_armed = lambda: worker.camera_armed
 
     if radar_worker is not None:
         radar_worker.start()
@@ -4258,6 +4563,11 @@ def main(argv: list[str] | None = None) -> int:
         wait_for_sync(5.0)
         clock_notes.finish()
     print(f"{saved} clip(s), {worker.triggers} trigger(s), {worker.dropped} frame(s) dropped")
+    if ops_club_speed is not None and ops_club_speed.rearm_times:
+        print(ops_club_speed.rearm_summary())
+    busy_swings = getattr(radar_monitor, "busy_swings", 0)
+    if busy_swings:
+        print(f"{busy_swings} swing(s) came during a TI readout: measured without the TI")
     return 0
 
 

@@ -415,8 +415,7 @@ def _enters_at_ball(track: BallTrack, range_res_m: float, max_r: float) -> bool:
     if first <= tracking.BALL_GATES_M[0][0] + tracking.BALL_ENTRY_MARGIN_M:
         return True
     return (
-        track.t_first <= tracking.BALL_LEAD_TOLERANCE_S
-        and first <= max_r - net_limit.NET_MARGIN_M
+        track.t_first <= tracking.BALL_LEAD_TOLERANCE_S and first <= max_r - net_limit.NET_MARGIN_M
     )
 
 
@@ -477,11 +476,7 @@ def _past_net(
         # ball stays, never a faster stray line.
         off = abs(open_track.speed_ms / capped.speed_ms - 1.0)
         smoother = open_track.rms_bins <= capped.rms_bins - SMOOTHER_BY_BINS
-        if (
-            overrun
-            and (off <= SAME_BALL_SPEED_FRAC or smoother)
-            and _same_line(open_track, capped)
-        ):
+        if overrun and (off <= SAME_BALL_SPEED_FRAC or smoother) and _same_line(open_track, capped):
             return net_limit.STATUS_OVERRUN
         return None
     return net_limit.STATUS_OVERRUN if overrun else net_limit.STATUS_CUT
@@ -549,9 +544,7 @@ def process_dump(
         capped_end = net_limit.line_end_m(track, geo.range_res_m)
         open_end = net_limit.line_end_m(open_track, geo.range_res_m)
         why = _past_net(open_track, track, geo.range_res_m, max_r, net_range_m)
-        open_reach = _clean_ball(open_track) and _enters_at_ball(
-            open_track, geo.range_res_m, max_r
-        )
+        open_reach = _clean_ball(open_track) and _enters_at_ball(open_track, geo.range_res_m, max_r)
         if why is not None:
             mti, track, notch_used = open_mti, open_track, open_notch
             max_r, net_status = None, why

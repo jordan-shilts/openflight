@@ -45,18 +45,18 @@ describe('MetricCard', () => {
     expect(html).toContain('metric-card__confidence-label">experimental<');
   });
 
-  it('shows an estimated mark on the title, not beside the value', () => {
+  it('outlines a value that was not measured, names it and drops the confidence dots', () => {
     const estimated = renderToString(
-      <MetricCard value="8.9" unit="°" label="V. launch" labelPosition="above" estimated />
+      <MetricCard value="8.9" unit="°" label="V. launch" loose="estimated" subtext="camera fused" confidence="high" />
     );
-    const labelIdx = estimated.indexOf('metric-card__label');
-    const markIdx = estimated.indexOf('metric-card__estimated');
-    const valueIdx = estimated.indexOf('metric-card__value-row');
-    expect(markIdx).toBeGreaterThan(labelIdx);
-    expect(markIdx).toBeLessThan(valueIdx);
+    expect(estimated).toContain('metric-card__value--outlined');
+    expect(estimated).toContain('>estimated, camera fused<');
+    expect(estimated).not.toContain('metric-card__confidence-dots');
+    expect(css).toMatch(/\.metric-card__value--outlined \{[^}]*-webkit-text-stroke/);
 
-    const measured = renderToString(<MetricCard value="140.7" unit="mph" label="Ball speed" />);
-    expect(measured).not.toContain('metric-card__estimated');
+    const measured = renderToString(<MetricCard value="140.7" unit="mph" label="Ball speed" confidence="high" />);
+    expect(measured).not.toContain('outlined');
+    expect(measured).toContain('metric-card__confidence-dots');
   });
 
   it('always reserves a meta slot on label-above tiles so values share a row', () => {

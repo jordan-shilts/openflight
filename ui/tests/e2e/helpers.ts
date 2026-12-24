@@ -108,6 +108,28 @@ export async function gotoApp(page: Page, path = '/') {
   await page.goto(`${UI_URL}${path}`);
 }
 
+/** Opens a screen by name: a footer tab, or a card on the More page. */
+export async function openView(page: Page, name: string) {
+  const tabs = page.locator('.panel-footer__tabs');
+  const tab = tabs.getByRole('button', { name: new RegExp(`^${name}`) });
+  if ((await tab.count()) > 0) {
+    await tab.click();
+    return;
+  }
+  await tabs.getByRole('button', { name: 'More' }).click();
+  const card = (title: string) =>
+    page.locator('.more__card').filter({ has: page.locator('.page__title', { hasText: new RegExp(`^${title}`) }) });
+  if (name === 'Camera' || name === 'Debug') {
+    await card('Troubleshooting').click();
+  }
+  await card(name).click();
+}
+
+/** Live opens on the Shot screen; the ten-tile table is one tap away. */
+export async function openDataView(page: Page) {
+  await page.locator('.panel-header').getByRole('button', { name: 'Data', exact: true }).click();
+}
+
 /** Production kiosk sizes the Live grid must fit. */
 export const KIOSK_VIEWPORTS = [
   { width: 800, height: 400 },
@@ -123,9 +145,9 @@ export const WIDEST_LIVE_METRIC_VALUE = '10,000';
 
 export async function liveMetricValueFontSizes(page: Page): Promise<number[]> {
   await page.evaluate(() => document.fonts.ready);
-  return page.locator('.live-panel__grid .metric-card__value').evaluateAll((values) =>
-    values.map((value) => parseFloat(getComputedStyle(value).fontSize))
-  );
+  return page
+    .locator('.live-panel__grid .metric-card__value')
+    .evaluateAll((values) => values.map((value) => parseFloat(getComputedStyle(value).fontSize)));
 }
 
 export async function overflowingLiveMetricValues(page: Page): Promise<string[]> {
@@ -175,10 +197,8 @@ export async function overflowingLiveMetricValues(page: Page): Promise<string[]>
         textRect.bottom > cardRect.bottom + slop ||
         textRect.top < cardRect.top - slop;
       const rowOverflowsCard = rowRect.right > cardRect.right + slop || row.scrollWidth > row.clientWidth + slop;
-      const overlapsLabel =
-        label instanceof HTMLElement && rowRect.top < label.getBoundingClientRect().bottom - slop;
-      const overlapsMeta =
-        meta instanceof HTMLElement && rowRect.bottom > meta.getBoundingClientRect().top + slop;
+      const overlapsLabel = label instanceof HTMLElement && rowRect.top < label.getBoundingClientRect().bottom - slop;
+      const overlapsMeta = meta instanceof HTMLElement && rowRect.bottom > meta.getBoundingClientRect().top + slop;
 
       if (
         valueOverflowsCard ||

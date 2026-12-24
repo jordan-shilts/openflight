@@ -1042,9 +1042,7 @@ def test_a_dump_slower_than_its_setting_allows_was_sampled_slower(dump_s, settin
 def test_a_folded_dump_gives_no_club_speed():
     """At 10 ksps a 9-iron's 80+ mph club folds to a slower reading: a chip's
     ball can match the TI and still carry a wrong club."""
-    capture = OPSCapture(
-        0.0, "ok", ball_speed_mph=33.0, club_speed_mph=24.0, folds_above_mph=69.5
-    )
+    capture = OPSCapture(0.0, "ok", ball_speed_mph=33.0, club_speed_mph=24.0, folds_above_mph=69.5)
 
     verdict = judge_club_speed(capture, 33.5)
 
@@ -1055,3 +1053,40 @@ def test_a_folded_dump_gives_no_club_speed():
 def test_a_low_rate_dump_folds_fast_speeds():
     assert folding_speed_mph(30000) > 200.0
     assert folding_speed_mph(10000) == pytest.approx(69.5, abs=0.5)
+
+
+def test_the_rearm_after_each_dump_is_timed_and_saved(stop_workers, tmp_path):
+    """The wait before Ready rests on the OPS243's re-arm: measured on the Pi, not guessed."""
+    radar = FakeRadar([synthetic_dump(85.0, 120.0)])
+    worker, _logs = started(radar, save_path=tmp_path / "ops243.jsonl")
+    stop_workers(worker)
+    swing = time.time()
+
+    assert worker.trigger(swing) is True
+    assert worker.verdict_for(swing, 121.0, club="7-iron").club_speed_mph is not None
+    assert wait_until(lambda: len(worker.rearm_times) == 1)
+
+    assert 0.0 <= worker.rearm_times[0] < 5.0
+    [line] = (tmp_path / "ops243_rearm.jsonl").read_text().splitlines()
+    entry = json.loads(line)
+    assert entry["trigger_timestamp"] == swing
+    assert entry["status"] == "ok"
+    assert entry["armed_after_s"] == pytest.approx(worker.rearm_times[0], abs=0.001)
+    assert "re-armed 1 time(s)" in worker.rearm_summary()
+
+
+def test_a_failed_rearm_is_not_timed(stop_workers, tmp_path):
+    radar = FakeRadar([synthetic_dump(85.0, 120.0)])
+    radar.rearm_results = [False, False]
+    worker, _logs = started(radar, save_path=tmp_path / "ops243.jsonl")
+    stop_workers(worker)
+    swing = time.time()
+
+    worker.trigger(swing)
+    worker.verdict_for(swing, 121.0, club="7-iron")
+    assert wait_until(
+        lambda: ("rearm", 16) in radar.calls and radar.calls.count(("rearm", 16)) >= 2
+    )
+
+    assert list(worker.rearm_times) == []
+    assert not (tmp_path / "ops243_rearm.jsonl").exists()

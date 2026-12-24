@@ -1,0 +1,249 @@
+.session__top {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.session__top .page__title {
+  flex: none;
+}
+
+.session__chips {
+  display: flex;
+  flex: 1;
+  gap: 0.4rem;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+  touch-action: none;
+}
+
+.session__chips::-webkit-scrollbar {
+  display: none;
+}
+
+.session__chips .page__button {
+  flex: none;
+  /* The scroller would cut off a ring drawn outside. */
+  outline-offset: -3px;
+}
+
+.session__chips small {
+  margin-left: 0.2rem;
+  font-weight: 400;
+}
+
+/* The pattern stays in view while the list scrolls. */
+.session__pattern {
+  position: sticky;
+  top: 0;
+}
+
+.session__pattern .dispersion {
+  max-height: 48vh;
+}
+
+.session__pattern .page__note {
+  margin-top: 0.4rem;
+}
+
+.session__list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.session__shot {
+  display: grid;
+  grid-template-columns: 1.4rem minmax(0, 1fr) minmax(0, 0.9fr) minmax(0, 1fr);
+  align-items: center;
+  gap: 0.4rem;
+  width: 100%;
+  min-height: 3rem;
+  padding: 0.2rem 0.5rem;
+  border: 0;
+  border-bottom: 1px solid var(--color-border-soft);
+  background: none;
+  color: var(--color-text);
+  font-family: inherit;
+  font-size: 0.75rem;
+  text-align: left;
+  cursor: pointer;
+}
+
+.session__shot[aria-pressed='true'] {
+  background: color-mix(in srgb, var(--color-text) 11%, transparent);
+}
+
+.session__shot small {
+  display: block;
+  color: var(--color-text-muted);
+  font-size: 0.625rem;
+}
+
+.session__number {
+  color: var(--color-text-muted);
+}
+
+.session__carry .page__number {
+  font-size: 1.375rem;
+}
+
+.session__finish {
+  text-align: right;
+}
+
+.session-sheet {
+  position: fixed;
+  inset: 0;
+  z-index: 35;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: max(0.75rem, env(safe-area-inset-top)) 0.75rem max(0.75rem, env(safe-area-inset-bottom));
+}
+
+.session-sheet__scrim {
+  position: absolute;
+  inset: 0;
+  border: 0;
+  background: var(--color-scrim);
+  cursor: pointer;
+}
+
+.session-sheet__box {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  box-sizing: border-box;
+  width: min(36rem, 100%);
+  max-height: 100%;
+  padding: 0.9rem 1rem;
+  border: 1px solid var(--color-border);
+  border-radius: 0.6rem;
+  background: var(--color-surface);
+  color: var(--color-text);
+}
+
+.session-sheet__body {
+  min-height: 0;
+  overflow-y: auto;
+  touch-action: none;
+}
+
+.session-sheet__body button {
+  touch-action: none;
+}
+
+.session-sheet__body > .page__note {
+  margin-bottom: 0.4rem;
+}
+
+.session-sheet__values {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  column-gap: 1.5rem;
+  margin: 0;
+}
+
+.session-sheet__values > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  min-height: 2rem;
+  border-bottom: 1px solid var(--color-border-soft);
+  font-size: 0.75rem;
+}
+
+.session-sheet__values small {
+  display: block;
+  color: var(--color-text-muted);
+  font-size: 0.625rem;
+}
+
+.session-sheet__values dd {
+  margin: 0;
+  font-weight: 700;
+  text-align: right;
+}
+
+.session-sheet__values .session-sheet__missing {
+  color: var(--color-text-muted);
+  font-weight: 400;
+}
+
+/* Stays in reach however long the values are. */
+.session-sheet__actions {
+  position: sticky;
+  bottom: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.6rem;
+  padding-top: 0.6rem;
+  background: var(--color-surface);
+}
+
+.session-sheet__actions .page__note {
+  flex: 1 1 12rem;
+}
+
+.session-sheet__actions .panel-action {
+  min-height: 2.75rem;
+}
+
+.session-recap {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.75rem;
+  margin-bottom: 0.6rem;
+}
+
+/* The same turf as the patterns, in both themes. */
+.session-recap__card {
+  padding: 0.8rem 1rem;
+  border-radius: 0.6rem;
+  background: var(--page-turf);
+  color: var(--page-ball);
+}
+
+.session-recap__card h3,
+.session-recap__card p {
+  margin: 0;
+  font-weight: 500;
+  font-size: 0.8125rem;
+  line-height: 1.35;
+}
+
+.session-recap__card .page__number {
+  display: block;
+  margin: 0.3rem 0;
+  font-size: 3rem;
+}
+
+@media (max-width: 640px) and (orientation: portrait) {
+  .session__top {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 0.5rem;
+  }
+
+  .session__chips {
+    flex: none;
+  }
+
+  .session__pattern {
+    position: static;
+  }
+
+  .session__pattern .dispersion {
+    max-height: none;
+  }
+
+  .session-sheet__values,
+  .session-recap {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

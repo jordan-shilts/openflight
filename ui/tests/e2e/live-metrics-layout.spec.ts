@@ -2,6 +2,7 @@ import { test } from '@playwright/test';
 import {
   expect,
   gotoApp,
+  openDataView,
   KIOSK_VIEWPORTS,
   liveMetricValueFontSizes,
   overflowingLiveMetricMetadata,
@@ -27,6 +28,7 @@ for (const viewport of KIOSK_VIEWPORTS) {
 
       await gotoApp(page);
       await dismissPicker(page);
+      await openDataView(page);
 
       await expect(page.locator('.live-panel__grid .metric-card')).toHaveCount(10);
 
@@ -51,6 +53,7 @@ for (const viewport of KIOSK_VIEWPORTS) {
 
       await gotoApp(page);
       await dismissPicker(page);
+      await openDataView(page);
 
       const subtitles = [
         'spin-adjusted',
@@ -99,6 +102,7 @@ test.describe('live metrics on a phone held upright (390×844)', () => {
 
     await gotoApp(page);
     await dismissPicker(page);
+    await openDataView(page);
 
     const grid = page.locator('.live-panel__grid');
     await expect(grid.locator('.metric-card')).toHaveCount(10);
@@ -132,6 +136,6 @@ test.describe('live metrics on a phone held upright (390×844)', () => {
 
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
     await expect(page.getByRole('button', { name: 'Change club' })).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Stats', exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'More', exact: true })).toBeVisible();
   });
 });

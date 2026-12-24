@@ -1,5 +1,7 @@
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { ALL_CLUBS, CLUBS_BY_TYPE, getClubName } from './clubs';
+import { ALL_CLUBS, AVERAGE_BALL_SPEEDS, BAG_CLUB_IDS, CLUBS_BY_TYPE, getClubLabel, getClubName } from './clubs';
 
 describe('clubs data', () => {
   it('flattens every grouped club into ALL_CLUBS', () => {
@@ -25,6 +27,17 @@ describe('clubs data', () => {
   });
 });
 
+describe('bag order', () => {
+  it('holds every club but the putter once', () => {
+    const swung = ALL_CLUBS.map((club) => club.id).filter((id) => id !== 'putter');
+    expect([...BAG_CLUB_IDS].sort()).toEqual(swung.sort());
+  });
+
+  it('has a short label for a club and the id for anything else', () => {
+    expect([getClubLabel('gw'), getClubLabel('Swing Speed')]).toEqual(['52°', 'Swing Speed']);
+  });
+});
+
 describe('getClubName', () => {
   it('returns the prose name used in the header', () => {
     expect(getClubName('driver')).toBe('Driver');
@@ -34,5 +47,18 @@ describe('getClubName', () => {
 
   it('falls back to the id when the club is unknown', () => {
     expect(getClubName('not-a-club')).toBe('not-a-club');
+  });
+
+  it('has the same average ball speeds as the server', () => {
+    const physics = readFileSync(
+      fileURLToPath(new URL('../../../src/openflight/clubs/physics.py', import.meta.url)),
+      'utf8'
+    );
+    const speeds = [...physics.matchAll(/ClubType\.(\w+): ClubPhysics\([\d.]+, [\d.]+, ([\d.]+),/g)].map(
+      ([, type, speed]) => [type.toLowerCase().replace(/^(iron|wood|hybrid)_(\d)$/, '$2-$1'), Number(speed)]
+    );
+    const bag = speeds.filter(([club]) => club !== 'putter' && club !== 'unknown');
+    expect(AVERAGE_BALL_SPEEDS).toEqual(Object.fromEntries(bag));
+    expect(Object.keys(AVERAGE_BALL_SPEEDS)).toEqual(BAG_CLUB_IDS);
   });
 });

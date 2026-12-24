@@ -14,8 +14,8 @@ export interface MetricCardProps {
    * the number underneath; the original card leads with the number.
    */
   labelPosition?: 'below' | 'above';
-  /** Modeled value. Shown as an ≈ mark; measured values have no mark. */
-  estimated?: boolean;
+  /** Not measured closely enough to trust: hollow digits and this word. */
+  loose?: 'estimated' | 'unsure' | 'notAimed';
   confidence?: SpinQuality | null;
   /** Override confidence copy while preserving its dot level. */
   confidenceLabel?: string;
@@ -24,18 +24,6 @@ export interface MetricCardProps {
   /** Marks an interactive card as the currently promoted one (`aria-pressed`). */
   selected?: boolean;
   className?: string;
-}
-
-export function EstimatedMark() {
-  return (
-    <span className="metric-card__estimated" title={t('metric.estimated')}>
-      <svg viewBox="0 0 16 10" aria-hidden="true">
-        <path d="M1 3.1c2.2-1.6 4.4 1.6 6.6 0s4.4-1.6 6.6 0" />
-        <path d="M1 7.4c2.2-1.6 4.4 1.6 6.6 0s4.4-1.6 6.6 0" />
-      </svg>
-      <span className="metric-card__estimated-label">{t('metric.estimated')}</span>
-    </span>
-  );
 }
 
 export function MetricCard({
@@ -50,7 +38,7 @@ export function MetricCard({
   confidenceLabel,
   onClick,
   selected,
-  estimated,
+  loose,
   className,
 }: MetricCardProps) {
   const classes = ['metric-card', `metric-card--${variant}`, `metric-card--label-${labelPosition}`];
@@ -67,16 +55,14 @@ export function MetricCard({
     classes.push(className);
   }
 
-  const label_ = (
-    <span className="metric-card__label">
-      {label}
-      {estimated ? <EstimatedMark /> : null}
-    </span>
-  );
+  // Dots would vouch for a value that no sensor read; a word of its own ("experimental") does not.
+  const showConfidence = confidence && !(loose && !confidenceLabel);
+  const notes = [loose && t(`shot.${loose}`), subtext].filter(Boolean).join(', ');
+  const label_ = <span className="metric-card__label">{label}</span>;
   const meta = (
     <>
-      {subtext ? <span className="metric-card__subtext metric-card__confidence-label">{subtext}</span> : null}
-      {confidence ? (
+      {notes ? <span className="metric-card__subtext metric-card__confidence-label">{notes}</span> : null}
+      {showConfidence ? (
         <div className={`metric-card__confidence metric-card__confidence--${confidence}`}>
           {confidence !== 'experimental' ? (
             <span className="metric-card__confidence-dots">
@@ -94,7 +80,9 @@ export function MetricCard({
     <>
       {labelPosition === 'above' ? label_ : null}
       <div className="metric-card__value-row">
-        <span className="metric-card__value">{value}</span>
+        <span className={loose ? 'metric-card__value metric-card__value--outlined' : 'metric-card__value'}>
+          {value}
+        </span>
         {unit ? <span className="metric-card__unit">{unit}</span> : null}
       </div>
       {labelPosition === 'below' ? label_ : null}

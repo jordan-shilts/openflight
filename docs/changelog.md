@@ -8,6 +8,67 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **Every saved shot on every screen.** Bag, Session, Shots, Stats, Club and
+  Profiles all read one shared list of the shots stored on the monitor. The Bag
+  shows how many were hit, how many count toward the carries, and why the rest
+  do not; a shot whose launch was not read still counts for ball speed. Session
+  has a Today / All shots switch. Deleted and simulated shots stay out.
+- **The shot history comes from this device first.** Supabase is the backup:
+  shots stored only there are added, and none is counted twice.
+- **A shot saved under the wrong player or club can be corrected** without
+  changing its stored copy or anything measured (`shot_corrections.py`).
+- **Shots go to GSPro's real player.** A stand-in name such as "Practice" or
+  "Guest", or a name nobody here has, keeps the last real player, and a
+  simulator never adds a profile. Live says who shots are saved as, and offers
+  to add a real player it does not know.
+- **A swing made while the radar reads out the last one is measured, or named.** The camera and the speed radar measure it; when nothing can, the row says "Swing missed" and the session log keeps why. Ready now comes as soon as the camera, the TI radar and the speed radar can all take a swing (about 2.7 s after a hit, down from 4.3 s typical and up to 7.8 s), with "Speed radar not ready" when the speed radar is late. The speed radar's re-arm time is logged in `ops243_rearm.jsonl`.
+- **Hear the result.** Turn on "Speak shots here" under More, on the phone, the
+  Mac or any screen with a voice, and it says each shot ("152, 4 left"), why a
+  swing gave none, and sounds a tone when the next one can go. "Test sound"
+  tells whether a screen has a speaker. See [Shot screen](using/shot-screen.md).
+- **Calmer Live and More screens.** One alert at a time over the state row, with
+  a count of what waits behind it; numbers that were not read share one small
+  box, so the others are larger; More starts with Setup and Profiles, and keeps
+  Camera and Debug under Troubleshooting.
+- **A warning before the card fills.** With under 20 GB free, a line on Live says
+  about how many more swings fit. "Dismiss" hides it until half of that space is
+  gone; it goes away by itself when space is freed.
+- **A missed swing no longer passes for the last number.** While a swing is measured, and after one that gave no shot, the shown shot is dimmed and marked "Last shot"; the state row is large and colored, keeps the result until the next swing, and says when the recorder stopped. Data and Flight now outline estimated and unsure numbers like the Shot screen.
+- **Easier to use with a glove and from the mat.** Larger buttons and tabs that
+  touch each other; stopping a game, deleting a ball and starting a new run
+  ignore a double tap; the target distance and the miss are large numbers, with
+  the last shot dimmed; and a ball that does not count says to hit it again.
+- **Live says which shots the simulator didn't get**, and which it never
+  confirmed. The session log keeps the simulator's reply to each shot and how
+  long it took (`sim_reply`), and every shot that did not get through
+  (`sim_problem`). See docs/using/simulator/index.md.
+- **A deleted shot stays out of the usual numbers.** Its stored copy is kept
+  unchanged and marked as deleted, where it used to count again after a reload.
+- **Five tabs instead of ten: Live, Practice, Bag, Session and More.** Shots,
+  Stats, Club, Camera, Setup, Profiles, Debug and the menu are cards on More, so
+  each is one tap further away and nothing was removed. The words are larger, and
+  in English all five fit a phone.
+- **Proving run:** a short list of real balls to check the monitor outdoors, each marked right or wrong, with a saved result ([how it works](using/proving-run.md)).
+- **A Practice tab with a wedge chart and random targets.** Three balls fill a
+  square of the chart; ten balls at new distances make a scored game. See
+  [Practice](using/practice.md).
+- **Bag and Session tabs.** Carry band and gaps per club, landing patterns, today's balls with where each value came from, and a recap that clears nothing.
+- **Live opens on a Shot screen.** One big number (carry until another is
+  tapped) over a drawn driving range with the flight, a plain line about the
+  shot, and a band under each number showing the player's usual with that club.
+  Tap the big number to fill the screen. Estimated numbers are outlined and
+  carry says "calculated". The Data and Flight views are one and two taps away.
+  `/api/history` now says where each ball speed and direction came from, so
+  unsure and unmeasured ones stay out of the usual ranges.
+- **Setup's "Square & level" shows the live camera picture**, with a dashed line
+  where the ball (or the set straight line) belongs, a solid line where it is now,
+  and a ring on the spot taken for the ball. The picture refreshes about three
+  times a second while Setup is open; while a swing is being captured the
+  recorder serves the last picture again, so watching never delays a swing.
+- **Offline measured spin for wedges and irons** (`rolling_buffer/spin_harmonics.py`,
+  `scripts/analysis/replay_spin_harmonics.py`). Reads spin from recorded raw
+  OPS243 dumps, including the swing recorder's `ops243.jsonl`, and says "not
+  measured" when the evidence is thin. No live shot or simulator uses it yet.
 - **Every real hit is kept, and what was not measured is said so** (round of
   2026-12-19: 134 triggers, 41 shots posted, 12 real hits lost). A wider camera
   search runs when the standard one fails (60 deg either side, 15 ms before
@@ -124,6 +185,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (800-900 rpm up) and 7-iron to lob wedge (500 rpm down). On the 22
   TrackMan-measured shots in the repo the shared table's median error is 14%,
   against 20% for the one it replaces.
+- **OPS243 shots are handed over sooner.** The sound trigger returns an accepted
+  capture at once and runs the post-dump clock sync and re-arm on a helper thread,
+  about 1.35 s of serial work that no longer delays the shot.
+  The status light waits for that re-arm before showing ready, and a manual
+  radar reset is refused while it still runs.
 - **The OPS sound-trigger hardware test defaults to the Pi GPIO UART.**
   `scripts/hardware-test/test_sound_trigger.py` now uses `/dev/ttyAMA0`
   when `--port` is omitted. For USB, pass the device explicitly, for example
@@ -142,6 +208,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   [Electron Kiosk Shell](electron-kiosk-shell.md#browser-local-state-breaking-on-first-electron-launch).
 
 ### Fixed
+- **The session recap no longer gives advice from chips.** It uses full swings
+  only, calls a club steady or worth work only when it stands out, and otherwise
+  says so.
+- **Stopping the kiosk with systemd ends the session log properly.** It used to
+  end on the spot, with no line for a shot still waiting for the simulator.
+- **A slow simulator no longer gets the same shot again.** A reply that took
+  over 2 s made OpenFlight reconnect and resend, up to 4 times in 7.5 s. A shot is
+  now resent only when it never left the Pi or the other computer refused it.
+- **A shot keeps the club and player from the moment of the swing.** They were
+  read when the result arrived, about 7 s later, so a club picked in between gave
+  the wrong club, carry and spin. The recorder sends `swing_age_s`; **update its
+  own copy too** (all of `src/openflight/` first, then the script), or shots are
+  filed under the current club as before.
+- **A recorder's shot is on the card before the kiosk confirms it**, instead of a
+  few milliseconds after.
+- A shot held at the instant a simulator connected no longer waits for the next
+  reconnect.
 - **The camera recorder only sends a shot when the camera saw the ball leave.**
   The radar finds ball-like tracks in captures with no strike: on 2026-11-13 it
   read 90 mph while a new ball was raked into place and 104 mph while the
@@ -172,6 +255,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   9 ms, since the ball always leaves first. Replayed on 173 saved swings, 20
   change, all from half speed to 95-129 mph, and none get worse. The club
   estimator's searches are unchanged.
+- **The UI gets the current state when it connects, with python-socketio
+  5.19.1 too.** The server broadcast that state from its connect handler, and
+  that release no longer delivers a broadcast to a client whose connect handler
+  is still running. On a fresh install the UI then got no simulator or battery
+  status until the next update of each, and was not told that the server runs
+  in mock or debug mode. The state is now addressed to the connecting client.
+- **GSPro no longer shows unmeasured club fields as zero.** Shots send club speed
+  when it was measured, club path only when it was measured, and attack angle,
+  face and loft only when they were resolved, instead of the full club schema
+  with zero defaults. A shot with a path or attack angle but no club speed leaves
+  the speed out rather than sending 0 mph.
 - **Simulator output tags estimated launch angles as estimated.** When the
   server fills in a launch angle before the sim fan-out, the resolver tagged
   it, and the carry built on it, as measured. It now reads the angle's source,

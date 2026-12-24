@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import type { PowerStatus } from '../types/power';
 import type { SimShotInfo, SimStatus } from '../types/socket';
+import type { StorageStatus } from '../types/storage';
 
 interface SystemState {
   connected: boolean;
@@ -12,6 +13,11 @@ interface SystemState {
   latestSimShots: Record<string, SimShotInfo>;
   serverClub: string | null;
   powerStatus: PowerStatus | null;
+  storageStatus: StorageStatus | null;
+  /** Space left when the low-space line was dismissed; null once space is freed. */
+  storageDismissedAtGb: number | null;
+  /** The last deleted shot is off the list, but the monitor could not mark its stored copy. */
+  deletionNotSaved: boolean;
   setConnected: (connected: boolean) => void;
   setMockMode: (mockMode: boolean) => void;
   setDebugMode: (debugMode: boolean) => void;
@@ -20,6 +26,9 @@ interface SystemState {
   setLatestSimShot: (shot: SimShotInfo) => void;
   setServerClub: (club: string | null) => void;
   setPowerStatus: (status: PowerStatus) => void;
+  setStorageStatus: (status: StorageStatus) => void;
+  dismissStorageAlert: () => void;
+  setDeletionNotSaved: (deletionNotSaved: boolean) => void;
 }
 
 export const useSystemStore = create<SystemState>((set) => ({
@@ -32,6 +41,9 @@ export const useSystemStore = create<SystemState>((set) => ({
   latestSimShots: {},
   serverClub: null,
   powerStatus: null,
+  storageStatus: null,
+  storageDismissedAtGb: null,
+  deletionNotSaved: false,
   setConnected: (connected) => set({ connected }),
   setMockMode: (mockMode) => set({ mockMode }),
   setDebugMode: (debugMode) => set({ debugMode }),
@@ -46,4 +58,11 @@ export const useSystemStore = create<SystemState>((set) => ({
     })),
   setServerClub: (serverClub) => set({ serverClub }),
   setPowerStatus: (status) => set({ powerStatus: status }),
+  setStorageStatus: (storageStatus) =>
+    set((state) => ({
+      storageStatus,
+      storageDismissedAtGb: storageStatus.low ? state.storageDismissedAtGb : null,
+    })),
+  dismissStorageAlert: () => set((state) => ({ storageDismissedAtGb: state.storageStatus?.free_gb ?? null })),
+  setDeletionNotSaved: (deletionNotSaved) => set({ deletionNotSaved }),
 }));

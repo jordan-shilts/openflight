@@ -1,5 +1,5 @@
 import type { MessageKey } from '../../i18n/en';
-import type { CameraAimLevel, CameraAimState } from '../../services/cameraAim';
+import type { AimVerdict, CameraAimLevel, CameraAimReport, CameraAimState } from '../../services/cameraAim';
 
 type Translate = (key: MessageKey, params?: Record<string, string | number>) => string;
 
@@ -21,6 +21,8 @@ const UNAVAILABLE_KEYS: Record<string, MessageKey> = {
   camera_launch_off: 'square.cameraLaunchOff',
 };
 
+const SAYS_WHY_NO_BALL = new Set<AimVerdict>(['no_camera', 'level', 'hold_still', 'too_dark', 'no_ball']);
+
 /**
  * The card's one big line: square, turned (and which way), or why sideways
  * is off. Null when the kiosk has no swing recorder at all (nothing to show).
@@ -39,6 +41,11 @@ export function squareLine(state: CameraAimState, t: Translate): SquareLine | nu
           direction: t(report.turn_direction === 'right' ? 'square.right' : 'square.left'),
         }
       : null;
+  // Behind the ball is what the ball line asks for: without a ball, nothing says so.
+  // Why it cannot be seen (tilted, moving, dark) comes first when the recorder knows.
+  if (report.ball_line && !report.ball_line.ball_seen && !SAYS_WHY_NO_BALL.has(report.verdict)) {
+    return { tone: 'warn', text: t('square.noBall') };
+  }
   switch (report.verdict) {
     case 'square':
       return { tone: 'good', text: t('square.square') };
@@ -69,7 +76,7 @@ export function squareLine(state: CameraAimState, t: Translate): SquareLine | nu
     case 'too_dark':
       return { tone: 'bad', text: t('square.tooDark') };
     case 'no_ball':
-      return { tone: 'bad', text: t('square.noBall') };
+      return { tone: 'bad', text: t('square.noBallSeen') };
     case 'hidden':
       return { tone: 'muted', text: t('square.hidden') };
     case 'unknown':
@@ -77,6 +84,14 @@ export function squareLine(state: CameraAimState, t: Translate): SquareLine | nu
     default:
       return { tone: 'muted', text: t('square.noCamera') };
   }
+}
+
+/** What to do with the lines on the live picture; null when there is nothing to do. */
+export function pictureHint(report: CameraAimReport, tone: SquareTone, t: Translate): string | null {
+  const { view } = report;
+  if (!view?.guide || tone === 'good') return null;
+  if (report.ball_line) return t(view.ball ? 'square.lineUpBall' : 'square.findBall');
+  return view.line ? t('square.lineUpTurn') : null;
 }
 
 /** Level, as the change since the camera was calibrated (else as read now). */

@@ -1,7 +1,7 @@
 # Rig Setup
 
-Launch angle depends on how far the ball sits from the TI radar. The **Setup**
-tab on the touchscreen keeps two saved locations so that number is entered
+Launch angle depends on how far the ball sits from the TI radar. **Setup**,
+under **More** on the touchscreen, keeps two saved locations so that number is entered
 once, not every time you hit.
 
 ## Simulator
@@ -57,7 +57,7 @@ H. launch tile stays empty.
 
 1. Aim the case at your target.
 2. Hit at least three shots at the target. Five is better.
-3. On the **Setup** tab, press **Set** beside **Straight line**.
+3. Open **More**, then **Setup**, and press **Set** beside **Straight line**.
 
 The average start line of your last five shots becomes zero, and it is saved.
 Press **Set** again after moving the case in the simulator, or **Clear** to go
@@ -72,22 +72,45 @@ both paths the same way, and reads the flight out to 3.4 m, before the net.
 ## Ready and Measuring
 
 Reading the radar after a swing takes about two and a half seconds with the
-recorder's default capture profile (seven with the full one), and a swing made
-during that read is not measured. With the camera-triggered recorder running,
-the Live screen shows a line under the header:
+recorder's default capture profile (seven with the full one). A swing made
+during that read gets no reading from the TI radar: the camera and the speed
+radar measure it if they can, and otherwise the row says **Swing missed**
+(the session log keeps why, as `swing_missed`). Ready comes once the camera,
+the TI radar and the speed radar can all take a swing, before the last swing's
+numbers are worked out; they follow on screen a moment later. With the
+camera-triggered recorder running,
+the Live screen shows a colored row under the header, large enough to read from
+the ball:
 
-| Line | Meaning |
+| Row | Meaning |
 | --- | --- |
-| **Ready** | Swing when you like |
-| **Measuring**, filling left to right | The last swing is being read. Wait for Ready |
-| **Ready**, "No ball seen on that one" | The read finished and found no ball |
+| Green, **Ready** | It can take a swing |
+| Amber, **Measuring**, filling left to right | The last swing is being read. Wait for Ready |
+| Green, **Ready** and **No ball seen** | The read finished and found no ball |
+| Green, **Ready** and **Swing not read** | The radar read failed on that swing |
+| Green, **Ready** and **Swing missed** | A swing came while the radar was still reading the last one, and nothing could measure it |
+| Red, **Speed radar not ready** | The speed radar has not re-armed after the last swing: a swing now gets no club speed. Wait a moment for Ready |
+| Green, **Ready** and **Hit measured, but it did not reach the screen** | The recorder measured a hit, but no shot arrived here |
+| Red, **Radar not answering** | Press RESET on the red radar board |
+| Red, **TI radar restarting** | The monitor is bringing the red radar board up by itself. Swings still record with the camera and the speed radar |
+| Red, **Press RESET on the TI radar** | It could not start the board. Press its RESET and keep the case still. Swings still record meanwhile |
+| Red, **Radar starting** | The board answered and is being set up. Don't press RESET again |
+| Red, **Speed radar not answering** | Hits may be missed. Unplug the monitor for 10 seconds. A miss is still named here |
+| Red, **Not measuring** | The recorder stopped, or the screen lost the monitor |
 
-The line disappears when the recorder stops. Radar-only swings show five tiles
+What the last swing gave stays up until the next swing or the next shot. The
+number on screen stays too, marked as the
+[last shot](shot-screen.md#the-last-shot). A setup that never had a recorder
+shows no row. Radar-only swings show five tiles
 (ball speed, carry, vertical launch, horizontal launch, spin). Club speed,
 smash, spin axis, club path and attack angle return with the OPS243.
 
+![The state row: Ready, Speed radar not ready, and Ready with Swing missed](images/state-row-readout.png)
+
 The recorder reports its state with `--status-to
-http://127.0.0.1:8080/api/shots/measuring`.
+http://127.0.0.1:8080/api/shots/measuring`. Each time the speed radar re-arms
+after a swing it notes how long that took in `ops243_rearm.jsonl`, beside
+`ops243.jsonl`.
 
 ## Capture profiles
 
