@@ -61,19 +61,19 @@
  *
  * --color-accent is for text and icons; --color-accent-block is for solid
  * fills, always paired with --color-accent-fg. Dark mode uses #ffd400 for
- * both. Light mode uses a darker, more saturated gold for both: pale
- * #ffd400 washes out on cream, as text and as a chip fill.
+ * both. Light mode uses a more saturated gold for fills, and a brown gold
+ * for text and lines: no yellow can be read on cream.
  *
  * Kiosk contrast: muted/faint stay readable on black. Never park shot
  * numbers on --color-text-muted. Grid gaps stay grey (--color-border).
  */
 [data-theme='dark'] {
   color-scheme: dark;
-  --color-bg: #0e0f10;
-  --color-surface: #16181a;
+  --color-bg: #0b2027;
+  --color-surface: #12333c;
   --color-accent: #ffd400;
   --color-accent-block: #ffd400;
-  --color-accent-fg: #0b0b0c;
+  --color-accent-fg: #0b2027;
   --color-text: #ffffff;
   --color-text-muted: rgba(242, 241, 236, 0.78);
   --color-text-faint: rgba(242, 241, 236, 0.58);
@@ -81,28 +81,34 @@
   --color-border-soft: rgba(242, 241, 236, 0.2);
   --color-border-emphasis: var(--color-accent);
   --color-scrim: rgba(6, 7, 8, 0.6);
-  --color-status-bar: var(--color-surface);
-  --color-hatch: #101112;
+  --color-status-bar: var(--color-bg);
+  --color-nav: #081a20;
+  --color-picture: #123a45;
+  --color-hatch: #0e2830;
   --color-danger: #ff9b7d;
   --color-danger-border: rgba(255, 120, 90, 0.5);
 }
 
 [data-theme='light'] {
   color-scheme: light;
-  --color-bg: #f4f2ec;
-  --color-surface: #f4f2ec;
-  --color-accent: #ffbe1b;
+  --color-bg: #f4f6f1;
+  --color-surface: #e1e9e3;
+  --color-accent: #7a5400;
+  --color-success: #11692f;
+  --color-warning: #7a5400;
   --color-accent-block: #ffbe1b;
   --color-accent-fg: #14140f;
   --color-text: #14140f;
   --color-text-muted: rgba(20, 20, 15, 0.72);
-  --color-text-faint: rgba(20, 20, 15, 0.52);
+  --color-text-faint: rgba(20, 20, 15, 0.64);
   --color-border: rgba(20, 20, 15, 0.28);
   --color-border-soft: rgba(20, 20, 15, 0.16);
   --color-border-emphasis: var(--color-accent);
   --color-scrim: rgba(20, 20, 15, 0.45);
   --color-status-bar: var(--color-text);
-  --color-hatch: #eae7df;
+  --color-nav: #d3ded6;
+  --color-picture: #cfdfd6;
+  --color-hatch: #d8e2db;
   --color-danger: #b03a1a;
   --color-danger-border: rgba(176, 58, 26, 0.5);
 }

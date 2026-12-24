@@ -14,6 +14,6 @@ describe('CameraPanel', () => {
 
     expect(html).toContain('camera-panel--capture');
     expect(html).toContain('Camera setup');
-    expect(html).toContain('rolling buffer');
+    expect(html).toContain('Waiting for the camera');
   });
 });

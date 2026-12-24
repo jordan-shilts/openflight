@@ -38,6 +38,8 @@ export function storedShot(row: HistoryRow, profiles: Profile[]): Shot {
     spin_quality: null,
     // This monitor works spin out from the club; it does not measure it.
     spin_source: row.spin_rpm == null ? null : 'calculated',
+    status_reason: row.status_reason ?? null,
+    missing: row.missing ?? null,
     peak_magnitude: null,
     // Stored with a carry of 0 before the roll was kept.
     roll_distance_ft: roll ?? (carry === 0 ? 0 : null),

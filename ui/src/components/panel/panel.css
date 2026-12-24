@@ -64,14 +64,12 @@
 
 .panel__empty-title {
   font-weight: 700;
-  font-size: 0.9375rem;
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
+  font-size: 1.1667rem;
 }
 
 .panel__empty-detail {
   font-weight: 500;
-  font-size: 0.6875rem;
+  font-size: 0.8333rem;
   color: var(--color-text-muted);
 }
 
@@ -276,174 +274,66 @@
 
 .panel-footer {
   display: flex;
-  align-items: center;
-  gap: 1.6vw;
-  padding: 0 2.5vw;
-  border-top: 1px solid var(--color-border);
+  align-items: stretch;
+  height: 3rem;
   /* Lifts the tabs above a phone's home indicator; zero on the kiosk. */
-  border-bottom: env(safe-area-inset-bottom, 0px) solid var(--color-surface);
+  border-bottom: env(safe-area-inset-bottom, 0px) solid var(--color-nav);
+  box-sizing: content-box;
   flex-shrink: 0;
-  background: var(--color-surface);
+  background: var(--color-nav);
 }
 
-.panel-footer__menu {
-  width: 2.75rem;
-  height: 2.75rem;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  background: transparent;
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius);
-  color: var(--color-accent);
-  cursor: pointer;
-  flex-shrink: 0;
-  padding: 0;
-}
-
-.panel-footer__menu svg {
-  width: 26px;
-  height: 26px;
-  display: block;
-}
-
-/* Footer tabs: same hairline dividers as the header identity row.
- * Spacing is vw-based so the cluster does not resize when footer meta appears. */
-.panel-footer__nav {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  align-items: center;
+.panel-footer__brand,
+.panel-footer > .power-status--chrome {
+  flex: none;
+  align-self: center;
+  padding: 0 0.6667rem;
 }
 
 .panel-footer__tabs {
-  flex: 0 0 auto;
-  width: auto;
-  /* The outer tabs reach past the row's old edges; their words stay where they were. */
-  max-width: 66.4vw;
-  margin-inline: -1.2vw;
-  min-width: 0;
-  align-items: center;
+  display: grid;
+  flex: 1;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
   gap: 0;
+  width: auto;
+  min-width: 0;
   padding: 0;
   background: transparent;
-  overflow-x: auto;
-  scrollbar-width: none;
-}
-
-.panel-footer__tabs::-webkit-scrollbar {
-  display: none;
-}
-
-/* Drawn on the seam between two tabs, taking no room and no taps. */
-.panel-footer__tabs .panel-header__divider {
-  margin-inline: -0.5px;
-  z-index: 1;
-  pointer-events: none;
-}
-
-/* Dragged with useDragScroll, so the browser must not claim the gesture. */
-.panel-footer__tabs,
-.panel-footer__tabs .nav__button {
-  touch-action: none;
-}
-
-.panel-footer__tabs--more-right {
-  mask-image: linear-gradient(to right, #000 calc(100% - 2.5rem), transparent);
-}
-
-.panel-footer__tabs--more-left {
-  mask-image: linear-gradient(to left, #000 calc(100% - 2.5rem), transparent);
-}
-
-.panel-footer__tabs--more-left.panel-footer__tabs--more-right {
-  mask-image: linear-gradient(to right, transparent, #000 2.5rem, #000 calc(100% - 2.5rem), transparent);
 }
 
 .panel-footer__tabs .nav__button {
-  flex: 0 0 auto;
-  min-width: 0;
-  border: none;
-  border-radius: 0;
-  background: transparent;
-  /* The room between two words is all button, half to each. */
-  padding: 0 calc(1.6vw + 0.5px);
-  min-height: 2.75rem;
-  gap: 0.6vw;
-  font-weight: 600;
-  font-size: 0.875rem;
-  letter-spacing: 0.08em;
-  color: var(--color-text);
-}
-
-.panel-footer__tabs .nav__button--active {
-  background: transparent;
-  color: var(--color-accent);
-  font-weight: 700;
-}
-
-/* Yellow words are hard to read on the light theme, so a yellow bar marks it. */
-[data-theme='light'] .panel-footer__tabs .nav__button--active {
-  color: var(--color-text);
-  box-shadow: inset 0 -3px 0 var(--color-accent);
-}
-
-.panel-footer__meta {
   display: flex;
   align-items: center;
-  justify-content: flex-end;
-  gap: 0.9vw;
-  flex-shrink: 0;
-  margin-left: auto;
-}
-
-.panel-footer__units {
-  font-weight: 600;
-  font-size: 0.625rem;
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
+  justify-content: center;
+  gap: 0.5rem;
+  min-width: 0;
+  min-height: 0;
+  padding: 0 0.25rem;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
   color: var(--color-text-muted);
+  font-weight: 600;
+  font-size: 0.8333rem;
+  letter-spacing: 0;
+  text-transform: none;
   white-space: nowrap;
 }
 
-.panel-footer__units:not(:last-child) {
-  padding-right: 0.9vw;
-  border-right: 1px solid var(--color-border);
+.panel-footer__tabs .nav__button--active {
+  background: var(--color-accent-block);
+  color: var(--color-accent-fg);
+  font-weight: 700;
 }
 
-.panel-footer__meta > .power-status--chrome {
-  padding-right: 0.9vw;
-  border-right: 1px solid var(--color-border);
+.panel-footer__tabs .nav__button--active .nav__badge {
+  background: var(--color-accent-fg);
+  color: var(--color-accent-block);
 }
 
-.panel-footer__power {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  flex: 0 0 2.75rem;
-  width: 2.75rem;
-  height: 2.75rem;
-  padding: 0;
-  /* As tall as the footer, so a box around it would touch the screen's edge. */
-  border: 1px solid transparent;
-  border-radius: var(--radius);
-  background: transparent;
-  color: var(--color-text-muted);
-  cursor: pointer;
-}
-
-.panel-footer__power:hover,
-.panel-footer__power:focus-visible {
-  border-color: var(--color-danger);
-  color: var(--color-danger);
-}
-
-.panel-footer__power svg {
-  width: 1.05rem;
-  height: 1.05rem;
-  stroke-width: 2;
-  stroke-linecap: round;
-  stroke-linejoin: round;
+/* The keyboard's ring would fall outside the bar. */
+.panel-footer__tabs .nav__button:focus-visible {
+  outline-offset: -4px;
 }
 
 /* Shutdown confirmation is app chrome, so it lives with the panel shell. */
@@ -459,9 +349,8 @@
 
 .shutdown-dialog {
   min-width: 280px;
-  padding: 2rem;
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius);
+  padding: calc(var(--gap) * 1.5);
+  border-radius: var(--tile-radius);
   background: var(--color-surface);
   text-align: center;
 }
@@ -469,6 +358,7 @@
 .shutdown-dialog p {
   margin: 0 0 1.5rem;
   color: var(--color-text);
+  font-weight: 700;
   font-size: 1.125rem;
 }
 
@@ -484,32 +374,32 @@
 }
 
 .shutdown-dialog__buttons {
-  display: flex;
-  justify-content: center;
-  gap: 0.75rem;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(9rem, 1fr));
+  gap: var(--gap-in);
 }
 
 .shutdown-dialog__confirm,
 .shutdown-dialog__cancel {
-  min-height: 2.75rem;
-  padding: 0.625rem 1.5rem;
-  border-radius: var(--radius);
+  height: var(--tile);
+  padding: 0 1.25rem;
+  border: 0;
+  border-radius: var(--tile-radius);
+  background: var(--color-nav);
+  color: var(--color-text);
   font: inherit;
-  font-size: 0.9375rem;
+  font-weight: 600;
+  font-size: 0.875rem;
   cursor: pointer;
 }
 
 .shutdown-dialog__confirm {
-  border: 1px solid var(--color-danger);
-  background: var(--color-danger);
-  color: var(--color-accent-fg);
-  font-weight: 600;
+  background: #8c2a24;
+  color: #ffffff;
 }
 
-.shutdown-dialog__cancel {
-  border: 1px solid var(--color-border);
-  background: transparent;
-  color: var(--color-text-muted);
+.shutdown-dialog__cancel:disabled {
+  opacity: 0.4;
 }
 
 .panel-action {
@@ -556,23 +446,29 @@
 
 /* ------------------------------------------------------------ live panel -- */
 
+/* The same dusk range a shot is drawn on, so its colours are fixed. */
 .live-panel__empty {
-  gap: 12px;
+  position: relative;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--gap);
+  padding: 0 var(--gap);
+  color: #fffdf4;
   text-align: center;
-  padding: 0 32px;
+}
+
+.live-panel__empty > :not(.empty-range) {
+  position: relative;
 }
 
 .live-panel__empty-title {
-  font-size: clamp(3.5rem, 16vh, 7rem);
-  line-height: 0.95;
-  letter-spacing: 0.06em;
-}
-
-.live-panel__empty-detail {
-  font-weight: 600;
-  font-size: clamp(0.85rem, 2.4vh, 1.25rem);
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
+  font-weight: 700;
+  font-size: clamp(1.5rem, 7vh, 2.5rem);
+  line-height: 1.1;
+  text-shadow: 0 1px 0.5rem rgba(11, 32, 39, 0.75);
 }
 
 .live-panel__body {
@@ -640,15 +536,27 @@
   color: var(--color-text-muted);
 }
 
-/* Hairline grid: gaps show the container through as 1px rules. */
+.live-panel__grid .metric-card .metric-card__label {
+  font-weight: 600;
+  font-size: 0.75rem;
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+.live-panel__grid .metric-card .metric-card__value {
+  font-family: var(--font-number);
+  font-weight: 800;
+}
+
+/* Even tiles, ten numbers at once. */
 .live-panel__grid {
   display: grid;
   grid-template-columns: repeat(5, 1fr);
   grid-template-rows: 1fr 1fr;
-  background: var(--color-border);
-  gap: 1px;
+  gap: var(--gap-in);
   min-height: 0;
   min-width: 0;
+  padding: var(--gap-in) var(--gap) var(--gap);
 }
 
 /* Swing-speed sessions produce five tiles, not ten. */
@@ -659,14 +567,34 @@
 .live-panel__grid .metric-card {
   container-type: size;
   min-width: 0;
-  padding: 0.4rem 0.5rem;
+  padding: 0.3rem 0.6rem;
   justify-content: stretch;
   gap: 0.5rem;
-  border-radius: 0;
+  border-radius: var(--tile-radius);
+  background: var(--color-surface);
 }
 
 .live-panel__grid .metric-card--label-above {
-  gap: 0.35rem;
+  gap: 0.25rem;
+}
+
+.live-panel__grid .metric-card--label-above .metric-card__meta {
+  gap: 0;
+}
+
+/* 800-wide kiosks: the caption line gets what the air between the lines took. */
+@media (max-height: 520px) and (orientation: landscape) {
+  .live-panel__grid .metric-card {
+    padding: 0.25rem 0.5rem;
+  }
+
+  .live-panel__grid .metric-card--label-above {
+    gap: 0.1rem;
+  }
+
+  .live-panel__grid .metric-card--label-above .metric-card__meta {
+    gap: 0.1rem;
+  }
 }
 
 .live-panel__grid .metric-card__label,
@@ -678,17 +606,36 @@
 
 .live-panel__grid .metric-card__subtext {
   display: block;
-  font-size: clamp(0.6875rem, 1.2vw, 0.75rem);
   line-height: 1.15;
-  letter-spacing: 0.06em;
   white-space: normal;
   overflow-wrap: anywhere;
   text-wrap: balance;
 }
 
+.metric-card__reason {
+  max-width: 100%;
+  color: var(--color-text-muted);
+  font-weight: 600;
+  font-size: clamp(0.65rem, 1.2vw, 0.7rem);
+  line-height: 1.15;
+}
+
+/* Capitals made "experimental" wider than its tile. */
+.live-panel__grid .metric-card__subtext,
+.live-panel__grid .metric-card__confidence-label {
+  font-size: clamp(0.6875rem, 1.2vw, 0.75rem);
+  letter-spacing: 0.02em;
+  text-transform: none;
+}
+
 .live-panel__grid .metric-card__confidence {
   min-width: 0;
   max-width: 100%;
+}
+
+.live-panel__grid .metric-card__confidence .metric-card__confidence-label {
+  font-size: 0.6rem;
+  letter-spacing: 0.02em;
 }
 
 .live-panel__grid .metric-card__value-row {
@@ -860,6 +807,7 @@
   font-size: 0.42em;
 }
 
+.switch-player__icon,
 .live-view-toggle__icon {
   display: none;
   width: 1.1rem;
@@ -886,149 +834,86 @@
 
 /* ---------------------------------------------------------- player strip -- */
 
-.panel-header:has(> .player-strip) {
-  flex-wrap: wrap;
-  row-gap: 8px;
-}
-
-/* A second header row on a phone; on a kiosk it sits beside the title, so the screen keeps its height. */
-.player-strip {
-  order: 1;
-  flex: 1 0 100%;
-  display: flex;
-  align-items: center;
-  gap: 0.6rem;
-  min-width: 0;
-  user-select: none;
-  -webkit-user-select: none;
-}
-
-@media (max-height: 640px) and (orientation: landscape) {
-  .panel-header:has(> .player-strip) {
-    flex-wrap: nowrap;
-  }
-
-  .player-strip {
-    order: 0;
-    flex: 1 1 0;
-  }
-}
-
-/* Shrinks to its chips so + follows the last name until the row overflows. */
-.player-strip__scroll {
-  flex: 0 1 auto;
-  min-width: 0;
-  max-width: none;
-  overscroll-behavior: contain;
-  touch-action: none;
-}
-
-.player-strip .panel-chip {
-  touch-action: none;
-}
-
-.player-strip__name {
-  max-width: 8rem;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.player-strip__count {
-  font-weight: 600;
-  letter-spacing: 0.06em;
-  color: var(--color-text-muted);
-}
-
-.panel-chip--active .player-strip__count {
-  color: color-mix(in srgb, var(--color-accent-fg) 70%, transparent);
-}
-
-.player-strip__add {
-  justify-content: center;
-  padding: 0 14px;
-  border-style: dashed;
-  color: var(--color-text-muted);
-  font-size: 0.875rem;
-  letter-spacing: 0;
-}
-
 /* ----------------------------------------------------------- stats panel -- */
 
 .stats-panel {
-  display: flex;
-  flex-direction: column;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--gap);
   min-height: 0;
-  background: var(--color-surface);
+  padding: 0 var(--gap) var(--gap);
 }
 
-.stats-panel__chips {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  flex: 0 0 auto;
-  min-width: 0;
-  width: 100%;
-  box-sizing: border-box;
-  padding: 12px 26px;
-  overflow: hidden;
-  user-select: none;
-  -webkit-user-select: none;
-}
-
-.stats-panel__chip-scroll {
-  flex: 1;
-  min-width: 0;
-  max-width: none;
-  overscroll-behavior: contain;
-  /* Own the gesture: global * { touch-action: manipulation } plus chip
-     buttons otherwise steal the drag. Taps still fire as clicks. */
-  touch-action: none;
-}
-
-.stats-panel__chips .panel-chip {
-  touch-action: none;
-}
-
-.stats-panel > .panel__body--empty {
-  flex: 1;
+.stats-panel > .empty-state {
+  grid-column: 1 / -1;
 }
 
 .stats-panel__grid {
   display: grid;
-  flex: 1;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-auto-rows: minmax(0, 1fr);
+  gap: var(--gap-in);
   min-height: 0;
-  grid-template-columns: repeat(3, 1fr);
-  grid-template-rows: 1fr 1fr;
-  background: var(--color-border);
-  gap: 1px;
-  border-top: 1px solid var(--color-border);
-}
-
-.stats-panel__grid--of-4 {
-  grid-template-columns: repeat(2, 1fr);
 }
 
 .stats-panel__grid .metric-card {
-  padding: 22px;
-  justify-content: stretch;
-  border-radius: 0;
+  align-content: center;
+  align-items: flex-start;
+  justify-content: center;
+  padding: 0 var(--gap);
+  border-radius: var(--tile-radius);
+  background: var(--color-surface);
+}
+
+/* Name over number from the tile's left edge, in the middle of its height: no caption line here. */
+.stats-panel__grid .metric-card--label-above {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 0.25rem;
+}
+
+.stats-panel__grid .metric-card__meta:empty {
+  display: none;
+}
+
+.stats-panel__grid .metric-card__value-row {
+  gap: 0.25rem;
+}
+
+.stats-panel__grid .metric-card__label {
+  line-height: 1.15;
+  white-space: normal;
+  font-size: 0.75rem;
+  letter-spacing: 0;
+  text-transform: none;
 }
 
 .stats-panel__grid .metric-card__value {
-  font-size: clamp(2.45rem, 11vh, 3.9rem);
-  font-weight: 700;
-  letter-spacing: -0.03em;
+  font-family: var(--font-number);
+  font-size: min(2.6rem, 11vh);
+  font-weight: 800;
+  letter-spacing: 0;
+}
+
+.stats-panel--players {
+  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+}
+
+.stats-panel__players {
+  display: flex;
+  flex-direction: column;
+  gap: var(--gap-in);
+  min-width: 0;
+  min-height: 0;
 }
 
 .stats-leaderboard {
   flex: 1;
+  container-type: size;
   min-height: 0;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  border-top: 1px solid var(--color-border);
-  touch-action: none;
-  user-select: none;
-  -webkit-user-select: none;
+  overflow: hidden;
 }
 
 .stats-leaderboard__table {
@@ -1039,30 +924,21 @@
 
 .stats-leaderboard__table th,
 .stats-leaderboard__table td {
-  padding: 0.45rem 0.75rem;
+  /* Few players get taller rows. */
+  height: clamp(2.2rem, (100cqh - 2.2rem) / var(--players), 3.4rem);
+  padding: 0 0.35rem;
   text-align: left;
   white-space: nowrap;
 }
 
 .stats-leaderboard__table thead th {
-  position: sticky;
-  top: 0;
-  padding-block: 0.4rem;
-  background: var(--color-surface);
+  height: 2.2rem;
+  padding-block: 0;
   font-weight: 600;
-  font-size: 0.5625rem;
-  letter-spacing: 0.16em;
-  text-transform: uppercase;
+  font-size: 0.6667rem;
+  line-height: 1.15;
+  white-space: normal;
   color: var(--color-text-muted);
-}
-
-.stats-leaderboard__table th:first-child {
-  padding-left: 26px;
-}
-
-.stats-leaderboard__table th:last-child,
-.stats-leaderboard__table td:last-child {
-  padding-right: 26px;
 }
 
 .stats-leaderboard__row {
@@ -1070,12 +946,16 @@
 }
 
 .stats-leaderboard__name {
-  max-width: 12rem;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  width: 32%;
   font-weight: 700;
-  font-size: 0.875rem;
+  font-size: 0.8333rem;
+  line-height: 1.1;
   color: var(--color-text);
+}
+
+.stats-leaderboard__table .stats-leaderboard__name {
+  overflow-wrap: anywhere;
+  white-space: normal;
 }
 
 .stats-leaderboard__table .stats-leaderboard__num {
@@ -1083,9 +963,9 @@
 }
 
 .stats-leaderboard__row .stats-leaderboard__num {
+  font-family: var(--font-number);
   font-weight: 700;
-  font-size: 1.125rem;
-  letter-spacing: -0.02em;
+  font-size: 1.25rem;
   color: var(--color-text);
 }
 
@@ -1093,12 +973,24 @@
   color: var(--color-accent);
 }
 
+.stats-leaderboard__table .stats-leaderboard__none {
+  color: var(--color-text-muted);
+  text-align: right;
+}
+
+.stats-leaderboard__num small {
+  color: var(--color-text-muted);
+  font-family: var(--font-body);
+  font-weight: 500;
+  font-size: 0.6667rem;
+}
+
 .stats-leaderboard__row--active {
   background: color-mix(in srgb, var(--color-accent) 7%, transparent);
 }
 
 .stats-leaderboard__row--active .stats-leaderboard__name {
-  box-shadow: inset 5px 0 0 var(--color-accent-block);
+  color: var(--color-accent);
 }
 
 .stats-leaderboard__row--empty .stats-leaderboard__name,
@@ -1110,98 +1002,111 @@
 
 .profiles-panel__grid {
   display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-auto-rows: minmax(0, 1fr);
+  gap: var(--gap);
+  min-height: 0;
+  padding: 0 var(--gap) var(--gap);
+}
+
+.profiles-panel__grid:is(.profiles-panel__grid--of-2, .profiles-panel__grid--of-4) {
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  align-content: start;
-  gap: 12px;
-  padding: 16px 26px 20px;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  -webkit-overflow-scrolling: touch;
-  touch-action: none;
-  user-select: none;
-  -webkit-user-select: none;
+}
+
+.profiles-panel__grid + .pager {
+  padding: 0 var(--gap) var(--gap);
 }
 
 .profiles-panel__card-wrap {
-  position: relative;
-  content-visibility: auto;
-  contain-intrinsic-size: 0 132px;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  border-radius: var(--tile-radius);
+  background: var(--color-surface);
+}
+
+.profiles-panel__card-wrap--selected {
+  background: var(--color-accent-block);
+  color: var(--color-accent-fg);
 }
 
 .profiles-panel__card {
-  width: 100%;
-  min-height: 132px;
-  padding: 22px 96px 18px 20px;
+  flex: 1;
   display: flex;
   flex-direction: column;
-  justify-content: space-between;
   align-items: flex-start;
-  gap: 12px;
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius);
-  background: var(--color-surface);
+  justify-content: space-between;
+  gap: var(--gap-in);
+  min-width: 0;
+  min-height: 0;
+  padding: var(--gap) var(--gap) var(--gap-in);
+  border: 0;
+  background: transparent;
   color: inherit;
   font: inherit;
   text-align: left;
   cursor: pointer;
-  touch-action: none;
-}
-
-.profiles-panel__card--selected {
-  border-color: var(--color-accent);
-  box-shadow: inset 0 0 0 1px var(--color-accent);
 }
 
 .profiles-panel__name {
-  font-weight: 700;
-  font-size: clamp(1.25rem, 4vh, 1.75rem);
-  letter-spacing: -0.03em;
-  line-height: 1.1;
-  overflow: hidden;
-  text-overflow: ellipsis;
   max-width: 100%;
+  font-weight: 700;
+  font-size: clamp(1.1rem, 4.4vh, 1.6rem);
+  line-height: 1.15;
+  overflow-wrap: anywhere;
 }
 
-.profiles-panel__count {
+.profiles-panel__facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.1rem 0.9rem;
   font-weight: 600;
-  font-size: 0.6875rem;
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
-  color: var(--color-text);
+  font-size: 0.75rem;
+  line-height: 1.3;
 }
 
 .profiles-panel__actions {
-  position: absolute;
-  top: 8px;
-  right: 8px;
   display: flex;
-  align-items: center;
-  justify-content: flex-end;
+  gap: var(--gap-in);
+  padding: 0 var(--gap) var(--gap);
 }
 
 .profiles-panel__rename,
 .profiles-panel__remove {
-  width: 2.75rem;
-  height: 2.75rem;
+  height: max(44px, 2rem);
+  padding: 0 var(--gap);
+  border: 0;
+  border-radius: 999px;
+  background: color-mix(in srgb, currentColor 12%, transparent);
+  color: inherit;
+  font: inherit;
+  font-weight: 600;
+  font-size: 0.75rem;
+  cursor: pointer;
+}
+
+.profiles-panel__add {
   display: flex;
+  flex-direction: column;
   align-items: center;
   justify-content: center;
-  border: none;
+  gap: 0.2rem;
+  min-height: 0;
+  border: 2px dashed var(--color-border);
+  border-radius: var(--tile-radius);
   background: transparent;
-  color: var(--color-text-faint);
-  font-size: 0.875rem;
-  cursor: pointer;
-  touch-action: none;
-}
-
-.profiles-panel__rename:hover,
-.profiles-panel__rename:active {
   color: var(--color-text);
+  font: inherit;
+  font-weight: 700;
+  font-size: 0.9167rem;
+  cursor: pointer;
 }
 
-.profiles-panel__remove:hover,
-.profiles-panel__remove:active {
-  color: var(--color-danger);
+.profiles-panel__add > span {
+  color: var(--color-accent);
+  font-size: 2.2rem;
+  line-height: 1;
 }
 
 .profiles-panel__skeleton {
@@ -1212,211 +1117,10 @@
   border: 1px solid var(--color-border);
 }
 
-/* ----------------------------------------------------------- shots panel -- */
-
-.panel.shots-panel {
-  background: var(--color-surface);
-}
-
-.shots-panel__columns,
-.shots-panel__row-main {
-  display: grid;
-  grid-template-columns: 52px 92px repeat(5, 1fr);
-  align-items: center;
-  gap: 10px;
-}
-
-.shots-panel__columns {
-  grid-template-columns: 52px 92px repeat(5, 1fr) 126px;
-  padding: 9px 26px 7px;
-  border-top: 1px solid var(--color-border);
-  flex-shrink: 0;
-  font-weight: 600;
-  font-size: 0.5625rem;
-  letter-spacing: 0.16em;
-  text-transform: uppercase;
-  color: var(--color-text-muted);
-}
-
-.shots-panel__num {
-  text-align: right;
-}
-
-.shots-panel__rows {
-  border-top: none;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  -webkit-overflow-scrolling: touch;
-  /* Own the gesture: global * { touch-action: manipulation } plus row
-     buttons otherwise swallow finger-drags on the kiosk touchscreen. */
-  touch-action: none;
-  user-select: none;
-  -webkit-user-select: none;
-}
-
-.shots-panel__row {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 0 26px;
-  border-top: 1px solid var(--color-border-soft);
-}
-
-.shots-panel__row-main {
-  flex: 1;
-  min-width: 0;
-  height: 3.25rem;
-  padding: 0;
-  background: transparent;
-  border: none;
-  color: inherit;
-  font: inherit;
-  text-align: left;
-  cursor: pointer;
-  touch-action: none;
-}
-
-.shots-panel__index {
-  font-weight: 700;
-  font-size: 0.9375rem;
-  color: var(--color-text);
-}
-
-.shots-panel__profile {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  min-width: 0;
-}
-
-.shots-panel__profile-name {
-  font-weight: 600;
-  font-size: 0.6875rem;
-  color: var(--color-text);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.shots-panel__profile-club {
-  font-weight: 500;
-  font-size: 0.5625rem;
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
-  color: var(--color-text-faint);
-}
-
-.shots-panel__value {
-  font-weight: 700;
-  font-size: 1.375rem;
-  letter-spacing: -0.02em;
-  color: var(--color-text);
-}
-
-.shots-panel__value--accent {
-  color: var(--color-accent);
-}
-
-.shots-panel__actions {
-  flex-shrink: 0;
-  width: 126px;
-  display: flex;
-  justify-content: flex-end;
-  align-items: center;
-  gap: 10px;
-}
-
-.shots-panel__replay,
-.shots-panel__delete {
-  flex-shrink: 0;
-  height: 2.75rem;
-  padding: 7px 8px;
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius);
-  background: transparent;
-  color: var(--color-text-muted);
-  font-family: inherit;
-  font-weight: 600;
-  font-size: 0.5625rem;
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
-  cursor: pointer;
-  touch-action: none;
-}
-
-.shots-panel__replay {
-  width: 52px;
-  color: var(--color-accent);
-  font-size: 0.75rem;
-}
-
-.shots-panel__delete {
-  width: 64px;
-}
-
-.shots-panel__delete:hover {
-  border-color: var(--color-danger-border);
-  color: var(--color-danger);
-}
-
-.shots-panel__validation {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-end;
-  gap: var(--space-md);
-  padding: 0 26px 12px;
-}
-
-.shots-panel__field {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  font-weight: 600;
-  font-size: 0.5625rem;
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
-  color: var(--color-text-faint);
-}
-
-.shots-panel__field input,
-.shots-panel__field select {
-  height: 34px;
-  padding: 0 8px;
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius);
-  background: transparent;
-  color: var(--color-text);
-  font-family: inherit;
-  font-size: 0.8125rem;
-  letter-spacing: 0;
-  text-transform: none;
-  touch-action: manipulation;
-  user-select: text;
-  -webkit-user-select: text;
-}
-
-.shots-panel__field--notes {
-  flex: 1;
-  min-width: 160px;
-}
-
-.shots-panel__field--notes input {
-  width: 100%;
-}
-
-.shots-panel__field--diff strong {
-  height: 34px;
-  display: flex;
-  align-items: center;
-  font-size: 1.0625rem;
-  color: var(--color-accent);
-  letter-spacing: 0;
-}
-
 /* The debug panel brings its own layout; the shell only gives it a scroll box. */
 .panel-app__debug {
-  overflow: auto;
-  padding: var(--space-sm) 26px var(--space-sm);
+  overflow: hidden;
+  padding: 0 var(--gap) var(--gap);
 }
 
 /* ---------------------------------------------------------- camera panel -- */
@@ -1427,8 +1131,14 @@
   min-height: 0;
 }
 
-/* ------------------------------------------------------------ menu sheet -- */
+/* The QR screen is for the kiosk: no use once the app is on the phone itself. */
+@media (display-mode: standalone) {
+  .phone-link-button {
+    display: none;
+  }
+}
 
+/* Dims the screen behind a small menu, and closes it. */
 .panel-scrim {
   position: absolute;
   inset: 0;
@@ -1437,166 +1147,6 @@
   background: var(--color-scrim);
   cursor: pointer;
   z-index: 20;
-}
-
-.menu-sheet {
-  position: absolute;
-  left: 20px;
-  bottom: calc(2.75rem + 8px);
-  /* The footer grows by the phone's home-indicator inset; zero on the kiosk. */
-  margin-bottom: env(safe-area-inset-bottom, 0px);
-  width: 320px;
-  max-height: calc(100% - 2.75rem - 16px);
-  overflow-y: auto;
-  background: var(--color-surface);
-  border: 0px;
-  border-radius: var(--radius);
-  padding: 18px;
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-  z-index: 21;
-}
-
-.menu-sheet__section {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.menu-sheet__section-title {
-  font-weight: 700;
-  font-size: 0.59rem;
-  letter-spacing: 0.2em;
-  text-transform: uppercase;
-  color: var(--color-text-muted);
-}
-
-.menu-sheet__chips {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-
-.menu-sheet__chip-group {
-  display: inline-flex;
-  align-items: stretch;
-}
-
-.menu-sheet__chip {
-  min-height: 34px;
-  padding: 0 10px;
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius);
-  background: transparent;
-  color: var(--color-text);
-  font-family: inherit;
-  font-weight: 600;
-  font-size: 0.6875rem;
-  cursor: pointer;
-}
-
-.menu-sheet__chip--active {
-  background: var(--color-accent-block);
-  border-color: var(--color-accent-block);
-  color: var(--color-accent-fg);
-  font-weight: 700;
-}
-
-.menu-sheet__chip-remove {
-  width: 28px;
-  border: 1px solid var(--color-border);
-  border-left: none;
-  background: transparent;
-  color: var(--color-text-faint);
-  font-family: inherit;
-  font-size: 0.625rem;
-  cursor: pointer;
-}
-
-.menu-sheet__chip-remove:hover {
-  color: var(--color-danger);
-}
-
-.menu-sheet__add-row {
-  display: flex;
-  gap: 6px;
-}
-
-.menu-sheet__select,
-.menu-sheet__input {
-  flex: 1;
-  min-width: 0;
-  min-height: 34px;
-  padding: 0 10px;
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius);
-  background: transparent;
-  color: var(--color-text);
-  font-family: inherit;
-  font-size: 0.8125rem;
-}
-
-.menu-sheet__select {
-  width: 100%;
-  min-height: 2.75rem;
-  appearance: auto;
-}
-
-.menu-sheet__status-row {
-  display: flex;
-  align-items: center;
-  gap: var(--space-sm);
-  min-height: 30px;
-}
-
-/* label above, full-width pills below: a sim's name and state never run off the sheet */
-.menu-sheet__status-row--stacked {
-  flex-direction: column;
-  align-items: stretch;
-  gap: var(--space-xs);
-}
-
-.menu-sheet__status-label {
-  flex: 1;
-  font-weight: 500;
-  font-size: 0.6875rem;
-  color: var(--color-text-muted);
-}
-
-.menu-sheet__status-value {
-  font-weight: 600;
-  font-size: 0.6875rem;
-  color: var(--color-text);
-}
-
-.menu-sheet__phone-link,
-.menu-sheet__sound,
-.menu-sheet__shutdown {
-  min-height: 2.75rem;
-  border: 1px solid var(--color-danger-border);
-  border-radius: var(--radius);
-  background: transparent;
-  color: var(--color-danger);
-  font-family: inherit;
-  font-weight: 700;
-  font-size: 0.6875rem;
-  letter-spacing: 0.18em;
-  text-transform: uppercase;
-  cursor: pointer;
-}
-
-.menu-sheet__phone-link,
-.menu-sheet__sound {
-  border-color: var(--color-border);
-  color: var(--color-text);
-}
-
-/* The QR screen is for the kiosk: no use once the app is on the phone itself. */
-@media (display-mode: standalone) {
-  .menu-sheet__phone-link {
-    display: none;
-  }
 }
 
 /* -------------------------------------------------------- picker overlay -- */
@@ -1620,25 +1170,23 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 16px 26px 12px;
-  border-bottom: 1px solid var(--color-border);
+  padding: var(--gap) var(--gap) 0;
   flex-shrink: 0;
 }
 
 .picker-overlay__title {
   font-weight: 700;
-  font-size: 0.8125rem;
-  letter-spacing: 0.2em;
-  text-transform: uppercase;
+  font-size: 1.3333rem;
+  line-height: 1;
   color: var(--color-text);
 }
 
 .picker-overlay__close {
-  width: 2.75rem;
-  height: 2.75rem;
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius);
-  background: transparent;
+  width: var(--tile);
+  height: var(--tile);
+  border: 0;
+  border-radius: var(--tile-radius);
+  background: var(--color-surface);
   color: var(--color-text);
   font-family: inherit;
   font-size: 1.0625rem;
@@ -1648,8 +1196,8 @@
 .picker-overlay__tabs {
   display: flex;
   flex-shrink: 0;
-  gap: 10px;
-  padding: 14px 26px 0;
+  gap: var(--gap);
+  padding: var(--gap) var(--gap) 0;
 }
 
 .picker-overlay__tabs .panel-action {
@@ -1665,13 +1213,13 @@
   container-type: size;
   display: flex;
   flex-direction: column;
-  padding: 16px 26px 26px;
+  padding: var(--gap);
 }
 
 .picker-overlay__grid {
   --picker-cols: 4;
   --picker-rows: 3;
-  --picker-gap: 12px;
+  --picker-gap: var(--gap);
   --picker-tile-h: min(
     calc((100cqw - (var(--picker-cols) - 1) * var(--picker-gap)) / var(--picker-cols)),
     calc((100cqh - (var(--picker-rows) - 1) * var(--picker-gap)) / var(--picker-rows))
@@ -1693,9 +1241,9 @@
   min-width: 0;
   min-height: 0;
   padding: 0 8px;
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius);
-  background: transparent;
+  border: 0;
+  border-radius: var(--tile-radius);
+  background: var(--color-surface);
   color: var(--color-text);
   font-family: inherit;
   font-weight: 700;
@@ -1731,25 +1279,23 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 16px 26px 12px;
-  border-bottom: 1px solid var(--color-border);
+  padding: var(--gap) var(--gap) 0;
   flex-shrink: 0;
 }
 
 .profile-name-modal__title {
   font-weight: 700;
-  font-size: 0.8125rem;
-  letter-spacing: 0.2em;
-  text-transform: uppercase;
+  font-size: 1.3333rem;
+  line-height: 1;
   color: var(--color-text);
 }
 
 .profile-name-modal__close {
-  width: 2.75rem;
-  height: 2.75rem;
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius);
-  background: transparent;
+  width: var(--tile);
+  height: var(--tile);
+  border: 0;
+  border-radius: var(--tile-radius);
+  background: var(--color-surface);
   color: var(--color-text);
   font-family: inherit;
   font-size: 1.0625rem;
@@ -1760,13 +1306,13 @@
   display: block;
   box-sizing: border-box;
   flex-shrink: 0;
-  width: calc(100% - 36px);
+  width: calc(100% - 2 * var(--gap));
   height: 3rem;
-  margin: 12px 18px 0;
+  margin: var(--gap-in) var(--gap) 0;
   padding: 0 14px;
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius);
-  background: transparent;
+  border: 0;
+  border-radius: var(--tile-radius);
+  background: var(--color-surface);
   color: var(--color-text);
   font-family: inherit;
   font-size: 1.25rem;
@@ -1795,7 +1341,7 @@
   display: flex;
   flex-direction: column;
   gap: 6px;
-  padding: 12px 12px 8px;
+  padding: var(--gap-in) var(--gap) 0;
 }
 
 .profile-name-modal__key-row {
@@ -1811,8 +1357,8 @@
   min-width: 0;
   min-height: 0;
   padding: 0;
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius);
+  border: 0;
+  border-radius: 6px;
   background: var(--color-surface);
   color: var(--color-text);
   font-family: inherit;
@@ -1840,8 +1386,8 @@
 .profile-name-modal__actions {
   display: flex;
   flex-shrink: 0;
-  gap: 10px;
-  padding: 8px 18px 18px;
+  gap: var(--gap);
+  padding: var(--gap-in) var(--gap) var(--gap);
 }
 
 .clear-session-modal {
@@ -1873,8 +1419,7 @@
   display: flex;
   flex-direction: column;
   gap: 0.75rem;
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius);
+  border-radius: var(--tile-radius);
   background: var(--color-surface);
 }
 
@@ -1942,105 +1487,24 @@
   }
 
   .panel-header__status-menu {
-    left: 18px;
-  }
-
-  .panel-footer {
-    padding: 0 18px;
-    gap: 14px;
-  }
-
-  .live-panel__empty {
-    padding-inline: 18px;
-  }
-
-  .stats-panel__chips {
-    padding-inline: 18px;
-  }
-
-  .stats-panel__grid .metric-card {
-    padding-inline: 18px;
-  }
-
-  .stats-leaderboard__table th:first-child {
-    padding-left: 18px;
-  }
-
-  .stats-leaderboard__table th:last-child,
-  .stats-leaderboard__table td:last-child {
-    padding-right: 18px;
-  }
-
-  .shots-panel__columns,
-  .shots-panel__row,
-  .shots-panel__validation {
-    padding-inline: 18px;
-  }
-
-  .profiles-panel__grid {
-    padding-inline: 18px;
-    gap: 10px;
-  }
-
-  .profiles-panel__card {
-    min-height: 112px;
-    padding: 16px 96px 14px 16px;
-  }
-
-  .shots-panel__row-main {
-    height: 3.25rem;
-  }
-
-  .menu-sheet {
-    left: 12px;
-  }
-
-  .picker-overlay__header {
-    padding: 10px 18px 8px;
-  }
-
-  .picker-overlay__tabs {
-    padding: 10px 18px 0;
-  }
-
-  .picker-overlay__body {
-    padding: 12px 18px 18px;
-  }
-
-  .picker-overlay__grid {
-    --picker-gap: 8px;
+    left: var(--gap);
   }
 
   .picker-overlay__option {
     font-size: clamp(0.8125rem, calc(var(--picker-tile-h) * 0.2), 1.0625rem);
   }
 
-  .profile-name-modal__header {
-    padding: 10px 18px 8px;
-  }
-
-  .profile-name-modal__close {
-    width: var(--panel-control-height);
-    height: var(--panel-control-height);
-  }
-
   .profile-name-modal__input {
     height: 2.75rem;
-    margin: 8px 18px 0;
     font-size: 1.125rem;
   }
 
   .profile-name-modal__keyboard {
     gap: 5px;
-    padding: 8px 10px 6px;
   }
 
   .profile-name-modal__key-row {
     gap: 5px;
-  }
-
-  .profile-name-modal__actions {
-    padding: 6px 18px 12px;
   }
 
   .clear-session-modal__dialog {
@@ -2049,41 +1513,23 @@
   }
 }
 
-/* Kiosks are too short for the menu in one column: settings, then sound, then system. */
-@media (max-height: 640px) and (orientation: landscape) {
-  .menu-sheet {
-    width: min(46rem, calc(100% - 24px));
-    display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    grid-template-rows: repeat(3, auto);
-    column-gap: 18px;
-  }
-
-  .menu-sheet__section {
-    grid-column: 1;
-  }
-
-  .menu-sheet__section--speech {
-    grid-column: 2;
-    grid-row: 1 / span 3;
-  }
-
-  .menu-sheet__section--system {
-    grid-column: 3;
-    grid-row: 1 / span 2;
-  }
-
-  .menu-sheet__shutdown {
-    grid-column: 3;
-    grid-row: 3;
-    align-self: end;
-  }
-}
-
 /* ------------------------------------------- phone held upright (390x844) -- */
 /* Landscape kiosks never match, so their layout is untouched. */
 
 @media (max-width: 640px) and (orientation: portrait) {
+  /* The sign above the word, so five tabs share a phone's width. */
+  .panel-footer__tabs .nav__button {
+    position: relative;
+    flex-direction: column;
+    gap: 0.1rem;
+    font-size: 0.65rem;
+  }
+
+  /* Session shows its own count. */
+  .panel-footer__tabs .nav__badge {
+    display: none;
+  }
+
   .panel-header {
     padding-inline: 10px;
     gap: 6px;
@@ -2097,17 +1543,13 @@
     padding: 0 10px;
   }
 
-  .stats-panel__chips {
-    padding-inline: 16px;
-  }
-
   .stats-leaderboard__table th,
   .stats-leaderboard__table td {
     padding-inline: 0.3rem;
   }
 
   .stats-leaderboard__table th:first-child {
-    padding-left: 16px;
+    padding-left: 0.3rem;
   }
 
   .stats-leaderboard__table th:last-child,
@@ -2120,59 +1562,11 @@
   }
 
   .stats-leaderboard__name {
-    max-width: 5.5rem;
+    font-size: 0.75rem;
   }
 
   .stats-leaderboard__row .stats-leaderboard__num {
     font-size: 0.9375rem;
-  }
-
-  .panel-footer {
-    padding-inline: 0;
-    gap: 0;
-  }
-
-  /* Both are on More, under Units and language; the tabs need the room. */
-  .panel-footer__menu,
-  .panel-footer__power {
-    display: none;
-  }
-
-  /* Five tabs share the whole width; longer words scroll. */
-  .panel-footer__tabs {
-    flex: 1 1 auto;
-    max-width: 100%;
-    margin-inline: 0;
-  }
-
-  .panel-footer__tabs .panel-header__divider {
-    display: none;
-  }
-
-  .panel-footer__tabs .nav__button {
-    flex: 1 0 auto;
-    min-height: 3rem;
-    padding-inline: 0.3rem;
-    font-size: 0.875rem;
-    letter-spacing: 0.02em;
-  }
-
-  /* Session shows its own count; here it would push More off the edge. */
-  .panel-footer__tabs .nav__badge {
-    display: none;
-  }
-
-  /* The tabs need the room; Live tiles carry their own units. */
-  .panel-footer__units {
-    display: none;
-  }
-
-  .live-panel__empty {
-    padding-inline: 16px;
-  }
-
-  .live-panel__empty-title {
-    font-size: clamp(2.5rem, 15vw, 7rem);
   }
 
   .live-panel__grid {
@@ -2184,21 +1578,33 @@
     grid-template-rows: 1.4fr repeat(2, 1fr);
   }
 
-  /* Room for the Flight toggle without truncating the profile and club. */
+  /* Room for the Flight toggle without truncating the club; the lit tab below already says Live. */
   .panel-header:has(.live-view-toggle) .panel-header__identity {
     gap: 6px;
   }
 
-  .panel-header__actions .live-view-toggle {
+  .panel-header:has(.live-view-toggle) .panel-header__title,
+  .panel-header:has(.live-view-toggle) .panel-header__status + .panel-header__divider {
+    display: none;
+  }
+
+  .panel-header__club {
+    flex-shrink: 0;
+  }
+
+  .panel-app .panel-header__actions .switch-player,
+  .panel-app .panel-header__actions .live-view-toggle {
     justify-content: center;
-    width: 2.25rem;
+    width: var(--tile);
     padding: 0;
   }
 
+  .switch-player__icon,
   .live-view-toggle__icon {
     display: block;
   }
 
+  .switch-player__label,
   .live-view-toggle__label {
     position: absolute;
     width: 1px;
@@ -2244,20 +1650,20 @@
     font-size: 0.63em;
   }
 
+  /* Six profiles share a kiosk; stacked, each is as tall as its words need. */
+  .profiles-panel__grid {
+    grid-auto-rows: minmax(8rem, auto);
+    align-content: start;
+  }
+
+  .profile-name-modal__key-row {
+    max-height: 3.5rem;
+  }
+
   /* A drag on a list must not pull the page into a browser refresh. */
   html,
   body {
     overscroll-behavior: none;
-  }
-
-  .menu-sheet {
-    left: 16px;
-    right: 16px;
-    width: auto;
-  }
-
-  .menu-sheet__phone-link {
-    display: none;
   }
 
   .shutdown-dialog,
@@ -2268,22 +1674,30 @@
   }
 
   .shutdown-dialog__buttons {
-    flex-wrap: wrap;
+    grid-template-columns: minmax(0, 1fr);
+    min-width: 14rem;
   }
 
-  .shutdown-dialog__confirm,
-  .shutdown-dialog__cancel {
-    flex: 1 1 auto;
-    padding-inline: 0.75rem;
+  .stats-panel,
+  .stats-panel--players {
+    grid-template-columns: minmax(0, 1fr);
+    align-content: start;
+    overflow-y: auto;
+  }
+
+  /* The page scrolls here, so the table is as tall as its rows. */
+  .stats-leaderboard {
+    container-type: normal;
+    flex: none;
+  }
+
+  .stats-leaderboard__table th,
+  .stats-leaderboard__table td {
+    height: 3rem;
   }
 
   .stats-panel__grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    grid-template-rows: repeat(3, 1fr);
-  }
-
-  .stats-panel__grid--of-4 {
-    grid-template-rows: repeat(2, 1fr);
+    grid-auto-rows: 5.5rem;
   }
 
   .stats-panel__grid .metric-card {
@@ -2294,135 +1708,38 @@
     font-size: clamp(1.75rem, 11vw, 3rem);
   }
 
-  .profiles-panel__grid {
+  .profiles-panel__grid:is(.profiles-panel__grid, .profiles-panel__grid--of-2, .profiles-panel__grid--of-4) {
     grid-template-columns: minmax(0, 1fr);
     padding-inline: 16px;
   }
 
-  /* Shots: number, player and club on one line, the five values on the next. */
-  .panel.shots-panel .panel-header {
-    flex-wrap: wrap;
-    row-gap: 8px;
-  }
-
-  .panel.shots-panel .panel-header__identity {
-    flex: 1 0 100%;
-  }
-
-  .panel.shots-panel .panel-header__actions {
-    flex: 1 0 100%;
-  }
-
-  .panel.shots-panel .panel-header__club {
-    flex-shrink: 0;
-  }
-
-  .panel.shots-panel .panel-header__actions .panel-action {
-    flex: 1;
-    justify-content: center;
-    height: 2.75rem;
-  }
-
-  .shots-panel__columns,
-  .shots-panel__row-main {
-    grid-template-columns: repeat(5, minmax(0, 1fr));
-    gap: 0 6px;
-  }
-
-  .shots-panel__columns {
-    padding-inline: 16px;
-  }
-
-  .shots-panel__columns > :not(.shots-panel__num) {
-    display: none;
-  }
-
-  .shots-panel__row {
-    position: relative;
-    padding-inline: 16px;
-  }
-
-  .shots-panel__row-main {
-    grid-template-rows: calc(2.75rem + 8px) auto;
-    height: auto;
-    padding-bottom: 12px;
-  }
-
-  .shots-panel__index,
-  .shots-panel__profile {
-    grid-area: 1 / 1 / 2 / -1;
-  }
-
-  .shots-panel__profile {
-    flex-direction: row;
-    align-items: baseline;
-    gap: 8px;
-    padding-inline: 2.25rem 7rem;
-  }
-
-  .shots-panel__value {
-    font-size: 1.125rem;
-  }
-
-  .shots-panel__actions {
-    position: absolute;
-    top: 4px;
-    right: 16px;
-    width: auto;
-    gap: 6px;
-  }
-
-  .shots-panel__replay,
-  .shots-panel__delete {
-    width: 52px;
-  }
-
-  .shots-panel__validation {
-    padding-inline: 16px;
-  }
-
-  .shots-panel__field input,
-  .shots-panel__field select {
-    height: 2.75rem;
-  }
-
   .panel-app__debug {
-    padding-inline: 16px;
+    overflow-y: auto;
   }
 }
 
 /* ── Club panel: top view, side view and strike for the latest shot ── */
 
 .club-panel__body {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-sm);
-  padding: var(--space-md) var(--space-lg) var(--space-sm);
-  overflow: hidden;
-}
-
-.club-panel__cards {
-  flex: 1;
-  min-height: 0;
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: var(--space-md);
+  gap: var(--gap);
+  padding: 0 var(--gap) var(--gap);
 }
 
 .club-panel__card {
   min-height: 0;
   display: flex;
   flex-direction: column;
-  gap: var(--space-xs);
-  padding: var(--space-sm) var(--space-md);
-  border: 1px solid var(--color-border-soft);
-  border-radius: var(--radius);
+  gap: 0.3rem;
+  padding: var(--gap-in) var(--gap);
+  border-radius: var(--tile-radius);
   background: var(--color-surface);
 }
 
 .club-panel__diagram {
-  flex: 1 1 auto;
-  min-height: 3.5rem;
+  flex: 1 1 0;
+  min-height: 3rem;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -2437,100 +1754,63 @@
 
 .club-panel__card-title {
   margin: 0;
-  font-size: 0.72rem;
+  font-size: 1rem;
   font-weight: 700;
-  letter-spacing: 0.18em;
-  text-transform: uppercase;
   color: var(--color-text);
-}
-
-.club-panel__readings {
-  display: flex;
-  flex-direction: column;
-  gap: 0.35rem;
 }
 
 .club-panel__reading {
   min-width: 0;
+  min-height: min(3rem, 11.5vh);
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto 3.1rem;
-  align-items: center;
-  column-gap: var(--space-sm);
-  padding-top: 0.35rem;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-content: center;
+  align-items: baseline;
+  column-gap: 0.4rem;
   border-top: 1px solid var(--color-border-soft);
 }
 
 .club-panel__reading-label {
-  font-size: 0.66rem;
-  letter-spacing: 0.04em;
-  color: var(--color-text-muted);
+  font-size: 0.7917rem;
+  font-weight: 600;
+  line-height: 1.15;
+  color: var(--color-text);
 }
 
 .club-panel__reading-value {
   justify-self: end;
   white-space: nowrap;
-  font-size: 1.05rem;
-  font-weight: 700;
+  font-family: var(--font-number);
+  font-size: 1.4167rem;
+  font-weight: 800;
   font-variant-numeric: tabular-nums;
-  line-height: 1.1;
+  line-height: 1;
   color: var(--color-text);
 }
 
 .club-panel__reading-unit {
-  margin-left: 0.1em;
-  font-size: 0.7em;
-  font-weight: 500;
-  color: var(--color-text-muted);
+  margin-left: 0.15em;
+  font-size: 0.55em;
+  font-weight: 600;
 }
 
 .club-panel__reading-note {
   grid-column: 1 / -1;
-  font-size: 0.55rem;
-  line-height: 1.2;
-  color: var(--color-text-faint);
-}
-
-.club-panel__badge {
-  justify-self: end;
-  padding: 0.05rem 0.35rem;
-  border: 1px solid currentColor;
-  border-radius: 999px;
-  font-size: 0.5rem;
-  font-weight: 700;
-  letter-spacing: 0.12em;
-  line-height: 1.4;
-}
-
-.club-panel__badge--measured {
+  font-size: 0.6667rem;
+  line-height: 1.25;
   color: var(--color-text-muted);
 }
 
-.club-panel__badge--experimental {
+.club-panel__reading-note::first-letter {
+  text-transform: uppercase;
+}
+
+.club-panel__reading-note--experimental {
   color: var(--color-info);
 }
 
-.club-panel__badge--calculated {
+.club-panel__reading-note--calculated {
   color: var(--color-accent);
-}
-
-.club-panel__footnote {
-  margin: 0;
-  font-size: 0.58rem;
-  color: var(--color-text-faint);
-}
-
-.club-panel__legend {
-  margin: 0;
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.25rem var(--space-md);
-  font-size: 0.58rem;
-  color: var(--color-text-faint);
-}
-
-.club-panel__legend-shot {
-  font-weight: 700;
-  color: var(--color-text-muted);
 }
 
 /* Diagram strokes: delivery in info blue, the face in accent. */
@@ -2591,36 +1871,41 @@
 }
 
 @media (max-height: 440px) {
-  .club-panel__body {
-    padding-top: var(--space-sm);
-  }
-
-  .club-panel__svg {
-    max-height: 5.5rem;
-  }
-
   .club-panel__reading-value {
-    font-size: 0.9rem;
-  }
-
-  .club-panel__readings {
-    gap: 0.2rem;
-  }
-
-  .club-panel__reading {
-    padding-top: 0.2rem;
+    font-size: 1.2rem;
   }
 }
 
 @media (max-width: 640px) and (orientation: portrait) {
   .club-panel__body {
     overflow-y: auto;
-    touch-action: none;
   }
 
   /* Each card keeps its full height and the body scrolls, instead of squeezing three into the screen. */
-  .club-panel__cards {
-    flex: 0 0 auto;
+  .club-panel__body {
     grid-template-columns: minmax(0, 1fr);
+    grid-auto-rows: max-content;
   }
+
+  .club-panel__diagram {
+    flex: none;
+    height: 8rem;
+  }
+
+  /* The shot's name gives way to the buttons. */
+  .club-panel .panel-header__subtitle,
+  .club-panel .panel-header__subtitle + .panel-header__divider {
+    display: none;
+  }
+
+  .club-panel .panel-header__club {
+    flex-shrink: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+}
+
+.panel-app .clear-session-modal__dialog .panel-action--secondary {
+  background: var(--color-nav);
 }

@@ -1,57 +1,429 @@
-.setup-panel__body {
-  display: flex;
-  flex-direction: column;
-  /* safe: when the rows do not fit (800x400), start at the top and scroll. */
-  justify-content: safe center;
-  gap: var(--space-sm);
-  padding: var(--space-sm) var(--space-md);
-  overflow-x: hidden;
-  overflow-y: auto;
-  touch-action: none;
+/* Setup: a row of steps, and the open one filling the rest. Its overview is a picture page. */
+.setup__hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
 }
 
-.setup-panel__body button {
-  touch-action: none;
+.setup--steps {
+  gap: var(--gap);
+  padding: var(--gap);
 }
 
-/* Square & level: one big line, read from the mat. */
-.square-level {
+.setup__tiles {
+  display: grid;
+  flex: none;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: var(--gap-in);
+}
+
+.setup__overview > .step-tile {
+  flex: 1;
+}
+
+.setup .picture-page__picture {
+  overflow: hidden;
+}
+
+/* ---- one step's tile ---- */
+.step-tile {
+  position: relative;
   display: flex;
-  flex-shrink: 0;
   align-items: center;
-  gap: 0.75rem;
-  padding: 0.35rem 0.75rem;
-  border: 1px solid var(--color-border);
-  border-radius: 10px;
+  gap: 0.5rem;
+  min-width: 0;
+  min-height: max(var(--tile), 3rem);
+  padding: 0.25rem 0.5rem;
+  border: 0;
+  border-radius: var(--tile-radius);
+  background: var(--color-surface);
+  color: var(--color-text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
 }
 
-.square-level__reading {
+.step-tile[aria-current] {
+  box-shadow: inset 0 0 0 3px var(--color-accent);
+}
+
+.step-tile__mark {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 1.4rem;
+  height: 1.4rem;
+  border: 2px solid var(--color-text-muted);
+  border-radius: 50%;
+  font-weight: 700;
+  font-size: 0.8rem;
+  line-height: 1;
+}
+
+.step-tile__mark svg {
+  width: 1rem;
+  height: 1rem;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 3.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.step-tile--done .step-tile__mark {
+  border-color: var(--color-success);
+  background: var(--color-success);
+  color: var(--color-bg);
+}
+
+.step-tile--needs .step-tile__mark {
+  border-color: var(--page-mark);
+  background: var(--page-mark);
+  color: #14140f;
+}
+
+.step-tile__words {
   display: flex;
   flex: 1;
-  min-width: 0;
   flex-direction: column;
-  gap: 0.15rem;
+  gap: 0.1rem;
+  min-width: 0;
+  font-size: 0.8rem;
+  line-height: 1.1;
 }
 
-/* The live camera picture, with the line to meet drawn over it. */
-.aim-picture {
-  flex: 0 0 50%;
+.step-tile__words strong {
+  font-weight: 700;
+}
+
+.step-tile__value {
+  color: var(--color-text-muted);
+  font-weight: 500;
+  font-size: 0.65rem;
+}
+
+.setup__overview .step-tile {
+  gap: var(--gap-in);
+  padding-inline: var(--gap);
+}
+
+.setup__overview .step-tile__words {
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  font-size: 0.9rem;
+}
+
+.setup__overview .step-tile__value {
+  color: var(--color-text);
+  font-weight: 600;
+  font-size: 0.8rem;
+  text-align: right;
+}
+
+/* ---- the open step ---- */
+.setup-step {
+  display: grid;
+  flex: 1;
+  grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr);
+  gap: var(--gap);
+  min-height: 0;
+}
+
+/* Three rows of a name, a switch and a stepper need the width. */
+.setup-step--distances {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.setup-step__picture {
+  display: grid;
   min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  border-radius: var(--tile-radius);
+  background: var(--color-picture);
+}
+
+.setup-step__side {
+  display: flex;
+  flex-direction: column;
+  gap: var(--gap-in);
+  min-width: 0;
+  min-height: 0;
+}
+
+.setup-step__head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.25rem;
+}
+
+.setup-step__text {
+  font-weight: 700;
+  font-size: 1.4rem;
+  line-height: 1.1;
+}
+
+.setup-step__detail {
   margin: 0;
+  font-weight: 500;
+  font-size: 0.8333rem;
+  line-height: 1.25;
+}
+
+.setup-step__detail--error {
+  color: var(--color-danger);
+}
+
+.setup-step__controls {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  justify-content: center;
+  gap: var(--gap-in);
+  min-height: 0;
+}
+
+.setup-step__foot,
+.setup-step__pair {
+  display: grid;
+  grid-auto-columns: minmax(0, 1fr);
+  grid-auto-flow: column;
+  gap: var(--gap-in);
+}
+
+.tone--good {
+  color: var(--color-success);
+}
+
+.tone--warn {
+  color: var(--color-warning);
+}
+
+.tone--bad {
+  color: var(--color-danger);
+}
+
+.tone--muted {
+  color: var(--color-text-muted);
+}
+
+/* ---- the drawings ---- */
+.setup-drawing {
+  /* The grass runs on to the edges of the picture's box. */
+  overflow: visible;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  fill: var(--color-text);
+  font-weight: 600;
+  font-size: 17px;
+  text-anchor: middle;
+}
+
+.setup-drawing__ground {
+  fill: var(--page-grass);
+}
+
+.setup-drawing__line {
+  fill: none;
+  stroke: var(--color-accent);
+  stroke-width: 3;
+  stroke-dasharray: 2 8;
+  stroke-linecap: round;
+}
+
+/* On the grass, which is as dark in the light theme. */
+.setup-drawing__line--grass {
+  stroke: #ffd400;
+}
+
+.setup-drawing__line--set {
+  stroke-dasharray: none;
+}
+
+.setup-drawing__monitor {
+  fill: var(--color-bg);
+  stroke: var(--color-text);
+  stroke-width: 2;
+}
+
+.setup-drawing__lens {
+  fill: var(--color-accent);
+}
+
+.setup-drawing__ball {
+  fill: var(--page-ball);
+  stroke: #14140f;
+  stroke-width: 1;
+}
+
+.setup-drawing__flag {
+  fill: var(--page-mark);
+}
+
+/* Words on the grass. */
+.room-picture > text:not(.room-picture__distance),
+.room-picture > .room-picture__distance:not([y='46']) {
+  fill: var(--page-ball);
+}
+
+.room-picture__distance {
+  font-weight: 700;
+  font-size: 21px;
+}
+
+.room-picture__length {
+  fill: none;
+  stroke: var(--color-text);
+  stroke-width: 2;
+}
+
+.room-picture__net {
+  stroke: var(--color-text);
+  stroke-width: 5;
+  stroke-linecap: round;
+}
+
+.room-picture__pole {
+  stroke: var(--color-text);
+  stroke-width: 3;
+}
+
+.place-picture__room {
+  fill: var(--color-bg);
+  stroke: var(--color-text);
+  stroke-width: 3;
+}
+
+.straight-picture__target {
+  fill: none;
+  stroke: var(--page-ball);
+  stroke-width: 4;
+}
+
+.straight-picture__bull {
+  fill: var(--page-mark);
+}
+
+.level-picture__name {
+  text-anchor: start;
+}
+
+.level-picture__vial {
+  fill: var(--color-surface);
+  stroke: var(--color-text);
+  stroke-width: 2;
+}
+
+.level-picture__ring {
+  fill: none;
+  stroke: var(--color-text-muted);
+  stroke-width: 2;
+}
+
+.level-picture__bubble {
+  fill: currentColor;
+  transition:
+    cx 0.4s ease,
+    cy 0.4s ease;
+}
+
+.level-picture__raise circle {
+  fill: var(--page-mark);
+}
+
+.level-picture__raise path {
+  fill: none;
+  stroke: #14140f;
+  stroke-width: 4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.level-parts {
+  display: grid;
+  gap: 0.35rem;
+  margin: 0;
+  padding: 0;
+  font-weight: 600;
+  font-size: 0.8333rem;
+  list-style: none;
+}
+
+/* ---- place ---- */
+.setup-step--place .setup-step__picture {
+  overflow: visible;
+  background: none;
+}
+
+.place-cards {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--gap);
+  min-height: 0;
+}
+
+.place-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.25rem;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  padding: var(--gap-in);
+  border: 0;
+  border-radius: var(--tile-radius);
+  background: var(--color-picture);
+  color: var(--color-text);
+  font: inherit;
+  font-size: 1rem;
+  cursor: pointer;
+}
+
+.place-card > strong {
+  position: relative;
+  color: var(--page-ball);
+}
+
+.place-card > .setup-drawing {
+  flex: 1;
+  height: auto;
+}
+
+.place-card[aria-pressed='true'] {
+  outline: 4px solid var(--color-accent);
+  outline-offset: -4px;
+}
+
+/* ---- aim: the whole camera picture, as large as fits, the lines exactly over it ---- */
+.aim-picture {
+  display: grid;
+  place-items: center;
+  min-width: 0;
+  min-height: 0;
+  container-type: size;
 }
 
 .aim-picture__frame {
   position: relative;
+  width: min(100cqw, 100cqh * var(--picture-ratio));
+  aspect-ratio: var(--picture-ratio);
   overflow: hidden;
-  border-radius: 6px;
   background: #000;
 }
 
 .aim-picture__frame img {
   display: block;
   width: 100%;
-  height: auto;
-  /* A drag that starts on the picture scrolls the panel, not the image. */
+  height: 100%;
+  object-fit: contain;
+  /* A drag that starts on the picture scrolls the page, not the image. */
   pointer-events: none;
 }
 
@@ -63,10 +435,23 @@
   pointer-events: none;
 }
 
+/* Over the camera's picture, not the page: bright in the light theme too. */
+.aim-picture__overlay.tone--good {
+  color: #4ade80;
+}
+
+.aim-picture__overlay.tone--warn {
+  color: #fbbf24;
+}
+
+.aim-picture__overlay.tone--bad {
+  color: var(--page-mark);
+}
+
 .aim-picture__overlay * {
   fill: none;
   stroke: currentColor;
-  stroke-width: 2.5px;
+  stroke-width: 3px;
   vector-effect: non-scaling-stroke;
 }
 
@@ -75,135 +460,120 @@
   stroke-dasharray: 8 6;
 }
 
-.aim-picture__hint {
-  margin-top: 0.25rem;
-  color: var(--color-text-muted);
-  font-size: 0.7rem;
-  line-height: 1.25;
-}
-
-.square-level__title {
-  color: var(--color-text-muted);
-  font-size: 0.65rem;
-  font-weight: 600;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-}
-
-.square-level__line {
-  font-size: 1.2rem;
-  font-weight: 700;
-  line-height: 1.2;
-}
-
-.square-level__line--good {
-  color: var(--color-success);
-}
-
-.square-level__line--warn {
-  color: var(--color-warning);
-}
-
-.square-level__line--bad {
-  color: var(--color-error, #ef4444);
-}
-
-.square-level__line--muted {
-  color: var(--color-text-muted);
-}
-
-.square-level__level {
-  font-size: 0.85rem;
-  font-weight: 600;
-}
-
-.setup-panel .segmented-control__button {
-  font-size: 0.75rem;
-}
-
-.setup-panel__row {
-  flex-shrink: 0;
+.setup-step__no-picture {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 15rem) 6.5rem;
-  align-items: center;
-  gap: var(--space-md);
-  min-height: 3rem;
+  align-content: center;
+  justify-items: center;
+  gap: 0.5rem;
+  color: var(--color-text-muted);
+  font-weight: 600;
+  font-size: 0.8333rem;
 }
 
-.setup-panel__label {
+.setup-step__no-picture .panel-icon {
+  width: 4rem;
+  height: 4rem;
+}
+
+.switch-button {
   display: flex;
-  min-width: 0;
-  flex-direction: column;
-  font-size: 0.9rem;
-  font-weight: 600;
-  line-height: 1.15;
-}
-
-.setup-panel__label small {
-  color: var(--color-text-muted);
-  font-size: 0.65rem;
-  font-weight: 500;
-}
-
-.setup-panel__trailing {
-  min-width: 0;
-}
-
-.setup-panel__auto,
-.setup-panel__button {
-  width: 100%;
-  min-height: 44px;
-  border: 1px solid var(--color-border);
-  border-radius: 8px;
-  background: transparent;
-  color: var(--color-text-muted);
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  min-height: var(--tile);
+  padding: 0.3rem 0.4rem 0.3rem 0.75rem;
+  border: 0;
+  border-radius: var(--tile-radius);
+  background: var(--color-surface);
+  color: var(--color-text);
   font: inherit;
-  font-size: 0.75rem;
   font-weight: 600;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
+  font-size: 0.75rem;
+  line-height: 1.15;
+  text-align: left;
   cursor: pointer;
 }
 
-.setup-panel__button:disabled {
-  opacity: 0.4;
-  cursor: default;
-}
-
-.setup-panel__actions {
-  display: flex;
-  gap: 0.5rem;
-}
-
-.setup-panel__auto--on {
-  border-color: var(--color-accent);
-  color: var(--color-accent);
-}
-
-.setup-panel__hint {
-  margin: 0;
-  color: var(--color-text-muted);
-  font-size: 0.7rem;
+.switch-button__state,
+.panel-app .distance-row__switch {
+  flex: none;
+  border: 2px solid var(--color-text-muted);
+  border-radius: var(--tile-radius);
+  background: transparent;
+  color: var(--color-text);
+  font: inherit;
+  font-weight: 700;
+  font-size: 0.75rem;
   text-align: center;
 }
 
-.setup-panel__hint--error {
-  color: var(--color-danger, #ef4444);
+.switch-button__state {
+  min-width: 2.4rem;
+  padding: 0.35rem 0.4rem;
+}
+
+.switch-button[aria-pressed='true'] .switch-button__state,
+.panel-app .distance-row__switch[aria-pressed='true'] {
+  border-color: var(--color-text);
+  background: var(--color-text);
+  color: var(--color-bg);
+}
+
+/* ---- distances ---- */
+/* The rows need the height: what to do stands where the name does. */
+.setup-step--distances .setup-step__text {
+  font-size: 1rem;
+}
+
+.distance-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 2.6667rem minmax(0, 1.75fr);
+  align-items: center;
+  gap: var(--gap-in);
+  min-height: var(--tile);
+}
+
+.distance-row > .stepper {
+  grid-column: 3;
+}
+
+.distance-row__name {
+  font-weight: 600;
+  font-size: 0.75rem;
+  line-height: 1.15;
+}
+
+.distance-row__name:not(:has(+ .distance-row__switch)) {
+  grid-column: 1 / 3;
+}
+
+.distance-row__name small {
+  display: block;
+  color: var(--color-text-muted);
+  font-weight: 500;
+  font-size: 0.65rem;
+}
+
+.panel-app .distance-row__switch {
+  height: var(--tile);
+  min-height: 44px;
+  padding: 0;
+  cursor: pointer;
 }
 
 .stepper {
   display: grid;
-  grid-template-columns: 3rem minmax(0, 1fr) 3rem;
+  grid-template-columns: var(--tile) minmax(0, 1fr) var(--tile);
   align-items: center;
   gap: var(--space-xs);
 }
 
 .stepper__button {
   min-height: 44px;
-  height: 2.75rem;
-  border: 1px solid var(--color-border);
-  border-radius: 8px;
-  background: var(--color-bg);
+  height: var(--tile);
+  border: 0;
+  border-radius: var(--tile-radius);
+  background: var(--color-surface);
   color: var(--color-text);
   font: inherit;
   font-size: 1.25rem;
@@ -225,44 +595,82 @@
   white-space: nowrap;
 }
 
-@media (max-width: 640px) and (orientation: portrait) {
-  .square-level {
+/* ---- straight line ---- */
+.straight-dots {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--gap-in);
+}
+
+.straight-dots > span {
+  width: 1.6rem;
+  height: 1.6rem;
+  border: 3px solid var(--color-text-muted);
+  border-radius: 50%;
+}
+
+.straight-dots > .straight-dots__done {
+  border-color: var(--color-text);
+  background: var(--color-text);
+}
+
+@media (max-height: 520px) and (orientation: landscape) {
+  .setup-step__text {
+    font-size: 1.2rem;
+  }
+
+  .setup-step__detail {
+    font-size: 0.75rem;
+  }
+}
+
+@media (orientation: portrait) {
+  .setup--steps {
+    overflow-y: auto;
+  }
+
+  /* Five across a phone: the number over the name, the value on the step itself. */
+  .setup__tiles .step-tile {
     flex-direction: column;
-    align-items: stretch;
+    justify-content: center;
+    padding: 0.4rem 0.1rem;
   }
 
-  .setup-panel__body {
-    gap: var(--space-md);
-    padding-inline: 16px;
+  .setup__tiles .step-tile__words {
+    flex: none;
+    max-width: 100%;
+    font-size: 0.6rem;
+    text-align: center;
   }
 
-  .setup-panel__row {
-    grid-template-columns: minmax(0, 1fr) auto;
-    gap: var(--space-xs) 0;
+  .setup__tiles .step-tile__value {
+    display: none;
   }
 
-  .setup-panel__label {
-    grid-column: 1 / -1;
+  .setup__overview > .step-tile {
+    min-height: 3.4rem;
   }
 
-  .setup-panel__trailing:not(:empty) {
-    margin-left: var(--space-md);
-  }
-}
-
-/* 800x400: four rows plus the hint have to fit above the footer. */
-@media (max-height: 440px) {
-  .setup-panel__body {
-    gap: 0.3rem;
-    padding-block: 0.3rem;
+  .setup-step {
+    display: flex;
+    flex: none;
+    flex-direction: column;
   }
 
-  .setup-panel__row {
-    min-height: 2.75rem;
+  .aim-picture {
+    height: auto;
+    container-type: inline-size;
   }
-}
 
-.square-level__ball-line {
-  align-self: flex-start;
-  margin-top: 0.2rem;
+  .aim-picture__frame {
+    width: 100%;
+  }
+
+  .setup-step__no-picture {
+    min-height: 12rem;
+  }
+
+  .level-picture {
+    height: 15rem;
+  }
 }

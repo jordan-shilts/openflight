@@ -1,7 +1,7 @@
 export { PanelAction } from './PanelAction';
 export { PanelFooter } from './PanelFooter';
 export { PanelHeader } from './PanelHeader';
-export { MenuSheet } from './MenuSheet';
+export { SettingsPanel } from './SettingsPanel';
 export { PickerOverlay } from './PickerOverlay';
 export { PhoneLinkOverlay } from './PhoneLinkOverlay';
 export { clubSections, trainingImplementSections, type PickerOption, type PickerSection } from './pickerSections';
@@ -10,7 +10,6 @@ export { ClubPanel } from './ClubPanel';
 export type { LiveView } from './liveView';
 export { LiveViewToggle } from './LiveViewToggle';
 export { PracticePanel } from './PracticePanel';
-export { PlayerStrip } from './PlayerStrip';
 export { ProfilesPanel } from './ProfilesPanel';
 export { SetupPanel } from './SetupPanel';
 export { MeasuringBanner } from './MeasuringBanner';

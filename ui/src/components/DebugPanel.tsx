@@ -1,7 +1,8 @@
 import { memo, useState } from 'react';
 import type { DebugReading, RadarConfig, DebugShotLog } from '../types/socket';
-import type { TriggerDiagnostic, TriggerStatus } from '../types/shot';
+import type { Shot, TriggerDiagnostic, TriggerStatus } from '../types/shot';
 import './DebugPanel.css';
+import { PagedList } from './panel/PagedList';
 
 interface DebugPanelProps {
   enabled: boolean;
@@ -14,6 +15,7 @@ interface DebugPanelProps {
   onReinitializeRadar: () => Promise<{ ok: boolean; message: string }>;
   triggerDiagnostics: TriggerDiagnostic[];
   triggerStatus: TriggerStatus;
+  lastShot?: Shot | null;
 }
 
 const REASON_DISPLAY: Record<string, string> = {
@@ -125,7 +127,7 @@ interface TriggerRowProps {
 
 const TriggerRow = memo(function TriggerRow({ diag }: TriggerRowProps) {
   return (
-    <div className={`trigger-row ${diag.accepted ? 'trigger-row--accepted' : 'trigger-row--rejected'}`}>
+    <li className={`trigger-row ${diag.accepted ? 'trigger-row--accepted' : 'trigger-row--rejected'}`}>
       <div className="trigger-row__header">
         <span className="trigger-row__time">{formatTime(diag.timestamp)}</span>
         <span
@@ -151,14 +153,14 @@ const TriggerRow = memo(function TriggerRow({ diag }: TriggerRowProps) {
           </span>
         )}
       </div>
-    </div>
+    </li>
   );
 });
 
 function SystemStatus({ status }: { status: TriggerStatus }) {
   return (
     <div className="debug-panel__section">
-      <h4>System Status</h4>
+      <h4>System status</h4>
       <div className="system-status">
         <div className="system-status__item">
           <span className="system-status__label">Mode</span>
@@ -201,15 +203,15 @@ function LastTriggerCard({ diag }: { diag: TriggerDiagnostic | null }) {
   if (!diag) {
     return (
       <div className="debug-panel__section">
-        <h4>Last Trigger</h4>
-        <p className="debug-panel__empty">Waiting for trigger...</p>
+        <h4>Last trigger</h4>
+        <p className="debug-panel__empty">None yet</p>
       </div>
     );
   }
 
   return (
     <div className="debug-panel__section">
-      <h4>Last Trigger</h4>
+      <h4>Last trigger</h4>
       <div className={`last-trigger ${diag.accepted ? 'last-trigger--accepted' : 'last-trigger--rejected'}`}>
         <div className="last-trigger__header">
           <span
@@ -299,6 +301,66 @@ function LastTriggerCard({ diag }: { diag: TriggerDiagnostic | null }) {
   );
 }
 
+/** A number of the last shot with what gave it, in the words the recorder uses. */
+function shotRows(shot: Shot): Array<{ label: string; value: string; source: string }> {
+  const read = (value: number | null | undefined, unit: string, digits = 1) =>
+    value == null || !Number.isFinite(value) ? '—' : `${value.toFixed(digits)}${unit}`;
+  const why = (field: string) => shot.missing?.find((entry) => entry.field === field)?.code;
+  return [
+    {
+      label: 'Ball speed',
+      value: read(shot.ball_speed_mph, ' mph'),
+      source: shot.ball_speed_source ?? 'no source kept',
+    },
+    {
+      label: 'Club speed',
+      value: read(shot.club_speed_mph, ' mph'),
+      source: shot.club_speed_mph === null ? (why('club_speed') ?? 'not read') : 'read',
+    },
+    {
+      label: 'Launch',
+      value: read(shot.launch_angle_vertical, '°'),
+      source: why('launch') ?? shot.launch_angle_vertical_source ?? shot.angle_source ?? 'not read',
+    },
+    {
+      label: 'Direction',
+      value: read(shot.launch_angle_horizontal, '°'),
+      source: why('direction') ?? shot.launch_angle_horizontal_source ?? shot.angle_source ?? 'not read',
+    },
+    { label: 'Spin', value: read(shot.spin_rpm, ' rpm', 0), source: shot.spin_source ?? 'not read' },
+    {
+      label: 'Launch confidence',
+      value: read(shot.launch_angle_confidence, '', 2),
+      source: `line ${shot.camera_launch?.aim_status ?? 'unknown'}`,
+    },
+  ];
+}
+
+function LastShotCard({ shot }: { shot: Shot | null }) {
+  return (
+    <div className="debug-panel__section">
+      <h4>
+        Last shot
+        {shot ? <small>{`#${shot.shot_number ?? '?'} · ${formatTime(shot.timestamp)}`}</small> : null}
+      </h4>
+      {shot ? (
+        <dl className="debug-shot">
+          {shotRows(shot).map(({ label, value, source }) => (
+            <div key={label}>
+              <dt>{label}</dt>
+              <dd>
+                <strong>{value}</strong> {source}
+              </dd>
+            </div>
+          ))}
+        </dl>
+      ) : (
+        <p className="debug-panel__empty">None yet</p>
+      )}
+    </div>
+  );
+}
+
 type DebugTab = 'status' | 'history' | 'tuning';
 
 export function DebugPanel({
@@ -308,6 +370,7 @@ export function DebugPanel({
   onReinitializeRadar,
   triggerDiagnostics,
   triggerStatus,
+  lastShot = null,
 }: DebugPanelProps) {
   const [activeTab, setActiveTab] = useState<DebugTab>('status');
   const [recoveryBusy, setRecoveryBusy] = useState(false);
@@ -334,27 +397,29 @@ export function DebugPanel({
 
   return (
     <div className="debug-panel">
-      <div className="debug-panel__header">
-        <h3>Diagnostics</h3>
-      </div>
-
-      <div className="debug-tabs">
+      <div className="switch-row" role="group" aria-label="Diagnostics">
         <button
-          className={`debug-tabs__tab ${activeTab === 'status' ? 'debug-tabs__tab--active' : ''}`}
+          type="button"
+          className="page__button"
+          aria-pressed={activeTab === 'status'}
           onClick={() => setActiveTab('status')}
         >
           Status
         </button>
         {isRollingBuffer && (
           <button
-            className={`debug-tabs__tab ${activeTab === 'history' ? 'debug-tabs__tab--active' : ''}`}
+            type="button"
+            className="page__button"
+            aria-pressed={activeTab === 'history'}
             onClick={() => setActiveTab('history')}
           >
             History
           </button>
         )}
         <button
-          className={`debug-tabs__tab ${activeTab === 'tuning' ? 'debug-tabs__tab--active' : ''}`}
+          type="button"
+          className="page__button"
+          aria-pressed={activeTab === 'tuning'}
           onClick={() => setActiveTab('tuning')}
         >
           Tuning
@@ -367,13 +432,12 @@ export function DebugPanel({
             <SystemStatus status={triggerStatus} />
             {isRollingBuffer && !mockMode && (
               <div className="debug-panel__section">
-                <h4>Radar Recovery</h4>
+                <h4>Radar recovery</h4>
                 <p className="debug-panel__hint">
-                  If sound triggering stops responding, reapply the OPS rolling-buffer settings without restarting
-                  OpenFlight. Do not use during a shot.
+                  Sends the radar its settings again when the sound trigger stops. Not during a shot.
                 </p>
-                <button type="button" disabled={recoveryBusy} onClick={requestRecovery}>
-                  {recoveryBusy ? 'Reinitialising radar…' : 'Reinitialise Radar'}
+                <button type="button" className="page__button" disabled={recoveryBusy} onClick={requestRecovery}>
+                  {recoveryBusy ? 'Reinitialising radar…' : 'Reinitialise radar'}
                 </button>
                 {recoveryResult && (
                   <p role="status" className="debug-panel__hint">
@@ -384,11 +448,10 @@ export function DebugPanel({
               </div>
             )}
             {isRollingBuffer && <LastTriggerCard diag={lastDiag} />}
+            {!isRollingBuffer && <LastShotCard shot={lastShot} />}
             {!isRollingBuffer && triggerStatus.mode !== 'mock' && (
               <div className="debug-panel__section">
-                <p className="debug-panel__hint">
-                  Trigger diagnostics are available in rolling buffer mode. Current mode: {triggerStatus.mode}
-                </p>
+                <p className="debug-panel__hint">Triggers are listed in rolling buffer mode only.</p>
               </div>
             )}
           </>
@@ -396,21 +459,21 @@ export function DebugPanel({
 
         {activeTab === 'history' && isRollingBuffer && (
           <div className="debug-panel__section debug-panel__section--history">
-            <h4>Trigger History</h4>
-            <div className="trigger-history">
-              {recentTriggers.length === 0 ? (
-                <p className="debug-panel__empty">No triggers yet...</p>
-              ) : (
-                recentTriggers.map((diag, index) => <TriggerRow key={`${diag.timestamp}-${index}`} diag={diag} />)
-              )}
-            </div>
+            <h4>Trigger history</h4>
+            {recentTriggers.length === 0 ? (
+              <p className="debug-panel__empty">None yet</p>
+            ) : (
+              <PagedList items={recentTriggers} rowRem={3.4} rows={20} ariaLabel="Trigger History">
+                {(diag) => <TriggerRow key={diag.timestamp} diag={diag} />}
+              </PagedList>
+            )}
           </div>
         )}
 
         {activeTab === 'tuning' && (
           <div className="debug-panel__section">
-            <h4>Radar Tuning</h4>
-            {tuningDisabled && <p className="debug-panel__mock-warning">Radar tuning disabled in mock mode</p>}
+            <h4>Radar tuning</h4>
+            {tuningDisabled && <p className="debug-panel__mock-warning">Off: the swing recorder owns the radar.</p>}
             {mockMode && isSwingSpeed && (
               <p className="debug-panel__mock-warning">Mock swing speed sliders shape simulated reps only</p>
             )}
@@ -418,7 +481,7 @@ export function DebugPanel({
               {isSwingSpeed ? (
                 <>
                   <SliderControl
-                    label="Lower Speed"
+                    label="Lower speed"
                     value={radarConfig.min_speed}
                     min={30}
                     max={100}
@@ -427,7 +490,7 @@ export function DebugPanel({
                     onChange={(v) => onUpdateConfig({ min_speed: v })}
                   />
                   <SliderControl
-                    label="Upper Speed"
+                    label="Upper speed"
                     value={radarConfig.max_speed}
                     min={90}
                     max={170}
@@ -439,7 +502,7 @@ export function DebugPanel({
               ) : (
                 <>
                   <SliderControl
-                    label="Min Speed"
+                    label="Lowest speed"
                     value={radarConfig.min_speed}
                     min={0}
                     max={50}
@@ -448,7 +511,7 @@ export function DebugPanel({
                     onChange={(v) => onUpdateConfig({ min_speed: v })}
                   />
                   <SliderControl
-                    label="Min Magnitude"
+                    label="Lowest strength"
                     value={radarConfig.min_magnitude}
                     min={0}
                     max={2000}
@@ -459,7 +522,7 @@ export function DebugPanel({
                 </>
               )}
               <SliderControl
-                label="TX Power"
+                label="Transmit power"
                 value={radarConfig.transmit_power}
                 min={0}
                 max={7}
@@ -469,8 +532,8 @@ export function DebugPanel({
             </div>
             <p className="debug-panel__hint">
               {isSwingSpeed
-                ? 'Lower speed updates the OPS filter; upper speed rejects implausible high swing-speed outliers.'
-                : 'TX Power: 0 = max range, 7 = min range'}
+                ? 'Readings outside these two speeds are left out.'
+                : 'Transmit power: 0 reaches farthest, 7 least.'}
             </p>
           </div>
         )}

@@ -16,13 +16,17 @@ import { socketService } from './services/socketService';
 import { DebugPanel } from './components/DebugPanel';
 import { DisplayMode } from './components/DisplayMode';
 import { SimShotBadges } from './components/SimShotBadges';
+import { PanelIcon } from './components/panel/icons';
 import { ShotProcessingArea } from './components/ShotProcessingArea';
+import { ADD_PLAYER, playerSections } from './components/panel/playerSections';
+import { AppAlert } from './components/panel/AppAlert';
 import { ShutdownDialog, type ShutdownState } from './components/ShutdownDialog';
 import { CameraReplayDialog } from './components/CameraReplayDialog';
 import {
   BagPanel,
   CameraPanel,
   SessionPanel,
+  SettingsPanel,
   SetupPanel,
   LivePanel,
   LiveViewToggle,
@@ -33,13 +37,11 @@ import {
   LiveAlert,
   MeasuringBanner,
   MorePanel,
-  MenuSheet,
   PanelFooter,
   PanelHeader,
   PanelAction,
   PickerOverlay,
   PhoneLinkOverlay,
-  PlayerStrip,
   PracticePanel,
   ClubPanel,
   ShotsPanel,
@@ -50,7 +52,7 @@ import {
   trainingImplementSections,
   type PanelView,
 } from './components/panel';
-import { filterShotsByProfile } from './types/shot';
+import { filterShotsByProfile, type Shot } from './types/shot';
 import type { Profile } from './types/profile';
 import { getClubName } from './data/clubs';
 import { getTrainingImplementLabel } from './data/trainingImplements';
@@ -65,6 +67,7 @@ import { forgetDeletedShot } from './components/panel/wedgeDrill';
 import { useI18n } from './i18n/useI18n';
 import './components/panel/panel.css';
 import './components/panel/pages.css';
+import './components/panel/picture.css';
 
 function AppContent() {
   const { t } = useI18n();
@@ -133,14 +136,15 @@ function AppContent() {
   const [currentView, setCurrentView] = useState<PanelView>('live');
   const [selectedClub, setSelectedClub] = useState('driver');
   const [selectedTrainingImplement, setSelectedTrainingImplement] = useState('driver');
-  const [menuOpen, setMenuOpen] = useState(false);
   const [phoneLinkOpen, setPhoneLinkOpen] = useState(false);
   const [showShutdown, setShowShutdown] = useState(false);
+  const [sleepFailed, setSleepFailed] = useState(false);
   const [shutdownState, setShutdownState] = useState<ShutdownState>('confirm');
   // Open on every app load so the user confirms their club before the first
   // shot; dismissing keeps the default. The /display route returns early below,
   // so this never appears in the passive TV view.
   const [pickerOpen, setPickerOpen] = useState(true);
+  const [playerPickerOpen, setPlayerPickerOpen] = useState(false);
   const [profileDialog, setProfileDialog] = useState<{ mode: 'add' | 'rename'; target: Profile | null } | null>(null);
   const [profileDialogName, setProfileDialogName] = useState('');
   const [clearSessionOpen, setClearSessionOpen] = useState(false);
@@ -228,10 +232,14 @@ function AppContent() {
     socketService.removeProfile(profileId);
   };
 
-  const handleDeleteShot = (timestamp: string) => {
+  const handleDeleteShot = ({ timestamp, profile_id }: Shot) => {
     useValidationStore.getState().removeEntry(timestamp);
     socketService.deleteShot(timestamp);
-    void forgetDeletedShot(activeProfileId, timestamp);
+    // Shots lists everybody's, and practice keeps one player's records at a time.
+    const owner = profile_id || activeProfileId;
+    void forgetDeletedShot(owner, timestamp).then(() =>
+      owner === activeProfileId ? undefined : usePracticeStore.getState().load(activeProfileId)
+    );
   };
 
   const openAddProfile = () => {
@@ -288,7 +296,7 @@ function AppContent() {
       await sleepScreen();
     } catch (error) {
       console.error('Unable to put screen to sleep:', error);
-      window.alert('Unable to put screen to sleep.');
+      setSleepFailed(true);
     }
   };
 
@@ -330,6 +338,19 @@ function AppContent() {
 
   const liveHeaderActions = (
     <>
+      {profiles.length > 1 ? (
+        <PanelAction
+          variant="secondary"
+          className="switch-player"
+          aria-label={t('live.switchProfile')}
+          onClick={() => setPlayerPickerOpen(true)}
+        >
+          <span className="switch-player__icon">
+            <PanelIcon name="profiles" />
+          </span>
+          <span className="switch-player__label">{t('live.switchProfile')}</span>
+        </PanelAction>
+      ) : null}
       {isSwingSpeedMode ? null : <LiveViewToggle view={liveView} onChange={setLiveView} />}
       {latestReplay ? (
         <PanelAction variant="secondary" onClick={() => openReplay(latestReplay)}>
@@ -339,8 +360,6 @@ function AppContent() {
       {changeClubAction}
     </>
   );
-
-  const addProfileAction = <PanelAction onClick={openAddProfile}>{t('menu.addProfile')}</PanelAction>;
 
   const clearSessionAction = (
     <PanelAction variant="danger" onClick={() => setClearSessionOpen(true)}>
@@ -357,30 +376,6 @@ function AppContent() {
   return (
     <div className={`panel-app ${isLaunchDaddyMode ? 'app--launch-daddy' : ''} ${isExploding ? 'app--exploding' : ''}`}>
       <LaunchDaddyOverlay />
-
-      {iwr6843Alert && (
-        <div className="iwr-alert" role="alert">
-          <div>
-            <strong>{t('live.tiRadarFailed')}</strong>
-            <span>{t('live.tiRadarDetail', { reason: iwr6843Alert.reason })}</span>
-          </div>
-          <button type="button" onClick={dismissIWR6843Alert} aria-label={t('live.dismissAlert')}>
-            {t('live.dismiss')}
-          </button>
-        </div>
-      )}
-
-      {deletionNotSaved && (
-        <div className="iwr-alert" role="alert">
-          <div>
-            <strong>{t('app.deletionNotSaved')}</strong>
-            <span>{t('app.deletionNotSavedDetail')}</span>
-          </div>
-          <button type="button" onClick={() => useSystemStore.getState().setDeletionNotSaved(false)}>
-            {t('live.dismiss')}
-          </button>
-        </div>
-      )}
 
       {showShutdown ? (
         <ShutdownDialog
@@ -402,6 +397,30 @@ function AppContent() {
       ) : null}
 
       <main className="panel-app__main">
+        <div className="app-alerts">
+          {iwr6843Alert ? (
+            <AppAlert
+              title={t('live.tiRadarFailed')}
+              detail={t('live.tiRadarDetail', { reason: iwr6843Alert.reason })}
+              dismissLabel={t('live.dismissAlert')}
+              onDismiss={dismissIWR6843Alert}
+            />
+          ) : null}
+          {sleepFailed ? (
+            <AppAlert
+              title={t('app.sleepFailed')}
+              detail={t('app.sleepFailedDetail')}
+              onDismiss={() => setSleepFailed(false)}
+            />
+          ) : null}
+          {deletionNotSaved ? (
+            <AppAlert
+              title={t('app.deletionNotSaved')}
+              detail={t('app.deletionNotSavedDetail')}
+              onDismiss={() => useSystemStore.getState().setDeletionNotSaved(false)}
+            />
+          ) : null}
+        </div>
         {currentView === 'live' && (
           <>
             <ShotProcessingArea phase={shotProcessingPhase}>
@@ -429,15 +448,6 @@ function AppContent() {
                 history={shotHistory}
                 bigNumber={bigNumber}
                 onBigNumberChange={setBigNumber}
-                playerStrip={
-                  <PlayerStrip
-                    profiles={profiles}
-                    activeProfileId={activeProfileId}
-                    shots={everyShot}
-                    onSelectProfile={(profileId) => socketService.setActiveProfile(profileId)}
-                    onAddProfile={openAddProfile}
-                  />
-                }
               />
             </ShotProcessingArea>
             {debugMode && <SimShotBadges latestSimShots={latestSimShots} />}
@@ -457,13 +467,14 @@ function AppContent() {
             onSelectClub={selectClub}
           />
         )}
-        {currentView === 'more' && (
+        {(currentView === 'more' || currentView === 'trouble') && (
           <MorePanel
-            profileName={activeProfileName}
+            troubleOpen={currentView === 'trouble'}
             shotCount={filterShotsByProfile(everyShot, activeProfileId).length}
+            playerCount={profiles.length}
             debugRecording={debugMode}
             onOpen={setCurrentView}
-            onOpenMenu={() => setMenuOpen(true)}
+            onOpenPhoneLink={() => setPhoneLinkOpen(true)}
           />
         )}
         {currentView === 'club' && (
@@ -484,7 +495,7 @@ function AppContent() {
             onSelectProfile={handleSelectProfile}
             onRenameProfile={openRenameProfile}
             onRemoveProfile={handleRemoveProfile}
-            headerAction={addProfileAction}
+            onAddProfile={openAddProfile}
           />
         )}
         {currentView === 'stats' && (
@@ -501,14 +512,14 @@ function AppContent() {
         )}
         {currentView === 'shots' && (
           <ShotsPanel
+            // A new player starts on their own shots.
+            key={activeProfileId}
             shots={everyShot}
             profileId={activeProfileId}
             profileName={activeProfileName}
-            clubLabel={activeImplementLabel}
+            practiceRecords={practiceRecords}
             onDeleteShot={handleDeleteShot}
-            onReplayShot={(shot) => {
-              if (shot.camera_replay) openReplay(shot.camera_replay);
-            }}
+            onReplay={openReplay}
           />
         )}
         {currentView === 'bag' && (
@@ -532,6 +543,7 @@ function AppContent() {
             profileName={activeProfileName}
             practiceRecords={practiceRecords}
             onDeleteShot={handleDeleteShot}
+            onReplay={openReplay}
           />
         )}
         {currentView === 'camera' && (
@@ -542,6 +554,16 @@ function AppContent() {
           />
         )}
         {currentView === 'setup' && <SetupPanel />}
+        {currentView === 'settings' && (
+          <SettingsPanel
+            shotCount={everyShot.length}
+            onShutdown={() => {
+              setShutdownState('confirm');
+              setShowShutdown(true);
+            }}
+            onOpenPhoneLink={() => setPhoneLinkOpen(true)}
+          />
+        )}
         {currentView === 'debug' && (
           <div className="panel">
             <PanelHeader
@@ -561,6 +583,7 @@ function AppContent() {
                 onReinitializeRadar={() => socketService.reinitializeRadar()}
                 triggerDiagnostics={triggerDiagnostics}
                 triggerStatus={triggerStatus}
+                lastShot={everyShot.at(-1) ?? null}
               />
             </div>
           </div>
@@ -578,21 +601,6 @@ function AppContent() {
        * Overlays sit outside <main> so they cover the footer too, matching how
        * 6a draws them over the whole card.
        */}
-      {menuOpen ? (
-        <MenuSheet
-          onClose={() => setMenuOpen(false)}
-          onShutdown={() => {
-            setMenuOpen(false);
-            setShutdownState('confirm');
-            setShowShutdown(true);
-          }}
-          onOpenPhoneLink={() => {
-            setMenuOpen(false);
-            setPhoneLinkOpen(true);
-          }}
-        />
-      ) : null}
-
       {phoneLinkOpen ? <PhoneLinkOverlay onClose={() => setPhoneLinkOpen(false)} /> : null}
 
       {profileDialog ? (
@@ -624,18 +632,27 @@ function AppContent() {
         />
       ) : null}
 
+      {playerPickerOpen ? (
+        <PickerOverlay
+          title={t('live.switchProfile')}
+          selectedId={activeProfileId}
+          sections={playerSections(profiles, everyShot, t('menu.addProfile'))}
+          onSelect={(id) => {
+            setPlayerPickerOpen(false);
+            if (id === ADD_PLAYER) openAddProfile();
+            else if (id !== activeProfileId) socketService.setActiveProfile(id);
+          }}
+          onClose={() => setPlayerPickerOpen(false)}
+          wide
+        />
+      ) : null}
+
       <PanelFooter
         currentView={currentView}
         onChangeView={setCurrentView}
-        onOpenMenu={() => setMenuOpen((open) => !open)}
-        menuOpen={menuOpen}
         shotCount={filterShotsByProfile(everyShot, activeProfileId).length}
         debugRecording={debugMode}
         brand={isLaunchDaddyMode ? <LaunchDaddyBrand /> : undefined}
-        onShutdown={() => {
-          setShutdownState('confirm');
-          setShowShutdown(true);
-        }}
       />
     </div>
   );

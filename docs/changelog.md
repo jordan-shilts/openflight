@@ -8,6 +8,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **Every screen redrawn for the monitor.** Five large tabs, tiles, even gaps and
+  far fewer words, in one look. Nothing scrolls: long lists turn pages. More
+  holds Setup, Settings, Players, Shots, Stats, Club, Phone and Troubleshooting.
+- **Shots can be sorted and filtered.** Tap a heading to sort, tap again to turn
+  it round; pick a player, club or day. A tap on a row shows the whole shot.
+- **Setup is five steps:** Place, Level, Aim, Distances, Straight line. It opens
+  on the first one that needs something.
+- **Every missing or doubtful number says why** in a few words.
+- **Usual carries come from full swings.** Chips are still listed and counted.
 - **Every saved shot on every screen.** Bag, Session, Shots, Stats, Club and
   Profiles all read one shared list of the shots stored on the monitor. The Bag
   shows how many were hit, how many count toward the carries, and why the rest

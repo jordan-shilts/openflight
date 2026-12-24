@@ -39,7 +39,7 @@ export function ShutdownDialog({ state, onConfirm, onCancel, onSleep }: Shutdown
 
         <div className="shutdown-dialog__buttons">
           <button type="button" className="shutdown-dialog__cancel" onClick={onSleep} disabled={hasError}>
-            Sleep Screen
+            {t('shutdown.sleep')}
           </button>
 
           <button className="shutdown-dialog__confirm" onClick={onConfirm} autoFocus>

@@ -1,152 +1,202 @@
-import { useMemo, useRef, useState } from 'react';
+import { useMemo, useRef, useState, type CSSProperties } from 'react';
 import { useShallow } from 'zustand/react/shallow';
-import type { Shot } from '../../types/shot';
-import {
-  filterShotsByProfile,
-  getDisplayCarryYards,
-  getSwingSpeedMph,
-  hasMeasuredLaunch,
-  isPuttShot,
-  isSwingSpeedShot,
-} from '../../types/shot';
-import { useDragScroll } from '../../hooks/useDragScroll';
+import type { MessageKey } from '../../i18n/en';
+import { useI18n } from '../../i18n/useI18n';
+import type { PracticeRecord } from '../../services/practiceRecords';
+import { socketService } from '../../services/socketService';
 import { useUnitPreference } from '../../state/useUnitPreference';
 import { useSystemStore } from '../../stores/useSystemStore';
-import { getEmptyValidationEntry, useValidationStore, type ValidationEntry } from '../../stores/useValidationStore';
-import { socketService } from '../../services/socketService';
-import type { UnitSystem } from '../../utils/units';
-import { formatDistance, formatRollDistance, formatSpeed, getRollDistanceUnit } from '../../utils/units';
-import { buildValidationCsv, comparatorDifference, downloadCsv } from '../../utils/validationCsv';
-import type { BagReason } from './bagTally';
+import { useValidationStore } from '../../stores/useValidationStore';
+import type { CameraReplay, Shot } from '../../types/shot';
+import { buildValidationCsv, downloadCsv } from '../../utils/validationCsv';
+import { ClubTiles } from './ClubTiles';
+import { Pager } from './Pager';
 import { PanelHeader } from './PanelHeader';
-import { PanelAction } from './PanelAction';
-import { getHtmlLang } from '../../i18n';
-import { useI18n } from '../../i18n/useI18n';
+import { whenText } from './sessionShots';
+import { ShotCellText } from './ShotCellText';
+import { ShotSheet } from './ShotSheet';
+import {
+  clubFullText,
+  clubLabel,
+  clubName,
+  clubText,
+  columnUnit,
+  dayText,
+  filterChoices,
+  filterRows,
+  NEWEST_FIRST,
+  nextSort,
+  NUMBER_COLUMNS,
+  playerName,
+  rowCells,
+  shotRows,
+  sortRows,
+  type FilterKey,
+  type ShotColumn,
+  type ShotFilter,
+  type ShotRow,
+  type ShotSort,
+} from './shotTable';
+import { partSwings } from './shotPool';
+import { usePages, useRowsThatFit } from './usePages';
+import './ShotsPanel.css';
 
 interface ShotsPanelProps {
   /** Every shot, from `allShots`. */
   shots: Shot[];
   profileId: string;
   profileName: string;
-  clubLabel?: string;
-  onDeleteShot: (timestamp: string) => void;
-  onReplayShot?: (shot: Shot) => void;
+  practiceRecords: PracticeRecord[];
+  onDeleteShot: (shot: Shot) => void;
+  onReplay: (replay: CameraReplay) => void;
+  /** For tests, which cannot tap. */
+  initialFilter?: Partial<ShotFilter>;
+  initialPicking?: FilterKey;
+  initialOpen?: string;
 }
 
-const COMPARATOR_DEVICES = ['Stack Radar', 'PRGR', 'TrackMan', 'Full Swing', 'Other'];
+/** Room for a number with a word under it, and the rows on a screen nobody measured. */
+const SHOT_ROW_REM = 1.9;
+const SHOT_ROWS = 6;
 
-/** What to say beside a shot whose numbers cannot all be trusted; null when they can. */
-function doubt(shot: Shot): BagReason | null {
-  if (isSwingSpeedShot(shot) || isPuttShot(shot)) return null;
-  if (shot.ball_speed_source === 'unsure' || shot.ball_speed_source === 'estimated') return shot.ball_speed_source;
-  return hasMeasuredLaunch(shot) ? null : 'noCarry';
-}
+const COLUMN_NAMES: Record<ShotColumn, MessageKey> = {
+  number: 'shots.colNumber',
+  player: 'shots.colPlayer',
+  club: 'shots.colClub',
+  ball_speed: 'shots.colBallSpeed',
+  club_speed: 'shots.colClubSpeed',
+  launch_v: 'shots.colLaunch',
+  launch_h: 'shots.colDirection',
+  spin: 'shots.colSpin',
+  carry: 'shots.colCarry',
+  when: 'shots.colWhen',
+};
 
-function optionalNumber(value: number | null | undefined, digits = 1, signed = false): string {
-  if (value === null || value === undefined || !Number.isFinite(value)) return '—';
-  const prefix = signed && value >= 0 ? '+' : '';
-  return `${prefix}${value.toFixed(digits)}`;
-}
+const FILTERS: Record<FilterKey, { every: MessageKey; label: MessageKey; columns: number }> = {
+  player: { every: 'shots.everyone', label: 'shots.filterPlayer', columns: 3 },
+  club: { every: 'session.allClubs', label: 'stats.filterByClub', columns: 5 },
+  day: { every: 'shots.allDays', label: 'shots.filterDay', columns: 4 },
+};
+const FILTER_KEYS = Object.keys(FILTERS) as FilterKey[];
 
-/** The five numeric columns of a row, in the order design doc 7b draws them. */
-function rowValues(shot: Shot, unitSystem: UnitSystem): string[] {
-  if (isSwingSpeedShot(shot)) {
-    // A swing-speed shot has no ball flight; reuse the columns for its own data
-    // so the grid stays aligned with ball-strike rows.
-    return [
-      formatSpeed(getSwingSpeedMph(shot), unitSystem, 1),
-      '—',
-      optionalNumber(shot.swing_speed_reading_count, 0),
-      optionalNumber(shot.swing_speed_trigger_mph),
-      optionalNumber(shot.swing_speed_duration_ms, 0),
-    ];
-  }
+const EVERYTHING: ShotFilter = { player: null, club: null, day: null };
 
-  return [
-    Number.isFinite(shot.ball_speed_mph) ? formatSpeed(shot.ball_speed_mph, unitSystem, 1) : '—',
-    shot.club_speed_mph === null ? '—' : formatSpeed(shot.club_speed_mph, unitSystem, 1),
-    optionalNumber(shot.launch_angle_vertical),
-    shot.spin_rpm === null ? '—' : shot.spin_rpm.toLocaleString(getHtmlLang(), { maximumFractionDigits: 0 }),
-    isPuttShot(shot)
-      ? `${formatRollDistance(shot.roll_distance_ft, unitSystem)} ${getRollDistanceUnit(unitSystem)}`
-      : Number.isFinite(getDisplayCarryYards(shot))
-        ? formatDistance(getDisplayCarryYards(shot), unitSystem, 0)
-        : '—',
-  ];
-}
-
-function ValidationEditor({
-  shot,
-  entry,
-  onUpdate,
+function Headings({
+  columns,
+  sort,
+  spinEstimated,
+  onSort,
 }: {
-  shot: Shot;
-  entry: ValidationEntry;
-  onUpdate: (timestamp: string, patch: Partial<ValidationEntry>) => void;
+  columns: ShotColumn[];
+  sort: ShotSort;
+  spinEstimated: boolean;
+  onSort: (column: ShotColumn) => void;
 }) {
   const { t } = useI18n();
-  const difference = comparatorDifference(shot, entry);
-
+  const { unitSystem } = useUnitPreference();
   return (
-    <div className="shots-panel__validation">
-      <label className="shots-panel__field">
-        <span>{t('shots.device')}</span>
-        <select
-          value={entry.comparatorDevice}
-          onChange={(event) => onUpdate(shot.timestamp, { comparatorDevice: event.target.value })}
-        >
-          <option value="">{t('shots.device')}</option>
-          {COMPARATOR_DEVICES.map((device) => (
-            <option key={device} value={device}>
-              {device}
-            </option>
-          ))}
-        </select>
-      </label>
-      <label className="shots-panel__field">
-        <span>{t('shots.comparator')}</span>
-        <input
-          type="number"
-          inputMode="decimal"
-          min="0"
-          step="0.1"
-          placeholder="mph"
-          value={entry.comparatorSpeed}
-          onChange={(event) => onUpdate(shot.timestamp, { comparatorSpeed: event.target.value })}
-        />
-      </label>
-      <div className="shots-panel__field shots-panel__field--diff">
-        <span>{t('shots.diff')}</span>
-        <strong>{difference === null ? '—' : `${difference >= 0 ? '+' : ''}${difference.toFixed(1)}`}</strong>
-      </div>
-      <label className="shots-panel__field shots-panel__field--notes">
-        <span>{t('shots.notes')}</span>
-        <input
-          type="text"
-          placeholder={t('shots.notesPlaceholder')}
-          value={entry.notes}
-          onChange={(event) => onUpdate(shot.timestamp, { notes: event.target.value })}
-        />
-      </label>
+    <div className="shots-panel__columns" role="row">
+      {columns.map((column) => {
+        const active = sort.column === column;
+        const unit = columnUnit(column, unitSystem);
+        return (
+          <div
+            key={column}
+            className={`shots-panel__heading shots-panel__cell--${column}`}
+            role="columnheader"
+            aria-sort={active ? (sort.descending ? 'descending' : 'ascending') : 'none'}
+          >
+            <button type="button" onClick={() => onSort(column)}>
+              <span>
+                {t(COLUMN_NAMES[column])}
+                {active ? (
+                  <span className="shots-panel__arrow" aria-hidden="true">
+                    {sort.descending ? '▼' : '▲'}
+                  </span>
+                ) : null}
+              </span>
+              {unit ? <small>{column === 'spin' && spinEstimated ? t('shot.estimated') : unit}</small> : null}
+            </button>
+          </div>
+        );
+      })}
     </div>
   );
 }
 
-/**
- * Design doc 7b: session log as a hairline table with Upload / Export in the
- * header.
- *
- * 7b has no room for the per-shot validation fields the old ShotList showed
- * inline, so a row expands on tap to reveal them — the mockup's own "make the
- * shot rows tappable to open shot detail" follow-up.
- */
-export function ShotsPanel({ shots, profileId, profileName, clubLabel, onDeleteShot, onReplayShot }: ShotsPanelProps) {
+function ShotTableRow({
+  row: { shot, number },
+  showPlayer,
+  spinEstimated,
+  onOpen,
+}: {
+  row: ShotRow;
+  showPlayer: boolean;
+  /** The heading already says so for the whole column. */
+  spinEstimated: boolean;
+  onOpen: () => void;
+}) {
   const { t } = useI18n();
   const { unitSystem } = useUnitPreference();
-  const { entries, updateEntry } = useValidationStore();
-  const [expanded, setExpanded] = useState<string | null>(null);
+  return (
+    <div className="shots-panel__row" role="row">
+      <div className="shots-panel__cell--number" role="cell">
+        {/* Its area covers the whole row. */}
+        <button
+          type="button"
+          className="shots-panel__row-main"
+          aria-haspopup="dialog"
+          aria-label={[t('shots.open', { n: number }), playerName(shot), clubFullText(shot)].join(', ')}
+          onClick={onOpen}
+        >
+          <span className="shots-panel__index">{number}</span>
+        </button>
+      </div>
+      {showPlayer ? (
+        <div className="shots-panel__cell--player" role="cell">
+          {playerName(shot)}
+        </div>
+      ) : null}
+      <div className="shots-panel__cell--club" role="cell">
+        {clubText(shot)}
+      </div>
+      {rowCells(shot, unitSystem).map(({ column, span, text, note }) => (
+        <div
+          key={column}
+          className={`shots-panel__value shots-panel__cell--${column}`}
+          role="cell"
+          style={span > 1 ? { gridColumnEnd: `span ${span}` } : undefined}
+          aria-colspan={span > 1 ? span : undefined}
+        >
+          <ShotCellText text={text} note={column === 'spin' && spinEstimated && text !== null ? null : note} />
+        </div>
+      ))}
+      <div className="shots-panel__cell--when" role="cell">
+        {whenText(shot)}
+      </div>
+    </div>
+  );
+}
+
+/** Every shot as a table: sorted by a tap on a heading, filtered by player, club and day, one tap from its details. */
+export function ShotsPanel({
+  shots,
+  profileId,
+  profileName,
+  practiceRecords,
+  onDeleteShot,
+  onReplay,
+  initialFilter = {},
+  initialPicking,
+  initialOpen,
+}: ShotsPanelProps) {
+  const { t } = useI18n();
+  const ownShots: ShotFilter = { ...EVERYTHING, player: profileId || null };
+  const [filter, setFilter] = useState<ShotFilter>({ ...ownShots, ...initialFilter });
+  const [picking, setPicking] = useState<FilterKey | null>(initialPicking ?? null);
+  const [sort, setSort] = useState<ShotSort>(NEWEST_FIRST);
+  const [open, setOpen] = useState<string | null>(initialOpen ?? null);
   const listRef = useRef<HTMLDivElement>(null);
-  const dragScroll = useDragScroll(listRef);
   const { cloudUploadState, cloudUploadMessage } = useSystemStore(
     useShallow((state) => ({
       cloudUploadState: state.cloudUploadState,
@@ -154,50 +204,85 @@ export function ShotsPanel({ shots, profileId, profileName, clubLabel, onDeleteS
     }))
   );
 
-  const profileShots = useMemo(() => filterShotsByProfile(shots, profileId), [shots, profileId]);
-  const visibleShots = useMemo(() => [...profileShots].reverse(), [profileShots]);
-  const validatedCount = useMemo(
-    () => profileShots.filter((shot) => entries[shot.timestamp]?.comparatorSpeed).length,
-    [entries, profileShots]
-  );
+  const rows = useMemo(() => shotRows(shots), [shots]);
+  const filtered = useMemo(() => filterRows(rows, filter), [rows, filter]);
+  const sorted = useMemo(() => sortRows(filtered, sort), [filtered, sort]);
+  const rowsThatFit = useRowsThatFit(listRef, SHOT_ROW_REM, SHOT_ROWS);
+  const pages = usePages(sorted, rowsThatFit);
+  const opened = rows.find(({ shot }) => shot.timestamp === open);
+  const total = filterRows(rows, { ...EVERYTHING, player: filter.player }).length;
+  const isDefault = FILTER_KEYS.every((key) => filter[key] === ownShots[key]);
+  const spinEstimated = !filtered.some(({ shot }) => shot.spin_source === 'measured');
+  const showPlayer = filter.player === null;
+  const columns: ShotColumn[] = [
+    'number',
+    ...(showPlayer ? (['player'] as const) : []),
+    'club',
+    ...NUMBER_COLUMNS,
+    'when',
+  ];
 
-  const handleExport = () => {
-    const stamp = new Date().toISOString().replace(/[:.]/g, '-');
-    downloadCsv(`openflight-validation-${stamp}.csv`, buildValidationCsv(profileShots, entries));
+  const show = (next: ShotFilter) => {
+    setFilter(next);
+    setPicking(null);
+    pages.go(0);
+  };
+  const choiceName = (key: FilterKey, id: string): string => {
+    if (key === 'club') return clubLabel(id);
+    if (key === 'day') return dayText(id);
+    if (id === profileId) return profileName;
+    const known = rows.find(({ shot }) => shot.profile_id === id || shot.profile_name === id);
+    return known ? playerName(known.shot) : t('shots.noPlayer');
   };
 
   const header = (
     <PanelHeader
       title={t('nav.shots')}
       subtitle={
-        profileShots.length === 0
-          ? profileName
-          : cloudUploadMessage ||
-            t('shots.recorded', {
-              count: profileShots.length,
-              validated: validatedCount,
-              total: profileShots.length,
-            })
+        <span role="status">
+          {filtered.length === total ? total : t('shots.shown', { count: filtered.length, total })}
+        </span>
       }
-      club={clubLabel}
       actions={
-        <>
-          <PanelAction
-            variant="secondary"
-            disabled={cloudUploadState === 'running' || profileShots.length === 0}
-            onClick={() => socketService.uploadCloud()}
-          >
-            {cloudUploadState === 'running' ? t('shots.uploading') : t('shots.uploadCloud')}
-          </PanelAction>
-          <PanelAction variant="primary" disabled={profileShots.length === 0} onClick={handleExport}>
-            {t('shots.exportCsv')}
-          </PanelAction>
-        </>
+        rows.length === 0 ? null : (
+          <>
+            {isDefault ? null : (
+              <button
+                type="button"
+                className="page__button shots-panel__clear"
+                aria-label={t('shots.clear')}
+                onClick={() => show(ownShots)}
+              >
+                <span aria-hidden="true">✕</span> <span>{t('shots.clear')}</span>
+              </button>
+            )}
+            {FILTER_KEYS.map((key) => (
+              <button
+                key={key}
+                type="button"
+                className="page__button shots-panel__filter"
+                data-filtering={filter[key] !== null || undefined}
+                aria-expanded={picking === key}
+                aria-label={`${t(FILTERS[key].label)}: ${filter[key] === null ? t(FILTERS[key].every) : choiceName(key, filter[key])}`}
+                onClick={() => setPicking(picking === key ? null : key)}
+              >
+                <span>
+                  {filter[key] === null
+                    ? t(FILTERS[key].every)
+                    : key === 'club'
+                      ? clubName(filter[key])
+                      : choiceName(key, filter[key])}
+                </span>
+                <span aria-hidden="true">▾</span>
+              </button>
+            ))}
+          </>
+        )
       }
     />
   );
 
-  if (profileShots.length === 0) {
+  if (rows.length === 0) {
     return (
       <div className="panel shots-panel">
         {header}
@@ -209,88 +294,123 @@ export function ShotsPanel({ shots, profileId, profileName, clubLabel, onDeleteS
     );
   }
 
-  return (
-    <div className="panel shots-panel">
-      {header}
-      <div className="shots-panel__columns" role="presentation">
-        <span>{t('shots.colShot')}</span>
-        <span>{t('shots.colProfile')}</span>
-        <span className="shots-panel__num">{t('shots.colBall')}</span>
-        <span className="shots-panel__num">{t('shots.colClub')}</span>
-        <span className="shots-panel__num">{t('shots.colLaunch')}</span>
-        <span className="shots-panel__num">{t('shots.colSpin')}</span>
-        <span className="shots-panel__num">{t('shots.colCarry')}</span>
-        <span />
+  if (picking !== null) {
+    const choices = filterChoices(rows, filter, picking);
+    const all = choices.reduce((sum, { count }) => sum + count, 0);
+    const every = t(FILTERS[picking].every);
+    return (
+      <div className="panel shots-panel">
+        {header}
+        <div className="shots-panel__picker">
+          <ClubTiles
+            key={picking}
+            tiles={[
+              { id: null, name: every, label: `${every}, ${all}`, value: all },
+              ...choices.map(({ id, count }) => ({
+                id,
+                name: choiceName(picking, id),
+                label: `${picking === 'club' ? clubName(id) : choiceName(picking, id)}, ${count}`,
+                value: count,
+              })),
+            ]}
+            selected={filter[picking]}
+            onSelect={(id) => show({ ...filter, [picking]: id })}
+            ariaLabel={t(FILTERS[picking].label)}
+            columns={FILTERS[picking].columns}
+            maxRows={4}
+          />
+        </div>
       </div>
-      <div
-        className="panel__body shots-panel__rows"
-        role="region"
-        aria-label={t('shots.recordedAria')}
-        ref={listRef}
-        onPointerDown={dragScroll.onPointerDown}
-        onPointerMove={dragScroll.onPointerMove}
-        onPointerUp={dragScroll.onPointerUp}
-        onPointerCancel={dragScroll.onPointerCancel}
-        onClickCapture={dragScroll.onClickCapture}
-      >
-        {visibleShots.map((shot, index) => {
-          const shotNumber = profileShots.length - index;
-          const entry = entries[shot.timestamp] ?? getEmptyValidationEntry();
-          const isOpen = expanded === shot.timestamp;
-          const why = doubt(shot);
-          const [ball, club, launch, spin, carry] = rowValues(shot, unitSystem);
+    );
+  }
 
-          return (
-            <div className="shots-panel__row-group" key={shot.timestamp}>
-              <div className="shots-panel__row">
-                <button
-                  type="button"
-                  className="shots-panel__row-main"
-                  aria-expanded={isOpen}
-                  onClick={() => setExpanded(isOpen ? null : shot.timestamp)}
-                >
-                  <span className="shots-panel__index">{shotNumber}</span>
-                  <span className="shots-panel__profile">
-                    <span className="shots-panel__profile-name">{profileName}</span>
-                    <span className="shots-panel__profile-club">
-                      {shot.training_implement_label ?? shot.club}
-                      {why ? ` · ${t(`bag.why.${why}`)}` : null}
-                    </span>
-                  </span>
-                  <span className="shots-panel__num shots-panel__value">{ball}</span>
-                  <span className="shots-panel__num shots-panel__value">{club}</span>
-                  <span className="shots-panel__num shots-panel__value">{launch}</span>
-                  <span className="shots-panel__num shots-panel__value">{spin}</span>
-                  <span className="shots-panel__num shots-panel__value shots-panel__value--accent">{carry}</span>
-                </button>
-                <div className="shots-panel__actions">
-                  {shot.camera_replay && onReplayShot ? (
-                    <button
-                      type="button"
-                      className="shots-panel__replay"
-                      aria-label={t('replay.shot', { n: shotNumber })}
-                      onClick={() => onReplayShot(shot)}
-                    >
-                      <span aria-hidden="true">▶</span>
-                    </button>
-                  ) : null}
-                  {shot.stored ? null : (
-                    <button
-                      type="button"
-                      className="shots-panel__delete"
-                      aria-label={t('shots.delete', { n: shotNumber })}
-                      onClick={() => onDeleteShot(shot.timestamp)}
-                    >
-                      {t('shots.deleteShort')}
-                    </button>
-                  )}
-                </div>
-              </div>
-              {isOpen ? <ValidationEditor shot={shot} entry={entry} onUpdate={updateEntry} /> : null}
-            </div>
-          );
-        })}
+  const handleExport = () => {
+    const stamp = new Date().toISOString().replace(/[:.]/g, '-');
+    downloadCsv(
+      `openflight-validation-${stamp}.csv`,
+      buildValidationCsv(filtered, useValidationStore.getState().entries)
+    );
+  };
+
+  return (
+    <div className={`panel shots-panel${showPlayer ? ' shots-panel--players' : ''}`}>
+      {header}
+      {sorted.length === 0 ? (
+        <div className="panel__body panel__body--empty">
+          <span className="panel__empty-title">{t('shots.noMatch')}</span>
+          <button type="button" className="page__button" onClick={() => show(EVERYTHING)}>
+            {t('shots.showAll')}
+          </button>
+        </div>
+      ) : (
+        <div
+          className="shots-panel__table"
+          role="table"
+          aria-label={t('shots.recordedAria')}
+          aria-rowcount={sorted.length}
+        >
+          <Headings
+            columns={columns}
+            sort={sort}
+            spinEstimated={spinEstimated}
+            onSort={(column) => {
+              setSort(nextSort(sort, column));
+              pages.go(0);
+            }}
+          />
+          <div
+            className="shots-panel__rows"
+            style={{ '--rows': rowsThatFit } as CSSProperties}
+            role="rowgroup"
+            ref={listRef}
+          >
+            {pages.shown.map((row) => (
+              <ShotTableRow
+                key={row.shot.timestamp}
+                row={row}
+                showPlayer={showPlayer}
+                spinEstimated={spinEstimated}
+                onOpen={() => setOpen(row.shot.timestamp)}
+              />
+            ))}
+          </div>
+        </div>
+      )}
+      <div className="shots-panel__foot">
+        <Pager pages={pages} />
+        <p className="page__note" role="status">
+          {cloudUploadMessage}
+        </p>
+        <button
+          type="button"
+          className="page__button"
+          disabled={cloudUploadState === 'running'}
+          onClick={() => socketService.uploadCloud()}
+        >
+          {cloudUploadState === 'running' ? t('shots.uploading') : t('shots.uploadCloud')}
+        </button>
+        <button type="button" className="page__button" disabled={filtered.length === 0} onClick={handleExport}>
+          {t('shots.exportCsv')}
+        </button>
       </div>
+      {opened ? (
+        <ShotSheet
+          key={open}
+          shot={opened.shot}
+          number={opened.number}
+          partSwing={partSwings(practiceRecords).hasShot(opened.shot)}
+          onReplay={onReplay}
+          onClose={() => setOpen(null)}
+          onDelete={
+            opened.shot.stored
+              ? undefined
+              : () => {
+                  onDeleteShot(opened.shot);
+                  setOpen(null);
+                }
+          }
+        />
+      ) : null}
     </div>
   );
 }

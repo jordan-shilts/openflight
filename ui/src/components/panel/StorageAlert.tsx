@@ -20,7 +20,7 @@ export function StorageAlertView({ status, dismissedAtGb, onDismiss }: StorageAl
     <div className="sim-player storage-alert" role="status">
       <span className="storage-alert__dot" aria-hidden="true" />
       <span className="sim-player__text">{t('storage.low', { swings: status.swings_left })}</span>
-      <button type="button" className="panel-chip sim-player__add" onClick={onDismiss}>
+      <button type="button" className="page__button sim-player__add" onClick={onDismiss}>
         {t('live.dismiss')}
       </button>
     </div>

@@ -13,7 +13,6 @@ describe('App shell', () => {
     const html = renderToString(<App />);
 
     expect(html).toContain('panel-footer');
-    expect(html).toContain('aria-label="Open menu"');
     // The 6a chrome replaced the header entirely; nothing from it should survive.
     expect(html).not.toContain('class="header"');
     expect(html).not.toContain('header__secret-tap');
@@ -38,6 +37,7 @@ describe('App shell', () => {
       'practice',
       'profiles',
       'session',
+      'settings',
       'setup',
       'shots',
       'stats',
@@ -77,22 +77,6 @@ describe('App shell', () => {
     expect(html).not.toContain('panel-footer__action');
     expect(html).not.toContain('panel-action__value');
     expect(html).toContain('panel-header__club">Driver<');
-  });
-
-  it('puts units in the Live footer', () => {
-    const html = renderToString(<App />);
-
-    expect(html).toContain('panel-footer__units');
-    expect(html).toContain('mph / yds');
-    expect(html).not.toContain('Shot 00');
-    expect(html).not.toContain('panel-footer__count');
-  });
-
-  it('keeps the shutdown power control in the footer', () => {
-    const html = renderToString(<App />);
-
-    expect(html).toContain('panel-footer__power');
-    expect(html).toContain('aria-label="Shut down"');
   });
 
   it('does not ask to clear a session until the stats action is used', () => {

@@ -23,6 +23,7 @@ import {
   type BallResult,
   type ProvingEvent,
   type ProvingRun,
+  type Score,
 } from './provingRun';
 import { isSimulatedShot } from './usualRange';
 
@@ -30,6 +31,15 @@ export const PROVING_DRILL = 'proving_run';
 
 export function shotName(shot: { shot_number: number | null }): string {
   return shot.shot_number === null ? t('proving.shotNoNumber') : t('proving.shot', { number: shot.shot_number });
+}
+
+/** "12 of 15 right, 1 skipped". */
+export function provingScoreText({ right, total, skipped, unmarked }: Score): string {
+  return [
+    t('proving.score', { right, total }),
+    ...(skipped > 0 ? [t('proving.skippedCount', { count: skipped })] : []),
+    ...(unmarked > 0 ? [t('proving.toMarkCount', { count: unmarked })] : []),
+  ].join(', ');
 }
 
 /** Counts at once on screen; the save follows. */
@@ -71,7 +81,8 @@ export function provingStatus(
 
   const { step } = place.runStep;
   const position = t('proving.progress', { number: place.number, total: ballPlaces(run).length });
-  const progress = step.note ? `${position}. ${localText(step.note, locale)}` : position;
+  // Last, so a narrow row still starts with what to look for.
+  const note = step.note ? [localText(step.note, locale)] : [];
   const rightOrWrong: DrillChoice[] = [
     { label: t('proving.right'), sign: 'check', onPress: () => answer('right') },
     { label: t('proving.wrong'), sign: 'cross', onPress: () => answer('wrong') },
@@ -80,7 +91,7 @@ export function provingStatus(
   if (shot) {
     const unsure = shot.unsure ? [t('proving.unsure')] : [];
     return {
-      caption: [progress, `${shotName(shot)}, ${getClubName(shot.club)}`, ...unsure, ...laterNote].join('. '),
+      caption: [position, `${shotName(shot)}, ${getClubName(shot.club)}`, ...unsure, ...laterNote, ...note].join('. '),
       headline: localText(step.check, locale),
       action: t('proving.stop'),
       choices: rightOrWrong,
@@ -88,14 +99,14 @@ export function provingStatus(
   }
   if (step.expect === 'check') {
     return {
-      caption: [progress, localText(step.check, locale), ...falseHit, ...laterNote].join('. '),
+      caption: [position, localText(step.check, locale), ...falseHit, ...laterNote, ...note].join('. '),
       headline: localText(step.do, locale),
       action: t('proving.stop'),
       choices: [...rightOrWrong, ...undoChoice],
     };
   }
   return {
-    caption: [progress, ...falseHit, ...laterNote].join('. '),
+    caption: [position, ...falseHit, ...laterNote, ...note].join('. '),
     headline: localText(step.do, locale),
     action: t('proving.stop'),
     choices: [

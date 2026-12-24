@@ -1,0 +1,101 @@
+/* A box over the whole screen: one ball, a recap, what was counted. */
+.session-sheet {
+  position: fixed;
+  inset: 0;
+  z-index: 35;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: max(0.75rem, env(safe-area-inset-top)) 0.75rem max(0.75rem, env(safe-area-inset-bottom));
+}
+
+.session-sheet__scrim {
+  position: absolute;
+  inset: 0;
+  border: 0;
+  background: var(--color-scrim);
+  cursor: pointer;
+}
+
+.session-sheet__box {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  box-sizing: border-box;
+  width: min(40rem, 100%);
+  max-height: 100%;
+  padding: var(--gap);
+  border-radius: var(--tile-radius);
+  background: var(--color-surface);
+  color: var(--color-text);
+}
+
+.session-sheet__body {
+  min-height: 0;
+}
+
+.session-sheet__body > .page__note {
+  margin-bottom: 0.4rem;
+}
+
+.session-sheet__values {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  column-gap: 1.5rem;
+  margin: 0;
+}
+
+.session-sheet__values > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  min-height: 2rem;
+  border-bottom: 1px solid var(--color-border-soft);
+  font-size: 0.75rem;
+}
+
+.session-sheet__values small {
+  display: block;
+  color: var(--color-text-muted);
+  font-size: 0.625rem;
+}
+
+.session-sheet__values dd {
+  margin: 0;
+  font-weight: 700;
+  text-align: right;
+}
+
+.session-sheet__values .session-sheet__missing {
+  color: var(--color-text-muted);
+  font-weight: 400;
+}
+
+.session-sheet__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.6rem;
+  padding-top: 0.6rem;
+  background: var(--color-surface);
+}
+
+.session-sheet__actions .page__note {
+  flex: 1 1 12rem;
+}
+
+.session-sheet__actions .panel-action {
+  min-height: 2.75rem;
+}
+
+@media (max-width: 640px) and (orientation: portrait) {
+  .session-sheet__box {
+    overflow-y: auto;
+  }
+
+  .session-sheet__values {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

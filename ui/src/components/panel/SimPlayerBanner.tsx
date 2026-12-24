@@ -31,7 +31,11 @@ export function SimPlayerBannerView({ hint, profileName, onAdd }: SimPlayerBanne
         {t(hint.reason === 'unknown' ? 'simPlayer.unknown' : 'simPlayer.standIn', { game, sim, name: profileName })}
       </span>
       {canAdd ? (
-        <button type="button" className="panel-chip sim-player__add" onClick={() => onAdd(hint.name)}>
+        <button
+          type="button"
+          className="page__button page__button--primary sim-player__add"
+          onClick={() => onAdd(hint.name)}
+        >
           {t('simPlayer.add', { sim: hint.name })}
         </button>
       ) : null}

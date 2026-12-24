@@ -14,6 +14,7 @@ import { finishSentence, heroStatId, isLoose, shotSentence, shotStats, usualValu
 import { partSwings } from './shotPool';
 import { SWAP_PAUSE_MS, useStatOrder, withHero } from './statOrder';
 import { rangeBar, usualRanges, type UsualMetricId, type UsualRange } from './usualRange';
+import { whyMissing } from './whyMissing';
 import './ShotView.css';
 
 interface ShotViewProps {
@@ -147,8 +148,6 @@ export function ShotView({
     const stat = stats.get(id);
     return stat && id !== hero?.id ? [stat] : [];
   });
-  const read = strip.filter((stat) => stat.value !== null);
-  const notRead = strip.filter((stat) => stat.value === null);
   const showFlight = !unsure && !isPuttShot(shot);
   const canReplay = showFlight && (shot.trajectory?.points.length ?? 0) >= 2;
 
@@ -164,7 +163,11 @@ export function ShotView({
       {number ? <span>{number}</span> : null}
       <span>{readable ? `${hero.unit} ${hero.label.toLocaleLowerCase()}`.trim() : unsure ? null : hero.label}</span>
       {readable && hero.provenance ? (
-        <span className="shot-view__provenance">{t(`shot.${hero.provenance}`)}</span>
+        <span className="shot-view__provenance">
+          {[t(`shot.${hero.provenance}`), isLoose(hero.provenance) ? whyMissing(hero.id, shot) : null]
+            .filter(Boolean)
+            .join(' · ')}
+        </span>
       ) : null}
     </span>
   );
@@ -214,10 +217,11 @@ export function ShotView({
         ) : null}
       </div>
 
-      <div className={`shot-view__strip shot-view__strip--of-${read.length}`}>
-        {read.map((stat) => {
+      <div className="shot-view__strip">
+        {strip.map((stat) => {
           const id = stat.id as UsualMetricId;
           const range = ranges[id];
+          const why = stat.value === null || isLoose(stat.provenance) ? (whyMissing(stat.id, shot) ?? stat.note) : null;
           const value = range && !unsure && !isLoose(stat.provenance) ? usualValue(id, shot) : null;
           return (
             <button
@@ -228,24 +232,21 @@ export function ShotView({
             >
               <span className="shot-view__label">
                 {stat.label}
-                {isLoose(stat.provenance) ? <em>{t(`shot.${stat.provenance}`)}</em> : null}
+                {stat.value !== null && isLoose(stat.provenance) ? <em>{t(`shot.${stat.provenance}`)}</em> : null}
               </span>
-              <span className="shot-view__value">
-                <span className={digitsClass(stat)}>{stat.value}</span>
-                <span className="shot-view__unit">{stat.unit}</span>
-              </span>
+              {stat.value === null ? null : (
+                <span className="shot-view__value">
+                  <span className={digitsClass(stat)}>{stat.value}</span>
+                  <span className="shot-view__unit">{stat.unit}</span>
+                </span>
+              )}
+              {why ? <span className="shot-view__why">{why}</span> : null}
               {range && value !== null ? (
                 <UsualBar id={id} range={range} value={value} unitSystem={unitSystem} />
               ) : null}
             </button>
           );
         })}
-        {notRead.length > 0 ? (
-          <p className="shot-view__not-read">
-            <span className="shot-view__missing">{t('shot.notRead')}</span>
-            <span>{notRead.map((stat) => stat.label).join(', ')}</span>
-          </p>
-        ) : null}
       </div>
 
       {bigNumber ? (

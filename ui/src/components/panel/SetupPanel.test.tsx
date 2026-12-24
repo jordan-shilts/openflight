@@ -1,7 +1,8 @@
+import type { ComponentProps } from 'react';
 import { renderToString } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import type { CameraAimReport, CameraAimState } from '../../services/cameraAim';
-import type { RigSetupSnapshot, StraightResult } from '../../stores/useRigSetupStore';
+import type { RigSetupSnapshot } from '../../stores/useRigSetupStore';
 import { formatRigDistance, rigDistanceStepMeters, type UnitSystem } from '../../utils/units';
 import { SetupPanelView } from './SetupPanel';
 
@@ -33,8 +34,17 @@ function snapshot(overrides: Partial<RigSetupSnapshot> = {}): RigSetupSnapshot {
   };
 }
 
-function render(state: RigSetupSnapshot | null, saveFailed = false, unitSystem: UnitSystem = 'imperial') {
-  return renderToString(<SetupPanelView snapshot={state} saveFailed={saveFailed} unitSystem={unitSystem} />);
+type Open = ComponentProps<typeof SetupPanelView>['open'];
+
+function render(
+  state: RigSetupSnapshot | null,
+  saveFailed = false,
+  unitSystem: UnitSystem = 'imperial',
+  open: Open = 'distances'
+) {
+  return renderToString(
+    <SetupPanelView snapshot={state} saveFailed={saveFailed} unitSystem={unitSystem} open={open} />
+  );
 }
 
 describe('SetupPanelView', () => {
@@ -54,11 +64,10 @@ describe('SetupPanelView', () => {
   });
 
   it('offers Auto only on the course', () => {
-    expect(render(snapshot())).not.toContain('setup-panel__auto');
+    expect(render(snapshot())).not.toContain('>Auto<');
 
     const html = render(snapshot({ active: 'course' }));
-    expect(html).toContain('setup-panel__auto setup-panel__auto--on');
-    expect(html).toContain('>Auto<');
+    expect(html).toMatch(/aria-pressed="true">Auto</);
   });
 
   it('shows a camera-measured distance as coming from the camera', () => {
@@ -101,8 +110,10 @@ describe('SetupPanelView', () => {
     const on = render(snapshot());
     const off = render(snapshot({ active: 'course' }));
 
-    expect(on.match(/role="group" aria-label="Net"/g)).toHaveLength(2);
-    expect(off.match(/role="group" aria-label="Net"/g)).toHaveLength(1);
+    expect(on).toContain('role="group" aria-label="Net"');
+    expect(on).toMatch(/aria-label="Net" aria-pressed="true">On</);
+    expect(off).not.toContain('role="group" aria-label="Net"');
+    expect(off).toMatch(/aria-label="Net" aria-pressed="false">Off</);
   });
 
   it('asks for the tape measure only before the simulator is measured', () => {
@@ -113,8 +124,8 @@ describe('SetupPanelView', () => {
       scale_samples_needed: 3,
     });
 
-    expect(render(unmeasured)).toContain('Measure this once with a tape');
-    expect(render(base)).not.toContain('Measure this once');
+    expect(render(unmeasured)).toContain('Tape the ball distance once');
+    expect(render(base)).not.toContain('Tape the ball distance');
   });
 
   it('says how many swings the camera still needs', () => {
@@ -138,106 +149,134 @@ describe('SetupPanelView', () => {
     expect(html).not.toContain('teach the camera');
   });
 
+  const aim = (overrides: Partial<CameraAimReport> = {}): CameraAimState => ({
+    kind: 'report',
+    report: {
+      status: 'set',
+      verdict: 'turned',
+      usable: true,
+      bump_deg: -2.4,
+      turn_deg: 2.4,
+      turn_direction: 'right',
+      scene_match: 0.9,
+      target_yaw_deg: 1.66,
+      swings: { count: 1, needed: 2, median_hla_axis_deg: 2.5, kept: 1 },
+      level: { pitch_deg: -1.2, roll_deg: 3.61, pitch_change_deg: 0.2, roll_change_deg: 0.4, calibrated: true },
+      ...overrides,
+    },
+  });
+  const view = (props: Partial<ComponentProps<typeof SetupPanelView>>) =>
+    renderToString(<SetupPanelView snapshot={snapshot()} saveFailed={false} unitSystem="imperial" {...props} />);
+
   describe('straight line', () => {
     const straight = (overrides: Partial<RigSetupSnapshot['straight_line']>) =>
-      snapshot({ straight_line: { set: false, shots: 0, shots_needed: 3, ...overrides } });
-    const setButton = (html: string) => html.match(/<button[^>]*setup-panel__button[^>]*>Set</)?.[0] ?? '';
+      render(
+        snapshot({ straight_line: { set: false, shots: 0, shots_needed: 3, ...overrides } }),
+        false,
+        'imperial',
+        'straight'
+      );
+    const setButton = (html: string) => html.match(/<button[^>]*page__button[^>]*>Set</)?.[0] ?? '';
 
     it('asks for shots at the target before it can be set', () => {
-      const html = render(straight({ shots: 1, shots_needed: 2 }));
+      const html = straight({ shots: 1, shots_needed: 2 });
 
       expect(html).toContain('Straight line');
-      expect(html).toContain('Hit 2 more at your target');
+      expect(html).toContain('Hit 2 more');
+      expect(html).toContain('Shots at your target');
+      expect(html).toContain('aria-label="1 of 3"');
       expect(setButton(html)).toContain('disabled');
       expect(html).not.toContain('>Clear<');
     });
 
-    it('lets Set be pressed once enough shots are in', () => {
-      const html = render(straight({ shots: 3, shots_needed: 0 }));
+    it('lets Set be pressed once enough shots are in, as the one yellow button', () => {
+      const html = straight({ shots: 3, shots_needed: 0 });
 
-      expect(html).toContain('Press Set after shots hit straight');
+      expect(html).toContain('Press Set');
+      expect(html).toContain('If they flew straight');
       expect(setButton(html)).not.toContain('disabled');
+      expect(html.match(/page__button--primary/g)).toHaveLength(1);
+      expect(setButton(html)).toContain('page__button--primary');
     });
 
     it('says when it is set and offers Clear', () => {
-      const html = render(straight({ set: true, shots: 5, shots_needed: 0 }));
+      const html = straight({ set: true, shots: 5, shots_needed: 0 });
 
-      expect(html).toContain('Set from your shots');
+      expect(html).toContain('From your shots');
       expect(html).toContain('>Clear<');
       expect(setButton(html)).not.toContain('disabled');
     });
 
     it('keeps Set disabled after a restart until new shots arrive', () => {
-      const html = render(straight({ set: true, shots: 0, shots_needed: 3 }));
+      const html = straight({ set: true, shots: 0, shots_needed: 3 });
 
-      expect(html).toContain('Set from your shots');
+      expect(html).toContain('From your shots');
       expect(setButton(html)).toContain('disabled');
       expect(html).toContain('>Clear<');
     });
-  });
-
-  describe('square & level', () => {
-    const aim = (overrides: Partial<CameraAimReport> = {}): CameraAimState => ({
-      kind: 'report',
-      report: {
-        status: 'set',
-        verdict: 'turned',
-        usable: true,
-        bump_deg: -2.4,
-        turn_deg: 2.4,
-        turn_direction: 'right',
-        scene_match: 0.9,
-        target_yaw_deg: 1.66,
-        swings: { count: 1, needed: 2, median_hla_axis_deg: 2.5, kept: 1 },
-        level: { pitch_deg: -1.2, roll_deg: 3.61, pitch_change_deg: 0.2, roll_change_deg: 0.4, calibrated: true },
-        ...overrides,
-      },
-    });
-    const view = (state: CameraAimState, straightResult: StraightResult | null = null) =>
-      renderToString(
-        <SetupPanelView
-          snapshot={snapshot()}
-          saveFailed={false}
-          unitSystem="imperial"
-          aim={state}
-          straightResult={straightResult}
-        />
-      );
-    const setButton = (html: string) => html.match(/<button[^>]*setup-panel__button[^>]*>Set</)?.[0] ?? '';
-
-    it('shows the turn and the level in one card, first', () => {
-      const html = view(aim());
-
-      expect(html).toContain('Square &amp; level');
-      expect(html).toContain('square-level__line--warn');
-      expect(html).toContain('Turned 2.4° right — turn it back or press Set');
-      expect(html).toContain('Level: 0.2° nose-up, 0.4° left side down');
-      expect(html.indexOf('square-level')).toBeLessThan(html.indexOf('Ball distance'));
-    });
-
-    it('shows no card without a swing recorder', () => {
-      expect(render(snapshot())).not.toContain('square-level');
-    });
 
     it('lets Set be pressed once the camera has its swings, before the radar has its shots', () => {
-      const waiting = view(aim());
-      expect(waiting).toContain('Hit 2 more full swings at your target');
+      const waiting = view({ aim: aim(), open: 'straight' });
+      expect(waiting).toContain('Full swings at your target');
       expect(setButton(waiting)).toContain('disabled');
 
-      const ready = view(aim({ swings: { count: 3, needed: 0, median_hla_axis_deg: 2.5, kept: 3 } }));
-      expect(ready).toContain('Press Set after shots hit straight');
+      const swings = { count: 3, needed: 0, median_hla_axis_deg: 2.5, kept: 3 };
+      const ready = view({ aim: aim({ swings }), open: 'straight' });
+      expect(ready).toContain('Press Set');
       expect(setButton(ready)).not.toContain('disabled');
     });
 
     it('says why the camera line was not set', () => {
-      const html = view(aim(), { radar: { ok: true }, camera: { ok: false, reason: 'moving' } });
-      expect(html).toContain('setup-panel__hint--error');
-      expect(html).toContain('something moved in view');
+      const html = view({
+        aim: aim(),
+        open: 'straight',
+        straightResult: { radar: { ok: true }, camera: { ok: false, reason: 'moving' } },
+      });
+      expect(html).toContain('Camera line not set');
+      expect(html).toContain('Something moved in view');
     });
   });
 
+  describe('where it opens', () => {
+    const current = (html: string) => html.match(/aria-current="step".*?<strong>([^<]*)</)?.[1] ?? 'overview';
+    const set = snapshot({ straight_line: { set: true, shots: 5, shots_needed: 0 } });
+
+    it('goes to the first step that needs the player', () => {
+      expect(current(view({ snapshot: set, aim: aim() }))).toBe('Aim');
+      const level = { pitch_deg: 12, roll_deg: 0, pitch_change_deg: 12, roll_change_deg: 0, calibrated: true };
+      expect(current(view({ snapshot: set, aim: aim({ verdict: 'level', level }) }))).toBe('Level');
+    });
+
+    it('shows every value at a glance once all is done', () => {
+      const html = view({ snapshot: set, aim: aim({ verdict: 'square' }) });
+      expect(current(html)).toBe('overview');
+      expect(html).toContain('All set');
+      expect(html.match(/step-tile--done/g)).toHaveLength(5);
+      for (const value of ['Simulator', '0.4°', 'Square', '4 ft 7 in', '15 ft 1 in', '6 in']) {
+        expect(html).toContain(value);
+      }
+    });
+
+    it('waits for the first reading, then says why a part is not measured', () => {
+      expect(view({ snapshot: set, aim: { kind: 'loading' } })).toContain('Checking');
+      const html = view({ snapshot: set });
+      expect(html.match(/No swing recorder/g)).toHaveLength(2);
+      expect(html.match(/step-tile--done/g)).toHaveLength(3);
+    });
+  });
+
+  it('shows the level with what to raise', () => {
+    const level = { pitch_deg: -3, roll_deg: 0, pitch_change_deg: -3, roll_change_deg: 0, calibrated: true };
+    const html = view({ aim: aim({ level }), open: 'level' });
+    expect(html).toContain('Almost level');
+    expect(html).toContain('Raise the front');
+    expect(html).toContain('level-picture__raise');
+  });
+
   it('says so when a change did not save', () => {
-    expect(render(snapshot(), true)).toContain('That change didn&#x27;t save');
+    for (const open of ['place', 'level', 'aim', 'distances', 'straight', 'overview'] as const) {
+      expect(render(snapshot(), true, 'imperial', open)).toContain('That change didn&#x27;t save');
+    }
   });
 
   it('shows a loading state, then an unavailable state', () => {

@@ -1,3 +1,4 @@
+import type { Shot } from '../types/shot';
 import { getServerOrigin } from '../utils/serverOrigin';
 
 /** One stored shot from `GET /api/history`; only the fields the kiosk reads. */
@@ -26,6 +27,8 @@ export interface HistoryRow {
   ball_speed_source?: string | null;
   launch_angle_horizontal_source?: string | null;
   camera_aim_status?: string | null;
+  status_reason?: string | null;
+  missing?: Shot['missing'];
   /** Deleted on the monitor. The stored copy stays, but no longer counts. */
   deleted?: boolean;
 }

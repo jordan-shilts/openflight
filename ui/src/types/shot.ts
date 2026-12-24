@@ -20,6 +20,8 @@ export interface ShotTrajectory {
   flight_time_s: number;
 }
 
+export type MissingField = 'ball_speed' | 'club_speed' | 'launch' | 'direction' | 'carry';
+
 export interface Shot {
   /** `radar-only`: measured by the camera-triggered TI radar, before the OPS243 is fitted. */
   mode?: 'rolling-buffer' | 'mock' | 'swing-speed' | 'radar-only';
@@ -101,6 +103,10 @@ export interface Shot {
   stored?: boolean;
   /** Where a stored shot finished, right of the target line; its flight was not kept. */
   finish_side_yards?: number | null;
+  /** One plain sentence on why this shot is unsure, from the recorder. */
+  status_reason?: string | null;
+  /** Why each left-out number is missing, from the recorder; older shots have none. */
+  missing?: Array<{ field: MissingField; code: string; text: string }> | null;
 }
 
 export interface SessionStats {
