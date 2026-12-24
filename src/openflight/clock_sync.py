@@ -75,6 +75,7 @@ SOURCE_HINT = Path.home() / ".local" / "state" / "openflight" / "clock-source.js
 # "BOOT_ID UPTIME_S": no clock step before that uptime this boot (the wrapper reads it)
 BUSY_FILE = Path.home() / ".local" / "state" / "openflight" / "clock-busy"
 EXIT_BUSY = 75  # EX_TEMPFAIL: the wrapper's "a swing is being measured, try again"
+MONO_AT_MAX_AGE_S = 30.0  # a swing is written up within this long of its trigger
 BACKUP_SUFFIX = ".before-clock-fix"
 # ISO text fields and epoch-number fields of a log entry that carry a wall time.
 TEXT_TIME_KEYS = ("ts", "timestamp", "start_time", "end_time")
@@ -266,7 +267,9 @@ class Jump:
 
     def before(self, wall_s: float, mono_s: float) -> bool:
         """Whether a wall time stamped at ``mono_s`` was read before the jump."""
-        return abs(wall_s - (mono_s + self.delta_before)) < abs(wall_s - (mono_s + self.delta_after))
+        return abs(wall_s - (mono_s + self.delta_before)) < abs(
+            wall_s - (mono_s + self.delta_after)
+        )
 
 
 class ClockGuard:
@@ -281,18 +284,18 @@ class ClockGuard:
     ):
         self.threshold_s = threshold_s
         self._wall = wall
-        self._mono = mono
+        self.mono = mono
         self._delta: Optional[float] = None
 
     def prime(self) -> "ClockGuard":
         """Take the baseline now, unless there is one: a step before the first
         :meth:`check` could not be told from the clock having always been so."""
         if self._delta is None:
-            self._delta = self._wall() - self._mono()
+            self._delta = self._wall() - self.mono()
         return self
 
     def check(self) -> Optional[Jump]:
-        mono = self._mono()
+        mono = self.mono()
         delta = self._wall() - mono
         previous, self._delta = self._delta, delta  # slow NTP slewing is absorbed poll by poll
         if previous is None or abs(delta - previous) <= self.threshold_s:
@@ -606,20 +609,81 @@ def restamp_session_file(path: Path, jump: Jump, *, write: bool) -> dict:
     return plan
 
 
-def restamp_recorder_dir(path: Path, jump: Jump, *, write: bool) -> dict:
+def mono_at(
+    wall_s: float,
+    *,
+    wall: Callable[[], float] = time.time,
+    mono: Callable[[], float] = time.monotonic,
+) -> float:
+    """``time.monotonic`` as it was at a wall time read moments ago, to stamp a
+    record made some seconds after its event. An age out of ``MONO_AT_MAX_AGE_S``
+    means the clock was moved in between: then the uptime now."""
+    age = wall() - wall_s
+    return round(mono() - (age if 0.0 <= age <= MONO_AT_MAX_AGE_S else 0.0), 3)
+
+
+def _net_jump(jumps: list[Jump]) -> Jump:
+    """All jumps as one, for a time with no monotonic stamp."""
+    if len(jumps) == 1:
+        return jumps[0]
+    first, total = jumps[0], sum(j.offset_s for j in jumps)
+    return Jump(
+        offset_s=total,
+        mono=first.mono,
+        delta_before=first.delta_before,
+        delta_after=first.delta_before + total,
+    )
+
+
+def _offset_through(wall_s: float, mono_s: float, jumps: list[Jump]) -> float:
+    """How far the jumps move a time read at ``mono_s``: the sum of those after it.
+
+    Wall minus monotonic tells which stretch between jumps it was read in. A
+    time already on the last stretch (read there, or re-dated before) stays.
+    """
+    deltas = [jumps[0].delta_before, *(jump.delta_after for jump in jumps)]
+    stretch = min(range(len(deltas)), key=lambda k: abs(wall_s - mono_s - deltas[k]))
+    return sum(jump.offset_s for jump in jumps[stretch:])
+
+
+def _row_offset(entry: dict, jumps: list[Jump]) -> float:
+    """How far a radar.jsonl row moves (0.0: it stays)."""
+    try:
+        stamp = float(entry["trigger_timestamp"])
+    except (KeyError, TypeError, ValueError):
+        return 0.0
+    mono = entry.get("mono")
+    if isinstance(mono, (int, float)) and not isinstance(mono, bool):
+        return _offset_through(stamp, float(mono), jumps)
+    net = _net_jump(jumps)
+    if "trigger_timestamp_uncorrected" in entry or not wall_before_jump(stamp, net):
+        return 0.0
+    return net.offset_s
+
+
+def restamp_recorder_dir(
+    path: Path, jumps: Jump | list[Jump], *, write: bool, named_mono: Optional[float] = None
+) -> dict:
     """Re-date a recorder session folder that is not in use: its name and radar.jsonl.
 
-    Clip folders inside keep their names (radar.jsonl points at them); the
-    folder gets a ``clock.jsonl`` note naming what it was called.
+    ``jumps`` in the order they happened; ``named_mono`` is the uptime the
+    folder was named at, when known. Clip folders inside keep their names
+    (radar.jsonl points at them); the folder gets a ``clock.jsonl`` note naming
+    what it was called.
     """
     path = Path(path)
+    jumps = [jumps] if isinstance(jumps, Jump) else list(jumps)
+    net = _net_jump(jumps)
     try:
         started = datetime.strptime(path.name[:15], "%Y%m%d_%H%M%S")
     except ValueError as error:
         raise ValueError(f"{path.name} is not a recorder session folder") from error
-    named_before = wall_before_jump(started.timestamp(), jump)
-    new_name = (started + timedelta(seconds=jump.offset_s)).strftime("%Y%m%d_%H%M%S") + path.name[15:]
-    new_path = free_path(path.with_name(new_name)) if named_before else path
+    if named_mono is not None:
+        name_offset = _offset_through(started.timestamp(), named_mono, jumps)
+    else:
+        name_offset = net.offset_s if wall_before_jump(started.timestamp(), net) else 0.0
+    new_name = (started + timedelta(seconds=name_offset)).strftime("%Y%m%d_%H%M%S") + path.name[15:]
+    new_path = free_path(path.with_name(new_name)) if new_name != path.name else path
     radar = path / "radar.jsonl"
     shifted = 0
     fixed: list[str] = []
@@ -627,24 +691,34 @@ def restamp_recorder_dir(path: Path, jump: Jump, *, write: bool) -> dict:
         for line in radar.read_text(encoding="utf-8", errors="replace").splitlines():
             try:
                 entry = json.loads(line)
-                stamp = float(entry["trigger_timestamp"])
-            except (json.JSONDecodeError, KeyError, TypeError, ValueError):
+            except json.JSONDecodeError:
                 fixed.append(line)
                 continue
-            if "trigger_timestamp_uncorrected" not in entry and wall_before_jump(stamp, jump):
-                entry = shift_entry(entry, jump.offset_s)
+            offset = _row_offset(entry, jumps) if isinstance(entry, dict) else 0.0
+            if offset:
                 shifted += 1
-                fixed.append(json.dumps(entry))
+                fixed.append(json.dumps(shift_entry(entry, offset)))
             else:
                 fixed.append(line)
-    plan = {"dir": str(path), "new_dir": str(new_path), "swings_shifted": shifted, "offset_s": jump.offset_s}
+    plan = {
+        "dir": str(path),
+        "new_dir": str(new_path),
+        "swings_shifted": shifted,
+        "offset_s": net.offset_s,
+    }
     if write and (shifted or new_path != path):
         if shifted:
-            shutil.copy2(radar, radar.with_name(radar.name + BACKUP_SUFFIX))
+            shutil.copy2(radar, free_path(radar.with_name(radar.name + BACKUP_SUFFIX)))
             write_atomic(radar, "\n".join(fixed) + "\n")
         with open(path / "clock.jsonl", "a", encoding="utf-8") as handle:
             handle.write(
-                json.dumps({"renamed_from": path.name, "offset_s": jump.offset_s, "swings_shifted": shifted})
+                json.dumps(
+                    {
+                        "renamed_from": path.name,
+                        "offset_s": net.offset_s,
+                        "swings_shifted": shifted,
+                    }
+                )
                 + "\n"
             )
         if new_path != path:
@@ -661,9 +735,12 @@ class RecorderClockNotes:
     what happened, for anyone reading it meanwhile.
     """
 
-    def __init__(self, session_dir: Path, *, poll_s: float = POLL_S, guard: Optional[ClockGuard] = None):
+    def __init__(
+        self, session_dir: Path, *, poll_s: float = POLL_S, guard: Optional[ClockGuard] = None
+    ):
         self.session_dir = Path(session_dir)
         self.guard = guard or ClockGuard()
+        self._named_mono = self.guard.mono()  # made right after the folder was named
         self.jumps: list[Jump] = []
         # heard once per jump (the recorder forgets its monitors' last edge)
         self.on_jump: Optional[Callable[[Jump], None]] = None
@@ -680,7 +757,8 @@ class RecorderClockNotes:
             "noticed_at": datetime.now().isoformat(),
             "offset_s": round(jump.offset_s, 3),
             "mono": round(jump.mono, 3),
-            "source": read_source_hint() or ("the internet (NTP)" if ntp_synced() else "another device"),
+            "source": read_source_hint()
+            or ("the internet (NTP)" if ntp_synced() else "another device"),
         }
         try:
             with open(self.session_dir / "clock.jsonl", "a", encoding="utf-8") as handle:
@@ -709,18 +787,21 @@ class RecorderClockNotes:
     def finish(self) -> Optional[dict]:
         """Stop watching; re-date the folder if it was named before a jump. Call after the parts stop."""
         self._stop.set()
+        if self._thread is not None:
+            self._thread.join(timeout=5.0)
+        self.check()  # a step since the last poll
         if not self.jumps:
             return None
-        first = self.jumps[0]
-        total = sum(j.offset_s for j in self.jumps)
-        jump = Jump(offset_s=total, mono=first.mono, delta_before=first.delta_before,
-                    delta_after=first.delta_before + total)
         try:
-            plan = restamp_recorder_dir(self.session_dir, jump, write=True)
+            plan = restamp_recorder_dir(
+                self.session_dir, self.jumps, write=True, named_mono=self._named_mono
+            )
         except (OSError, ValueError) as error:
             logger.warning("[CLOCK] Could not re-date %s: %s", self.session_dir, error)
             return None
-        print(f"[CLOCK] {plan['dir']} -> {plan['new_dir']} ({plan['swings_shifted']} swing(s) re-dated)")
+        print(
+            f"[CLOCK] {plan['dir']} -> {plan['new_dir']} ({plan['swings_shifted']} swing(s) re-dated)"
+        )
         return plan
 
 
@@ -736,7 +817,9 @@ def main(argv: Optional[list[str]] = None) -> int:
             help="local time (old clock) the jump happened at; entries before it move. "
             "Default: the newest entry/swing written before a gap of more than --offset/2",
         )
-        cmd.add_argument("--write", action="store_true", help="change the files (default: only print)")
+        cmd.add_argument(
+            "--write", action="store_true", help="change the files (default: only print)"
+        )
     args = parser.parse_args(argv)
     if args.before is None:
         parser.error("--before is required (the old-clock time the clock was set at)")

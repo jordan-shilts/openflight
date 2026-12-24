@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import threading
 import time
+from datetime import datetime
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -200,3 +201,104 @@ def test_a_delete_matches_a_client_holding_either_time(played, holds):
     assert {e["timestamp"] for e in played.events} == set(times.values())
     away = {e["timestamp"] for e in server.phone_deletion_catch_up(played.ids[-1])}
     assert away == set(times.values())
+
+
+# --- the recorder's folder after several jumps -------------------------------------------
+
+
+def _record(tmp_path, monkeypatch, offsets, *, with_mono=True, finishes=1):
+    """A recorder session with a swing before, between and after ``offsets``.
+
+    Returns (errors in s of each swing's time on the final timeline, the
+    folder's error, the finish plan, the rows).
+    """
+    monkeypatch.setattr(clock_sync, "ntp_synced", lambda: False)
+    c = FakeClock(mono=1000.0)
+    began = c.mono()
+    folder = tmp_path / datetime.fromtimestamp(c.wall()).strftime("%Y%m%d_%H%M%S")
+    folder.mkdir()
+    notes = RecorderClockNotes(folder, guard=ClockGuard(wall=c.wall, mono=c.mono).prime())
+    swings = []
+
+    def swing():
+        c.advance(60)
+        row = {"trigger_timestamp": c.wall(), "ball_speed_mph": 101.5}
+        swings.append(c.mono())
+        if with_mono:
+            row["mono"] = c.mono()
+        with open(folder / "radar.jsonl", "a", encoding="utf-8") as handle:
+            handle.write(json.dumps(row) + "\n")
+        c.advance(60)
+
+    swing()
+    for offset in offsets:
+        c.jump(offset)
+        notes.check()
+        swing()
+    plan = notes.finish()
+    final = Path(plan["new_dir"])
+    for _ in range(finishes - 1):
+        clock_sync.restamp_recorder_dir(final, notes.jumps, write=True)
+    rows = _rows(final / "radar.jsonl")
+    delta = c.wall() - c.mono()
+    errors = [r["trigger_timestamp"] - (m + delta) for r, m in zip(rows, swings, strict=True)]
+    named = datetime.strptime(final.name[:15], "%Y%m%d_%H%M%S").timestamp()
+    return errors, named - (began + delta), plan, rows
+
+
+@pytest.mark.parametrize(
+    "offsets",
+    [
+        [DAY],
+        [-3600.0],
+        [DAY, 3600.0],
+        [10 * DAY, -9 * DAY],
+        [2 * DAY, -2 * DAY],
+        [600.0, 600.0],
+        [-20.0],
+    ],
+    ids=str,
+)
+def test_every_swing_lands_on_the_final_timeline(tmp_path, monkeypatch, offsets):
+    errors, folder_error, _, rows = _record(tmp_path, monkeypatch, offsets)
+    assert errors == pytest.approx([0.0] * len(errors), abs=0.01)
+    assert abs(folder_error) <= 1.0
+    assert {r["ball_speed_mph"] for r in rows} == {101.5}
+
+
+def test_re_dating_a_recorder_folder_twice_moves_nothing_again(tmp_path, monkeypatch):
+    errors, _, _, _ = _record(tmp_path, monkeypatch, [DAY, 3600.0], finishes=2)
+    assert errors == pytest.approx([0.0] * 3, abs=0.01)
+
+
+def test_rows_without_mono_are_re_dated_as_before(tmp_path, monkeypatch):
+    errors, _, plan, _ = _record(tmp_path, monkeypatch, [DAY], with_mono=False)
+    assert errors == pytest.approx([0.0, 0.0], abs=0.01)
+    assert plan["swings_shifted"] == 1
+
+
+def test_a_step_just_before_the_recorder_stops_is_still_noted(tmp_path, monkeypatch):
+    monkeypatch.setattr(clock_sync, "ntp_synced", lambda: False)
+    c = FakeClock()
+    folder = tmp_path / datetime.fromtimestamp(c.wall()).strftime("%Y%m%d_%H%M%S")
+    folder.mkdir()
+    notes = RecorderClockNotes(folder, guard=ClockGuard(wall=c.wall, mono=c.mono), poll_s=60)
+    notes.start()
+    c.advance(30)
+    c.jump(3 * DAY)
+    assert notes.finish()["new_dir"] != str(folder)
+
+
+def test_mono_at_is_the_uptime_a_recent_time_was_read_at():
+    c = FakeClock(wall=NOW, mono=500.0)
+    assert clock_sync.mono_at(NOW - 4, wall=c.wall, mono=c.mono) == pytest.approx(496.0)
+    # a time from before a jump says nothing about its age: the uptime now
+    assert clock_sync.mono_at(NOW - 3 * DAY, wall=c.wall, mono=c.mono) == 500.0
+    assert clock_sync.mono_at(NOW + 3 * DAY, wall=c.wall, mono=c.mono) == 500.0
+
+
+def test_the_recorder_writes_mono_with_each_row():
+    source = (
+        Path(__file__).resolve().parents[1] / "scripts/hardware-test/camera_motion_capture.py"
+    ).read_text()
+    assert '"mono": mono_at(capture.trigger_timestamp),' in source

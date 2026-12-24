@@ -108,7 +108,7 @@ from openflight.camera.square_level import (  # noqa: E402
     slide_deg,
 )
 from openflight.camera.strike_check import StrikeCheck, check_strike_in_clip  # noqa: E402
-from openflight.clock_sync import ClockGuard, RecorderClockNotes  # noqa: E402
+from openflight.clock_sync import ClockGuard, RecorderClockNotes, mono_at  # noqa: E402
 from openflight.clubs.physics import get_club_physics  # noqa: E402
 from openflight.durable import sync_soon, wait_for_sync  # noqa: E402
 from openflight.ops243_club_speed import (  # noqa: E402
@@ -3560,6 +3560,7 @@ class RadarWorker(threading.Thread):
         record = {
             "sequence": capture.sequence,
             "trigger_timestamp": capture.trigger_timestamp,
+            "mono": mono_at(capture.trigger_timestamp),  # re-dates the row after a clock jump
             "dump_s": round(capture.dump_duration_s, 2),
             "dump_path": str(capture.path) if capture.path else None,
             "tee_m": self.args.tee_m,
