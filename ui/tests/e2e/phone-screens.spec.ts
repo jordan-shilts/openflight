@@ -239,6 +239,10 @@ test.describe('turning the phone', () => {
   test.use({ hasTouch: true, viewport: PHONES['a phone upright'] });
 
   test('moves the tabs to the side and back, on the same screen', async ({ page }) => {
+    await withControlSocket(async (socket) => {
+      await resetSession(socket);
+      await simulateShot(socket);
+    });
     await open(page);
     await openView(page, 'Session');
     const tabs = async () => (await page.locator('.panel-footer').boundingBox())!;

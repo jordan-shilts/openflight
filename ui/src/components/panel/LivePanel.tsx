@@ -47,6 +47,8 @@ interface LivePanelProps {
   history?: HistoryRow[];
   bigNumber?: boolean;
   onBigNumberChange?: (big: boolean) => void;
+  fromAbove?: boolean;
+  onFromAboveChange?: (above: boolean) => void;
 }
 
 const NO_HISTORY: HistoryRow[] = [];
@@ -75,6 +77,8 @@ export function LivePanel({
   history = NO_HISTORY,
   bigNumber = false,
   onBigNumberChange,
+  fromAbove = false,
+  onFromAboveChange,
 }: LivePanelProps) {
   const { locale, t } = useI18n();
   const { unitSystem } = useUnitPreference();
@@ -166,6 +170,8 @@ export function LivePanel({
             onSelectMetric={onSelectMetric}
             bigNumber={bigNumber}
             onBigNumberChange={onBigNumberChange}
+            fromAbove={fromAbove}
+            onFromAboveChange={onFromAboveChange}
             statusBanner={statusBanner}
             old={shotIsOld}
           />

@@ -75,9 +75,6 @@ export const fr: Messages = {
   'setup.aimStep': 'Visée',
   'setup.distances': 'Distances',
   'setup.straightLine': 'Ligne droite',
-  'setup.previous': 'Précédent',
-  'setup.next': 'Suivant',
-  'setup.finish': 'Terminé',
   'setup.allSet': 'Tout est prêt',
   'setup.toDo': 'Reste à faire',
   'setup.readyToHit': 'Prêt à frapper',
@@ -92,11 +89,10 @@ export const fr: Messages = {
   'setup.ballDistance': 'Distance de la balle',
   'setup.net': 'Filet',
   'setup.radarHeight': 'Hauteur du radar',
-  'setup.height': 'Hauteur',
   'setup.netDistance': 'Distance du filet',
   'setup.undo': 'Annuler',
   'setup.checkNet': 'Vérifiez le filet',
-  'setup.netTooClose': 'Filet trop près. Mesurez depuis le moniteur',
+  'setup.netTooClose': 'Trop près. Mesurez depuis le moniteur',
   'setup.measureBall': 'Du moniteur à la balle',
   'setup.measureNet': 'Du moniteur au filet',
   'setup.measureHeight': 'Du sol au radar',
@@ -110,6 +106,7 @@ export const fr: Messages = {
   'setup.decrease': 'Diminuer {name}',
   'setup.increase': 'Augmenter {name}',
   'setup.hintTapeOnce': 'Mesurez une fois la distance de la balle au mètre',
+  'setup.hintRelearns': 'Déplacée : la caméra réapprendra',
   'setup.hintTeachCamera': 'Coups en Simulateur pour former la caméra : {count}',
   'setup.saveFailed': "Ce changement n'a pas été enregistré. Réessayez.",
   'setup.straightSet': 'Réglée',
@@ -133,7 +130,7 @@ export const fr: Messages = {
   'setup.infoBallLine':
     "Avec la ligne par la balle, tout droit va de la caméra à travers la balle. Sans elle, c'est la ligne droite réglée sur vos coups.",
   'setup.infoRoom':
-    "Touchez le moniteur, la balle ou le filet, puis faites-le glisser ou utilisez moins et plus. Les deux distances partent du moniteur. Les distances sont à l'échelle.",
+    'Faites glisser le radar vers le haut ou le bas, ou la balle ou le filet au sol. Touchez-en un pour moins et plus. Les deux distances partent du moniteur. La hauteur est dessinée plus grande que nature.',
   'setup.infoDistances':
     "La caméra apprend l'échelle avec la distance mesurée en Simulateur. Sur le parcours, Auto mesure la distance à chaque swing ; plus ou moins la règle à la main.",
   'setup.infoStraight':
@@ -383,6 +380,7 @@ export const fr: Messages = {
   'shot.directionNotRead': 'La direction n’a pas été lue.',
   'shot.directionNotAimed': 'Côté inconnu : caméra non visée.',
   'shot.usualRange': 'D’habitude : {low} à {high}',
+  'shot.fromAbove': 'Voir le vol de dessus',
   'shot.replayFlight': 'Revoir le vol',
   'shot.showBig': 'Afficher {metric} en plein écran',
   'shot.closeBig': 'Fermer le nombre en plein écran',

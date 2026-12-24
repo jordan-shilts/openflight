@@ -140,13 +140,16 @@ const TAB_CHECKS: Record<string, (page: Page) => Promise<void>> = {
   },
   Setup: async (page) => {
     await page.locator('.step-tile', { hasText: 'Distances' }).tap();
-    for (const part of ['Height', 'Ball', 'Net']) {
-      await page.locator('.room__tag', { hasText: part }).tap();
-      const row = page.locator('.distance-row');
-      const label = row.locator('.distance-row__name');
-      expect(await label.evaluate((node) => node.scrollWidth <= node.clientWidth)).toBe(true);
-      for (const control of await row.locator('button').all()) {
-        expect(overlap(await label.boundingBox(), await control.boundingBox())).toBe(false);
+    const room = (await page.locator('.room').boundingBox())!;
+    for (const part of ['height', 'ball', 'net']) {
+      await page.locator(`.room__number--${part} button`).first().tap();
+      const buttons = page.locator('.stepper__button');
+      await expect(buttons).toHaveCount(2);
+      for (const button of await buttons.all()) {
+        const box = (await button.boundingBox())!;
+        expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(48);
+        expect(box.x).toBeGreaterThanOrEqual(room.x);
+        expect(box.x + box.width).toBeLessThanOrEqual(room.x + room.width);
       }
     }
   },

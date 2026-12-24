@@ -1424,23 +1424,16 @@ html[data-phone='upright'] .practice .practice__title {
 }
 
 /* ---- Setup ---- */
-html[data-phone] .setup--steps {
+html[data-phone] .panel.setup {
   gap: var(--gap-in);
   padding: 0 var(--gap) var(--gap);
 }
 
-html[data-phone] .setup--steps > .panel-header {
+html[data-phone] .setup > .panel-header {
+  background: none;
+  position: relative;
+  z-index: 3;
   margin: 0 calc(-1 * var(--gap)) calc(-1 * var(--gap-in));
-}
-
-html[data-phone] .panel-app .setup-step__foot .page__button {
-  height: 2.8rem;
-  border-radius: 999px;
-  font-size: 0.8889rem;
-}
-
-html[data-phone='upright'] .setup__room {
-  height: 15.5rem;
 }
 
 /* ---- the recap at the end ---- */
@@ -1698,18 +1691,23 @@ html[data-phone='sideways'] .stats-panel__grid {
 }
 
 /* Setup: the steps beside the page's name, so the picture gets the height. */
-html[data-phone='sideways'] .setup--steps:has(> .panel-header) {
+html[data-phone='sideways'] .panel.setup {
   display: grid;
   grid-template: auto minmax(0, 1fr) / auto minmax(0, 1fr);
   padding-top: var(--gap-in);
 }
 
-html[data-phone='sideways'] .setup--steps > .panel-header {
+html[data-phone='sideways'] .setup > .panel-header {
   margin: 0 0 0 calc(-1 * var(--gap));
   padding-block: 0;
 }
 
-html[data-phone='sideways'] .setup--steps > :not(.panel-header, .setup__tiles) {
+/* The room is behind the whole page, so its name is as light as on Live. */
+html[data-phone='sideways'] .setup--room > .panel-header {
+  --color-text: #fffdf4;
+}
+
+html[data-phone='sideways'] .setup > :not(.panel-header, .setup__tiles) {
   grid-column: 1 / -1;
 }
 
@@ -1737,12 +1735,6 @@ html[data-phone='sideways'] .setup-step__side {
 
 html[data-phone='sideways'] .setup-step__controls {
   flex: 1 0 auto;
-}
-
-html[data-phone='sideways'] .setup-step__foot {
-  position: sticky;
-  bottom: 0;
-  background: var(--color-bg);
 }
 
 html[data-phone='sideways'] .setup-step__text {
@@ -1838,6 +1830,15 @@ html[data-phone='sideways'] .proving__card p {
 
   html[data-phone='sideways'] .shot-view .drill-banner--large {
     max-width: 10.5rem;
+  }
+
+  /* Three numbers under each other need more height than there is, so the room scrolls. */
+  html[data-phone='sideways'] .panel.setup--room {
+    overflow-y: auto;
+  }
+
+  html[data-phone='sideways'] .setup--room .room {
+    min-height: 25rem;
   }
 
   /* A drill's box takes that corner; the two facts are back when the drill ends. */

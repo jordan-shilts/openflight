@@ -1,5 +1,6 @@
 import type { ShotTrajectory } from '../../types/shot';
-import { toFlightPoints, type FlightPoint } from './flightChart';
+import { t } from '../../i18n';
+import { niceStep, toFlightPoints, type FlightPoint } from './flightChart';
 
 /**
  * Live's driving range, seen from behind the ball and a little to its left, so
@@ -26,6 +27,22 @@ export interface SceneView {
   foot: number;
   /** How far the sky runs on above the scene, behind a phone's names and alerts. */
   head: number;
+  /** Set when the camera hangs straight over the range instead: up the picture is away, left is left. */
+  above?: AboveCamera;
+}
+
+export interface AboveCamera {
+  tee: ScreenPoint;
+  /** Pixels a yard takes down the range. */
+  along: number;
+  /** And to the side: more, or a few yards off the line would not show. The marks along both say how far. */
+  across: number;
+}
+
+/** A view on its way from another one: the same picture, `share` of the way there. */
+export interface TurningView extends SceneView {
+  from: SceneView;
+  share: number;
 }
 
 export interface ScreenPoint {
@@ -57,7 +74,20 @@ function depthOf(view: SceneView, distance: number, lateral: number): number {
   return (lateral - view.eye.lateral) * Math.sin(view.turn) + (distance - view.eye.distance) * Math.cos(view.turn);
 }
 
-export function project(view: SceneView, distance: number, height: number, lateral: number): ScreenPoint {
+export function project(view: SceneView | TurningView, distance: number, height: number, lateral: number): ScreenPoint {
+  if ('from' in view) {
+    const start = project(view.from, distance, height, lateral);
+    const end = projectAt(view, distance, height, lateral);
+    return { x: start.x + (end.x - start.x) * view.share, y: start.y + (end.y - start.y) * view.share };
+  }
+  return projectAt(view, distance, height, lateral);
+}
+
+function projectAt(view: SceneView, distance: number, height: number, lateral: number): ScreenPoint {
+  if (view.above) {
+    const { tee, along, across } = view.above;
+    return { x: tee.x + lateral * across, y: tee.y - distance * along };
+  }
   const ratio = view.focal / depthOf(view, distance, lateral);
   const across =
     (lateral - view.eye.lateral) * Math.cos(view.turn) - (distance - view.eye.distance) * Math.sin(view.turn);
@@ -132,6 +162,35 @@ export function liftToScale(points: FlightPoint[], view: SceneView, apexFt: numb
   );
   const factor = climb > 0 ? (apexFt * pixelsPerFoot(view, apexFt)) / climb : 1;
   return points.map((point) => ({ ...point, height: point.height * factor }));
+}
+
+/** Beside the landing and above it, in rem: the words that say how far off the line it is. */
+const LANDING_ROOM = 1.6;
+/** The camera never comes closer than this, in yards, so a chip still looks like one. */
+const LEAST_ABOVE = 20;
+/** Upright, a flight to the side would run under the sentence below the big number. */
+const ABOVE_TOP_PORTRAIT = [15, 0.47];
+/** How much wider than long the picture may be stretched. */
+const MOST_STRETCH = 3;
+
+/** Straight down on the same spot of the picture, high enough to see every given flight whole. */
+export function aboveView(size: SceneSize, flights: FlightPoint[][]): SceneView {
+  const behind = rangeView(size);
+  const { width, height, rem, portrait } = behind;
+  const centerX = width * (portrait ? 0.5 : 0.7);
+  const tee: ScreenPoint = { x: centerX, y: height * (portrait ? 0.92 : 0.86) };
+  const [topRem, topShare] = portrait ? ABOVE_TOP_PORTRAIT : TOP;
+  const up = tee.y - Math.min(rem * topRem, height * topShare) - rem * LANDING_ROOM;
+  const aside = width * (portrait ? 0.42 : 0.25);
+  let far = LEAST_ABOVE;
+  let wide = 0;
+  for (const point of flights.flat()) {
+    far = Math.max(far, point.distance);
+    wide = Math.max(wide, Math.abs(point.lateral));
+  }
+  const fits = wide > 0 ? aside / wide : Infinity;
+  const along = Math.max(0, Math.min(up / far, fits));
+  return { ...behind, centerX, above: { tee, along, across: Math.min(along * MOST_STRETCH, fits) } };
 }
 
 const SMOOTH_POINTS = 60;
@@ -316,6 +375,81 @@ function drawYardages(ctx: CanvasRenderingContext2D, view: SceneView, yardsPerUn
   }
 }
 
+const ABOVE_MARKS = 5;
+const STRIPE_WIDTH_YARDS = 11;
+
+/** The range from straight over it: mown stripes, the target line and the distances. */
+function drawFromAbove(
+  ctx: CanvasRenderingContext2D,
+  view: SceneView,
+  { tee, along, across }: AboveCamera,
+  yardsPerUnit: number,
+  labels: boolean
+): void {
+  const { width, rem } = view;
+  const bottom = view.height + view.foot;
+  const turf = ctx.createLinearGradient(0, 0, width, bottom);
+  // The low sun comes from the same side as in the other view.
+  turf.addColorStop(0, '#2c6049');
+  turf.addColorStop(1, '#4b8257');
+  ctx.fillStyle = turf;
+  ctx.fillRect(0, -view.head, width, view.head + bottom);
+
+  const stripe = Math.max(STRIPE_WIDTH_YARDS * along, rem * 0.8);
+  ctx.fillStyle = 'rgba(255,245,200,0.05)';
+  for (let x = tee.x - stripe / 2 - Math.ceil(tee.x / stripe / 2) * stripe * 2; x < width; x += stripe * 2) {
+    ctx.fillRect(x, -view.head, stripe, view.head + bottom);
+  }
+  // As dark behind the header's buttons as the evening sky is.
+  const dusk = ctx.createLinearGradient(0, 0, 0, view.height * 0.45);
+  dusk.addColorStop(0, 'rgba(11,32,39,0.6)');
+  dusk.addColorStop(1, 'rgba(11,32,39,0)');
+  ctx.fillStyle = dusk;
+  ctx.fillRect(0, -view.head, width, view.head + view.height * 0.45);
+
+  const text = rem * 0.58;
+  const reach = width * (view.portrait ? 0.36 : 0.19);
+  const top = view.portrait ? Math.min(rem * ABOVE_TOP_PORTRAIT[0], view.height * ABOVE_TOP_PORTRAIT[1]) : rem * 3.6;
+  ctx.font = `500 ${text}px Outfit, sans-serif`;
+  ctx.textAlign = 'left';
+  ctx.lineWidth = 1.2;
+  const pixelsPerUnit = along * yardsPerUnit;
+  const step = niceStep((tee.y - top) / pixelsPerUnit, ABOVE_MARKS);
+  for (let mark = step; tee.y - mark * pixelsPerUnit > top; mark += step) {
+    const y = tee.y - mark * pixelsPerUnit;
+    ctx.strokeStyle = 'rgba(255,250,235,0.22)';
+    trace(ctx, [
+      { x: tee.x - reach, y },
+      { x: tee.x + reach, y },
+    ]);
+    ctx.stroke();
+    if (labels) {
+      ctx.fillStyle = 'rgba(255,250,235,0.8)';
+      ctx.fillText(String(Number(mark.toFixed(1))), tee.x + reach + text * 0.5, y + text * 0.35);
+    }
+  }
+  const aside = niceStep(reach / (across * yardsPerUnit), 2);
+  for (const side of [-1, 1]) {
+    const x = tee.x + side * aside * across * yardsPerUnit;
+    ctx.strokeStyle = 'rgba(255,250,235,0.14)';
+    trace(ctx, [
+      { x, y: tee.y },
+      { x, y: top },
+    ]);
+    ctx.stroke();
+    if (labels) {
+      const letter = t(side < 0 ? 'flight.leftShort' : 'flight.rightShort');
+      ctx.fillStyle = 'rgba(255,250,235,0.7)';
+      ctx.fillText(`${Number(aside.toFixed(1))} ${letter}`, x + text * 0.4, tee.y - text * 0.4);
+    }
+  }
+  ctx.strokeStyle = 'rgba(255,250,235,0.5)';
+  ctx.setLineDash([rem * 0.25, rem * 0.3]);
+  trace(ctx, [tee, { x: tee.x, y: top }]);
+  ctx.stroke();
+  ctx.setLineDash([]);
+}
+
 /** Everything that stays put during a flight. */
 export function drawBackdrop(
   ctx: CanvasRenderingContext2D,
@@ -323,10 +457,14 @@ export function drawBackdrop(
   yardsPerUnit: number,
   labels = true
 ): void {
-  drawSky(ctx, view);
-  drawTurf(ctx, view);
-  drawPines(ctx, view);
-  drawYardages(ctx, view, yardsPerUnit, labels);
+  if (view.above) {
+    drawFromAbove(ctx, view, view.above, yardsPerUnit, labels);
+  } else {
+    drawSky(ctx, view);
+    drawTurf(ctx, view);
+    drawPines(ctx, view);
+    drawYardages(ctx, view, yardsPerUnit, labels);
+  }
   // Darkens the side the big number stands on.
   const shade = ctx.createLinearGradient(0, 0, view.width * (view.portrait ? 0.85 : 0.56), 0);
   shade.addColorStop(0, 'rgba(11,32,39,0.84)');
@@ -352,8 +490,10 @@ export interface FlightDrawing {
   settled: number;
   /** Broken: nobody read the direction, or the launch or speed is a guess. */
   broken: boolean;
-  /** Where earlier shots with this club came down. */
-  earlier: Array<{ distance: number; lateral: number }>;
+  /** Earlier shots with this club: where they came down, and from above how they got there. */
+  earlier: FlightPoint[][];
+  /** How much of the way to the view from above the camera is; the earlier lines come up with it. */
+  overhead: number;
   /** A drill's target, drawn as a green with a flag. */
   targetYards?: number;
   /** 1 for the shot just hit, less for one a later swing has put in the past. */
@@ -388,16 +528,33 @@ function drawTarget(ctx: CanvasRenderingContext2D, view: SceneView, targetYards:
   ctx.fill();
 }
 
+const EARLIER_STRENGTH = 0.24;
+/** The latest of them; more lines than this run together into one shape. */
+const EARLIER_LINES = 20;
+
 export function drawFlight(ctx: CanvasRenderingContext2D, view: SceneView, drawing: FlightDrawing): void {
   const unit = view.rem / 24;
   if (drawing.targetYards !== undefined) {
     drawTarget(ctx, view, drawing.targetYards);
   }
+  if (drawing.overhead > 0) {
+    ctx.strokeStyle = `rgba(255,250,235,${EARLIER_STRENGTH * drawing.overhead})`;
+    ctx.lineWidth = 1.6 * unit;
+    ctx.lineJoin = 'round';
+    for (const flight of drawing.earlier.slice(-EARLIER_LINES)) {
+      trace(
+        ctx,
+        flight.map((point) => project(view, point.distance, 0, point.lateral))
+      );
+      ctx.stroke();
+    }
+  }
   ctx.fillStyle = 'rgba(255,250,235,0.5)';
-  for (const landing of drawing.earlier) {
+  for (const flight of drawing.earlier) {
+    const landing = flight[flight.length - 1];
     const spot = project(view, landing.distance, 0, landing.lateral);
     ctx.beginPath();
-    ctx.ellipse(spot.x, spot.y, 3.4 * unit, 1.8 * unit, 0, 0, Math.PI * 2);
+    ctx.ellipse(spot.x, spot.y, 3.4 * unit, (1.8 + 1.2 * drawing.overhead) * unit, 0, 0, Math.PI * 2);
     ctx.fill();
   }
 
