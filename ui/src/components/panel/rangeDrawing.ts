@@ -571,6 +571,8 @@ export function drawFlight(ctx: CanvasRenderingContext2D, view: SceneView, drawi
     ctx.fill();
   }
 
+  // A ball alone on the grass would look like one waiting to be hit.
+  if (drawing.flown.length === 0) return;
   ctx.save();
   ctx.globalAlpha = drawing.opacity;
   drawBall(ctx, view, drawing);

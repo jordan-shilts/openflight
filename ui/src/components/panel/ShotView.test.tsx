@@ -195,14 +195,14 @@ describe('ShotView', () => {
     expect(render(makeShot())).not.toContain('shot-view__usual');
   });
 
-  it('outlines an estimated number and names it', () => {
+  it('outlines an estimated number on a phone, steps it back on the big screen, and names it', () => {
     expect(stat(render(makeShot(), { phone: true }), 'Spin')).toMatch(/estimated.*shot-view__digits--outlined/s);
     const guess = makeShot({ angle_source: 'estimated', launch_angle_horizontal: null });
     const html = render(guess);
 
-    expect(hero(html)).toContain('shot-view__digits--outlined');
+    expect(hero(html)).toContain('shot-view__digits--faint');
     expect(plain(hero(html))).toContain('yds carry estimated');
-    expect(stat(html, 'Launch')).toMatch(/estimated.*shot-view__digits--outlined/s);
+    expect(stat(html, 'Launch')).toMatch(/estimated.*shot-view__digits--faint/s);
     // An estimated carry is not compared with real ones.
     expect(sentence(render(guess, { phone: true }))).toBe('Direction was not read.');
   });
@@ -210,7 +210,7 @@ describe('ShotView', () => {
   it('keeps the big screen’s spin solid, called estimated and never measured', () => {
     const spin = stat(render(makeShot()), 'Spin');
     expect(plain(spin)).toContain('Spin estimated 6,100 rpm');
-    expect(spin).not.toContain('outlined');
+    expect(spin).not.toMatch(/outlined|faint/);
     expect(plain(hero(render(makeShot(), { pinned: 'spin' })))).toContain('estimated · Spin not measured');
     expect(plain(stat(render(makeShot({ spin_rpm: null })), 'Spin'))).toContain('Spin not measured');
   });
@@ -239,8 +239,8 @@ describe('ShotView', () => {
     expect(direction).toContain('Aim line carried over');
   });
 
-  it('shows an unsure hit as unsure: kept, no carry headline, no comparison, no flight', () => {
-    const html = render(makeShot({ ball_speed_source: 'unsure' }));
+  it('shows an unsure hit on a phone as unsure: kept, no carry headline, no comparison, no flight', () => {
+    const html = render(makeShot({ ball_speed_source: 'unsure' }), { phone: true });
 
     expect(hero(html)).toContain('Unsure read');
     expect(hero(html)).not.toContain('145');
@@ -248,6 +248,33 @@ describe('ShotView', () => {
     expect(plain(stat(html, 'Ball speed'))).toContain('unsure 107.4');
     expect(html).not.toContain('shot-view__usual');
     expect(html).not.toContain('Replay flight');
+  });
+
+  it('lays an unsure hit out like any other on the big screen: every number faint, one tag, no text', () => {
+    const html = render(makeShot({ ball_speed_source: 'unsure' }));
+
+    expect(plain(hero(html))).toMatch(/145 yds carry unsure/);
+    expect(html.match(/shot-view__unsure/g)).toHaveLength(1);
+    expect(html.match(/shot-view__digits--faint/g)).toHaveLength(html.match(/shot-view__digits[ "]/g)!.length);
+    expect(html).not.toMatch(/shot-view__(sentence|why|reason|usual|average)"/);
+    expect(html).not.toContain('Replay flight');
+    // From across the room it stays a word: a number there would pass for a sure one.
+    expect(render(makeShot({ ball_speed_source: 'unsure' }), { big: true })).toContain('Unsure read');
+  });
+
+  it('leads an unsure hit without a carry with the ball speed', () => {
+    const html = render(
+      makeShot({ ball_speed_source: 'unsure', carry_spin_adjusted: NaN, estimated_carry_yards: NaN })
+    );
+    expect(plain(hero(html))).toContain('107.4 mph ball speed');
+  });
+
+  it('keeps the reason behind a dash for the tap that asks, on the big screen', () => {
+    const missing = stat(render(makeShot({ club_speed_mph: null })), 'Club speed');
+    expect(missing).toContain('aria-expanded="false"');
+    expect(missing).toContain('shot-view__info');
+    expect(missing).toContain('shot-view__sr">Club not seen');
+    expect(stat(render(makeShot()), 'Club speed')).not.toContain('shot-view__info');
   });
 
   it('flies the shot over the range with its height, its facts and one replay button', () => {
@@ -404,7 +431,7 @@ describe('ShotView', () => {
 
   it('never passes off a direction read before the monitor was aimed', () => {
     const unaimed = makeShot({ camera_launch: { aim_status: 'unset' } });
-    expect(stat(render(unaimed), 'Direction')).toMatch(/not aimed.*shot-view__digits--outlined/s);
+    expect(stat(render(unaimed), 'Direction')).toMatch(/not aimed.*shot-view__digits--faint/s);
     const html = render(unaimed, { phone: true });
     expect(sentence(html)).toContain('Left or right not known: camera not aimed.');
     expect(sentence(html)).not.toContain('Finished');

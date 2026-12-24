@@ -14,6 +14,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   rests as one solid line. On the grass a dashed line shows where the ball started
   out, with the curve away from it in yellow, for shots whose club path was read. See
   [The Shot screen](using/shot-screen.md).
+- **The top bar is one line and names the player and the club.** Both stand on their
+  own buttons, whatever the monitor is doing, and a warning stays inside the bar. The
+  game is mentioned only when none is connected.
+- **An unsure hit looks like any other, only faint, with one Unsure tag.** On the
+  monitor's Picture the reasons open with a tap.
+- **Troubleshooting says when the angle radar waits for RESET**, not that all is well.
 - **Every phone screen is redrawn, upright and sideways.** Live fills the phone
   with the flight, the carry and five numbers, and the row that says when the
   monitor is ready is always in sight. Shots and balls are one long list to

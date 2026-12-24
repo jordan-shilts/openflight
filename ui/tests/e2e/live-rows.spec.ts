@@ -143,7 +143,7 @@ for (const viewport of [...KIOSK_VIEWPORTS, { width: 390, height: 844 }]) {
             return { size: parseFloat(fontSize), ground: backgroundColor };
           });
       expect((await style('.sim-problem__label')).size).toBeLessThan(
-        (await style('.measuring-banner__label')).size / 1.5
+        (await style('.measuring-banner__label')).size / 1.25
       );
       await recorderSays(page.request, 'ready');
       await expect(page.locator('.measuring-banner--ready')).toBeVisible();

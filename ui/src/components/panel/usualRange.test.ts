@@ -181,8 +181,8 @@ describe('the slider around an average', () => {
   });
 
   it('keeps a far shot on the track, and five equal shots drawable', () => {
-    expect(averageBar(range, 300).mark).toBe(96);
-    expect(averageBar(range, 0).mark).toBe(4);
+    expect(averageBar(range, 300).mark).toBe(94);
+    expect(averageBar(range, 0).mark).toBe(6);
     expect(averageBar({ low: 5, high: 5, median: 5, average: 5 }, 5)).toEqual({ left: 50, width: 0, mark: 50 });
   });
 });

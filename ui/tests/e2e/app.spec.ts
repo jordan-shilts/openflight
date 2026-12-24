@@ -48,14 +48,14 @@ test('supports club selection choose and dismiss flows against mock backend', as
 
   await page.getByRole('button', { name: 'Change club' }).click();
   await page.getByRole('button', { name: 'Close Select club' }).click();
-  await expect(page.locator('.panel-header__club', { hasText: 'Driver' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Change club: Driver' })).toBeVisible();
 
   await page.getByRole('button', { name: 'Change club' }).click();
   await page.getByRole('button', { name: 'Irons' }).click();
   await page.getByRole('button', { name: '7i', exact: true }).click();
   await expect(page.getByRole('dialog', { name: 'Select club' })).toBeHidden();
   await expect(page.locator('.panel-header').getByRole('button', { name: 'Change club' })).toBeVisible();
-  await expect(page.locator('.panel-header__club', { hasText: '7 Iron' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Change club: 7 Iron' })).toBeVisible();
 
   await withControlSocket(async (socket) => {
     await simulateShot(socket);
@@ -68,7 +68,7 @@ test('supports club selection choose and dismiss flows against mock backend', as
   await page.reload();
   // A reload keeps whatever the server last reported, not a reset to driver.
   await expect(page.locator('.panel-header').getByRole('button', { name: 'Change club' })).toBeVisible();
-  await expect(page.locator('.panel-header__club', { hasText: '7 Iron' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Change club: 7 Iron' })).toBeVisible();
 });
 
 test('renders live shot data and mock-mode simulate flow', async ({ page }) => {

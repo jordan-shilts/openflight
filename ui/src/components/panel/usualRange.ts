@@ -205,6 +205,6 @@ export function averageBar(
 ): { left: number; width: number; mark: number | null } {
   const { low, high, average } = range;
   const span = Math.max(average - low, high - average) * 4 || 1;
-  const at = (position: number) => Math.min(96, Math.max(4, 50 + ((position - average) / span) * 100));
+  const at = (position: number) => Math.min(94, Math.max(6, 50 + ((position - average) / span) * 100));
   return { left: at(low), width: at(high) - at(low), mark: value === null ? null : at(value) };
 }

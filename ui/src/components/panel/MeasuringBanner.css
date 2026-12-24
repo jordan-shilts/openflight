@@ -88,19 +88,16 @@
   }
 }
 
-/* Which game is getting the shots, at the right end of the row. */
+/* Only when no game is connected, at the right end of the row. */
 .measuring-banner__game {
   margin-left: auto;
-  font-size: 0.875rem;
-  font-weight: 700;
-  text-align: right;
-}
-
-.measuring-banner__game--none {
   padding: 0.15em 0.6em;
   border-radius: 999px;
   background: #1b1400;
   color: #ffd166;
+  font-size: 0.875rem;
+  font-weight: 700;
+  text-align: right;
 }
 
 /* The shortest kiosk (800x400) needs the height for the numbers. */

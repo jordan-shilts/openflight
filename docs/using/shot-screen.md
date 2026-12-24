@@ -5,6 +5,8 @@ over the range the ball flew down.
 
 ![The Shot screen after a 7 iron: 145 yards of carry on top of one stack of numbers, and the ball's flight over a driving range beside it](images/shot-screen.png)
 
+- **The top bar** says how the monitor is doing, then who is playing and with which club.
+  Tap the name or the club to change it. A game is only mentioned when none is connected.
 - **Tap a small number** to make it the big one. The two change places. The monitor remembers it.
 - **Tap the big number** to fill the whole screen with it. It stays that way
   from shot to shot; tap again to go back.
@@ -68,16 +70,17 @@ named who is not here.
 
 ## How far to trust a number
 
-Picture and Data follow the same rules.
+Picture and Data follow the same rules. On the monitor's own Picture a number to doubt is
+faint instead of outlined, and a small **i** means a tap says why.
 
 | It looks like | It means |
 | --- | --- |
 | Solid digits | A sensor read it, or it was worked out from numbers sensors read. Carry is always worked out; a phone and Data say **calculated**. |
-| Outlined digits | **Estimated**: no sensor read it, or carry rests on an estimated launch angle. |
+| Outlined or faint digits | **Estimated**: no sensor read it, or carry rests on an estimated launch angle. |
 | **Estimated** beside Spin | The monitor cannot read spin and works it out. On the monitor's Picture its digits are solid all the same. |
-| A few words in place of a number, such as **Club not seen** | Nothing measured it, and that is why. |
+| A dash, or a few words such as **Club not seen** | Nothing measured it, and that is why. On Picture, tap the dash for the words. |
 | Solid digits with a few words, such as **Aim line carried over** | It was measured, but the monitor has a doubt about it: read it with care. |
-| **Unsure read** | Something was hit, but its speed is not certain. It is saved and was not sent to the game. No flight is drawn for it. |
+| **Unsure** beside the big number | Something was hit, but its speed is not certain. It is saved and was not sent to the game. No flight is drawn for it, and every number is faint. Tap the big number for the reason. A phone, and the full screen number, say **Unsure read** instead. |
 | **Not aimed** on the start direction | The camera had no target line, so left or right is not known. It never joins your usual. |
 | A dotted flight line | Nobody read the direction, so the line goes straight ahead; or the flight rests on an estimate, and its height, landing angle and hang time say so. |
 

@@ -108,15 +108,25 @@ function AverageSlider({ id, range, value, unitSystem }: Omit<UsualBarProps, 'va
 /** Spin's "6,100" needs smaller digits than "145" to fit the same spot. */
 const LONG_NUMBER_CHARS = 5;
 
+/** Marks something that says why when it is tapped. */
+function InfoMark() {
+  return (
+    <svg className="shot-view__info" viewBox="0 0 16 16" aria-hidden="true">
+      <path d="M8 1.5a6.5 6.5 0 1 1 0 13 6.5 6.5 0 0 1 0-13M8 7.2v4M8 4.6v.2" />
+    </svg>
+  );
+}
+
 /**
- * Outlined digits mean the number was not measured closely enough to trust. The big screen's
- * spin is solid all the same: it is worked out from the club on every shot, and says so beside it.
+ * Outlined digits on a phone and faint ones on the big screen mean the number was not measured
+ * closely enough to trust. The big screen's spin is solid all the same: it is worked out from the club on every shot, and says so beside it.
  */
-function digitsClass(stat: ShotStat, phone: boolean): string {
+function digitsClass(stat: ShotStat, phone: boolean, unsure: boolean): string {
   const long = (stat.value?.length ?? 0) >= LONG_NUMBER_CHARS;
   return [
     'shot-view__digits',
-    isLoose(stat.provenance) && (phone || stat.id !== 'spin') && 'shot-view__digits--outlined',
+    phone && isLoose(stat.provenance) && 'shot-view__digits--outlined',
+    !phone && (unsure || (isLoose(stat.provenance) && stat.id !== 'spin')) && 'shot-view__digits--faint',
     long && 'shot-view__digits--long',
   ]
     .filter(Boolean)
@@ -149,6 +159,9 @@ export function ShotView({
   /** A phone keeps bars and a sentence; the big screen has the averages in a column of their own. */
   const phone = usePhone() !== null;
   const [replays, setReplays] = useState(0);
+  /** The big screen's one open reason: a stat's id, or 'shot' for the whole unsure hit. */
+  const [asked, setAsked] = useState<string | null>(null);
+  const ask = (id: string) => setAsked(asked === id ? null : id);
   // An enriched shot can get its trajectory after mounting; play it when it lands.
   const [mountedWithoutTrajectory] = useState(() => !shot.trajectory);
 
@@ -170,7 +183,9 @@ export function ShotView({
   const stats = useMemo(() => shotStats(shot, unitSystem), [shot, unitSystem, locale]);
 
   const unsure = shot.ball_speed_source === 'unsure';
-  const hero = stats.get(heroStatId(stats, selectedMetricId));
+  const pinned = stats.get(heroStatId(stats, selectedMetricId));
+  // Only the ball's speed is sure to be there on a hit that was hardly read.
+  const hero = unsure && !phone && pinned?.value === null ? stats.get('ball_speed') : pinned;
   const savedOrder = useStatOrder((state) => state.order);
   const order = hero ? withHero(savedOrder, hero.id) : savedOrder;
   const swappedAt = useRef(-Infinity);
@@ -196,9 +211,11 @@ export function ShotView({
     return null;
   }
 
-  const readable = !unsure && hero.value !== null;
+  const inWords = unsure && (phone || bigNumber);
+  const readable = !inWords && hero.value !== null;
   const words = unsure ? t('shot.unsureTitle') : t('shot.notRead');
   const missing = whyMissing(hero.id, shot);
+  const careful = phone ? null : whyCareful(hero.id, shot);
   // Only what makes a number less than it looks is worth a word on the big screen.
   const named = phone || (hero.provenance !== 'measured' && hero.provenance !== 'calculated');
   /** This shot against the player's average; a guess has no dot, since it says nothing about the swing. */
@@ -214,19 +231,25 @@ export function ShotView({
     <span className="shot-view__caption">
       {isOld ? <span className="shot-view__last">{t('shot.last')}</span> : null}
       {number ? <span>{number}</span> : null}
-      <span>{readable ? `${hero.unit} ${hero.label.toLocaleLowerCase()}`.trim() : unsure ? null : hero.label}</span>
-      {readable && hero.provenance && named ? (
+      <span>{readable ? `${hero.unit} ${hero.label.toLocaleLowerCase()}`.trim() : inWords ? null : hero.label}</span>
+      {readable && unsure ? (
+        <span className="shot-view__unsure">
+          <span>{t('shot.unsure')}</span>
+          <InfoMark />
+        </span>
+      ) : readable && hero.provenance && named ? (
         <span className="shot-view__provenance">
           {[t(`shot.${hero.provenance}`), isLoose(hero.provenance) ? missing : null].filter(Boolean).join(' · ')}
         </span>
       ) : null}
-      {/* A number in the row says there why it is missing; the big one says it here. */}
+      {readable && !unsure && careful ? <span className="shot-view__provenance">{careful}</span> : null}
+      {/* A number in the row says when asked why it is missing; the big one says it here. */}
       {!phone && !readable && !unsure && missing ? <span className="shot-view__provenance">{missing}</span> : null}
       {number === null ? averageSlider(hero) : null}
     </span>
   );
   const heroNumber = readable ? (
-    <span className={digitsClass(hero, phone)}>{hero.value}</span>
+    <span className={digitsClass(hero, phone, unsure)}>{hero.value}</span>
   ) : (
     <span className="shot-view__words">{words}</span>
   );
@@ -258,6 +281,8 @@ export function ShotView({
   const drillWords = drill?.sentence?.(shot);
   const finish = drillWords ?? finishSentence(shot, unitSystem);
   const sentence = drillWords ?? (phone ? shotSentence(shot, ranges, unitSystem) : specialSentence(shot, unitSystem));
+  /** On the big screen an unsure hit gives its reason when it is tapped, not in place of the numbers. */
+  const askWhole = unsure && !phone;
   const bannerRow = Boolean(drillStatus?.choices);
 
   return (
@@ -288,18 +313,24 @@ export function ShotView({
             </FlightCard>
           ) : null}
         </div>
+        {askWhole && asked === 'shot' ? (
+          <p className="shot-view__reason" role="status">
+            {sentence}
+          </p>
+        ) : null}
         <div className="shot-view__stack">
           <div className="shot-view__hero">
             <button
               type="button"
               className="shot-view__big"
-              onClick={() => onBigNumberChange?.(true)}
-              title={t('shot.showBig', { metric: hero.label })}
+              onClick={() => (askWhole ? ask('shot') : onBigNumberChange?.(true))}
+              aria-expanded={askWhole ? asked === 'shot' : undefined}
+              title={askWhole ? t('metric.unsure') : t('shot.showBig', { metric: hero.label })}
             >
               {heroNumber}
               {caption()}
             </button>
-            {sentence ? <p className="shot-view__sentence">{sentence}</p> : null}
+            {sentence && !askWhole ? <p className="shot-view__sentence">{sentence}</p> : null}
           </div>
           <div className="shot-view__strip">
             {strip.map((stat) => {
@@ -308,16 +339,23 @@ export function ShotView({
               const loose = stat.value === null || isLoose(stat.provenance);
               const why = loose ? (whyMissing(stat.id, shot) ?? stat.note) : whyCareful(stat.id, shot);
               const value = phone && range && !unsure && !isLoose(stat.provenance) ? usualValue(id, shot) : null;
+              // On the big screen a tap on a dash says why; a number goes to the big spot, which does.
+              const explains = !phone && stat.value === null && Boolean(why);
+              const shownWhy = phone || asked === stat.id;
               return (
                 <button
                   key={stat.id}
                   type="button"
                   className="shot-view__stat"
-                  onClick={(event) => swapIn(stat.id, event.timeStamp)}
+                  aria-expanded={explains ? asked === stat.id : undefined}
+                  onClick={(event) => (explains ? ask(stat.id) : swapIn(stat.id, event.timeStamp))}
                 >
                   <span className="shot-view__label">
                     {stat.label}
-                    {stat.value !== null && isLoose(stat.provenance) ? <em>{t(`shot.${stat.provenance}`)}</em> : null}
+                    {stat.value !== null && isLoose(stat.provenance) && !askWhole ? (
+                      <em>{t(`shot.${stat.provenance}`)}</em>
+                    ) : null}
+                    {!phone && why && (stat.value === null || !loose) ? <InfoMark /> : null}
                   </span>
                   {stat.value === null ? (
                     <span className="shot-view__none" aria-hidden="true">
@@ -325,15 +363,12 @@ export function ShotView({
                     </span>
                   ) : (
                     <span className="shot-view__value">
-                      <span className={digitsClass(stat, phone)}>{stat.value}</span>
+                      <span className={digitsClass(stat, phone, unsure)}>{stat.value}</span>
                       <span className="shot-view__unit">{stat.unit}</span>
                     </span>
                   )}
                   {averageSlider(stat)}
-                  {/* The big screen's spin has its word beside the name; Data and the big spot say why. */}
-                  {why && (phone || stat.id !== 'spin' || stat.value === null) ? (
-                    <span className="shot-view__why">{why}</span>
-                  ) : null}
+                  {why ? <span className={shownWhy ? 'shot-view__why' : 'shot-view__sr'}>{why}</span> : null}
                   {range && value !== null ? (
                     <UsualBar id={id} range={range} value={value} unitSystem={unitSystem} />
                   ) : null}
