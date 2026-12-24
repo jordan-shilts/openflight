@@ -1,5 +1,5 @@
-import { test, type Page } from '@playwright/test';
-import { expect, gotoApp, KIOSK_VIEWPORTS } from './helpers';
+import { test } from '@playwright/test';
+import { expect, gotoApp, KIOSK_VIEWPORTS, openView } from './helpers';
 
 /**
  * Setup's live camera picture. The mock server has no swing recorder, so the
@@ -7,12 +7,6 @@ import { expect, gotoApp, KIOSK_VIEWPORTS } from './helpers';
  * whose ball slides onto the guide as the monitor is moved.
  */
 const PHONE_PORTRAIT = { width: 390, height: 844 };
-
-async function openTab(page: Page, label: string) {
-  const tab = page.locator('.panel-footer').getByRole('button', { name: label, exact: true });
-  await tab.scrollIntoViewIfNeeded();
-  await tab.tap();
-}
 
 const picture = (ballX: number) =>
   `<svg xmlns="http://www.w3.org/2000/svg" width="640" height="400"><rect width="640" height="400" fill="#444"/>` +
@@ -60,7 +54,7 @@ for (const viewport of [...KIOSK_VIEWPORTS, PHONE_PORTRAIT]) {
       await gotoApp(page);
       await page.getByRole('button', { name: 'Close Select club' }).click();
       expect(pictures).toBe(0);
-      await openTab(page, 'Setup');
+      await openView(page, 'Setup');
 
       const card = page.locator('.square-level');
       const image = card.getByRole('img', { name: 'Live camera picture' });
@@ -87,7 +81,7 @@ for (const viewport of [...KIOSK_VIEWPORTS, PHONE_PORTRAIT]) {
       await expect(card.locator('circle')).toHaveAttribute('cx', '320');
       await expect(card.locator('.aim-picture__hint')).toHaveCount(0);
 
-      await openTab(page, 'Live');
+      await openView(page, 'Live');
       await expect(card).toHaveCount(0);
       await page.waitForTimeout(400); // the request in flight, if any
       const after = pictures;

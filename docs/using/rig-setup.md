@@ -1,7 +1,7 @@
 # Rig Setup
 
-Launch angle depends on how far the ball sits from the TI radar. The **Setup**
-tab on the touchscreen keeps two saved locations so that number is entered
+Launch angle depends on how far the ball sits from the TI radar. **Setup**,
+under **More** on the touchscreen, keeps two saved locations so that number is entered
 once, not every time you hit.
 
 ## Simulator
@@ -57,7 +57,7 @@ H. launch tile stays empty.
 
 1. Aim the case at your target.
 2. Hit at least three shots at the target. Five is better.
-3. On the **Setup** tab, press **Set** beside **Straight line**.
+3. Open **More**, then **Setup**, and press **Set** beside **Straight line**.
 
 The average start line of your last five shots becomes zero, and it is saved.
 Press **Set** again after moving the case in the simulator, or **Clear** to go

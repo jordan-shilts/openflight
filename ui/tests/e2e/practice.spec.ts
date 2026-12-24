@@ -1,5 +1,5 @@
 import { test, type Page } from '@playwright/test';
-import { expect, gotoApp, KIOSK_VIEWPORTS, resetSession, setClub, withControlSocket } from './helpers';
+import { expect, gotoApp, KIOSK_VIEWPORTS, resetSession, setClub, withControlSocket, openView } from './helpers';
 
 const SHOTS_URL = 'http://127.0.0.1:8080/api/shots/measured';
 
@@ -21,7 +21,7 @@ async function hitBall(page: Page) {
 async function openCard(page: Page, title: string) {
   await gotoApp(page);
   await page.getByRole('button', { name: 'Close Select club' }).click();
-  await page.locator('.panel-footer').getByRole('button', { name: 'Practice' }).click();
+  await openView(page, 'Practice');
   await page.locator('.practice__card', { hasText: title }).click();
 }
 
@@ -52,9 +52,9 @@ for (const viewport of [...KIOSK_VIEWPORTS, { width: 390, height: 844 }]) {
       await page.locator('.drill-banner button').click();
       await expect(square).not.toHaveAttribute('aria-label', before!);
 
-      await page.locator('.panel-footer').getByRole('button', { name: 'Shots' }).click();
+      await openView(page, 'Shots');
       await page.getByRole('button', { name: /^Delete shot/ }).click();
-      await page.locator('.panel-footer').getByRole('button', { name: 'Practice' }).click();
+      await openView(page, 'Practice');
       await expect(square).toHaveAttribute('aria-label', before!);
     });
   });

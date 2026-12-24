@@ -8,6 +8,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **Five tabs instead of ten: Live, Practice, Bag, Session and More.** Shots,
+  Stats, Club, Camera, Setup, Profiles, Debug and the menu are cards on More, so
+  each is one tap further away and nothing was removed. The words are larger, and
+  in English all five fit a phone.
 - **Proving run:** a short list of real balls to check the monitor outdoors, each marked right or wrong, with a saved result ([how it works](using/proving-run.md)).
 - **A Practice tab with a wedge chart and random targets.** Three balls fill a
   square of the chart; ten balls at new distances make a scored game. See

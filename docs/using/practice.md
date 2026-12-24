@@ -31,7 +31,7 @@ ball counts only if the shot was made with that club.
 - The page names the widest gap between two neighbouring filled numbers.
 
 **Remove last ball** takes one ball out. **Start this square again** makes all of
-its balls stop counting. Deleting a shot on the Shots tab also takes it out of
+its balls stop counting. Deleting a shot under **More**, **Shots** also takes it out of
 the chart. A shot deleted from another app stays in: take it out by hand.
 Clearing the session keeps the chart.
 

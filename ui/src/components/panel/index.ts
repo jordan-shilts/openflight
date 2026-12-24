@@ -23,4 +23,5 @@ export { ShotsPanel } from './ShotsPanel';
 export { BagPanel } from './BagPanel';
 export { SessionPanel } from './SessionPanel';
 export { CameraPanel } from './CameraPanel';
-export { PANEL_VIEWS, type PanelView } from './views';
+export { MorePanel } from './MorePanel';
+export { MAIN_VIEWS, MORE_VIEWS, type PanelView } from './views';

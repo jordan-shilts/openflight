@@ -38,7 +38,8 @@ IP address because a `.local` name does not resolve on every network; the
     1. Open the link in **Chrome**.
     2. Tap the **⋮** menu, then **Add to Home screen**.
 
-Every tab fits a phone held upright:
+Every screen fits a phone held upright. **More** holds Shots, Stats, Club,
+Camera, Setup, Profiles and Debug.
 
 ![Live's Shot screen on a phone held upright](images/shot-screen-phone.png){ width="320" }
 ![Live's Flight view on a phone held upright](images/phone-flight-view.png){ width="320" }

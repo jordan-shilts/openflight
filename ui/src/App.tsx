@@ -32,6 +32,7 @@ import {
   SimulateBubble,
   AimBanner,
   MeasuringBanner,
+  MorePanel,
   MenuSheet,
   PanelFooter,
   PanelHeader,
@@ -424,6 +425,15 @@ function AppContent() {
             onShowShot={showShotScreen}
             onShowPractice={() => setCurrentView('practice')}
             onSelectClub={selectClub}
+          />
+        )}
+        {currentView === 'more' && (
+          <MorePanel
+            profileName={activeProfileName}
+            shotCount={profileShots.length}
+            debugRecording={debugMode}
+            onOpen={setCurrentView}
+            onOpenMenu={() => setMenuOpen(true)}
           />
         )}
         {currentView === 'club' && (
