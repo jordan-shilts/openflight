@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo } from 'react';
+import { useState, useEffect, useMemo, useRef } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import { useSocket, ShutdownRequestError, type ShutdownMode } from './hooks/useSocket';
 import { useSystemStore } from './stores/useSystemStore';
@@ -171,6 +171,7 @@ function AppContent() {
   const shotHistory = useShotHistoryStore((state) => state.rows);
   const loadShotHistory = useShotHistoryStore((state) => state.load);
   const deletionNotSaved = useSystemStore((state) => state.deletionNotSaved);
+  const deletionFailed = useSystemStore((state) => state.deletionFailed);
   const shotHistoryStatus = useShotHistoryStore((state) => state.status);
   const practiceRecords = usePracticeStore((state) => state.records);
   const loadPracticeRecords = usePracticeStore((state) => state.load);
@@ -211,7 +212,23 @@ function AppContent() {
   }, [loadShotHistory]);
 
   // A deleted shot may already be among the stored ones; read them again so it stops counting.
-  useEffect(() => socketService.onShotDeleted(() => void loadShotHistory()), [loadShotHistory]);
+  // Its wedge chart ball goes only now, so a deletion that failed changes nothing.
+  const deletingShots = useRef(new Map<string, string>());
+  useEffect(
+    () =>
+      socketService.onShotDeleted((timestamp = '') => {
+        void loadShotHistory();
+        const player = deletingShots.current.get(timestamp);
+        if (player === undefined) return;
+        deletingShots.current.delete(timestamp);
+        void forgetDeletedShot(player, timestamp).then(() => {
+          // Practice keeps one player's records at a time.
+          const { activeProfileId: active } = useProfileStore.getState();
+          return player === active ? undefined : usePracticeStore.getState().load(active);
+        });
+      }),
+    [loadShotHistory]
+  );
 
   // A changed bag can change which club a stored shot shows under, so that reads them again too.
   const bagsKey = JSON.stringify(profiles.map(({ id, settings }) => [id, settings.bag]));
@@ -263,11 +280,7 @@ function AppContent() {
   const handleDeleteShot = ({ timestamp, profile_id }: Shot) => {
     if (!socketService.deleteShot(timestamp)) return;
     useValidationStore.getState().removeEntry(timestamp);
-    // Shots lists everybody's, and practice keeps one player's records at a time.
-    const player = profile_id || activeProfileId;
-    void forgetDeletedShot(player, timestamp).then(() =>
-      player === activeProfileId ? undefined : usePracticeStore.getState().load(activeProfileId)
-    );
+    deletingShots.current.set(timestamp, profile_id || activeProfileId);
   };
 
   const openAddProfile = () => {
@@ -522,6 +535,13 @@ function AppContent() {
                 title={t('app.sleepFailed')}
                 detail={t('app.sleepFailedDetail')}
                 onDismiss={() => setSleepFailed(false)}
+              />
+            ) : null}
+            {deletionFailed ? (
+              <AppAlert
+                title={t('app.deletionFailed')}
+                detail={t('app.deletionFailedDetail')}
+                onDismiss={() => useSystemStore.getState().setDeletionFailed(false)}
               />
             ) : null}
             {deletionNotSaved ? (

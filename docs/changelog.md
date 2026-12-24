@@ -31,6 +31,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   as unsure.
 
 ### Changed
+- **Any saved shot can be deleted**, from Session or More > Shots, whichever day it
+  was hit and whoever hit it. It asks once more first. The stored copy is kept and
+  marked, as before, and a deletion that could not be saved now says so.
 - **The Bag page is simpler.** Each club is one number, with a "~" when it is
   estimated. The gaps, and what was counted, moved behind the "i". The bands are
   on the phone only. See [Bag and Session](using/bag-session.md#bag).

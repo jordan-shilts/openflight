@@ -33,7 +33,7 @@ const SOCKET_URL = getServerOrigin();
 class SocketService {
   private socket: Socket | null = null;
   private sessionClearedListeners = new Set<() => void>();
-  private shotDeletedListeners = new Set<() => void>();
+  private shotDeletedListeners = new Set<(timestamp?: string) => void>();
   private stopWaking: (() => void) | null = null;
 
   connect() {
@@ -222,9 +222,12 @@ class SocketService {
       this.sessionClearedListeners.forEach((listener) => listener());
     });
 
-    this.socket.on('shot_deleted', (data?: { remembered?: boolean }) => {
+    this.socket.on('delete_shot_error', () => useSystemStore.getState().setDeletionFailed(true));
+
+    this.socket.on('shot_deleted', (data?: { timestamp?: string; remembered?: boolean }) => {
+      useSystemStore.getState().setDeletionFailed(false);
       useSystemStore.getState().setDeletionNotSaved(data?.remembered === false);
-      this.shotDeletedListeners.forEach((listener) => listener());
+      this.shotDeletedListeners.forEach((listener) => listener(data?.timestamp));
     });
 
     this.socket.on('trigger_diagnostic', (data: TriggerDiagnostic) => {
@@ -271,7 +274,7 @@ class SocketService {
   }
 
   /** Runs once the stored shots say the shot was deleted. */
-  onShotDeleted(listener: () => void) {
+  onShotDeleted(listener: (timestamp?: string) => void) {
     this.shotDeletedListeners.add(listener);
     return () => {
       this.shotDeletedListeners.delete(listener);
