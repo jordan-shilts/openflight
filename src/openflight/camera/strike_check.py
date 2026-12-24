@@ -179,6 +179,15 @@ SAME_BALL_PX = 15.0
 # ball still found at 0.6 of the light (90-129); at 0.25 (37-53) or with the lamp off
 # no ball is seen at all. The false shots of 2026-12-24 had 68 and 92.
 SCENE_MIN_CONTRAST = 60.0
+# ...unless the view itself was moving: somebody carrying or turning the monitor. A
+# blank wall sweeping by has as little contrast as a dark room (57 counts on
+# 2026-12-24 09:26, an 84.5 mph "shot"), but it is no word lost: nothing was teed up.
+# The share of the picture's VIEW_BLOCK_PX blocks that changed by VIEW_CHANGE_LEVEL
+# or more over the frames before the swing: 0.56 there; at most 0.05 on the 27 real
+# strikes of 2026-12-23 kept at hand, whose golfer moves in one part of a still view.
+VIEW_BLOCK_PX = 8
+VIEW_CHANGE_LEVEL = 6.0
+VIEW_MOVING_SHARE = 0.3
 # Another ball on the mat is about as wide as the one that stayed. The change on the
 # golfer's legs of 2026-12-23 seq 60 was 7 px wide, and above ``WIDE_ROWS``.
 OTHER_BALL_WIDTH_RATIO = (0.7, 1.5)
@@ -255,6 +264,7 @@ class StrikeCheck:
     rest_left: bool
     note: str
     # the clip was long enough to watch the spots, and light enough to show a ball
+    # (or the view was moving, which is no swing in any light)
     watched: bool = True
     verdict: str = UNKNOWN
     stayed_at: tuple[int, int] | None = None  # the resting ball still there
@@ -708,7 +718,7 @@ def check_strike(
             spot,
             False,
             f"can't tell: the spot at ({spot.x}, {spot.y}) went dark but {why}{change}",
-            _shows_a_ball(frames),
+            _view_moving(frames) or _shows_a_ball(frames),
             verdict=UNKNOWN,
             unclear=((spot.x, spot.y, why),),
             covered=True,
@@ -758,6 +768,20 @@ def _shows_a_ball(frames: np.ndarray) -> bool:
     return float(brightest - middle) >= SCENE_MIN_CONTRAST
 
 
+def _view_moving(frames: np.ndarray) -> bool:
+    """Whether the whole view was moving before the swing (``VIEW_MOVING_SHARE``)."""
+    size = VIEW_BLOCK_PX
+    _, height, width = frames.shape
+    rows, cols = height // size, width // size
+
+    def blocks(index: int) -> np.ndarray:
+        cut = frames[index, : rows * size, : cols * size].astype(np.float32)
+        return cut.reshape(rows, size, cols, size).mean(axis=(1, 3))
+
+    changed = np.abs(blocks(BEFORE_FRAMES) - blocks(0)) > VIEW_CHANGE_LEVEL
+    return float(changed.mean()) >= VIEW_MOVING_SHARE
+
+
 def _not_left(frames, trigger_index, watch: SpotWatch, found: BallSize | None) -> StrikeCheck:
     """The verdict when no spot emptied as a struck ball's does."""
     if not checkable(frames, trigger_index):
@@ -793,8 +817,11 @@ def _not_left(frames, trigger_index, watch: SpotWatch, found: BallSize | None) -
         note = f"can't tell: the spot at ({x}, {y}) went dark but {why}{change}"
     else:
         note = f"can't tell: no resting ball seen{change}"
-    watched = _shows_a_ball(frames)
-    if not watched:
+    moving = _view_moving(frames)
+    watched = moving or _shows_a_ball(frames)
+    if moving:
+        note += "; the monitor was moving"
+    elif not watched:
         note += "; the picture is too dark to show a ball"
     return StrikeCheck(
         None,

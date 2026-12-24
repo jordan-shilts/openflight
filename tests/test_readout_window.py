@@ -411,6 +411,31 @@ def test_a_swing_in_the_readout_nothing_could_measure_is_called_missed(
     assert "SWING MISSED" in capsys.readouterr().out
 
 
+@pytest.mark.parametrize(
+    ("watched", "extra", "result"),
+    [
+        (True, {}, "no_ball"),
+        (True, {"covered": True, "unclear": [[337, 222, "covered"]]}, "no_ball"),
+        (False, {}, "missed"),  # too dark, or a damaged clip: the camera has no word
+        # something ball-shaped went from the spot it doubts
+        (True, {"unclear": [[300, 234, "slowly"]], "found": [301.0, 235.0, 12.0]}, "missed"),
+    ],
+)
+def test_movement_in_the_readout_with_no_ball_seen_leaving_is_no_missed_swing(
+    tmp_path, monkeypatch, watched, extra, result
+):
+    """2026-12-24: people moving by the monitor, and moving it, came up as missed swings."""
+    worker, posted = busy_worker(tmp_path, monkeypatch, RefusedOps(), camera=None, left=None)
+    check = {"left": False, "verdict": "unknown", "watched": watched, **extra}
+    clip = SimpleNamespace(check=check, clip_path=None)
+    worker.ball_sizes = SimpleNamespace(left_near=lambda _t: None, clip_near=lambda _t: clip)
+
+    assert worker.measure(busy_capture()) == result
+
+    assert posted == []
+    assert ("missed" in logged(tmp_path)) is (result == "missed")
+
+
 def test_a_missed_swing_tells_the_screen_why(tmp_path, monkeypatch):
     worker, _posted = busy_worker(
         tmp_path, monkeypatch, RefusedOps(), camera=TimingCamera(None), left=True
