@@ -36,6 +36,16 @@ describe('the spoken shot', () => {
     ['no side that was not read', { launch_angle_horizontal: null, trajectory: landing(0) }, '152'],
     ['no number for an unsure hit', { ball_speed_source: 'unsure' as const }, 'Not sure about that one'],
     ['a putt by its roll', { club: 'putter', roll_distance_ft: 12 }, 'Putt, 12 ft'],
+    [
+      'an estimated putt as one',
+      { club: 'putter', roll_distance_ft: 12, ball_speed_source: 'estimated' as const },
+      'Putt, about 12 ft',
+    ],
+    [
+      'a swing without a ball by its club speed',
+      { mode: 'swing-speed' as const, club_speed_mph: 98.4, estimated_carry_yards: 0, carry_spin_adjusted: 0 },
+      '98 mph',
+    ],
   ])('says %s', (_what, changes, words) => {
     expect(spokenShot(shot(changes), 'imperial')).toBe(words);
   });
