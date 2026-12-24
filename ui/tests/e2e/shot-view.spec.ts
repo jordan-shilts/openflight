@@ -46,7 +46,11 @@ for (const viewport of [...KIOSK_VIEWPORTS, PHONE_PORTRAIT]) {
 
       await expect(page.locator('.shot-view__big')).toContainText('yds carry');
       await expect(page.locator('.shot-view__stat')).toHaveCount(5);
-      await expect(page.locator('.shot-view__usual')).toHaveCount(4);
+      // A slider for the carry and each number under it but direction and spin; a phone has bars, and a sentence for the carry.
+      const phone = viewport === PHONE_PORTRAIT;
+      await expect(page.locator('.shot-view__average')).toHaveCount(phone ? 0 : 4);
+      await expect(page.locator('.shot-view__usual')).toHaveCount(phone ? 4 : 0);
+      await expect(page.locator('.shot-view__sentence')).toHaveCount(phone ? 1 : 0);
 
       // The widest number the screen can show is a wedge's spin, in any spot.
       await page.locator('.shot-view__stat', { hasText: 'Spin' }).click();
@@ -64,11 +68,18 @@ for (const viewport of [...KIOSK_VIEWPORTS, PHONE_PORTRAIT]) {
           if (tooWide(stat)) found.push(`${stat.textContent} does not fit`);
         }
         const scene = document.querySelector('.shot-view__scene')!.getBoundingClientRect();
-        for (const name of ['.shot-view__big', '.shot-view__sentence', '.shot-view__replay']) {
+        for (const name of ['.shot-view__big', '.shot-view__replay']) {
           const box = document.querySelector(name)!.getBoundingClientRect();
           if (box.top < scene.top - 1 || box.bottom > scene.bottom + 1 || box.right > scene.right + 1) {
             found.push(`${name} leaves the scene`);
           }
+        }
+        const strip = document.querySelector('.shot-view__strip')!.getBoundingClientRect();
+        for (const slider of document.querySelectorAll('.shot-view__stat .shot-view__average')) {
+          const box = slider.getBoundingClientRect();
+          const unit = slider.parentElement!.querySelector('.shot-view__unit')?.getBoundingClientRect();
+          if (box.width < 40 || box.right > strip.right + 1) found.push('a slider leaves its column');
+          if (unit && unit.right > box.left) found.push('a slider runs into its number');
         }
         if (tooWide(document.documentElement)) found.push('the page scrolls sideways');
         return found;
@@ -147,6 +158,6 @@ test.describe('shot screen', () => {
     await gotoApp(page);
 
     await expect(page.locator('.shot-view__stat')).toHaveCount(5);
-    await expect(page.locator('.shot-view__usual')).toHaveCount(0);
+    await expect(page.locator('.shot-view__average')).toHaveCount(0);
   });
 });

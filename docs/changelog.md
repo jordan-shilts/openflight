@@ -8,6 +8,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Changed
+- **The Picture is simpler, and shows how the ball curved.** On the monitor the
+  numbers stand in one even stack without the lines of text, a small slider beside
+  each shows your average and usual range with a dot for this shot, and the flight
+  rests as one solid line. On the grass a dashed line shows where the ball started
+  out, with the curve away from it in yellow, for shots whose club path was read. See
+  [The Shot screen](using/shot-screen.md).
 - **Every phone screen is redrawn, upright and sideways.** Live fills the phone
   with the flight, the carry and five numbers, and the row that says when the
   monitor is ready is always in sight. Shots and balls are one long list to

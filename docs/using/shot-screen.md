@@ -12,9 +12,13 @@ over the range the ball flew down.
   finished.
 - **The flight** crosses the range from the ball: how high it went, how far, and to
   which side it finished. The ball flies when the shot arrives, and the numbers
-  never wait for it. The camera stays put, so two shots compare honestly; only for
+  never wait for it. In the air the line fades behind the ball; at rest it is solid. The camera stays put, so two shots compare honestly; only for
   a chip under 40 yards does it step in, and the yardage lines say so. Small dots
   are your earlier shots with that club.
+- **The curve** lies on the grass: the dashed line is where the ball would have gone had it
+  kept its first direction, the white line is where it went, and the yellow between them is the curve.
+  It is worked out from the club path, so a shot whose path was not read has only its shadow there.
+  So do drivers, woods and hybrids, unless the monitor is started with `--wood-spin-axis`.
 - **Tap the flight** to see it from straight above, and again to go back. There the
   dashed line is the target line, the faint lines are your last 20 shots with that
   club, and the words at the ball say how far left or right it came down. Sideways is
@@ -68,8 +72,9 @@ Picture and Data follow the same rules.
 
 | It looks like | It means |
 | --- | --- |
-| Solid digits | A sensor read it, or it was worked out from numbers sensors read. Carry says **calculated**, never measured. |
+| Solid digits | A sensor read it, or it was worked out from numbers sensors read. Carry is always worked out; a phone and Data say **calculated**. |
 | Outlined digits | **Estimated**: no sensor read it, or carry rests on an estimated launch angle. |
+| **Estimated** beside Spin | The monitor cannot read spin and works it out. On the monitor's Picture its digits are solid all the same. |
 | A few words in place of a number, such as **Club not seen** | Nothing measured it, and that is why. |
 | Solid digits with a few words, such as **Aim line carried over** | It was measured, but the monitor has a doubt about it: read it with care. |
 | **Unsure read** | Something was hit, but its speed is not certain. It is saved and was not sent to the game. No flight is drawn for it. |
@@ -78,12 +83,16 @@ Picture and Data follow the same rules.
 
 ## Your usual
 
-The light band under a number is where eight of ten of your shots with that club
-fall, and the orange mark is this shot. The line under the big number compares
-the carry with the middle of your shots.
+On the monitor's own screen a small slider stands beside carry, ball speed, club speed
+and launch. Its middle is your average with that club, the light part is where eight of
+ten of your shots fall, and the orange dot is this shot. A number that was not read, or is
+only an estimate, leaves the slider without a dot.
+
+On a phone the same band is under each number, direction too, with an orange mark for this
+shot, and the line under the big number compares the carry with the middle of your shots.
 
 It needs five shots with the club, by the player who is up, from the stored
 [shot history](cloud-sync.md) and today's session together. Unsure hits,
-estimated numbers, simulated shots and putts never count. Spin has no band.
-The stored shots are read when the screen connects; without them the
-band is built from today's shots alone.
+estimated numbers, simulated shots and putts never count. Spin has neither.
+The stored shots are read when the screen connects; without them it
+is built from today's shots alone.

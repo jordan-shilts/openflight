@@ -136,31 +136,37 @@ export function rangeView(size: SceneSize, yards = Infinity): SceneView {
 
 /** What a flight may climb to: below the header's buttons, and on an upright phone below the big number.
  * In rem, and as a share of a picture cut short by a drill's question. */
-const TOP = [4.6, 0.24];
+const TOP = [5.1, 0.44];
 const TOP_PORTRAIT = [8.5, 0.35];
-/** As high as nearly any shot goes, in feet: this one just reaches the top. */
-const TOP_FT = 130;
+/** The height in feet that just reaches the top. On a wide screen a higher one stops there too: few go that high,
+ * and room kept for them made every other flight a low one. */
+const TOP_FT = 100;
+const TOP_FT_PORTRAIT = 130;
 /** Halfway up the range, where most flights are highest. */
 const TOP_AT_YARDS = 80;
 
+function topOf(view: SceneView): number {
+  const [rem, share] = view.portrait ? TOP_PORTRAIT : TOP;
+  return Math.min(view.rem * rem, view.height * share);
+}
+
 /** Pixels a foot of height takes, the same for every shot; only one that would leave the picture is drawn smaller. */
 export function pixelsPerFoot(view: SceneView, apexFt: number): number {
-  const [rem, share] = view.portrait ? TOP_PORTRAIT : TOP;
-  const top = Math.min(view.rem * rem, view.height * share);
-  const room = project(view, TOP_AT_YARDS * view.scale, 0, 0).y - top;
-  return Math.max(0, room) / Math.max(TOP_FT * view.scale, apexFt);
+  const room = project(view, TOP_AT_YARDS * view.scale, 0, 0).y - topOf(view);
+  return Math.max(0, room) / Math.max((view.portrait ? TOP_FT_PORTRAIT : TOP_FT) * view.scale, apexFt);
 }
 
 /** Sets the flight to the one height scale: its top stands apex times that scale over the ground it flies above. */
 export function liftToScale(points: FlightPoint[], view: SceneView, apexFt: number): FlightPoint[] {
-  const climb = Math.max(
-    0,
-    ...points.map(
-      ({ distance, height, lateral }) =>
-        project(view, distance, 0, lateral).y - project(view, distance, height, lateral).y
-    )
-  );
-  const factor = climb > 0 ? (apexFt * pixelsPerFoot(view, apexFt)) / climb : 1;
+  const climbs = points.map(({ distance, height, lateral }) => {
+    const ground = project(view, distance, 0, lateral).y;
+    return { ground, climb: ground - project(view, distance, height, lateral).y };
+  });
+  const climb = Math.max(0, ...climbs.map((point) => point.climb));
+  if (climb === 0) return points;
+  // Far out the ground is higher up the picture, so a long and high one reaches the top sooner.
+  const room = climbs.filter((point) => point.climb > 0).map((point) => (point.ground - topOf(view)) / point.climb);
+  const factor = Math.max(0, Math.min((apexFt * pixelsPerFoot(view, apexFt)) / climb, ...room));
   return points.map((point) => ({ ...point, height: point.height * factor }));
 }
 
@@ -369,8 +375,13 @@ function drawYardages(ctx: CanvasRenderingContext2D, view: SceneView, yardsPerUn
     trace(ctx, [left, right]);
     ctx.stroke();
     if (labels && right.x + text * 2.4 < view.width) {
-      ctx.fillStyle = 'rgba(255,250,235,0.8)';
-      ctx.fillText(String(mark), right.x + text * 0.5, right.y + text * 0.35);
+      const at = [right.x + text * 0.5, right.y + text * 0.35] as const;
+      ctx.strokeStyle = 'rgba(11,24,19,0.4)';
+      ctx.lineWidth = text * 0.3;
+      ctx.lineJoin = 'round';
+      ctx.strokeText(String(mark), ...at);
+      ctx.fillStyle = 'rgba(255,250,235,0.85)';
+      ctx.fillText(String(mark), ...at);
     }
   }
 }
@@ -486,6 +497,8 @@ export function drawBackdrop(
 export interface FlightDrawing {
   /** What has been flown so far; empty for a shot without a flight. */
   flown: FlightPoint[];
+  /** The same ball had it kept its first direction, as far as it has flown; absent when its curve is not known. */
+  straight?: FlightPoint[];
   /** From 0 while the ball is in the air to 1 once its line has come to rest. */
   settled: number;
   /** Broken: nobody read the direction, or the launch or speed is a guess. */
@@ -564,12 +577,52 @@ export function drawFlight(ctx: CanvasRenderingContext2D, view: SceneView, drawi
   ctx.restore();
 }
 
-/** The line at the tee, halfway and at the ball: in the air a tail behind the ball, at rest a quiet line to read. */
-const TAIL = [0.05, 0.24];
-const MIDDLE = [0.42, 0.55];
-const HEAD = [1, 0.85];
+/** The line at the tee, halfway and at the ball: in the air a tail behind the ball, at rest one solid line. */
+const TAIL = [0.05, 1];
+const MIDDLE = [0.42, 1];
+const HEAD = [1, 1];
 const HEAD_WIDTH = [6, 4.6];
-const TAIL_WIDTH = 1.2;
+const TAIL_WIDTH = [1.2, 4.6];
+
+/** A curve smaller than this, in yards, is not told apart from a straight ball. */
+const LEAST_CURVE = 1;
+
+/** The flight had it never curved: where the ball started, for the real one to bend away from. */
+export function straightFlight(points: FlightPoint[], startDeg: number): FlightPoint[] | undefined {
+  const slope = Math.tan((startDeg * Math.PI) / 180);
+  const straight = points.map((point) => ({ ...point, lateral: point.distance * slope }));
+  const end = points.length - 1;
+  const curves = end > 0 && Math.abs(points[end].lateral - straight[end].lateral) >= LEAST_CURVE;
+  return curves ? straight : undefined;
+}
+
+/** On the grass: the straight line in dashes, the way the ball really went, and the ground between them lit up. */
+function drawCurve(
+  ctx: CanvasRenderingContext2D,
+  view: SceneView,
+  flown: FlightPoint[],
+  straight: FlightPoint[]
+): void {
+  const unit = view.rem / 24;
+  const onGrass = (point: FlightPoint) => project(view, point.distance, 0, point.lateral);
+  const start = straight.map(onGrass);
+  const real = flown.map(onGrass);
+  ctx.fillStyle = 'rgba(255,212,0,0.42)';
+  trace(ctx, [...real, ...[...start].reverse()]);
+  ctx.fill();
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  ctx.strokeStyle = 'rgba(255,253,244,0.9)';
+  ctx.lineWidth = 2 * unit;
+  ctx.setLineDash([7 * unit, 6 * unit]);
+  trace(ctx, start);
+  ctx.stroke();
+  ctx.setLineDash([]);
+  ctx.strokeStyle = 'rgba(255,253,244,0.95)';
+  ctx.lineWidth = 2.6 * unit;
+  trace(ctx, real);
+  ctx.stroke();
+}
 
 type Fade = (color: string, strength: number) => CanvasGradient | string;
 
@@ -633,14 +686,18 @@ function drawBall(ctx: CanvasRenderingContext2D, view: SceneView, drawing: Fligh
       return;
     }
     ctx.fillStyle = fade(color, strength);
-    traceTapered(ctx, points, (TAIL_WIDTH + extra) * unit, (width + extra) * unit);
+    traceTapered(ctx, points, Math.max(0.6, rest(TAIL_WIDTH) + extra) * unit, (width + extra) * unit);
     ctx.fill();
   };
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
   if (broken) ctx.setLineDash([3 * unit, 10 * unit]);
-  line(shadow, '8,30,24', 0.5, -0.6);
-  line(flight, '120,28,10', 0.38, 3);
+  if (!broken && drawing.straight && drawing.straight.length > 1) {
+    drawCurve(ctx, view, flown, drawing.straight);
+  } else {
+    line(shadow, '8,30,24', 0.42, -1.6);
+  }
+  line(flight, '120,28,10', 0.4, 3.4);
   line(flight, '255,115,82', 1, 0);
   ctx.setLineDash([]);
 
@@ -654,5 +711,5 @@ function drawBall(ctx: CanvasRenderingContext2D, view: SceneView, drawing: Fligh
     ctx.fillStyle = light;
     ctx.fillRect(ball.x - reach, ball.y - reach, reach * 2, reach * 2);
   }
-  dot(ball, 6 * unit);
+  dot(ball, 6.5 * unit);
 }
