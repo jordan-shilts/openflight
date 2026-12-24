@@ -375,7 +375,7 @@ export const es: Messages = {
   'session.close': 'Cerrar',
   'session.delete': 'Borrar',
   'session.deleteDetail':
-    'Esto quita la bola de la lista de hoy para siempre. Si ya hay una copia en tu historial, se queda allí.',
+    'Esto quita la bola de la lista de hoy para siempre. Tu historial la guarda marcada como borrada, y ya no cuenta en Bolsa ni en tus números habituales.',
   'session.deleteConfirm': 'Borrar esta bola',
   'session.keepShot': 'Conservarla',
   'session.steadiest': 'Palo más regular',
@@ -482,6 +482,8 @@ export const es: Messages = {
   'clearSession.confirm': '¿Borrar la sesión de {name}?',
   'clearSession.detail': 'Esto elimina los golpes de {name}. Los demás perfiles se conservan.',
   'clearSession.close': 'Cerrar borrar sesión',
+  'app.deletionNotSaved': 'Fuera de la lista, pero sin guardar',
+  'app.deletionNotSavedDetail': 'Esta bola puede seguir contando en Bolsa y en tus números habituales.',
   'app.stopRecording': 'Parar grabación',
   'app.record': 'Grabar',
   'app.debugRecording': 'Grabando',

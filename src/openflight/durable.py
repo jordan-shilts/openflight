@@ -85,3 +85,36 @@ class BackgroundSync:
 _background = BackgroundSync()
 sync_soon = _background.add
 wait_for_sync = _background.wait
+
+# One process writes these files; requests come in on several threads.
+_append_lock = threading.Lock()
+
+
+class FileFull(OSError):
+    """The file has reached the size its owner allows."""
+
+
+def read_lines(path: Path) -> list[str]:
+    """Every line ``append_line`` wrote, or none before the first. Never half of one being written."""
+    with _append_lock:
+        try:
+            return path.read_text(encoding="utf-8", errors="replace").splitlines()
+        except FileNotFoundError:
+            return []
+
+
+def append_line(path: Path, line: str, max_bytes: int | None = None) -> None:
+    """Add one line to a file, on a line of its own even after a power cut left half a one."""
+    data = line.encode() + b"\n"
+    with _append_lock:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with path.open("a+b") as handle:
+            size = handle.seek(0, os.SEEK_END)
+            if max_bytes is not None and size + len(data) > max_bytes:
+                raise FileFull(f"{path.name} is full")
+            if size:
+                handle.seek(size - 1)
+                if handle.read(1) != b"\n":
+                    handle.write(b"\n")
+            handle.write(data)
+    sync_soon(path)

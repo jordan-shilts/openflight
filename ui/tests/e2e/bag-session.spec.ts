@@ -94,7 +94,9 @@ for (const viewport of [...KIOSK_VIEWPORTS, PHONE_PORTRAIT]) {
       expect(await fitsSideways(page)).toBe(true);
       await ball.getByRole('button', { name: 'Delete' }).tap();
       await expect(balls).toHaveCount(3);
+      const storedShotsReadAgain = page.waitForRequest('**/api/history');
       await ball.getByRole('button', { name: 'Delete this ball' }).tap();
+      await storedShotsReadAgain;
       await expect(ball).toBeHidden();
       await expect(balls).toHaveCount(2);
 

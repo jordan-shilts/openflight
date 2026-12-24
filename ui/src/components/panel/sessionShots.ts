@@ -32,6 +32,7 @@ export function earlierToday(
     (row): row is HistoryRow & { club: string } =>
       Boolean(row.club && row.shot_at) &&
       row.source !== 'simulated' &&
+      !row.deleted &&
       new Date(row.shot_at ?? '').toDateString() === today &&
       isPlayersRow(row, player.id, player.name) &&
       !sessionShots.some((shot) => isSameShot(row, shot))

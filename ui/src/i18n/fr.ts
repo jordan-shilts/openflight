@@ -381,7 +381,7 @@ export const fr: Messages = {
   'session.close': 'Fermer',
   'session.delete': 'Supprimer',
   'session.deleteDetail':
-    'La balle disparaît de la liste du jour pour de bon. Une copie déjà dans votre historique y reste.',
+    'La balle disparaît de la liste du jour pour de bon. Votre historique la garde, marquée comme supprimée, et elle ne compte plus dans Sac ni dans vos chiffres habituels.',
   'session.deleteConfirm': 'Supprimer cette balle',
   'session.keepShot': 'La garder',
   'session.steadiest': 'Club le plus régulier',
@@ -487,6 +487,8 @@ export const fr: Messages = {
   'clearSession.confirm': 'Effacer la session de {name} ?',
   'clearSession.detail': 'Cela supprime les coups de {name}. Les autres profils sont conservés.',
   'clearSession.close': 'Fermer l’effacement de session',
+  'app.deletionNotSaved': 'Retirée de la liste, mais non enregistré',
+  'app.deletionNotSavedDetail': 'Cette balle peut encore compter dans Sac et dans vos chiffres habituels.',
   'app.stopRecording': 'Arrêter l’enregistrement',
   'app.record': 'Enregistrer',
   'app.debugRecording': 'Enregistrement',

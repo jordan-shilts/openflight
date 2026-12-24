@@ -26,6 +26,7 @@ const SOCKET_URL = getServerOrigin();
 class SocketService {
   private socket: Socket | null = null;
   private sessionClearedListeners = new Set<() => void>();
+  private shotDeletedListeners = new Set<() => void>();
 
   connect() {
     if (this.socket) return;
@@ -176,6 +177,11 @@ class SocketService {
       this.sessionClearedListeners.forEach((listener) => listener());
     });
 
+    this.socket.on('shot_deleted', (data?: { remembered?: boolean }) => {
+      useSystemStore.getState().setDeletionNotSaved(data?.remembered === false);
+      this.shotDeletedListeners.forEach((listener) => listener());
+    });
+
     this.socket.on('trigger_diagnostic', (data: TriggerDiagnostic) => {
       const debugStore = useDebugStore.getState();
       debugStore.addTriggerDiagnostic(data);
@@ -203,6 +209,14 @@ class SocketService {
     this.sessionClearedListeners.add(listener);
     return () => {
       this.sessionClearedListeners.delete(listener);
+    };
+  }
+
+  /** Runs once the stored shots say the shot was deleted. */
+  onShotDeleted(listener: () => void) {
+    this.shotDeletedListeners.add(listener);
+    return () => {
+      this.shotDeletedListeners.delete(listener);
     };
   }
 

@@ -141,6 +141,7 @@ function AppContent() {
   const [bigNumber, setBigNumber] = useState(false);
   const shotHistory = useShotHistoryStore((state) => state.rows);
   const loadShotHistory = useShotHistoryStore((state) => state.load);
+  const deletionNotSaved = useSystemStore((state) => state.deletionNotSaved);
   const shotHistoryStatus = useShotHistoryStore((state) => state.status);
   const practiceRecords = usePracticeStore((state) => state.records);
   const loadPracticeRecords = usePracticeStore((state) => state.load);
@@ -170,6 +171,9 @@ function AppContent() {
       void loadShotHistory();
     });
   }, [loadShotHistory]);
+
+  // A deleted shot may already be among the stored ones; read them again so it stops counting.
+  useEffect(() => socketService.onShotDeleted(() => void loadShotHistory()), [loadShotHistory]);
 
   useEffect(() => {
     if (connected) {
@@ -348,6 +352,18 @@ function AppContent() {
             <span>{t('live.tiRadarDetail', { reason: iwr6843Alert.reason })}</span>
           </div>
           <button type="button" onClick={dismissIWR6843Alert} aria-label={t('live.dismissAlert')}>
+            {t('live.dismiss')}
+          </button>
+        </div>
+      )}
+
+      {deletionNotSaved && (
+        <div className="iwr-alert" role="alert">
+          <div>
+            <strong>{t('app.deletionNotSaved')}</strong>
+            <span>{t('app.deletionNotSavedDetail')}</span>
+          </div>
+          <button type="button" onClick={() => useSystemStore.getState().setDeletionNotSaved(false)}>
             {t('live.dismiss')}
           </button>
         </div>

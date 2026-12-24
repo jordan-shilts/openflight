@@ -33,8 +33,10 @@ how many there are, but they can no longer be opened.
 
 - **Tap a ball** for all its values and how each was obtained: measured,
   calculated or estimated.
-- **Delete** asks once more, then takes the ball off today's list. A copy that is
-  already in the stored [shot history](cloud-sync.md) stays there.
+- **Delete** asks once more, then takes the ball off today's list. The stored
+  [shot history](cloud-sync.md) keeps it, marked as deleted, and it no longer
+  counts in Bag or the usual ranges. Balls deleted before this was added were
+  not remembered and still count.
 - **Finish session** sums up the day. The **steadiest club** has the tightest
   carries for its distance. **Work on next** is the club whose middle shot
   finishes farthest off line for its distance. It clears nothing.

@@ -276,7 +276,7 @@ h3 { font-size: 15px; font-weight: 600; }
     <label class="sel"><select id="f-club" aria-label="Club"></select></label>
     <label class="sel"><select id="f-when" aria-label="Day or session"></select></label>
     <div class="misreads">
-      <label class="check"><input type="checkbox" id="f-misreads" aria-describedby="misread-count" checked><span>Hide likely misreads</span></label>
+      <label class="check"><input type="checkbox" id="f-misreads" aria-describedby="misread-count" checked><span>Hide likely misreads and deleted shots</span></label>
       <span class="count" id="misread-count"></span>
     </div>
   </div>
@@ -470,8 +470,8 @@ h3 { font-size: 15px; font-weight: 600; }
   function markLikelyMisreads(shots) {
     var groups = {};
     shots.forEach(function (s) {
-      s.misread = false;
-      if (s.ball == null) return;
+      s.misread = s.deleted;   /* deleted on the monitor: hidden like a misread, and not part of the median */
+      if (s.deleted || s.ball == null) return;
       var key = JSON.stringify([s.player, s.club.key]);
       (groups[key] || (groups[key] = [])).push(s);
     });
@@ -482,6 +482,8 @@ h3 { font-size: 15px; font-weight: 600; }
       group.forEach(function (s) { s.misread = s.ball < limit; });
     });
   }
+
+  function misreadLabel(s) { return s.deleted ? 'Deleted on the monitor' : 'Likely misread'; }
 
   /* ---------- data ---------- */
 
@@ -504,7 +506,7 @@ h3 { font-size: 15px; font-weight: 600; }
       var t = parseTime(r.shot_at), carry = num(r.carry_yards), lh = num(r.launch_h_deg), club = clubInfo(r.club);
       clubs[club.key] = club;
       shots.push({
-        raw: r, id: r.id != null ? String(r.id) : 'row-' + i, sid: r.session_id != null ? String(r.session_id) : '',
+        raw: r, deleted: r.deleted === true, id: r.id != null ? String(r.id) : 'row-' + i, sid: r.session_id != null ? String(r.session_id) : '',
         n: num(r.shot_number), t: t, day: isNaN(t) ? '' : dayKey(t), club: club,
         player: r.profile_name != null ? String(r.profile_name).trim() : '',
         ball: num(r.ball_speed_mph), lv: num(r.launch_v_deg), lh: lh, spin: num(r.spin_rpm), carry: carry,
@@ -645,7 +647,7 @@ h3 { font-size: 15px; font-weight: 600; }
       t = 'No shots yet';
       m = live.ok ? 'This page checks for new shots every 15 seconds.' : 'This saved copy has no shots in it.';
     } else if (!state.view.length && state.misreads) {
-      t = 'Only likely misreads here'; m = 'Every shot that matches these filters is hidden as a likely misread.'; a = 'Show them';
+      t = 'Only hidden shots here'; m = 'Every shot that matches these filters is a likely misread or was deleted on the monitor.'; a = 'Show them';
       fn = function () { state.hideMisreads = false; $('f-misreads').checked = false; render(); };
     } else if (!state.view.length) {
       t = 'No shots match these filters'; m = 'Try a different player, club or time.'; a = 'Clear filters'; fn = clearFilters;
@@ -853,7 +855,7 @@ h3 { font-size: 15px; font-weight: 600; }
       svg.appendChild(sv('text', { 'class': 'lbl', x: m.l - 10, y: r1(cy + 4), 'text-anchor': 'end', text: row.club.label }));
       row.pts.forEach(function (s, j) {
         svg.appendChild(marker(row.club, row.xs[j], cy + row.off[j], rad));
-        pts.push({ x: r1(row.xs[j]), y: r1(cy + row.off[j]), lines: [n0.format(s.carry) + ' yd', row.club.label + (stamp(s) ? DOT + stamp(s) : ''), s.misread ? 'Likely misread' : ''] });
+        pts.push({ x: r1(row.xs[j]), y: r1(cy + row.off[j]), lines: [n0.format(s.carry) + ' yd', row.club.label + (stamp(s) ? DOT + stamp(s) : ''), s.misread ? misreadLabel(s) : ''] });
       });
       if (row.pts.length >= 5) {
         var sorted = row.pts.map(function (s) { return s.carry; });
@@ -901,7 +903,7 @@ h3 { font-size: 15px; font-weight: 600; }
     list.forEach(function (s) {
       var off = state.focusClub && s.club.key !== state.focusClub, px = x(s.side), py = y(s.carry);
       svg.appendChild(marker(s.club, px, py, rad, off ? 'dim' : ''));
-      if (!off) pts.push({ x: r1(px), y: r1(py), lines: [n0.format(s.carry) + ' yd carry, ' + sideYards(s.side), s.club.label + (stamp(s) ? DOT + stamp(s) : ''), s.misread ? 'Likely misread' : ''] });
+      if (!off) pts.push({ x: r1(px), y: r1(py), lines: [n0.format(s.carry) + ' yd carry, ' + sideYards(s.side), s.club.label + (stamp(s) ? DOT + stamp(s) : ''), s.misread ? misreadLabel(s) : ''] });
     });
     attachHover(fig, svg, W, pts, 'xy');
 
@@ -977,7 +979,7 @@ h3 { font-size: 15px; font-weight: 600; }
     var pts = [], rad = n > 300 ? 2.8 : 3.6;
     list.forEach(function (s, i) {
       svg.appendChild(marker(club, x(i), y(s.ball), rad));
-      pts.push({ x: r1(x(i)), y: r1(y(s.ball)), lines: [n1.format(s.ball) + ' mph', stamp(s), s.misread ? 'Likely misread' : ''] });
+      pts.push({ x: r1(x(i)), y: r1(y(s.ball)), lines: [n1.format(s.ball) + ' mph', stamp(s), s.misread ? misreadLabel(s) : ''] });
     });
     attachHover(fig, svg, W, pts, 'x', [m.t, H - m.b]);
     return true;
@@ -1025,7 +1027,7 @@ h3 { font-size: 15px; font-weight: 600; }
     ['source', 'Shot data', function (v) { return String(v); }]
   ];
   /* already on the row itself, so the panel does not print them a second time */
-  var ON_ROW = { club: 1, profile_name: 1, ball_speed_mph: 1, launch_v_deg: 1, launch_h_deg: 1, carry_yards: 1, launch_source: 1, id: 1, session_id: 1 };
+  var ON_ROW = { club: 1, profile_name: 1, ball_speed_mph: 1, launch_v_deg: 1, launch_h_deg: 1, carry_yards: 1, launch_source: 1, deleted: 1, id: 1, session_id: 1 };
   function plain(v) {
     if (typeof v === 'number') return isFinite(v) ? String(Math.round(v * 100) / 100) : '';
     if (typeof v === 'object') { try { return JSON.stringify(v); } catch (e) { return ''; } }
@@ -1148,7 +1150,7 @@ h3 { font-size: 15px; font-weight: 600; }
     if (s.lh != null) said.push(Math.abs(s.lh) < 0.05 ? 'no sideways launch' : n1.format(Math.abs(s.lh)) + ' degrees ' + (s.lh < 0 ? 'left' : 'right'));
     if (s.carry != null) said.push('carry ' + n0.format(s.carry) + ' yards');
     if (s.lsrc) said.push('launch angles ' + s.lsrc);
-    if (s.misread) said.push('likely misread');
+    if (s.misread) said.push(misreadLabel(s).toLowerCase());
     var both = s.lv != null && s.lh != null;
     var row = el('button', { type: 'button', 'class': 'row', 'aria-expanded': open ? 'true' : 'false', 'aria-controls': 'shot-detail-' + i, 'aria-label': said.join(', ') + '. More detail' },
       el('span', { 'class': 'c-club', text: s.club.label }),
@@ -1163,7 +1165,7 @@ h3 { font-size: 15px; font-weight: 600; }
         el('span', { 'class': 'c-time', text: time }),
         s.player ? [el('span', { 'class': 'sep', text: DOT }), el('span', { 'class': 'c-player', text: s.player })] : null,
         s.lsrc ? srcTag(s.lsrc) : null,
-        s.misread ? el('span', { 'class': 'c-flag tag flag', text: 'likely misread' }) : null));
+        s.misread ? el('span', { 'class': 'c-flag tag flag', text: s.deleted ? 'deleted' : 'likely misread' }) : null));
     row.addEventListener('click', function () {
       var dl = row.nextSibling, now = row.getAttribute('aria-expanded') !== 'true';
       if (now) { state.open[s.id] = 1; if (!dl.firstChild) fillDetail(dl, s); } else delete state.open[s.id];
@@ -1255,7 +1257,7 @@ h3 { font-size: 15px; font-weight: 600; }
   $('f-misreads').addEventListener('change', function (e) { state.hideMisreads = e.target.checked; state.limit = PAGE; render(); });
   state.hideMisreads = $('f-misreads').checked;
   $('misread-rule').textContent = 'A likely misread is a shot whose ball speed is under ' + Math.round(MISREAD_RATIO * 100) +
-    '% of that player\u2019s median for the club. It is only judged where the player has ' + MISREAD_MIN_SHOTS + ' or more shots with that club.';
+    '% of that player\u2019s median for the club. It is only judged where the player has ' + MISREAD_MIN_SHOTS + ' or more shots with that club. Shots deleted on the monitor are hidden with them.';
   $('more').addEventListener('click', function () { state.limit += PAGE * 2; renderList(state.view); });
   $('refresh').addEventListener('click', refresh);
   document.addEventListener('pointerdown', function (e) { hideTips(e.target.closest ? e.target.closest('.plot') : null); });

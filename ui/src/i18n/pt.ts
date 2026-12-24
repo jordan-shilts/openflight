@@ -373,7 +373,7 @@ export const pt: Messages = {
   'session.close': 'Fechar',
   'session.delete': 'Excluir',
   'session.deleteDetail':
-    'Isto tira a bola da lista de hoje para sempre. Uma cópia que já esteja no histórico continua lá.',
+    'Isto tira a bola da lista de hoje para sempre. O histórico guarda-a, marcada como apagada, e já não conta em Bolsa nem nos seus números habituais.',
   'session.deleteConfirm': 'Excluir esta bola',
   'session.keepShot': 'Manter',
   'session.steadiest': 'Taco mais regular',
@@ -479,6 +479,8 @@ export const pt: Messages = {
   'clearSession.confirm': 'Limpar a sessão de {name}?',
   'clearSession.detail': 'Isto remove as tacadas de {name}. Os outros perfis são mantidos.',
   'clearSession.close': 'Fechar limpar sessão',
+  'app.deletionNotSaved': 'Fora da lista, mas não foi salvo',
+  'app.deletionNotSavedDetail': 'Esta bola ainda pode contar em Bolsa e nos seus números habituais.',
   'app.stopRecording': 'Parar gravação',
   'app.record': 'Gravar',
   'app.debugRecording': 'Gravando',

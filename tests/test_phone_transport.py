@@ -250,7 +250,11 @@ def test_socket_delete_shot_notifies_phones_only_on_success(phones, monkeypatch)
         assert transport.events == []
     server_module.handle_delete_shot({"timestamp": shot.timestamp.isoformat()})
 
-    assert [event for event, _ in emitted] == ["delete_shot_error", "session_state"]
+    assert [event for event, _ in emitted] == [
+        "delete_shot_error",
+        "session_state",
+        "shot_deleted",
+    ]
     assert monitor.get_shots() == []
     for transport in (stream, ble):
         assert transport.events == [

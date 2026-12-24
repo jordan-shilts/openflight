@@ -65,7 +65,12 @@ export function shotValues(shot: Shot): UsualValues | null {
 /** The same for a stored shot. */
 export function historyValues(row: HistoryRow): UsualValues | null {
   // A putt is stored with a carry of 0.
-  if (row.source === 'simulated' || UNTRUSTED_SPEED.has(row.ball_speed_source ?? '') || !row.carry_yards) {
+  if (
+    row.deleted ||
+    row.source === 'simulated' ||
+    UNTRUSTED_SPEED.has(row.ball_speed_source ?? '') ||
+    !row.carry_yards
+  ) {
     return null;
   }
   const launchRead = row.launch_source !== 'estimated' && row.launch_v_deg !== null;
