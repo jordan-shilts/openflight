@@ -3,10 +3,8 @@ import Logo from '../../logo/Logo';
 import { useDragScroll } from '../../hooks/useDragScroll';
 import { tabOverflow, type TabOverflow } from './tabOverflow';
 import { TabBar } from '../ui/TabBar';
-import type { PanelView } from './views';
-import { PANEL_VIEWS } from './views';
+import { MAIN_VIEWS, tabFor, type PanelView } from './views';
 import { useI18n } from '../../i18n/useI18n';
-import type { MessageKey } from '../../i18n';
 import { useUnitPreference } from '../../state/useUnitPreference';
 import { getUnitsLabel } from '../../utils/units';
 import { useSystemStore } from '../../stores/useSystemStore';
@@ -30,15 +28,23 @@ interface PanelFooterProps {
   powerStatus?: PowerStatus | null;
 }
 
-const VIEWS_WITH_UNITS: ReadonlySet<PanelView> = new Set(['live', 'club', 'stats', 'shots']);
+const VIEWS_WITH_UNITS: ReadonlySet<PanelView> = new Set([
+  'live',
+  'practice',
+  'club',
+  'stats',
+  'shots',
+  'bag',
+  'session',
+]);
 
 /**
  * Bottom bar: menu button, divider-separated panel tabs, and view meta on the
  * right. Panel actions live in `PanelHeader`.
  *
- * The mockup footer shows four tabs; Club, Profiles and Debug are extra working
- * screens. On a narrow kiosk the row overflows: it scrolls by dragging (native
- * touch scrolling often doesn't on the Pi) and fades at whichever end has more.
+ * Five tabs; the other screens sit behind More, which also closes them. Where
+ * long words overflow, the row scrolls by dragging (native touch scrolling
+ * often doesn't on the Pi) and fades at whichever end has more.
  */
 export function PanelFooter({
   currentView,
@@ -80,24 +86,20 @@ export function PanelFooter({
   ]
     .filter(Boolean)
     .join(' ');
-  const options = PANEL_VIEWS.map((view) => {
-    const label = t(`nav.${view.id}` as MessageKey);
-    switch (view.id) {
-      case 'shots':
+  const options = MAIN_VIEWS.map((id) => {
+    const label = t(`nav.${id}`);
+    switch (id) {
+      case 'session':
+        return { id, label, badge: shotCount > 0 ? <span className="nav__badge">{shotCount}</span> : undefined };
+      case 'more':
         return {
-          ...view,
-          label,
-          badge: shotCount > 0 ? <span className="nav__badge">{shotCount}</span> : undefined,
-        };
-      case 'debug':
-        return {
-          ...view,
+          id,
           label,
           extraClassName: debugRecording ? 'nav__button--recording' : undefined,
           badge: debugRecording ? <span className="nav__recording-dot" /> : undefined,
         };
       default:
-        return { ...view, label };
+        return { id, label };
     }
   });
 
@@ -118,7 +120,7 @@ export function PanelFooter({
         <TabBar
           className={tabsClassName}
           ariaLabel={t('nav.panels')}
-          value={currentView}
+          value={tabFor(currentView)}
           onChange={onChangeView}
           options={options}
           separator={<span className="panel-header__divider" aria-hidden="true" />}

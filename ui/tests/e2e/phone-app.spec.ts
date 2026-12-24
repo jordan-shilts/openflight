@@ -1,5 +1,14 @@
 import { test, type Locator, type Page } from '@playwright/test';
-import { expect, gotoApp, KIOSK_VIEWPORTS, resetSession, setClub, simulateShot, withControlSocket } from './helpers';
+import {
+  expect,
+  gotoApp,
+  KIOSK_VIEWPORTS,
+  resetSession,
+  setClub,
+  simulateShot,
+  withControlSocket,
+  openView,
+} from './helpers';
 
 const PHONE = { width: 390, height: 844 };
 /** An iPhone's notch and home indicator, as env(safe-area-inset-*) reports them. */
@@ -16,11 +25,14 @@ function footerTab(page: Page, label: string): Locator {
   return page.locator('.panel-footer__tabs').getByRole('button', { name: new RegExp(`^${label}`) });
 }
 
+/** The tab that stays lit while a screen is open. */
+function tabOf(label: string): string {
+  return ['Live', 'Practice', 'Bag', 'Session'].includes(label) ? label : 'More';
+}
+
 async function openTab(page: Page, label: string) {
-  const tab = footerTab(page, label);
-  await tab.scrollIntoViewIfNeeded();
-  await tab.tap();
-  await expect(tab).toHaveAttribute('aria-pressed', 'true');
+  await openView(page, label);
+  await expect(footerTab(page, tabOf(label))).toHaveAttribute('aria-pressed', 'true');
 }
 
 /** Anything pushed off the sides of the screen, or cut off inside a box that clips it. */
@@ -93,6 +105,24 @@ const TAB_CHECKS: Record<string, (page: Page) => Promise<void>> = {
     }
     expect(overlap(await row.locator('.shots-panel__profile-club').boundingBox(), remove)).toBe(false);
   },
+  Bag: async (page) => {
+    // Only simulated shots here, and those never count.
+    await expect(page.getByText('No shots to show yet')).toBeVisible();
+  },
+  Session: async (page) => {
+    await expect(page.locator('.session__shot')).toHaveCount(2);
+    await expect(page.locator('.session__finish').first()).toHaveText('Simulated');
+  },
+  Practice: async (page) => {
+    await expect(page.locator('.practice__card')).toHaveCount(3);
+  },
+  More: async (page) => {
+    await expect(page.locator('.more__card')).toHaveCount(8);
+    await expect(page.locator('.more__card').last()).toBeInViewport({ ratio: 1 });
+    // The five tabs fit without scrolling.
+    const tabs = page.locator('.panel-footer__tabs');
+    expect(await tabs.evaluate((row) => row.scrollWidth - row.clientWidth)).toBeLessThanOrEqual(0);
+  },
   Camera: async (page) => {
     const message = await page.locator('.camera-feed__message p').boundingBox();
     expect(message!.x).toBeGreaterThanOrEqual(12);
@@ -143,7 +173,7 @@ test.describe('phone held upright (390×844)', () => {
       const footer = await page.locator('.panel-footer').boundingBox();
       expect(footer).not.toBeNull();
       expect(footer!.y + footer!.height).toBeLessThanOrEqual(PHONE.height);
-      await expect(footerTab(page, label)).toBeInViewport();
+      await expect(footerTab(page, tabOf(label))).toBeInViewport({ ratio: 1 });
 
       await openTab(page, label === 'Stats' ? 'Live' : 'Stats');
     });
@@ -154,7 +184,7 @@ test.describe('phone held upright (390×844)', () => {
     await expect(page.getByRole('dialog', { name: 'Select club' })).toBeVisible();
     expect(await sidewaysOverflow(page)).toEqual([]);
     await page.getByRole('button', { name: 'Irons' }).tap();
-    await expect(page.getByRole('button', { name: 'LW', exact: true })).toBeInViewport({ ratio: 1 });
+    await expect(page.getByRole('button', { name: '60°', exact: true })).toBeInViewport({ ratio: 1 });
     await dismissPicker(page);
 
     await page.getByRole('button', { name: 'Open menu' }).tap();

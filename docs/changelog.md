@@ -12,6 +12,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   confirmed. The session log keeps the simulator's reply to each shot and how
   long it took (`sim_reply`), and every shot that did not get through
   (`sim_problem`). See docs/using/simulator/index.md.
+- **A deleted shot stays out of the usual numbers.** Its stored copy is kept
+  unchanged and marked as deleted, where it used to count again after a reload.
+- **Five tabs instead of ten: Live, Practice, Bag, Session and More.** Shots,
+  Stats, Club, Camera, Setup, Profiles, Debug and the menu are cards on More, so
+  each is one tap further away and nothing was removed. The words are larger, and
+  in English all five fit a phone.
+- **Proving run:** a short list of real balls to check the monitor outdoors, each marked right or wrong, with a saved result ([how it works](using/proving-run.md)).
+- **A Practice tab with a wedge chart and random targets.** Three balls fill a
+  square of the chart; ten balls at new distances make a scored game. See
+  [Practice](using/practice.md).
+- **Bag and Session tabs.** Carry band and gaps per club, landing patterns, today's balls with where each value came from, and a recap that clears nothing.
 - **Live opens on a Shot screen.** One big number (carry until another is
   tapped) over a drawn driving range with the flight, a plain line about the
   shot, and a band under each number showing the player's usual with that club.

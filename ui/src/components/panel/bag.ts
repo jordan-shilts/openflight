@@ -1,0 +1,80 @@
+import { BAG_CLUB_IDS } from '../../data/clubs';
+import { summarize, type PooledShot, type PoolSummary } from './shotPool';
+
+/** One full swing club this player has hit. */
+export interface BagRow extends PoolSummary {
+  club: string;
+  shots: PooledShot[];
+}
+
+/** Two clubs next to each other in the bag. */
+export interface ClubPair {
+  longer: BagRow;
+  shorter: BagRow;
+  /** Between the middle carries; below zero when the shorter club goes farther. */
+  yards: number;
+}
+
+const LAST_SHOTS = 10;
+/** Closer than this, two clubs do the same job. */
+const OVERLAP_YARDS = 5;
+
+/** Clubs in bag order, longest first. The putter and training sticks are not in it. */
+export function bagRows(pool: PooledShot[], lastOnly = false): BagRow[] {
+  return BAG_CLUB_IDS.flatMap((club) => {
+    const all = pool.filter((shot) => shot.club === club);
+    if (all.length === 0) {
+      return [];
+    }
+    const shots = lastOnly ? all.filter((shot) => shot.carry !== null).slice(-LAST_SHOTS) : all;
+    return [{ club, shots, ...summarize(shots) }];
+  });
+}
+
+/**
+ * The widest gap and the closest overlap between neighbours. A club with too
+ * few shots breaks the chain: the clubs around it are not neighbours.
+ */
+export function bagGaps(rows: BagRow[]): { widest: ClubPair | null; overlap: ClubPair | null } {
+  const pairs = rows.slice(1).flatMap((shorter, index): ClubPair[] => {
+    const longer = rows[index];
+    return longer.carry && shorter.carry
+      ? [{ longer, shorter, yards: longer.carry.median - shorter.carry.median }]
+      : [];
+  });
+  pairs.sort((a, b) => b.yards - a.yards);
+  const widest = pairs[0];
+  const closest = pairs.at(-1);
+  return {
+    widest: widest && widest.yards >= OVERLAP_YARDS ? widest : null,
+    overlap: closest && closest.yards < OVERLAP_YARDS ? closest : null,
+  };
+}
+
+/** Places a carry along the bars, in percent; the bars share one scale that need not start at zero. */
+export function bagScale(rows: BagRow[]): (yards: number) => number {
+  const ranges = rows.flatMap((row) => (row.carry ? [row.carry] : []));
+  const low = Math.min(...ranges.map((range) => range.low));
+  const high = Math.max(...ranges.map((range) => range.high));
+  const pad = (high - low) * 0.06 || 1;
+  return (yards) => ((yards - low + pad) / (high - low + pad * 2)) * 100;
+}
+
+function smallest(rows: BagRow[], score: (row: BagRow) => number): BagRow | null {
+  return rows.length === 0 ? null : rows.reduce((best, row) => (score(row) < score(best) ? row : best));
+}
+
+/** What today's full swings say; null where too few of them do. */
+export function sessionRecap(pool: PooledShot[]): { steadiest: BagRow | null; workOn: BagRow | null } {
+  const enough = bagRows(pool).filter((row) => row.carry !== null);
+  const middle = (row: BagRow) => row.carry?.median || 1;
+  const spread = (row: BagRow) => (row.carry ? row.carry.high - row.carry.low : 0);
+  return {
+    // One club has nothing to be steadier than.
+    steadiest: enough.length < 2 ? null : smallest(enough, (row) => spread(row) / middle(row)),
+    workOn: smallest(
+      enough.filter((row) => row.side !== null),
+      (row) => -Math.abs(row.side ?? 0) / middle(row)
+    ),
+  };
+}

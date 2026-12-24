@@ -1,0 +1,42 @@
+{
+  "version": "2026-12-23 draft",
+  "title": { "en": "Proving run" },
+  "steps": [
+    {
+      "id": "driver-low-tee",
+      "count": 4,
+      "expect": "shot",
+      "club": "driver",
+      "do": { "en": "Driver off a low tee" },
+      "check": { "en": "A shot shows, with a direction" }
+    },
+    {
+      "id": "fast-long",
+      "count": 4,
+      "expect": "shot",
+      "do": { "en": "Full 5-wood or long iron" },
+      "check": { "en": "Speed and direction look right" }
+    },
+    {
+      "id": "low-punch",
+      "count": 3,
+      "expect": "shot",
+      "do": { "en": "Low punch with a mid iron" },
+      "check": { "en": "Launch is low and carry is believable" }
+    },
+    {
+      "id": "soft-chip",
+      "count": 4,
+      "expect": "shot",
+      "do": { "en": "Soft chip with a wedge" },
+      "check": { "en": "It shows within a few seconds" }
+    },
+    {
+      "id": "practice-swing",
+      "count": 3,
+      "expect": "nothing",
+      "do": { "en": "Practice swing beside the ball" },
+      "check": { "en": "No shot may show" }
+    }
+  ]
+}

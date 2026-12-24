@@ -3,6 +3,7 @@ import { getServerOrigin } from '../utils/serverOrigin';
 /** One stored shot from `GET /api/history`; only the fields the kiosk reads. */
 export interface HistoryRow {
   shot_number: number | null;
+  shot_at?: string | null;
   club: string | null;
   profile_name: string | null;
   profile_id?: string | null;
@@ -10,6 +11,7 @@ export interface HistoryRow {
   club_speed_mph: number | null;
   launch_v_deg: number | null;
   launch_h_deg: number | null;
+  spin_axis_deg?: number | null;
   carry_yards: number | null;
   /** `simulated` is the kiosk's test button. */
   source: string | null;
@@ -17,6 +19,8 @@ export interface HistoryRow {
   ball_speed_source?: string | null;
   launch_angle_horizontal_source?: string | null;
   camera_aim_status?: string | null;
+  /** Deleted on the monitor. The stored copy stays, but no longer counts. */
+  deleted?: boolean;
 }
 
 /** Every stored shot, oldest first, or null when the server cannot say. Never throws. */

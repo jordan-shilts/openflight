@@ -2,12 +2,16 @@ import { useMemo, useState, type ReactNode } from 'react';
 import type { HistoryRow } from '../../services/shotHistory';
 import type { Shot } from '../../types/shot';
 import { isPuttShot } from '../../types/shot';
+import { useDrillStore, type Drill } from '../../stores/useDrillStore';
+import { usePracticeStore } from '../../stores/usePracticeStore';
 import { t as translate } from '../../i18n';
 import { useI18n } from '../../i18n/useI18n';
 import type { UnitSystem } from '../../utils/units';
 import { formatDistance, formatSpeed } from '../../utils/units';
+import { DrillBanner } from './DrillBanner';
 import { RangeScene } from './RangeScene';
 import { heroStatId, isLoose, SHOT_STAT_IDS, shotSentence, shotStats, usualValue, type ShotStat } from './shotReadout';
+import { partSwings } from './shotPool';
 import { rangeBar, usualRanges, type UsualMetricId, type UsualRange } from './usualRange';
 import './ShotView.css';
 
@@ -24,6 +28,8 @@ interface ShotViewProps {
   /** One number across the whole screen, to read from the ball. Kept by the parent, so it outlasts a shot. */
   bigNumber: boolean;
   onBigNumberChange?: (big: boolean) => void;
+  /** Omit to read `useDrillStore`; pass it in tests, where SSR keeps the store's first state. */
+  drill?: Drill | null;
   /** Ready, measuring and warning lines, kept in view over the full screen number. */
   statusBanner?: ReactNode;
 }
@@ -91,8 +97,11 @@ export function ShotView({
   onSelectMetric,
   bigNumber,
   onBigNumberChange,
+  drill: drillProp,
   statusBanner,
 }: ShotViewProps) {
+  const storeDrill = useDrillStore((state) => state.drill);
+  const drill = drillProp !== undefined ? drillProp : storeDrill;
   const { t, locale } = useI18n();
   const [replays, setReplays] = useState(0);
   // An enriched shot can get its trajectory after mounting; play it when it lands.
@@ -102,7 +111,15 @@ export function ShotView({
     () => earlierShots.filter((earlier) => earlier.club === shot.club),
     [earlierShots, shot.club]
   );
-  const ranges = useMemo(() => usualRanges(shot, earlierShots, history), [shot, earlierShots, history]);
+  const practiceRecords = usePracticeStore((state) => state.records);
+  const ranges = useMemo(() => {
+    const part = partSwings(practiceRecords);
+    return usualRanges(
+      shot,
+      earlierShots.filter((earlier) => !part.hasShot(earlier)),
+      history.filter((row) => !part.hasRow(row))
+    );
+  }, [shot, earlierShots, history, practiceRecords]);
   // t() is a stable import, so the language has to be named as an input.
   // eslint-disable-next-line react-hooks/exhaustive-deps -- see above
   const stats = useMemo(() => shotStats(shot, unitSystem), [shot, unitSystem, locale]);
@@ -136,8 +153,12 @@ export function ShotView({
     <span className="shot-view__words">{words}</span>
   );
 
+  const banner = drill ? <DrillBanner drill={drill} /> : null;
+  const bannerRow = Boolean(drill?.describe().choices);
+
   return (
     <div className="shot-view">
+      {bannerRow ? banner : null}
       <div className="shot-view__scene">
         <RangeScene
           key={replays}
@@ -146,7 +167,9 @@ export function ShotView({
           showFlight={showFlight}
           animate={animate || mountedWithoutTrajectory || replays > 0}
           unitSystem={unitSystem}
+          targetYards={drill?.targetYards}
         />
+        {bannerRow ? null : banner}
         <div className="shot-view__hero">
           <button
             type="button"
@@ -157,7 +180,7 @@ export function ShotView({
             {heroNumber}
             {caption}
           </button>
-          <p className="shot-view__sentence">{shotSentence(shot, ranges, unitSystem)}</p>
+          <p className="shot-view__sentence">{drill?.sentence?.(shot) ?? shotSentence(shot, ranges, unitSystem)}</p>
         </div>
         {canReplay ? (
           <button type="button" className="shot-view__replay" onClick={() => setReplays((count) => count + 1)}>
@@ -202,6 +225,7 @@ export function ShotView({
       {bigNumber ? (
         <div className="shot-view__room">
           {statusBanner}
+          {drill ? <DrillBanner drill={drill} /> : null}
           <button
             type="button"
             className="shot-view__room-number"

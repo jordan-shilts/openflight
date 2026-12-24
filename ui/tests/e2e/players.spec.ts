@@ -12,6 +12,7 @@ import {
   simulateShot,
   waitForEvent,
   withControlSocket,
+  openView,
 } from './helpers';
 
 interface ProfilesSnapshot {
@@ -184,7 +185,7 @@ test.describe('stats leaderboard', () => {
 
     await gotoApp(page);
     await dismissPicker(page);
-    await page.getByRole('button', { name: 'Stats', exact: true }).click();
+    await openView(page, 'Stats');
     await expect(page.locator('.stats-panel__grid .metric-card')).toHaveCount(6);
 
     await page.getByRole('button', { name: 'Leaderboard' }).click();

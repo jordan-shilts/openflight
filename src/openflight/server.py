@@ -51,6 +51,7 @@ from .clubs.physics import (
     get_club_simulation_profile,
 )
 from .d_plane import estimate_club_delivery
+from .deleted_shots import DeletedShots, deleted_shots_path
 from .durable import wait_for_sync
 from .launch_monitor import SPIN_CONFIDENCE_HIGH, SPIN_CONFIDENCE_RELIABLE, Shot, summarize_shots
 from .measured_shot import ClubDelivery, parse_measured_shot
@@ -77,6 +78,7 @@ from .phone_orientation import (
     save_phone_orientation_calibration,
 )
 from .power import SUPPORTED_BATTERY_PROVIDERS, PowerMonitor, PowerStatus
+from .practice_records import PracticeRecords, RecordRefused, practice_path
 from .profiles import ProfileStore
 from .rig_setup import CAMERA_AIMED_STATUSES, RigSetupError, RigSetupStore
 from .rolling_buffer.monitor import estimate_carry_with_spin, get_optimal_spin_for_ball_speed
@@ -1945,7 +1947,47 @@ def shot_history_data():
     history = load_history(
         Path(log_dir), config=config, outbox=cloud_shots.Outbox() if config is not None else None
     )
+    history["shots"] = _deleted_shots().mark(history["shots"])
     return jsonify(history), 200, {"Cache-Control": "no-store"}
+
+
+@app.route("/api/practice/<profile_id>")
+def practice_records(profile_id: str):
+    """What this player saved in practice, oldest first."""
+    try:
+        records = _practice_records().list(profile_id)
+    except OSError as error:
+        logger.error("[PRACTICE] could not read the records: %s", error)
+        return jsonify({"error": "The practice records could not be read"}), 500
+    return jsonify({"records": records}), 200, {"Cache-Control": "no-store"}
+
+
+@app.route("/api/practice/<profile_id>", methods=["POST"])
+def add_practice_record(profile_id: str):
+    """Save one wedge ball, target game or proving run for this player."""
+    if all(profile.id != profile_id for profile in get_profile_store().list()):
+        return jsonify({"error": "No such player"}), 404
+    body = request.get_json(silent=True)
+    if not isinstance(body, dict):
+        return jsonify({"error": "Send a JSON object"}), 400
+    try:
+        record = _practice_records().add(
+            profile_id, body.get("kind"), body.get("data"), body.get("id")
+        )
+    except RecordRefused as error:
+        return jsonify({"error": str(error)}), 400
+    except OSError as error:
+        logger.error("[PRACTICE] could not save a record: %s", error)
+        return jsonify({"error": "The practice record could not be saved"}), 500
+    return jsonify(record), 201
+
+
+def _deleted_shots() -> DeletedShots:
+    return DeletedShots(deleted_shots_path(get_profile_store().path))
+
+
+def _practice_records() -> PracticeRecords:
+    return PracticeRecords(practice_path(get_profile_store().path))
 
 
 def _recorder_camera(path: str):
@@ -3077,7 +3119,11 @@ def handle_get_session():
 
 
 def apply_delete_shot(payload):
-    """Delete one recorded shot or swing-speed rep, keyed by its timestamp."""
+    """Delete one recorded shot or swing-speed rep, keyed by its timestamp.
+
+    Only the session forgets it. Stored copies stay as they are and the shot
+    history marks them ``deleted``.
+    """
     timestamp = payload.get("timestamp") if isinstance(payload, dict) else None
     deleted = _delete_session_row(timestamp)
 
@@ -3085,7 +3131,17 @@ def apply_delete_shot(payload):
         socketio.emit("delete_shot_error", {"error": "Shot not found"})
         return {"error": "Shot not found"}, 404
 
+    try:
+        _deleted_shots().add(timestamp)
+        remembered = True
+    except OSError as error:
+        remembered = False
+        logger.error("[HISTORY] could not remember a deleted shot: %s", error)
+
     socketio.emit("session_state", _session_state_payload())
+    # The stored shots now carry the mark, so a screen can read them again.
+    # When the mark could not be saved, the screen says that the shot still counts.
+    socketio.emit("shot_deleted", {"timestamp": timestamp, "remembered": remembered})
     # Remembered so a phone that is away now hears of it when it reconnects.
     phone_shot_cache.remember_deletion(timestamp)
     _publish_phone_event(build_shot_deleted_event(timestamp))
