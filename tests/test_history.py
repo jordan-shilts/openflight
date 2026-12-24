@@ -335,8 +335,8 @@ def test_the_kiosk_serves_moved_shots_under_their_new_player(logs, monkeypatch, 
         return [(s["profile_name"], s["profile_id"], s["deleted"]) for s in shots], shots
 
     _, shots = players()
-    owners = server_module._shot_owners()
-    owners.move(shots[1]["id"], "p1", "Morgan")
+    corrections = server_module._shot_corrections()
+    corrections.set_player(shots[1]["id"], "p1", "Morgan")
     assert players()[0] == [("Morgan", None, False), ("Morgan", "p1", False)]
-    owners.give_back(shots[1]["id"])
+    corrections.undo_player(shots[1]["id"])
     assert players()[0][1] == ("Taylor", None, False)

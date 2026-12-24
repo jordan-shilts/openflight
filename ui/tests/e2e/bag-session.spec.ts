@@ -32,10 +32,10 @@ const STORED_SHOTS = [...CLUBS, 'lw'].flatMap((club, place) =>
   }))
 );
 
-async function open(page: Page, tab: string) {
+async function open(page: Page, tab: string, shots: unknown[] = STORED_SHOTS) {
   await page.route('**/api/history', (route) =>
     route.fulfill({
-      json: { shots: STORED_SHOTS, sessions: [] },
+      json: { shots, sessions: [] },
       headers: { 'access-control-allow-origin': '*' },
     })
   );
@@ -84,8 +84,24 @@ for (const viewport of [...KIOSK_VIEWPORTS, PHONE_PORTRAIT]) {
       await expect(page.getByRole('region', { name: 'Lob Wedge' })).toContainText('5 shots are needed');
     });
 
-    test('session opens a ball, deletes it only after a second tap, and recaps without clearing', async ({ page }) => {
+    test('session, shots and stats all show every saved shot', async ({ page }) => {
       await open(page, 'Session');
+      // Simulated balls step aside once real ones are stored.
+      await expect(page.getByRole('heading', { name: `Balls saved: ${STORED_SHOTS.length}` })).toBeVisible();
+      expect(await fitsSideways(page)).toBe(true);
+      await page.getByRole('button', { name: 'Today' }).tap();
+      await expect(page.getByText('No balls yet')).toBeVisible();
+      await page.getByRole('button', { name: 'All shots' }).tap();
+      await expect(page.locator('.session__shot')).toHaveCount(8);
+
+      await openView(page, 'Shots');
+      await expect(page.locator('.shots-panel__row')).toHaveCount(STORED_SHOTS.length);
+      await openView(page, 'Stats');
+      await expect(page.getByRole('button', { name: `All (${STORED_SHOTS.length})` })).toBeVisible();
+    });
+
+    test('session opens a ball, deletes it only after a second tap, and recaps without clearing', async ({ page }) => {
+      await open(page, 'Session', []);
       const balls = page.locator('.session__shot');
       await expect(balls).toHaveCount(3);
 
