@@ -101,6 +101,22 @@
   color: var(--color-text-muted);
 }
 
+.phone-link__link {
+  margin: 0;
+  overflow-wrap: anywhere;
+  font-weight: 700;
+  font-size: 0.8125rem;
+}
+
+.phone-link__mine {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-sm);
+  font-weight: 700;
+  font-size: 0.875rem;
+}
+
 .phone-link__status {
   max-width: 28rem;
   margin: 0;
@@ -138,4 +154,8 @@
   .phone-link__guide {
     flex: 0 1 auto;
   }
+}
+
+.phone-link .picker-overlay__header .panel-action {
+  margin: 0 var(--gap) 0 auto;
 }

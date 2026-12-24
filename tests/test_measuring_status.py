@@ -239,7 +239,11 @@ def test_a_new_screen_is_told_the_current_state(kiosk, monkeypatch):
     post({"state": "ready"})
     kiosk.clear()
     # handle_connect addresses its snapshot to the connecting client's session id
-    monkeypatch.setattr(server_module, "request", SimpleNamespace(sid="screen-1"))
+    monkeypatch.setattr(
+        server_module,
+        "request",
+        SimpleNamespace(sid="screen-1", remote_addr="127.0.0.1", headers={}),
+    )
 
     server_module.handle_connect()
 

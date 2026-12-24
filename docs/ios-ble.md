@@ -120,7 +120,10 @@ phone club change affects the same launch, spin, and carry processing state.
 A phone app can measure the IWR6843 mount tilt with its accelerometer and send
 it to the Pi with the `iwr6843_orientation_calibration` command. Over HTTP the
 same operation is `POST /api/calibration/iwr6843/orientation` (and `GET` on the
-same route reads the current tilt); both call one server function.
+same route reads the current tilt); both call one server function. Over HTTP the
+Pi accepts it only from itself or from the owner's paired browser (see
+[Friends' phones](using/phone.md#friends-phones)); an app without that pairing
+gets a `403` and calibrates over Bluetooth.
 
 1. Start OpenFlight with `--iwr6843` and `--ble`.
 2. Remove the phone case. Hold the phone upright in portrait with its back flat
@@ -404,9 +407,9 @@ message that would not fit instead of sending a truncated one.
 The phone protocol intentionally has no application authentication or
 encryption layer on either transport. Enable BLE only where nearby Bluetooth
 devices receiving shots, issuing club and profile selections, and calibrating
-the TI radar tilt is acceptable, and treat the network API as accessible to
-anything on the same network — the same assumption the browser UI already
-makes.
+the TI radar tilt is acceptable, and treat reading and club selection over the network as open to
+anything on the same network. Settings, deletions and shutdown need the
+monitor's own screen or a [paired phone](using/phone.md#friends-phones).
 
 BLE is unauthenticated: any nearby device can connect and write the control
 characteristic. The protocol therefore exposes only reading state, selecting

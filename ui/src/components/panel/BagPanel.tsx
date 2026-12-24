@@ -6,6 +6,7 @@ import type { HistoryRow } from '../../services/shotHistory';
 import { useUnitPreference } from '../../state/useUnitPreference';
 import type { Shot } from '../../types/shot';
 import { filterShotsByProfile } from '../../types/shot';
+import { usePhone } from '../../utils/phone';
 import type { UnitSystem } from '../../utils/units';
 import { formatDistance, formatSpeed, getDistanceUnit, getSpeedUnit } from '../../utils/units';
 import { bagGaps, bagScale, talliedRows, withoutChips, type BagRow, type ClubPair, type TalliedRow } from './bag';
@@ -188,6 +189,7 @@ export function BagPanel({
 }: BagPanelProps) {
   const { t } = useI18n();
   const { unitSystem } = useUnitPreference();
+  const phone = usePhone();
   const short = useShortScreen();
   const [lastOnly, setLastOnly] = useState(false);
   const [pickedClub, setPickedClub] = useState<string | null>(null);
@@ -304,6 +306,7 @@ export function BagPanel({
 
   return (
     <div className="panel">
+      {phone ? <PanelHeader title={t('nav.bag')} subtitle={profileName} /> : null}
       <div className="picture-page">
         <section className="picture-page__picture" aria-label={name}>
           <ClubFacts row={selected} unitSystem={unitSystem} />
@@ -342,8 +345,9 @@ export function BagPanel({
             selected={selected.club}
             onSelect={setPickedClub}
             ariaLabel={t('nav.bag')}
-            columns={short ? 4 : 3}
-            maxRows={short ? 4 : 5}
+            // A phone lists them all, each distance on the same scale.
+            columns={phone ? 1 : short ? 4 : 3}
+            maxRows={phone ? rows.length : short ? 4 : 5}
           />
           <button type="button" className="page__button bag__tally" onClick={() => setSheetOpen(true)}>
             {tallyLine(tally, t)}

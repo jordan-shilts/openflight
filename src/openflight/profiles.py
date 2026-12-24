@@ -137,6 +137,7 @@ class ProfileStore:
         self._path = resolve_profiles_path(path)
         # One kiosk, one writer -- an in-process lock is enough; no file locking.
         self._lock = threading.Lock()
+        self._save_lock = threading.Lock()
         self._profiles: List[Profile] = []
         self._active_id: str = ""
         self._load()
@@ -253,6 +254,11 @@ class ProfileStore:
 
     def save(self) -> None:
         """Write the roster atomically. Never raises into a caller."""
+        # One at a time, so an older roster never lands on top of a newer one.
+        with self._save_lock:
+            self._write()
+
+    def _write(self) -> None:
         with self._lock:
             payload = self._payload()
         temp_path = self._path.with_name(f"{self._path.name}.{uuid.uuid4().hex}.tmp")

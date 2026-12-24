@@ -1849,6 +1849,7 @@ class TestConnectSnapshot:
         received = {event["name"]: event["args"][0] for event in socket_client().get_received()}
 
         assert set(received) == {
+            "access",
             "sim_status",
             "profiles",
             "power_status",
@@ -6339,8 +6340,13 @@ class TestSocketShutdownOrigin:
         return started
 
     def _client(self, origin):
+        # A page open on the monitor's own screen, whoever served it.
+        http = server_module.app.test_client()
+        http.environ_base["REMOTE_ADDR"] = "127.0.0.1"
         return server_module.socketio.test_client(
-            server_module.app, headers={"Origin": origin, "Host": "localhost:8080"}
+            server_module.app,
+            headers={"Origin": origin, "Host": "localhost:8080"},
+            flask_test_client=http,
         )
 
     def test_foreign_page_cannot_power_off(self, started):
