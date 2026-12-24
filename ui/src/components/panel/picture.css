@@ -482,14 +482,20 @@
     border-radius: var(--tile-radius);
   }
 
-  /* What went wrong needs the words more than the club's name does. */
-  .panel:has(> .live-panel__body--shot):has(> .measuring-banner--fault, > .measuring-banner .measuring-banner__notice)
+  /* What went wrong, or how long to wait, needs the words more than the club's name does. */
+  .panel:has(> .live-panel__body--shot):has(
+      > :is(.measuring-banner--fault, .measuring-banner--measuring),
+      > .measuring-banner .measuring-banner__notice
+    )
     .panel-header__identity {
     display: none;
   }
 
   /* Long words of its own wrap or shrink; they never push the buttons off the screen. */
-  .panel:has(> .live-panel__body--shot):has(> .measuring-banner--fault, > .measuring-banner .measuring-banner__notice) {
+  .panel:has(> .live-panel__body--shot):has(
+      > :is(.measuring-banner--fault, .measuring-banner--measuring),
+      > .measuring-banner .measuring-banner__notice
+    ) {
     grid-template-columns: minmax(0, 1fr) auto;
   }
 

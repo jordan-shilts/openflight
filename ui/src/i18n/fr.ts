@@ -157,8 +157,8 @@ export const fr: Messages = {
   'header.disconnected': 'Déconnecté',
 
   'live.ready': 'Prêt',
-  'measuring.busy': 'Mesure en cours',
-  'measuring.busyDetail': 'Attendez Prêt avant le prochain coup',
+  'measuring.busy': 'Mesure',
+  'measuring.busyDetail': 'Attendez Prêt',
   'measuring.noBall': 'Aucune balle vue',
   'measuring.failed': 'Coup non lu',
   'measuring.missed': 'Coup manqué',

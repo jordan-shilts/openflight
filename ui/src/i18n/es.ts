@@ -156,7 +156,7 @@ export const es: Messages = {
 
   'live.ready': 'Listo',
   'measuring.busy': 'Midiendo',
-  'measuring.busyDetail': 'Espera a Listo antes del siguiente golpe',
+  'measuring.busyDetail': 'Espera a Listo',
   'measuring.noBall': 'No se vio la bola',
   'measuring.failed': 'Golpe no leído',
   'measuring.missed': 'Golpe perdido',

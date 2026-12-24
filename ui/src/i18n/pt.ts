@@ -156,7 +156,7 @@ export const pt: Messages = {
 
   'live.ready': 'Pronto',
   'measuring.busy': 'Medindo',
-  'measuring.busyDetail': 'Aguarde Pronto antes da próxima tacada',
+  'measuring.busyDetail': 'Aguarde Pronto',
   'measuring.noBall': 'Bola não vista',
   'measuring.failed': 'Tacada não lida',
   'measuring.missed': 'Tacada perdida',

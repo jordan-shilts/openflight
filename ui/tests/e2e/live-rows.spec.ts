@@ -21,6 +21,34 @@ test.afterEach(async ({ request }) => {
 });
 
 for (const viewport of [...KIOSK_VIEWPORTS, { width: 390, height: 844 }]) {
+  for (const locale of ['en', 'fr', 'es', 'pt']) {
+    test(`measuring keeps its words and every button on the screen at ${viewport.width}×${viewport.height} in ${locale}`, async ({
+      page,
+    }) => {
+      await page.setViewportSize(viewport);
+      await page.addInitScript((value) => localStorage.setItem('openflight.locale:v1', value), locale);
+      await gotoApp(page);
+      await page.locator('.picker-overlay__close').click();
+      await recorderSays(page.request, 'measuring');
+      await expect(page.locator('.measuring-banner--measuring')).toBeVisible();
+
+      const cutOff = await page.evaluate(() => {
+        const row = document.querySelector('.measuring-banner')!.getBoundingClientRect();
+        const outside = (selector: string, box: { left: number; right: number; top: number; bottom: number }) =>
+          [...document.querySelectorAll(selector)].filter((element) => {
+            const { left, right, top, bottom } = element.getBoundingClientRect();
+            return left < box.left - 1 || right > box.right + 1 || top < box.top - 1 || bottom > box.bottom + 1;
+          });
+        const screen = { left: 0, top: 0, right: innerWidth, bottom: innerHeight };
+        return [
+          ...outside('.panel-header__actions button', screen),
+          ...outside('.measuring-banner__label, .measuring-banner__detail', row),
+        ].map((element) => element.textContent);
+      });
+      expect(cutOff).toEqual([]);
+    });
+  }
+
   test.describe(`rows over the shot at ${viewport.width}×${viewport.height}`, () => {
     test.use({ hasTouch: true, viewport });
 

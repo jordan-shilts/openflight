@@ -154,7 +154,7 @@ export const en = {
 
   'live.ready': 'Ready',
   'measuring.busy': 'Measuring',
-  'measuring.busyDetail': 'Wait for Ready before the next swing',
+  'measuring.busyDetail': 'Wait for Ready',
   'measuring.noBall': 'No ball seen',
   'measuring.failed': 'Swing not read',
   'measuring.missed': 'Swing missed',
