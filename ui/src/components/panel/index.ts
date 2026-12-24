@@ -15,6 +15,7 @@ export { ProfilesPanel } from './ProfilesPanel';
 export { SetupPanel } from './SetupPanel';
 export { AimBanner } from './AimBanner';
 export { MeasuringBanner } from './MeasuringBanner';
+export { SimProblemBanner } from './SimProblemBanner';
 export { ProfileNameDialog } from './ProfileNameDialog';
 export { ClearSessionDialog } from './ClearSessionDialog';
 export { SimulateBubble } from './SimulateBubble';

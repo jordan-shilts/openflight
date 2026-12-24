@@ -95,6 +95,9 @@ class ShotAck:
     shot_number: Optional[int] = None
     ok: bool = True
     message: str = ""
+    # Seconds since the shot it answers went out, when this may be the answer to it
+    # (filled in by the transport); None otherwise, e.g. for an idle heartbeat's.
+    since_shot_s: Optional[float] = None
 
 
 @dataclass
@@ -102,6 +105,7 @@ class SimError:
     """Sim reported an error but the connection stays up."""
 
     message: str = ""
+    since_shot_s: Optional[float] = None  # as in ShotAck
 
 
 @dataclass
