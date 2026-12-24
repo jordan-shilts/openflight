@@ -75,7 +75,7 @@ describe('the proving run on the Shot screen', () => {
     const simulated = { mode: 'mock' as const, angle_source: 'mock' as never };
     hit(1, simulated);
     expect(results()).toEqual([]);
-    expect(drill().sentence?.(makeShot(1, simulated))).toContain('It does not count');
+    expect(drill().sentence?.(makeShot(1, simulated))).toContain('Not counted');
     expect(drill().sentence?.(makeShot(2))).toBeNull();
   });
 
@@ -114,7 +114,7 @@ describe('the proving run on the Shot screen', () => {
     hit(1);
     hit(2);
     press('Wrong');
-    expect(status().caption).toBe('3 of 3. Shots to mark on the page: 1');
+    expect(status().caption).toBe('3 of 3. To mark in Practice: 1');
   });
 
   it('saves a shot during a practice swing as a false hit and offers to undo it', () => {
@@ -127,7 +127,7 @@ describe('the proving run on the Shot screen', () => {
     press('Undo');
     expect(status().caption).toBe('3 of 3');
     press('Nothing showed');
-    expect(status().headline).toBe('All done. See the result on the page.');
+    expect(status().headline).toBe('All done. The result is in Practice.');
     expect(labels()).toEqual(['Undo', 'Close']);
   });
 
@@ -189,7 +189,7 @@ describe('a step without a swing', () => {
   it('shows the warning a step comes with', () => {
     const [first, ...others] = CHECK_LIST.steps;
     begin({ ...CHECK_LIST, version: 'c2', steps: [{ ...first, note: { en: 'Not fixed yet' } }, ...others] });
-    expect(status().caption).toBe('1 of 4. Not fixed yet. It is all there');
+    expect(status().caption).toBe('1 of 4. It is all there. Not fixed yet');
     press('Right');
     expect(status().caption).toBe('2 of 4');
   });
@@ -198,7 +198,7 @@ describe('a step without a swing', () => {
     hit(1);
     expect(results()).toEqual([]);
     expect(status().headline).toBe('Reload the screen');
-    expect(drill().sentence?.(makeShot(1))).toContain('does not count in the run');
+    expect(drill().sentence?.(makeShot(1))).toContain('Not counted');
     press('Right');
     hit(2);
     expect(status().caption).toContain('Shot 2');

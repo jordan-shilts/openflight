@@ -57,7 +57,13 @@ describe('hitting a wedge square', () => {
 
   it('saves each ball with what other pages recognise it by, and ends after three', async () => {
     const onEnd = start();
-    expect(drill().describe()).toEqual({ caption: '56° half', headline: 'Ball 1 of 3', action: 'Stop' });
+    expect(drill().describe()).toEqual({
+      caption: 'Ball 1 of 3',
+      number: '56°',
+      headline: 'half',
+      large: true,
+      action: 'Stop',
+    });
 
     const first = landed('a', 60, 0, { shot_number: 7 });
     await hit(first);
@@ -65,8 +71,8 @@ describe('hitting a wedge square', () => {
       kind: 'wedge_ball',
       data: { ...HALF, carry_yards: 60, ball_speed_mph: 60, shot_number: 7, shot_timestamp: 'a' },
     });
-    expect(drill().describe().headline).toBe('Ball 2 of 3');
-    expect(drill().sentence!(first)).toBe('That counts. 56° half so far: 60 yds.');
+    expect(drill().describe().caption).toBe('Ball 2 of 3');
+    expect(drill().sentence!(first)).toBe('Counted. 56° half: 60 yds.');
 
     await hit(landed('b', 64, 0));
     await hit(landed('c', 66, 0));
@@ -79,7 +85,7 @@ describe('hitting a wedge square', () => {
     await hit(extra);
     expect(squareBalls(records(), HALF)).toHaveLength(3);
     expect(partSwings(records()).hasShot(extra)).toBe(true);
-    expect(drill().sentence!(extra)).toContain('already full, so this ball did not count');
+    expect(drill().sentence!(extra)).toContain('Not counted: 56° half is full');
     expect(drill()).toMatchObject({ finished: true });
 
     const otherClub = landed('e', 95, 0, { club: 'pw' });
@@ -111,33 +117,33 @@ describe('hitting a wedge square', () => {
   it('goes on where the square stood, and hits three more once it was full', async () => {
     usePracticeStore.setState({ records: [wedgeBall('sw', 'half', 60)] });
     start();
-    expect(drill().describe().headline).toBe('Ball 2 of 3');
+    expect(drill().describe().caption).toBe('Ball 2 of 3');
     usePracticeStore.setState({ records: [60, 61, 62].map((carry) => wedgeBall('sw', 'half', carry)) });
     start();
-    expect(drill().describe().headline).toBe('Ball 1 of 3');
+    expect(drill().describe().caption).toBe('Ball 1 of 3');
     await hit(landed('a', 60, 0));
-    expect(drill().describe().headline).toBe('Ball 2 of 3');
+    expect(drill().describe().caption).toBe('Ball 2 of 3');
   });
 
   it.each([
-    ['Unsure read', 'Unsure read', { ball_speed_source: 'unsure' }],
-    ['simulated shot does not count', 'Simulated', { mode: 'mock', launch_angle_vertical_source: 'mock' }],
-    ['launch was not read', 'Not fully measured', { launch_angle_vertical: null }],
-    ['Hit with the Pitching Wedge', 'Other club', { club: 'pw' }],
+    ['unsure read', 'Unsure read', { ball_speed_source: 'unsure' }],
+    ['simulated shot', 'Simulated', { mode: 'mock', launch_angle_vertical_source: 'mock' }],
+    ['launch not read', 'Not fully measured', { launch_angle_vertical: null }],
+    ['hit with the Pitching Wedge', 'Other club', { club: 'pw' }],
   ] as const)('says why a ball did not count: %s', async (words, short, overrides) => {
     start();
     const shot = makeShot(overrides);
     await hit(shot);
     expect(squareBalls(records(), HALF)).toEqual([]);
     // Its ball speed was read, so the bag must know that it was a part swing.
-    expect(partSwings(records()).hasShot(shot)).toBe(words === 'launch was not read');
-    expect(drill().describe().headline).toBe('Ball 1 of 3');
+    expect(partSwings(records()).hasShot(shot)).toBe(words === 'launch not read');
+    expect(drill().describe()).toMatchObject({ number: '56°', headline: 'half' });
     expect(drill().sentence!(shot)).toContain(words);
     expect(drill().sentence!(makeShot({ timestamp: 'earlier' }))).toBeNull();
     // The card says it too: over the full screen number there is no such line.
-    expect(drill().describe().caption).toBe(`56° half. ${short}, not counted. Hit ball 1 again.`);
+    expect(drill().describe().caption).toBe(`${short}, not counted. Ball 1 again.`);
     await hit(landed('a', 60, 0));
-    expect(drill().describe().caption).toBe('56° half');
+    expect(drill().describe().caption).toBe('Ball 2 of 3');
   });
 
   it('waits for a launch that is read after the shot arrives', async () => {
@@ -156,11 +162,11 @@ describe('hitting a wedge square', () => {
     start();
     const { ingest } = useMeasuringStore.getState();
     ingest({ state: 'ready', result: 'no_ball' });
-    expect(drill().describe().caption).toBe('56° half. No ball seen. Hit ball 1 again.');
+    expect(drill().describe().caption).toBe('No ball seen. Ball 1 again.');
     ingest({ state: 'measuring' });
-    expect(drill().describe().caption).toBe('56° half');
+    expect(drill().describe().caption).toBe('Ball 1 of 3');
     ingest({ state: 'ready', result: 'failed' });
-    expect(drill().describe().caption).toBe('56° half. The radar read failed. Hit ball 1 again.');
+    expect(drill().describe().caption).toBe('The radar read failed. Ball 1 again.');
   });
 
   it('asks for a ball again when its shot is deleted', async () => {
@@ -169,7 +175,7 @@ describe('hitting a wedge square', () => {
     await hit(landed('b', 90, 0));
     await forgetDeletedShot('morgan', 'b');
     expect(squareBalls(records(), HALF).map((ball) => ball.carry)).toEqual([60]);
-    expect(drill().describe().headline).toBe('Ball 2 of 3');
+    expect(drill().describe().caption).toBe('Ball 2 of 3');
   });
 
   it('waits while another player is up, and never credits their shots', async () => {
@@ -179,7 +185,7 @@ describe('hitting a wedge square', () => {
     await hit(landed('a', 60, 0, { profile_id: 'taylor' }));
     expect(records()).toEqual([]);
     player('morgan');
-    expect(drill().describe().headline).toBe('Ball 1 of 3');
+    expect(drill().describe().caption).toBe('Ball 1 of 3');
   });
 
   it('ends when its player is removed', () => {
@@ -238,11 +244,11 @@ describe('a target game', () => {
     start();
     const unsure = makeShot({ ball_speed_source: 'unsure' });
     await hit(unsure);
-    expect(drill().describe().caption).toBe('Unsure read, not counted. Hit ball 1 again.');
+    expect(drill().describe().caption).toBe('Unsure read, not counted. Ball 1 again.');
     await hit(makeShot({ timestamp: 'b', mode: 'mock', angle_source: 'mock' as Shot['angle_source'] }));
-    expect(drill().describe().caption).toBe('Simulated, not counted. Hit ball 1 again.');
+    expect(drill().describe().caption).toBe('Simulated, not counted. Ball 1 again.');
     expect(drill().targetYards).toBe(100);
-    expect(drill().sentence!(unsure)).toContain('did not count');
+    expect(drill().sentence!(unsure)).toContain('Not counted');
   });
 
   it('does not leave the last result up over a ball that did not count', async () => {
@@ -251,7 +257,7 @@ describe('a target game', () => {
     expect(drill().describe().headline).toBe('Right distance');
     await hit(makeShot({ timestamp: 'b', ball_speed_source: 'unsure' }));
     expect(drill().describe()).toMatchObject({
-      caption: 'Unsure read, not counted. Hit ball 2 again.',
+      caption: 'Unsure read, not counted. Ball 2 again.',
       number: '105',
     });
   });

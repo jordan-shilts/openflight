@@ -6,6 +6,7 @@
 }
 
 .page.practice {
+  --practice-good: color-mix(in srgb, var(--page-turf) 55%, #b9e08c);
   display: flex;
   flex-direction: column;
   gap: var(--gap);
@@ -33,7 +34,7 @@
 .page .practice__card {
   display: flex;
   flex-direction: column;
-  gap: 0.35rem;
+  gap: var(--gap-in);
   min-height: 0;
   padding: var(--gap);
   border: 0;
@@ -45,26 +46,33 @@
   cursor: pointer;
 }
 
-.practice__card .page__note {
-  font-size: 0.8125rem;
-}
-
 .practice__card svg {
   display: block;
   flex: 1;
   width: 100%;
   min-height: 0;
-  max-height: 9rem;
-  margin-top: auto;
-  padding-top: 0.6rem;
+}
+
+.practice__progress {
+  font-weight: 600;
+  font-size: 0.9167rem;
+  line-height: 1.2;
 }
 
 .practice-art__on {
-  fill: color-mix(in srgb, var(--page-turf) 55%, #b9e08c);
+  fill: var(--practice-good);
+}
+
+.practice-art__begun {
+  fill: color-mix(in srgb, var(--practice-good) 45%, var(--color-surface));
 }
 
 .practice-art__off {
   fill: color-mix(in srgb, var(--color-text) 16%, var(--color-surface));
+}
+
+.practice-art__wrong {
+  fill: var(--page-mark);
 }
 
 .practice-art__pole {
@@ -85,23 +93,29 @@
 .practice__running {
   display: flex;
   align-items: center;
-  justify-content: space-between;
   gap: var(--gap-in);
 }
 
 .practice__speed {
   min-height: var(--tile);
-  padding: 0.4rem var(--gap);
+  padding: 0 var(--gap-in) 0 var(--gap);
   border-radius: var(--tile-radius);
   background: var(--color-surface);
 }
 
 .practice__speed strong {
-  font-size: 0.875rem;
+  flex: 1;
+  font-size: 0.9167rem;
+}
+
+.practice__speed span {
+  color: var(--color-text-muted);
+  font-size: 0.8333rem;
 }
 
 .practice__speed .page__button {
   flex: none;
+  background: var(--color-nav);
 }
 
 .practice__running .drill-banner {
@@ -129,13 +143,38 @@
   background: var(--color-nav);
 }
 
+/* The chosen list, without a second yellow beside the button that starts the drill. */
+.panel-app .practice .switch-row .page__button[aria-pressed='true'] {
+  background: var(--color-text);
+  color: var(--color-bg);
+}
+
 .practice__side .page__title {
   font-size: 1.0625rem;
 }
 
-.page .practice__start {
-  flex: 1;
-  font-size: 0.875rem;
+/* Side by side and equally wide, whatever the words. */
+.practice__buttons {
+  display: grid;
+  grid-auto-columns: minmax(0, 1fr);
+  grid-auto-flow: column;
+  gap: var(--gap-in);
+}
+
+.panel-app .practice__buttons .page__button {
+  padding: 0 0.4rem;
+}
+
+.panel-app .practice__buttons .practice__start {
+  font-size: 1rem;
+}
+
+/* A tile's name or its switch, with what is worth knowing behind the "i". */
+.practice__head {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--gap-in);
 }
 
 .page__button:disabled {
@@ -143,18 +182,11 @@
   cursor: default;
 }
 
-.practice__question,
-.practice__fact {
+.practice__question {
   margin: 0;
-  font-size: 0.875rem;
+  font-size: 0.9167rem;
   font-weight: 600;
-  line-height: 1.35;
-}
-
-.practice__fact {
-  margin-top: auto;
-  padding-top: var(--gap-in);
-  border-top: 1px solid var(--color-border-soft);
+  line-height: 1.3;
 }
 
 .practice__alert {
@@ -180,7 +212,7 @@
 
 .wedge__head {
   color: var(--color-text-muted);
-  font-size: 0.6875rem;
+  font-size: 0.75rem;
   text-align: center;
 }
 
@@ -222,80 +254,395 @@
 }
 
 .wedge__carry {
-  font-size: 1.5rem;
+  font-size: 1.75rem;
 }
 
 .wedge__square small {
-  font-size: 0.625rem;
+  font-size: 0.6667rem;
   line-height: 1.1;
+}
+
+.wedge__dots {
+  display: inline-flex;
+  gap: 0.3rem;
+}
+
+.wedge__dot {
+  width: 0.55rem;
+  height: 0.55rem;
+  box-sizing: border-box;
+  border: 2px solid var(--color-text-faint);
+  border-radius: 50%;
+}
+
+.wedge__dot--hit {
+  border-color: transparent;
+  background: var(--color-text);
+}
+
+.wedge__chosen {
+  flex: 1 1 auto;
+  display: flex;
+  align-items: center;
+  gap: var(--gap-in);
+  min-height: 2.5rem;
+  font-size: 0.8333rem;
+  line-height: 1.25;
+}
+
+.wedge__chosen > .page__number {
+  font-size: 2.25rem;
+}
+
+.wedge__chosen > .wedge__dots {
+  gap: 0.5rem;
+}
+
+.wedge__chosen > .wedge__dots .wedge__dot {
+  width: 1rem;
+  height: 1rem;
+}
+
+.wedge__chosen small {
+  display: block;
+  color: var(--color-text-muted);
+  font-size: 0.75rem;
+}
+
+.wedge__gap {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.1rem var(--gap-in);
+  margin-top: auto;
+  padding-top: var(--gap-in);
+  border-top: 1px solid var(--color-border-soft);
+  font-size: 0.875rem;
+}
+
+.wedge__line {
+  position: relative;
+  flex: 1 1 100%;
+  height: 0.7rem;
+  margin: 0.2rem 0.35rem 0;
+  background: linear-gradient(var(--color-border), var(--color-border)) center / 100% 2px no-repeat;
+}
+
+.wedge__line i {
+  position: absolute;
+  width: 0.7rem;
+  height: 0.7rem;
+  margin-left: -0.35rem;
+  border-radius: 50%;
+  background: var(--practice-good);
+}
+
+.wedge__hole {
+  position: absolute;
+  inset-block: 0.2rem;
+  border-radius: 0.2rem;
+  background: var(--practice-good);
+}
+
+.wedge__hole--wide {
+  background: var(--page-mark);
 }
 
 /* --------------------------------------------------------- random targets -- */
 
+.targets__limits {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--gap);
+}
+
 .targets__limit {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1.6fr);
+  gap: 0.25rem;
+  font-weight: 600;
+  font-size: 0.8333rem;
+  text-align: center;
+}
+
+.targets__limit .stepper {
+  gap: 0;
+}
+
+.targets__limit .stepper__button {
+  font-size: 1.6rem;
+}
+
+.targets__limit .stepper__value {
+  font-size: 1.4rem;
+  line-height: 1;
+}
+
+/* The range itself: how far is how far to the right. */
+.target-range {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+  border-radius: var(--tile-radius);
+  background: var(--page-turf);
+  color: var(--page-ball);
+}
+
+.target-range > * {
+  position: absolute;
+}
+
+.target-range__band {
+  inset-block: 0;
+  background: color-mix(in srgb, var(--practice-good) 55%, var(--page-turf));
+}
+
+.target-range__line {
+  inset-block: 0;
+  display: flex;
+  align-items: flex-end;
+  padding: 0 0 0.15rem 0.25rem;
+  border-left: 1px solid rgba(255, 250, 235, 0.3);
+  font-size: 0.6667rem;
+}
+
+.target-range__flag {
+  bottom: 1.5rem;
+  height: 42%;
+  aspect-ratio: 24 / 60;
+  transform: translateX(-12%);
+}
+
+.target-range__flag .practice-art__pole {
+  stroke: var(--page-ball);
+}
+
+.target-range__club,
+.target-range__key i {
+  width: 0.5rem;
+  height: 0.5rem;
+  border-radius: 50%;
+  background: var(--page-ball);
+}
+
+.target-range__club {
+  bottom: 1.25rem;
+  margin-left: -0.25rem;
+}
+
+.target-range__key {
+  top: 0.4rem;
+  left: 0.6rem;
+  display: flex;
   align-items: center;
-  gap: 0.5rem;
-  font-size: 0.875rem;
+  gap: 0.35rem;
+  font-weight: 600;
+  font-size: 0.6667rem;
+}
+
+.target-face {
+  display: block;
+  flex: 1;
+  width: 100%;
+  min-width: 0;
+  min-height: 0;
+}
+
+.target-face__ring {
+  stroke: rgba(255, 250, 235, 0.35);
+}
+
+.target-face__ring--25 {
+  fill: color-mix(in srgb, var(--practice-good) 12%, var(--page-turf));
+}
+
+.target-face__ring--50 {
+  fill: color-mix(in srgb, var(--practice-good) 40%, var(--page-turf));
+}
+
+.target-face__ring--75 {
+  fill: color-mix(in srgb, var(--practice-good) 70%, var(--page-turf));
+}
+
+.target-face__ring--100 {
+  fill: #f6c945;
+}
+
+.target-face__points {
+  fill: var(--page-ball);
+  font-weight: 600;
+  font-size: 13px;
+  text-anchor: middle;
+}
+
+.target-face__points--edge {
+  fill: var(--color-text);
+}
+
+.target-face__points--middle {
+  fill: #14140f;
+  font-weight: 800;
+  font-size: 20px;
+}
+
+.target-face__ball {
+  fill: var(--page-ball);
+  stroke: #14140f;
+  stroke-width: 2;
+}
+
+/* Its direction was not read, so only how long or short it was is known. */
+.target-face__ball--no-side {
+  fill: none;
+  stroke: var(--page-ball);
+}
+
+/* The scoring, opened from the "i". */
+.targets__how {
+  display: grid;
+  grid-template-columns: 12rem minmax(0, 1fr);
+  align-items: center;
+  gap: var(--gap);
+}
+
+.targets__last {
+  flex: 1;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr);
+  gap: var(--gap);
+  min-height: 0;
+}
+
+.targets__last .target-face {
+  height: 100%;
 }
 
 .targets__facts {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 0.5rem;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-evenly;
+  min-width: 0;
+  min-height: 0;
   margin: 0;
+}
+
+.targets__facts > div {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.5rem;
 }
 
 .targets__facts dt {
   color: var(--color-text-muted);
-  font-size: 0.6875rem;
+  font-size: 0.75rem;
+  line-height: 1.15;
+}
+
+.targets__facts em {
+  padding: 0.15rem 0.4rem;
+  border-radius: 0.3rem;
+  background: var(--color-accent-block);
+  color: var(--color-accent-fg);
+  font-weight: 700;
+  font-style: normal;
 }
 
 .targets__facts dd {
-  margin: 0.25rem 0 0;
-  font-size: 1.75rem;
+  margin: 0;
+  font-weight: 700;
+  font-size: 0.9167rem;
+  line-height: 1.15;
+  text-align: right;
+}
+
+.targets__facts .targets__total dd {
+  font-size: 2.5rem;
+  line-height: 0.9;
 }
 
 .targets__facts small {
-  font-size: 0.75rem;
-  font-weight: 600;
+  display: block;
+  color: var(--color-text-muted);
+  font-weight: 500;
+  font-size: 0.6667rem;
 }
 
 .targets__balls {
-  display: grid;
-  grid-template-columns: repeat(10, minmax(0, 1fr));
-  gap: 0.25rem;
-  margin: 0;
-  padding: 0;
-  list-style: none;
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
   text-align: center;
+  font-size: 0.8333rem;
+  line-height: 1.5;
 }
 
-.targets__balls li {
-  display: flex;
-  flex-direction: column;
-  gap: 0.15rem;
-  font-size: 0.75rem;
-}
-
-.targets__balls small {
+.targets__balls th {
+  width: 20%;
   color: var(--color-text-muted);
-  font-size: 0.625rem;
+  font-weight: 500;
+  font-size: 0.6667rem;
+  text-align: left;
+}
+
+.targets__balls td {
+  padding: 0;
+}
+
+.targets__balls tr:first-child td {
+  font-weight: 700;
+}
+
+.targets__balls tr:last-child td {
+  color: var(--color-text-muted);
+  font-size: 0.6667rem;
+}
+
+.targets__balls .targets__best {
+  border-radius: 0.3rem;
+  background: var(--color-accent-block);
+  color: var(--color-accent-fg);
+}
+
+.targets__game {
+  display: grid;
+  grid-template-columns: 1.4rem 3.2rem minmax(0, 1fr) 6.2rem;
+  align-items: center;
+  gap: var(--gap-in);
+  font-size: 0.8333rem;
+}
+
+.targets__place {
+  color: var(--color-text-muted);
+}
+
+.targets__game strong {
+  font-size: 1.4167rem;
 }
 
 .targets__bar {
-  display: flex;
-  align-items: flex-end;
-  height: max(2rem, 11vh);
+  height: 0.5rem;
   border-radius: 0.25rem;
   background: color-mix(in srgb, var(--color-text) 10%, transparent);
-  overflow: hidden;
 }
 
 .targets__bar span {
-  width: 100%;
-  background: color-mix(in srgb, var(--page-turf) 55%, #b9e08c);
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--practice-good);
+}
+
+.targets__when {
+  line-height: 1.2;
+  text-align: right;
+}
+
+.targets__when small {
+  display: block;
+  color: var(--color-text-muted);
+  font-size: 0.6667rem;
 }
 
 @media (max-width: 640px) and (orientation: portrait) {
@@ -314,6 +661,17 @@
     height: 7rem;
   }
 
+  .target-range {
+    flex: none;
+    height: 8rem;
+  }
+
+  .targets .practice__side > .target-face,
+  .targets__last .target-face {
+    flex: none;
+    height: 11rem;
+  }
+
   .page .wedge__square {
     min-height: 4rem;
   }
@@ -325,6 +683,18 @@
 
   .panel:has(.practice__title) .panel-header__identity > :nth-child(n + 4) {
     display: none;
+  }
+}
+
+@media (max-width: 640px) and (orientation: portrait) {
+  .practice__running,
+  .practice__running .drill-banner {
+    flex-wrap: wrap;
+  }
+
+  .practice__running .drill-banner,
+  .practice__running .drill-banner__text {
+    flex: 1 1 100%;
   }
 }
 
@@ -384,15 +754,37 @@
   }
 }
 
-/* 800x400: with that row above it, the page below keeps its words by losing some air. */
+/* The drill's row leaves too little height for each ball; the last game's total stays. */
+@media (orientation: landscape) {
+  .practice__running ~ .targets .targets__balls {
+    display: none;
+  }
+}
+
+/* 800x400: every tile gives up some air, and the drawings give up their height. */
 @media (max-height: 440px) and (orientation: landscape) {
-  .practice__running ~ .page__columns .practice__side {
-    gap: 0.2rem;
-    padding-block: 0.4rem;
+  .practice__side {
+    padding-block: 0.5rem;
   }
 
-  .practice__running ~ .page__columns .page__note {
-    font-size: 0.6875rem;
-    line-height: 1.2;
+  .targets__facts .targets__total dd {
+    font-size: 1.75rem;
+  }
+
+  .wedge__carry {
+    font-size: 1.4rem;
+  }
+
+  .wedge__chosen > .page__number {
+    font-size: 2rem;
+  }
+
+  .targets__how {
+    grid-template-columns: 9rem minmax(0, 1fr);
+  }
+
+  .practice__running ~ .page__columns .practice__side {
+    gap: 0.2rem;
+    padding-block: 0.3rem;
   }
 }

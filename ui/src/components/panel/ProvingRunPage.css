@@ -16,6 +16,20 @@
   min-height: 0;
 }
 
+.proving__left {
+  position: relative;
+}
+
+/* On the card's corner; inside it the sheet it opens would be cut to the card. */
+.proving__left > .info-button {
+  position: absolute;
+  top: 0;
+  right: 0.3rem;
+  z-index: 1;
+  margin: 0;
+  color: var(--page-ball);
+}
+
 .proving__left,
 .proving__right {
   display: flex;
@@ -59,47 +73,88 @@
 }
 
 .proving__card small {
+  padding-right: 2.5rem;
   font-weight: 600;
   font-size: 0.875rem;
 }
 
 .proving__card strong {
   font-weight: 700;
-  font-size: clamp(1.15rem, 11cqh, 1.75rem);
+  font-size: clamp(1.25rem, 14cqh, 2.1rem);
   line-height: 1.1;
-}
-
-/* A whole sentence, and only read up close. */
-.proving__card .proving__intro {
-  font-size: clamp(1rem, 9cqh, 1.25rem);
 }
 
 .proving__card p {
   margin: 0;
-  font-size: clamp(0.72rem, 6cqh, 0.875rem);
-  line-height: 1.35;
+  font-size: clamp(0.75rem, 7cqh, 1rem);
+  line-height: 1.25;
 }
 
-.proving__card .page__row {
-  margin-top: auto;
-  gap: var(--gap-in);
+.proving__check span {
+  opacity: 0.75;
+}
+
+.proving__card .proving__note {
+  color: #ffd9c9;
+  font-size: clamp(0.6667rem, 5.5cqh, 0.8333rem);
+}
+
+.proving__card .practice__buttons {
+  order: 1;
+}
+
+/* The whole run at a glance, between the words and the buttons. */
+.proving__card .proving__all {
+  flex: 1;
+  align-content: center;
+  align-items: center;
+  gap: 0.35rem;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.proving__all .proving__mark {
+  width: 1.4rem;
+  height: 1.4rem;
+}
+
+.proving__all .proving__mark--right {
+  background: #b9e08c;
+  color: #14140f;
+}
+
+.proving__all .proving__mark--open::before {
+  background: rgba(255, 250, 235, 0.45);
+}
+
+.proving__all .proving__mark:is(.proving__mark--unmarked, .proving__mark--skipped) {
+  background: rgba(255, 250, 235, 0.25);
+}
+
+@container (max-height: 11rem) {
+  .proving__all {
+    visibility: hidden;
+  }
+}
+
+/* Continue is the one to find without looking. */
+.proving__card .practice__buttons > .page__button--primary:not(:only-child) {
+  grid-column: span 2;
 }
 
 .panel-app .proving__card .page__button:not(.page__button--primary) {
-  flex: 1 1 0;
   background: rgba(8, 26, 32, 0.45);
   color: inherit;
 }
 
 .panel-app .proving__card .page__button--primary {
-  flex: 1 1 0;
   font-size: 1.125rem;
 }
 
 .proving__step {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
-  gap: 0.3rem 0.75rem;
+  gap: 0.1rem 0.75rem;
   align-content: center;
   align-items: baseline;
   padding: 0 0.6rem;
@@ -177,7 +232,16 @@
   gap: 0.4rem var(--gap);
 }
 
+.proving__item:has(> .proving__why) {
+  flex-wrap: nowrap;
+}
+
+.proving__why {
+  flex: none;
+}
+
 .proving__item-text {
+  min-width: 0;
   display: flex;
   flex-direction: column;
   gap: 0.1rem;
@@ -185,17 +249,27 @@
   line-height: 1.3;
 }
 
-.page .proving__answer {
-  min-width: 6.5rem;
-  font-size: 0.875rem;
+.proving__item .practice__buttons {
+  flex: 1 1 100%;
+}
+
+.panel-app .proving__answer {
+  font-size: 1rem;
 }
 
 .proving__reasons {
-  gap: 0.4rem;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--gap-in);
+}
+
+.panel-app .proving__reasons .page__button:not([aria-pressed='true']) {
+  background: var(--color-nav);
 }
 
 .panel-app .proving__reasons .page__button {
-  padding: 0 0.6rem;
+  height: 4rem;
+  font-size: 0.9167rem;
 }
 
 .proving__past {
@@ -205,22 +279,6 @@
   align-items: baseline;
   gap: 0.1rem 0.9rem;
   font-size: 0.8125rem;
-}
-
-.proving__foot {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--gap);
-}
-
-.proving__foot .page__note {
-  font-size: 0.6667rem;
-}
-
-.proving__foot .page__button {
-  flex: none;
-  max-width: 50%;
 }
 
 @media (max-width: 640px) and (orientation: portrait) {
@@ -244,9 +302,5 @@
   .paged-list > li {
     min-height: 44px;
     padding-block: 0.4rem;
-  }
-
-  .proving__foot {
-    flex-wrap: wrap;
   }
 }

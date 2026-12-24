@@ -26,7 +26,7 @@ async function openRun(page: Page) {
 /** The run is kept on the server, so an earlier test's unfinished one is replaced. */
 async function startRun(page: Page) {
   await expect(page.locator('.proving[aria-busy="false"]')).toBeVisible();
-  const unfinished = page.locator('.proving__foot button');
+  const unfinished = page.locator('.proving__new');
   if ((await unfinished.count()) > 0) {
     await unfinished.click();
     await unfinished.click();
@@ -107,7 +107,7 @@ test('comes back by itself after a reload, with every mark', async ({ page }) =>
   await page.getByRole('button', { name: 'Close Select club' }).click();
   await openView(page, 'Practice');
   await page.locator('.practice__card', { hasText: 'Proving run' }).click();
-  await expect(page.getByText('What went wrong')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Wrong 1' })).toBeVisible();
 });
 
 test('goes on where it was after the monitor was shut down', async ({ page, browser }) => {
@@ -128,7 +128,7 @@ test('does not wait for a shot in a step without a swing', async ({ page }) => {
   await startRun(page);
   test.skip((await banner(page).getByRole('button', { name: 'Right' }).count()) === 0, 'The list starts with a ball');
   await hitBall(page);
-  await expect(page.locator('.shot-view__sentence')).toContainText('does not count in the run');
+  await expect(page.locator('.shot-view__sentence')).toContainText('Not counted');
   await expect(banner(page)).toContainText('1 of');
   await settle(page);
   await banner(page).getByRole('button', { name: 'Right' }).click();
@@ -145,7 +145,7 @@ test('keeps a shot that came before the last one was marked', async ({ page }) =
   await expect(page.locator('.shot-view')).toContainText('143');
 
   await openView(page, 'Practice');
-  await page.getByRole('button', { name: 'Still to mark 2' }).click();
+  await page.getByRole('button', { name: 'To mark 2' }).click();
   const waiting = page.locator('.proving__item', { hasText: 'mph' });
   await expect(waiting.first()).toContainText('140 mph');
   await waiting.first().getByRole('button', { name: 'Right' }).click();

@@ -55,7 +55,7 @@ for (const [place, viewport] of [...KIOSK_VIEWPORTS, { width: 390, height: 844 }
       await page.getByRole('button', { name: `Hit ${wedge.name}` }).click();
       await expect(page.locator('.drill-banner')).toContainText('Ball 1 of 3');
       await hitBall(page);
-      await expect(page.locator('.shot-view__sentence')).toContainText('That counts.');
+      await expect(page.locator('.shot-view__sentence')).toContainText('Counted.');
       await expect(page.locator('.drill-banner')).toContainText('Ball 2 of 3');
 
       await page.locator('.drill-banner button').click();
@@ -107,5 +107,12 @@ test('scores a target ball, and warns before a started game is dropped', async (
   expect(underTheFinger[0]).toBeGreaterThan(keep.x);
   expect(underTheFinger[1]).toBeLessThan(keep.y + keep.height);
   await banner.getByRole('button', { name: 'Yes, stop' }).click();
-  await expect(page.getByText('Stopped after 1 ball. Nothing was saved.')).toBeVisible();
+  await expect(page.getByText('Stopped after 1 ball. Not saved.')).toBeVisible();
+});
+
+test('keeps the scoring behind the "i"', async ({ page }) => {
+  await openCard(page, 'Random targets');
+  await expect(page.getByText('On the flag is 100 points')).toHaveCount(0);
+  await page.getByRole('button', { name: 'About Random targets' }).click();
+  await expect(page.getByRole('dialog', { name: 'Random targets' })).toContainText('On the flag is 100 points');
 });

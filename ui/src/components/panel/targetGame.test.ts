@@ -4,8 +4,10 @@ import type { PooledShot } from './shotPool';
 import {
   clubCarries,
   DEFAULT_RANGE,
+  defaultRange,
   drawTarget,
   gameRecord,
+  isOutsideReach,
   keepRange,
   missYards,
   pointsFor,
@@ -13,12 +15,14 @@ import {
   roundTarget,
   savedGames,
   scoreBall,
+  spotOnFace,
   suggestClub,
   toYards,
 } from './targetGame';
 
 const HIT = { club: '9-iron', shot_number: 4 };
-const pooled = (club: string, carry: number | null) => ({ club, carry }) as PooledShot;
+/** A full swing, unless told otherwise. */
+const pooled = (club: string, carry: number | null, ball_speed = 150) => ({ club, carry, ball_speed }) as PooledShot;
 
 describe('scoring', () => {
   it('takes the straight distance from landing to flag', () => {
@@ -97,6 +101,73 @@ describe('the suggested club', () => {
   });
 });
 
+describe('the range before one is chosen', () => {
+  const carries = [
+    { club: 'lw', carry: 66 },
+    { club: 'driver', carry: 251 },
+  ];
+
+  it('runs from the shortest full swing to the longest, on round numbers', () => {
+    expect(defaultRange(carries, 'imperial')).toEqual({ min: 65, max: 250 });
+    const metric = defaultRange(carries, 'metric');
+    expect([roundTarget(metric.min, 'metric'), roundTarget(metric.max, 'metric')]).toEqual([60, 230]);
+  });
+
+  it('never takes a chip for the usual carry of a club', () => {
+    const chips = [9, 11, 12, 13, 14].map((carry) => pooled('lw', carry, 25));
+    const full = [66, 67, 68].map((carry) => pooled('lw', carry, 66));
+    expect(clubCarries([...chips, ...full])).toEqual([{ club: 'lw', carry: 67 }]);
+    expect(clubCarries(chips)).toEqual([]);
+  });
+
+  it('keeps within the limits and leaves room between the flags', () => {
+    expect(defaultRange([], 'imperial')).toEqual(DEFAULT_RANGE);
+    expect(
+      defaultRange(
+        [
+          { club: '8-iron', carry: 140 },
+          { club: '7-iron', carry: 145 },
+        ],
+        'imperial'
+      )
+    ).toEqual({ min: 140, max: 160 });
+    expect(
+      defaultRange(
+        [
+          { club: 'lw', carry: 8 },
+          { club: 'driver', carry: 330 },
+        ],
+        'imperial'
+      )
+    ).toEqual({ min: 20, max: 300 });
+  });
+
+  it('knows when a chosen one goes past the clubs', () => {
+    expect(isOutsideReach({ min: 60, max: 260 }, carries)).toBe(false);
+    expect(isOutsideReach({ min: 40, max: 200 }, carries)).toBe(true);
+    expect(isOutsideReach({ min: 70, max: 300 }, carries)).toBe(true);
+    expect(isOutsideReach({ min: 20, max: 300 }, [])).toBe(false);
+  });
+});
+
+describe('a ball on the target of the scoring', () => {
+  const spot = (carry_yards: number, side_yards: number | null) =>
+    spotOnFace({ target_yards: 100, carry_yards, side_yards });
+
+  it('is up for long and right for right, with the edge where the points run out', () => {
+    expect(spot(100, 0)).toEqual({ x: 0, y: 0 });
+    expect(spot(110, 0)).toEqual({ x: 0, y: -0.5 });
+    expect(spot(100, 10)).toEqual({ x: 0.5, y: 0 });
+    expect(spot(80, null)).toEqual({ x: 0, y: 1 });
+  });
+
+  it('stops at the edge, however wide the miss', () => {
+    const { x, y } = spot(160, 80);
+    expect(Math.hypot(x, y)).toBeCloseTo(1);
+    expect([x, y]).toEqual([0.8, -0.6]);
+  });
+});
+
 describe('saved games', () => {
   const ball = (target: number, carry: number, side: number | null = 0) => scoreBall(target, { carry, side }, HIT);
 
@@ -124,7 +195,7 @@ describe('saved games', () => {
 describe('the remembered range', () => {
   afterEach(() => vi.unstubAllGlobals());
 
-  it('survives a reload, and a damaged one falls back', () => {
+  it('survives a reload, and a damaged one is forgotten', () => {
     const kept = new Map<string, string>();
     vi.stubGlobal('window', {
       localStorage: {
@@ -132,7 +203,7 @@ describe('the remembered range', () => {
         setItem: (key: string, value: string) => kept.set(key, value),
       },
     });
-    expect(readRange()).toEqual(DEFAULT_RANGE);
+    expect(readRange()).toBeNull();
     keepRange({ min: 40, max: 90 });
     expect(readRange()).toEqual({ min: 40, max: 90 });
     for (const bad of [
@@ -144,13 +215,13 @@ describe('the remembered range', () => {
       '{"min":60,"max":9000}',
     ]) {
       kept.set([...kept.keys()][0], bad);
-      expect(readRange()).toEqual(DEFAULT_RANGE);
+      expect(readRange()).toBeNull();
     }
   });
 
   it('works without storage', () => {
     vi.stubGlobal('window', undefined);
-    expect(readRange()).toEqual(DEFAULT_RANGE);
+    expect(readRange()).toBeNull();
     expect(() => keepRange(DEFAULT_RANGE)).not.toThrow();
   });
 });
