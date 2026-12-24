@@ -9,7 +9,6 @@ import { MetricCard } from '../ui/MetricCard';
 import { useDrillStore } from '../../stores/useDrillStore';
 import { DrillBanner } from './DrillBanner';
 import { EmptyRange } from './EmptyRange';
-import { FlightView } from './FlightView';
 import { PanelHeader } from './PanelHeader';
 import { ShotView } from './ShotView';
 import { buildLiveMetrics, leadMetricIds, metricCardProps, neverRead, pinSelectedMetric } from './liveMetrics';
@@ -43,6 +42,8 @@ interface LivePanelProps {
   history?: HistoryRow[];
   bigNumber?: boolean;
   onBigNumberChange?: (big: boolean) => void;
+  fromAbove?: boolean;
+  onFromAboveChange?: (above: boolean) => void;
 }
 
 const NO_HISTORY: HistoryRow[] = [];
@@ -69,6 +70,8 @@ export function LivePanel({
   history = NO_HISTORY,
   bigNumber = false,
   onBigNumberChange,
+  fromAbove = false,
+  onFromAboveChange,
 }: LivePanelProps) {
   const { locale, t } = useI18n();
   const { unitSystem } = useUnitPreference();
@@ -125,7 +128,7 @@ export function LivePanel({
         {statusBanner}
         <div className="panel__body live-panel__body live-panel__body--shot">
           <div className="live-panel__empty">
-            <EmptyRange />
+            <EmptyRange labels />
             {drill ? <DrillBanner drill={drill} /> : null}
             {words ? <span className="live-panel__empty-title">{words}</span> : null}
           </div>
@@ -151,6 +154,8 @@ export function LivePanel({
             onSelectMetric={onSelectMetric}
             bigNumber={bigNumber}
             onBigNumberChange={onBigNumberChange}
+            fromAbove={fromAbove}
+            onFromAboveChange={onFromAboveChange}
             statusBanner={statusBanner}
             old={shotIsOld}
           />
@@ -172,27 +177,9 @@ export function LivePanel({
     );
   const bodyClass = `panel__body live-panel__body${shotIsOld ? ' live-panel__body--old' : ''}`;
 
-  if (view === 'flight' && displayedShot) {
-    return (
-      <div className="panel">
-        {header}
-        {statusBanner}
-        {shotLine}
-        <div className={`${bodyClass} live-panel__body--flight`}>
-          <FlightView
-            key={displayedShot.timestamp}
-            shot={displayedShot}
-            earlierShots={earlierShots}
-            animate={isProfileNewShot}
-            unitSystem={unitSystem}
-          />
-        </div>
-      </div>
-    );
-  }
-
   return (
-    <div className="panel">
+    <div className="panel panel--on-range">
+      <EmptyRange />
       {header}
       {statusBanner}
       {shotLine}

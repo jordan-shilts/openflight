@@ -65,8 +65,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Session shows each club's usual carry**, by the Bag's rules, with clubs from
   driver to putter. A ball whose side was not read is a hollow dot in a strip at
   its distance, so far more balls are in the picture.
-- **Live shows which view you are on.** One switch, Picture, Data and Flight, sits
-  in the same spot on all three with the current one filled in.
+- **Live shows which view you are on.** One switch, Picture and Data, sits in
+  the same spot on both with the current one filled in.
+- **The flight is part of the Picture**, in place of a Flight view of its own. The
+  carry and the other numbers stand in one stack on the left. The range is seen
+  from a little to the ball's left, so one line shows height, distance and side.
+  The ball flies the shot's own path at twice its real speed, with the line fading
+  out behind it, and the line then rests more quietly. Heights are drawn to one
+  scale from shot to shot, except that the camera steps in for a chip and a shot over
+  130 ft is drawn to fit. Data shows its tiles over the same range.
+- **A tap on the flight turns it to the view from above**, with your last 20 shots with
+  that club as faint lines, and another tap turns it back.
 - **Data groups what no shot has had**, such as spin axis and club path, in one
   tile, which leaves more room for the numbers that were read.
 - **Every missing or doubtful number says why** in a few words.

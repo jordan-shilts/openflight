@@ -17,7 +17,6 @@
   min-height: 0;
   display: flex;
   flex-direction: column;
-  background: var(--shot-ground);
   color: var(--shot-ink);
 }
 
@@ -39,8 +38,41 @@
   position: relative;
   flex: 1;
   min-height: 0;
-  overflow: hidden;
+}
+
+/* The range with the numbers on it. */
+.shot-view__field {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
   container-type: size;
+}
+
+.shot-view__apex {
+  position: absolute;
+  padding-bottom: 0.45rem;
+  transform: translate(-50%, -100%);
+  font-weight: 600;
+  font-size: 0.7rem;
+  line-height: 1.2;
+  white-space: nowrap;
+  text-shadow:
+    0 0 0.25rem rgba(11, 24, 19, 0.55),
+    0 1px 0.5rem rgba(11, 24, 19, 0.6);
+  animation: shot-apex 0.4s ease-out backwards;
+}
+
+@keyframes shot-apex {
+  from {
+    opacity: 0;
+  }
+}
+
+/* The sunset behind it is as light as the words: any fainter and they are gone. */
+.shot-view--old .shot-view__apex {
+  opacity: 0.85;
 }
 
 .shot-view__range,
@@ -49,6 +81,13 @@
   inset: 0;
   width: 100%;
   height: 100%;
+}
+
+/* The whole flight is a touch target; what lies over it comes later in the page. */
+.shot-view .shot-view__turn-area {
+  position: absolute;
+  inset: 0;
+  -webkit-tap-highlight-color: transparent;
 }
 
 .shot-view__hero {
@@ -123,19 +162,34 @@
   line-height: 1.25;
 }
 
-.shot-view__replay {
-  position: absolute;
-  right: 0.6rem;
-  bottom: 0.5rem;
+/* A quiet icon at the end of the line; its name is there for a screen reader. */
+.shot-view .shot-view__replay {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
   min-height: 44px;
-  padding: 0 0.8rem;
-  border-radius: 999px;
-  font-weight: 600;
-  font-size: 0.6875rem;
+  margin-right: -10px;
+  padding: 0;
 }
 
-.shot-view .shot-view__replay {
-  background: rgba(17, 26, 21, 0.72);
+.shot-view__replay-label {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+}
+
+.shot-view__replay-icon {
+  width: 1.1rem;
+  height: 1.1rem;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
 }
 
 /* A drill in progress: top right, where the sky is. */
@@ -150,9 +204,8 @@
   display: grid;
   /* A number that was not read keeps its box, with the reason in it. */
   grid-template-columns: repeat(5, minmax(0, 1fr));
-  gap: 1px;
-  background: rgba(255, 250, 235, 0.16);
-  border-top: 1px solid rgba(255, 250, 235, 0.16);
+  /* Over the grass, which runs on below the scene. */
+  position: relative;
 }
 
 .shot-view .shot-view__stat {
@@ -162,7 +215,6 @@
   min-width: 0;
   min-height: 4rem;
   padding: 0.4rem 0.6rem 0.75rem;
-  background: var(--shot-ground);
 }
 
 .shot-view__label {
@@ -212,6 +264,11 @@
   line-height: 1.2;
 }
 
+/* Nothing was read. */
+.shot-view__none {
+  display: none;
+}
+
 /* In the number's place it stands a little larger than under one. */
 .shot-view__label + .shot-view__why {
   margin-top: 0.4rem;
@@ -243,7 +300,6 @@
   margin-left: -0.125rem;
   border-radius: 999px;
   background: var(--shot-mark);
-  box-shadow: 0 0 0 2px var(--shot-ground);
 }
 
 .shot-view__sr {
@@ -394,6 +450,10 @@
 }
 
 @media (max-width: 640px) and (orientation: portrait) {
+  .shot-view__stack {
+    display: contents;
+  }
+
   .shot-view__strip {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
@@ -411,18 +471,13 @@
   }
 
   /* The number starts below the drill's strip. */
-  .shot-view__scene:has(.drill-banner) .shot-view__hero {
+  .shot-view__scene:has(.drill-banner) + .shot-view__stack .shot-view__hero {
     padding-top: 5rem;
   }
 
   .shot-view .drill-banner {
     left: 0.6rem;
     justify-content: space-between;
-  }
-
-  .shot-view__replay {
-    right: auto;
-    left: 0.6rem;
   }
 
   /* The sunset is as light as the words; they bring their own ground. */
@@ -443,11 +498,11 @@
   }
 
   .shot-view__big .shot-view__digits {
-    font-size: clamp(5rem, min(38cqh, 52cqw), 14rem);
+    font-size: clamp(5rem, min(20cqh, 52cqw), 14rem);
   }
 
   .shot-view__big .shot-view__digits--long {
-    font-size: clamp(4rem, min(38cqh, 34cqw), 10rem);
+    font-size: clamp(4rem, min(20cqh, 34cqw), 10rem);
   }
 
   .shot-view__value .shot-view__digits {

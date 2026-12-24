@@ -2,8 +2,8 @@ import { test } from '@playwright/test';
 import {
   expect,
   gotoApp,
-  openDataView,
   KIOSK_VIEWPORTS,
+  openDataView,
   resetSession,
   setClub,
   simulateShot,
@@ -13,7 +13,7 @@ import {
 const PHONE_PORTRAIT = { width: 390, height: 844 };
 
 for (const viewport of [...KIOSK_VIEWPORTS, PHONE_PORTRAIT]) {
-  test.describe(`flight view at ${viewport.width}×${viewport.height}`, () => {
+  test.describe(`flight card at ${viewport.width}×${viewport.height}`, () => {
     test.use({ hasTouch: true, viewport });
 
     test.beforeEach(async () => {
@@ -24,37 +24,128 @@ for (const viewport of [...KIOSK_VIEWPORTS, PHONE_PORTRAIT]) {
       });
     });
 
-    test('shows the flight from above under the side view without squeezing it out', async ({ page }) => {
+    test('flies the ball over the range without covering a number', async ({ page }) => {
       await gotoApp(page);
-      await openDataView(page);
-      await page.getByRole('button', { name: 'Flight', exact: true }).click();
 
-      const side = page.locator('.flight-view__chart');
-      const top = page.locator('.flight-view__top');
-      await expect(side).toBeVisible();
-      await expect(top).toBeVisible();
-      await expect(top.getByRole('img')).toHaveAccessibleName(/^Top view of the flight: /);
-      // The mock shot has a measured direction, so the strip says where it landed.
-      await expect(top.locator('.flight-chart__offline')).toHaveText(/(yds (left|right)|On the target line)$/);
+      const card = page.locator('.flight-card');
+      await expect(card.getByRole('button', { name: 'Replay flight' })).toBeVisible();
+      await expect(page.locator('.shot-view__apex')).toHaveText(/^Apex \d+ ft$/);
 
-      const sideBox = await side.boundingBox();
-      const topBox = await top.boundingBox();
-      const readoutBox = await page.locator('.flight-view__readout').boundingBox();
-      if (!sideBox || !topBox || !readoutBox) {
-        throw new Error('flight view is not laid out');
-      }
-      // The strip is a fraction of the side view, stacked directly beneath it.
-      expect(topBox.height).toBeGreaterThanOrEqual(40);
-      expect(topBox.height).toBeLessThan(sideBox.height);
-      expect(sideBox.height).toBeGreaterThanOrEqual(120);
-      expect(Math.abs(topBox.y - (sideBox.y + sideBox.height))).toBeLessThanOrEqual(1);
-      expect(Math.abs(readoutBox.y - (topBox.y + topBox.height))).toBeLessThanOrEqual(1);
-      expect(topBox.width).toBe(sideBox.width);
+      const layout = await page.evaluate(() => {
+        const box = (selector: string) => document.querySelector(selector)!.getBoundingClientRect();
+        const covers = (a: DOMRect, b: DOMRect) =>
+          a.left < b.right - 1 && b.left < a.right - 1 && a.top < b.bottom - 1 && b.top < a.bottom - 1;
+        const flight = ['.shot-view__apex', '.flight-card'];
+        const numbers = ['.shot-view__digits', '.shot-view__strip', '.panel-header__actions', '.panel-footer'];
+        const root = document.documentElement;
+        return {
+          covered: flight.flatMap((name) => numbers.filter((number) => covers(box(name), box(number)))),
+          scrolls: root.scrollWidth > root.clientWidth || root.scrollHeight > root.clientHeight,
+        };
+      });
+      expect(layout.covered).toEqual([]);
+      expect(layout.scrolls).toBe(false);
+    });
 
-      const overflow = await page.evaluate(
-        () => document.documentElement.scrollWidth - document.documentElement.clientWidth
+    test('replays the flight on the picture and comes to rest on the same line', async ({ page }) => {
+      await gotoApp(page);
+      const picture = () =>
+        page.locator('.shot-view__range canvas').evaluate((canvas: HTMLCanvasElement) => canvas.toDataURL());
+      // The shot may still be on its way when the page opens.
+      await expect.poll(async () => (await picture()) === (await picture()), { timeout: 8000 }).toBe(true);
+      const atRest = await picture();
+
+      await page.getByRole('button', { name: 'Replay flight' }).click();
+      await page.waitForTimeout(400);
+      expect(await picture()).not.toBe(atRest);
+      await expect.poll(picture, { timeout: 8000 }).toBe(atRest);
+    });
+
+    test('draws the line at rest at once with reduced motion', async ({ page }) => {
+      await page.emulateMedia({ reducedMotion: 'reduce' });
+      await gotoApp(page);
+      const picture = () =>
+        page.locator('.shot-view__range canvas').evaluate((canvas: HTMLCanvasElement) => canvas.toDataURL());
+      await page.waitForTimeout(500);
+      const atRest = await picture();
+      await page.getByRole('button', { name: 'Replay flight' }).click();
+      await page.waitForTimeout(300);
+      expect(await picture()).toBe(atRest);
+    });
+
+    test('turns to the view from above and back with a tap on the flight', async ({ page }) => {
+      await gotoApp(page);
+      const apex = page.locator('.shot-view__apex');
+      await expect(apex).toHaveText(/^Apex/);
+      const tapFlight = async () => {
+        const scene = (await page.locator('.shot-view__scene').boundingBox())!;
+        await page.touchscreen.tap(scene.x + scene.width * 0.72, scene.y + scene.height * 0.68);
+      };
+      await tapFlight();
+      await expect(apex).toHaveText(/(\d+ yds (left|right)|On the target line)$/);
+      const layout = await page.evaluate(() => {
+        const box = (selector: string) => document.querySelector(selector)!.getBoundingClientRect();
+        const label = box('.shot-view__apex');
+        const covered = ['.shot-view__sentence', '.shot-view__strip', '.panel-header__actions', '.flight-card dl'];
+        const root = document.documentElement;
+        return {
+          covered: covered.filter((name) => {
+            const b = box(name);
+            return label.left < b.right && b.left < label.right && label.top < b.bottom && b.top < label.bottom;
+          }),
+          inside: label.left >= 0 && label.right <= innerWidth,
+          scrolls: root.scrollHeight > root.clientHeight || root.scrollWidth > root.clientWidth,
+        };
+      });
+      expect(layout).toEqual({ covered: [], inside: true, scrolls: false });
+      await tapFlight();
+      await expect(apex).toHaveText(/^Apex/);
+
+      // The flight's touch area stays off everything else there is to tap.
+      const blocked = await page.evaluate(() =>
+        [...document.querySelectorAll('.panel button:not(.shot-view__turn-area), .panel-footer button')]
+          .filter((button) => {
+            const { left, top, width, height } = button.getBoundingClientRect();
+            const hit = document.elementFromPoint(left + width / 2, top + height / 2);
+            return width > 0 && hit?.classList.contains('shot-view__turn-area');
+          })
+          .map((button) => button.textContent)
       );
-      expect(overflow).toBe(0);
+      expect(blocked).toEqual([]);
+    });
+
+    test('runs the picture to the bottom of the screen, under the tabs', async ({ page }) => {
+      await gotoApp(page);
+      const reach = (canvas: string) =>
+        page.locator(canvas).evaluate((element) => element.getBoundingClientRect().bottom - innerHeight);
+
+      await expect.poll(() => reach('.shot-view__range canvas')).toBeGreaterThanOrEqual(-1);
+      await openDataView(page);
+      await expect.poll(() => reach('.empty-range canvas')).toBeGreaterThanOrEqual(-1);
+    });
+
+    test('keeps an alert off the buttons on both views', async ({ page }) => {
+      await gotoApp(page);
+      await page.evaluate(async (path) => {
+        const { useSimProblemStore } = await import(/* @vite-ignore */ path);
+        useSimProblemStore.setState({
+          problems: [{ target: 'gspro', shot_number: 900, club: '7-iron', ball_speed_mph: 119, problem: 'refused' }],
+        });
+      }, '/src/stores/useSimProblemStore.ts');
+
+      const overlaps = () =>
+        page.evaluate(() => {
+          const a = document.querySelector('.sim-problem')!.getBoundingClientRect();
+          return ['.panel-header__actions', '.shot-view__big', '.live-panel__grid'].filter((name) => {
+            const b = document.querySelector(name)?.getBoundingClientRect();
+            return b && a.left < b.right - 1 && b.left < a.right - 1 && a.top < b.bottom - 1 && b.top < a.bottom - 1;
+          });
+        });
+      await expect(page.locator('.sim-problem')).toBeVisible();
+      expect(await overlaps()).toEqual([]);
+      await openDataView(page);
+      await expect(page.locator('.sim-problem')).toBeVisible();
+      expect(await overlaps()).toEqual([]);
     });
   });
 }

@@ -24,7 +24,7 @@ for (const viewport of KIOSK_VIEWPORTS) {
 
       const views = page.getByRole('group', { name: 'View' });
       const spots = [];
-      for (const name of ['Picture', 'Data', 'Flight', 'Picture']) {
+      for (const name of ['Picture', 'Data', 'Picture']) {
         const view = views.getByRole('button', { name, exact: true });
         await view.click();
         await expect(view).toHaveAttribute('aria-pressed', 'true');

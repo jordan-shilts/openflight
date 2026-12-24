@@ -3,14 +3,7 @@
   --old-shot-opacity: 0.55;
 }
 
-.live-panel__body--old .metric-card__value-row,
-.live-panel__body--old .flight-view--empty,
-.live-panel__body--old .flight-chart__area,
-.live-panel__body--old .flight-chart__flight,
-.live-panel__body--old .flight-chart__apex,
-.live-panel__body--old .flight-chart__ball,
-.live-panel__body--old .flight-chart__landing,
-.live-panel__body--old .flight-chart__offline {
+.live-panel__body--old .metric-card__value-row {
   opacity: var(--old-shot-opacity);
 }
 
@@ -42,4 +35,32 @@
     padding-block: 0;
     font-size: 0.875rem;
   }
+}
+
+/* ---- Data on the range, in dark colors in both themes, as the picture is ---- */
+.panel--on-range {
+  --color-text: #fffdf4;
+  --color-text-muted: rgba(255, 250, 235, 0.82);
+  --color-surface: rgba(11, 24, 19, 0.54);
+  --color-bg: #111a15;
+  --color-accent: #ffd400;
+  --color-border: rgba(242, 241, 236, 0.32);
+  --color-border-soft: rgba(242, 241, 236, 0.2);
+  --color-danger: #ff9b7d;
+  --color-danger-border: rgba(255, 120, 90, 0.5);
+  --color-warning: #fbbf24;
+  position: relative;
+  color: var(--color-text);
+}
+
+.panel--on-range > :not(.empty-range) {
+  position: relative;
+}
+
+.panel--on-range > .panel-header {
+  --color-surface: #22312a;
+}
+
+.panel--on-range .live-panel__body {
+  background: none;
 }
