@@ -12,11 +12,16 @@ from pathlib import Path
 import numpy as np
 import pytest
 
+from openflight.camera.aim import SCENE_ROWS
 from openflight.camera.auto_exposure import measure_exposure
-from openflight.camera.capture_runtime import CameraCaptureRuntime, CameraCaptureSettings
+from openflight.camera.capture_runtime import (
+    FAST_MODE_ROWS,
+    CameraCaptureRuntime,
+    CameraCaptureSettings,
+)
 
 REPO = Path(__file__).parents[1]
-ROWS = (32, 240)
+ROWS = FAST_MODE_ROWS
 
 
 def load_script(name):
@@ -103,7 +108,7 @@ def strip_seen_by_sensor(upright: np.ndarray, offset: int) -> np.ndarray:
     return sensor[first : first + 240].copy()
 
 
-@pytest.mark.parametrize("rows", [(28, 240), (32, 240), (80, 240), (160, 240)])
+@pytest.mark.parametrize("rows", [(28, 240), (36, 240), (80, 240), (160, 240)])
 def test_a_strip_lands_on_its_own_rows_of_the_full_picture(tmp_path, rows):
     settings = CameraCaptureSettings(fps=480.0, rotate_180=True, sensor_rows=rows)
     runtime = runtime_for(tmp_path, settings=settings)
@@ -134,7 +139,7 @@ def test_fast_mode_points_the_driver_and_asks_for_the_strip(tmp_path, monkeypatc
     runtime = runtime_for(tmp_path)
     camera = set_up(runtime, {(640, 240)}, monkeypatch)
 
-    assert (tmp_path / "strip_y_offset").read_text(encoding="ascii") == "48\n"
+    assert (tmp_path / "strip_y_offset").read_text(encoding="ascii") == "44\n"
     assert [c["raw"]["size"] for c in camera.configured] == [(640, 240)]
     assert camera.configured[0]["controls"]["FrameDurationLimits"] == (2083, 2083)
     assert runtime.full_frame_reason is None
@@ -153,6 +158,31 @@ def test_a_driver_without_the_mode_runs_the_full_picture(tmp_path, monkeypatch):
     runtime._on_frame(Request(scene()[::-1, ::-1].copy(), 1))
     np.testing.assert_array_equal(runtime._ring.latest_frame.image, scene())
     runtime.stop()
+
+
+def test_a_camera_that_refuses_the_strip_still_records_the_full_picture(tmp_path, monkeypatch):
+    runtime = runtime_for(tmp_path)
+    usual_configure = FakeCamera.configure
+
+    def configure(self, config):
+        usual_configure(self, config)
+        if config["raw"]["size"] == (640, 240):
+            raise RuntimeError("no such format")
+
+    monkeypatch.setattr(FakeCamera, "configure", configure)
+    camera = set_up(runtime, {(640, 240)}, monkeypatch)
+
+    assert camera.size == (640, 400)
+    assert "refused the 640x240 mode (no such format)" in runtime.full_frame_reason
+    assert runtime.settings.sensor_rows is None and runtime.settings.fps == 240.0
+    runtime.stop()
+
+
+def test_the_strip_holds_the_patch_that_recognizes_the_saved_aim():
+    """A black edge inside the patch makes a camera that never moved look moved."""
+    first, count = FAST_MODE_ROWS
+    assert first <= int(SCENE_ROWS[0] * 400)
+    assert first + count >= int(SCENE_ROWS[1] * 400)
 
 
 def test_the_stock_driver_runs_the_full_picture(tmp_path, monkeypatch):
@@ -200,7 +230,7 @@ def test_missed_frames_are_counted(tmp_path):
 
 def test_the_black_rows_do_not_make_the_picture_look_dark():
     image = np.zeros((400, 640), dtype=np.uint8)
-    image[32:272] = np.linspace(40, 190, 640).astype(np.uint8)
+    image[36:276] = np.linspace(40, 190, 640).astype(np.uint8)
 
     live = measure_exposure(image, ROWS)
     assert measure_exposure(image).p10 == 0.0  # the black rows counted as mat
@@ -213,7 +243,7 @@ def test_the_recorder_takes_the_rows_and_is_off_by_default():
     recorder = load_script("camera_motion_capture")
 
     assert recorder.parse_args([]).camera_rows is None
-    assert recorder.parse_args(["--camera-rows", "32,240"]).camera_rows == ROWS
+    assert recorder.parse_args(["--camera-rows", "36,240"]).camera_rows == ROWS
     for bad in ("32", "a,b", "200,240", "-1,240"):
         with pytest.raises(SystemExit):
             recorder.parse_args([f"--camera-rows={bad}"])
@@ -222,6 +252,7 @@ def test_the_recorder_takes_the_rows_and_is_off_by_default():
 def good_result(**changes):
     clip = {"error": None, "gaps": 0, "fps": 460.0, "save_ms": 280.0}
     return {
+        "usual": {"frames": 6900, "fps": 230.3, "gaps": 0},
         "full_frame_reason": None,
         "frames": 27600,
         "fps": 460.3,
@@ -238,6 +269,8 @@ def good_result(**changes):
     "changes, failing",
     [
         ({}, set()),
+        ({"usual": {"frames": 6900, "fps": 200.0, "gaps": 0}}, {"usual mode"}),
+        ({"usual": {"frames": 6900, "fps": 230.3, "gaps": 2}}, {"usual mode"}),
         ({"full_frame_reason": "no mode"}, {"fast mode"}),
         ({"fps": 430.0}, {"rate"}),
         ({"gaps": 1}, {"missed frames"}),
@@ -261,7 +294,7 @@ def test_the_check_measures_where_the_picture_sits(down, across):
     usual = scene().astype(np.float64)
     moved = np.roll(usual, (down, across), axis=(0, 1)) * 0.7  # and dimmer
     fast = np.zeros_like(moved)
-    fast[32:272] = moved[32:272]
+    fast[36:276] = moved[36:276]
 
     dy, dx, match = check.picture_shift(usual, fast, ROWS)
 
@@ -278,5 +311,6 @@ def test_the_driver_mode_reads_480_native_rows_and_moves_with_the_offset():
     assert (start, end) == (160, 160 + 480 + 15)
     assert (regs[0x380A] << 8) | regs[0x380B] == 240
     assert patch.count("mode->height == 240 ||") == 2
-    # 48 rows down stays inside the sensor: 800 native rows, 2 per output row
-    assert 160 + 2 * 48 + 480 <= 800
+    # The strip stays inside the sensor: 800 native rows, 2 per output row
+    offset = CameraCaptureSettings(sensor_rows=ROWS, rotate_180=True).strip_offset
+    assert 160 + 2 * offset + 480 <= 800

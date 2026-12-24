@@ -45,6 +45,9 @@ AUTO_EXPOSURE_STARTUP_SETTLE_S = 0.3
 SENSOR_OUTPUT_ROWS = 400
 # A step between frames this many times the usual one means a frame was missed.
 FRAME_GAP_RATIO = 1.5
+# The fast mode's (first row, rows). They hold the ball, the mat below it and
+# aim.SCENE_ROWS, the patch that shows whether the camera moved since it was aimed.
+FAST_MODE_ROWS = (36, 240)
 
 
 def vertical_crop_limits(width: int, height: int) -> dict[str, int] | None:
@@ -256,16 +259,12 @@ class CameraCaptureRuntime:
             problem = self._aim_sensor_rows()
             if problem is not None:
                 self._use_full_frame(problem)
-        self._configure_camera()
         if self.settings.sensor_rows is not None:
-            wanted = (self.settings.width, self.settings.sensor_height)
-            got = tuple(self._camera.camera_configuration()["raw"]["size"])
-            if got != wanted:
-                self._use_full_frame(
-                    f"the camera driver has no {wanted[0]}x{wanted[1]} mode (it offered "
-                    f"{got[0]}x{got[1]})"
-                )
-                self._configure_camera()
+            problem = self._configure_sensor_rows()
+            if problem is not None:
+                self._use_full_frame(problem)
+        if self.settings.sensor_rows is None:
+            self._configure_camera()
         self._reset_frame_count()
         if self.settings.scaler_crop is not None:
             self._camera.set_controls({"ScalerCrop": self.settings.scaler_crop})
@@ -316,6 +315,22 @@ class CameraCaptureRuntime:
             encode=None,
         )
         self._camera.configure(config)
+
+    def _configure_sensor_rows(self) -> str | None:
+        """Set the camera up for the strip; why it can't run it, or None."""
+        wanted = (self.settings.width, self.settings.sensor_height)
+        try:
+            self._configure_camera()
+            got = tuple(self._camera.camera_configuration()["raw"]["size"])
+        except Exception as error:  # pylint: disable=broad-exception-caught
+            # Whatever the camera stack raises, the full picture can still record.
+            return f"the camera refused the {wanted[0]}x{wanted[1]} mode ({error})"
+        if got != wanted:
+            return (
+                f"the camera driver has no {wanted[0]}x{wanted[1]} mode (it offered "
+                f"{got[0]}x{got[1]})"
+            )
+        return None
 
     def _aim_sensor_rows(self) -> str | None:
         """Point the driver's strip at ``sensor_rows``; why it can't, or None.

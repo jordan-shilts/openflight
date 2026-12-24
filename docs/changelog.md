@@ -86,7 +86,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   sending. On 27 recorded swings every fit is identical to the last bit.
 
 ### Added
-- **A faster camera mode, off by default.** `--fps 480 --camera-rows 32,240` reads
+- **A faster camera mode, off by default.** `--fps 480 --camera-rows 36,240` reads
   240 of the picture's 400 rows, so the OV9281 can run at about 460 frames a second
   instead of 230 with the same shutter time. Frames keep their full size with the
   unread rows black, so the calibration and the aim still hold, and the ball trigger

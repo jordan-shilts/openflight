@@ -136,7 +136,7 @@ at once; threads were slower). The answers are identical to the one-go fit:
 
 ## Fast mode (off until proven)
 
-`--fps 480 --camera-rows 32,240` reads rows 32 to 271 of the 640x400 picture, which the
+`--fps 480 --camera-rows 36,240` reads rows 36 to 275 of the 640x400 picture, which the
 sensor can do at about 460 frames a second, twice today's 230. **Not measured on the
 rig yet, and not for play yet:** the clip check (`strike_check.py`, `ball_size.py`)
 counts frames at 230 a second and must learn the faster rate first.
@@ -148,6 +148,8 @@ counts frames at 230 a second and must learn the faster rate first.
 - The ball trigger sees every second frame, the rate its rules were tuned at.
 - Clips hold twice the frames, so each takes twice the disk space (about 31 MB).
 - Calibrate the camera (`camera_self_calibrate.py`) with the full picture.
+- Rows 36 to 275 hold the patch that shows whether the camera moved since it was
+  aimed (`SCENE_ROWS` in `aim.py`). With a black edge inside it, the aim is lost.
 - Without the driver, or if it does not put the strip where it was asked, the
   recorder says so and runs the full picture at 240.
 
@@ -159,7 +161,7 @@ To check it on the rig, with nobody hitting:
 1. `scripts/setup/install_ov9281_high_speed_driver.sh`, then reboot. A kernel update
    removes the driver again; `--restore` and a reboot undo it.
 2. Stop the recorder and run `scripts/hardware-test/camera_fast_mode_check.py
-   --rotate-180`. It prints PASS or FAIL for the rate, missed frames, the clips and
+   --rotate-180`. It prints PASS or FAIL for the usual picture, the fast rate, missed frames, the clips and
    where the picture sits. Start the recorder again.
 
 ## Deploy checklist (needs the go-ahead)

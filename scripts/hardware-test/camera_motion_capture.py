@@ -165,7 +165,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         metavar="FIRST,COUNT",
         help=(
             "Read only these rows of the 640x400 picture so the camera can run faster, "
-            'e.g. "32,240" with --fps 480 (about 460 delivered). Needs the OpenFlight '
+            'e.g. "36,240" with --fps 480 (about 460 delivered). Needs the OpenFlight '
             "OV9281 driver; without it the camera runs the full picture at 240"
         ),
     )

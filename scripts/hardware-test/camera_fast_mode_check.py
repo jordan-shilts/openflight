@@ -2,11 +2,12 @@
 """Can this camera run its fast mode steadily, with the picture in the right place?
 
 Stop the swing recorder first (it owns the camera). Nobody hits during the check.
-It runs the usual 640x400 picture for a moment, then the fast one, with the
+It runs the usual 640x400 picture for half a minute, then the fast one, with the
 recorder's own ball trigger watching and a clip saved every few seconds, and prints
 PASS or FAIL for each of:
 
-- the driver has the mode;
+- the usual 640x400 picture still runs at its usual rate, with no frame missed;
+- the driver has the fast mode;
 - the delivered rate is at least --min-fps;
 - no frame was missed, and the trigger dropped none;
 - every saved clip is whole;
@@ -36,12 +37,15 @@ sys.path.insert(0, str(REPO_ROOT / "src"))
 
 from openflight.camera.ball_leaves_trigger import BallLeavesTrigger  # noqa: E402
 from openflight.camera.capture_runtime import (  # noqa: E402
+    FAST_MODE_ROWS,
     CameraCaptureRuntime,
     CameraCaptureSettings,
 )
 
 MAX_SHIFT_PX = 0.5
 SEARCH_PX = 12
+# The full picture asked for at 240 delivers about 230.
+MIN_USUAL_FPS = 225.0
 MIN_MATCH = 0.8
 TRIGGER_FPS = 240.0
 
@@ -135,7 +139,15 @@ def mean_picture(runtime, count: int = 60, timeout_s: float = 5.0) -> np.ndarray
 def judge(result: dict, *, min_fps: float) -> list[tuple[str, bool, str]]:
     """Every check as (name, passed, what was seen)."""
     reason = result["full_frame_reason"]
-    checks = [("fast mode", reason is None, reason or "the driver has it")]
+    usual = result["usual"]
+    checks = [
+        (
+            "usual mode",
+            usual["fps"] >= MIN_USUAL_FPS and usual["gaps"] == 0,
+            f"{usual['fps']:.1f} a second, {usual['gaps']} missed of {usual['frames']}",
+        )
+    ]
+    checks += [("fast mode", reason is None, reason or "the driver has it")]
     if reason is not None:
         return checks
     dy, dx, match = result["shift"]
@@ -161,11 +173,12 @@ def judge(result: dict, *, min_fps: float) -> list[tuple[str, bool, str]]:
 def parse_args(argv=None) -> argparse.Namespace:
     """Command line."""
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--first-row", type=int, default=32)
-    parser.add_argument("--rows", type=int, default=240)
+    parser.add_argument("--first-row", type=int, default=FAST_MODE_ROWS[0])
+    parser.add_argument("--rows", type=int, default=FAST_MODE_ROWS[1])
     parser.add_argument("--fps", type=float, default=480.0, help="Rate to ask for")
     parser.add_argument("--min-fps", type=float, default=455.0, help="Rate to accept")
     parser.add_argument("--seconds", type=float, default=300.0)
+    parser.add_argument("--usual-seconds", type=float, default=30.0)
     parser.add_argument("--clip-every-s", type=float, default=10.0)
     parser.add_argument("--exposure-us", type=int, default=1250)
     parser.add_argument("--gain", type=float, default=16.0)
@@ -244,9 +257,11 @@ def main(argv=None) -> int:
     usual_runtime.start()
     try:
         usual = mean_picture(usual_runtime)
+        time.sleep(args.usual_seconds)
+        usual_rate = usual_runtime.frame_rate()
     finally:
         usual_runtime.stop()
-    result = run_fast(args, outdir, common, usual)
+    result = {"usual": usual_rate, **run_fast(args, outdir, common, usual)}
     checks = judge(result, min_fps=args.min_fps)
     for name, passed, seen in checks:
         print(f"{'PASS' if passed else 'FAIL'}  {name}: {seen}")
