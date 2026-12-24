@@ -643,7 +643,7 @@ def test_a_later_moment_is_never_taken_for_the_swing(stop_workers):
 @pytest.mark.parametrize("first_byte_ms", [5.0, 56.0, 70.0])
 def test_without_a_sample_time_a_second_dump_is_never_this_swings(first_byte_ms):
     """How soon it begins proves nothing: on the bench of 2026-12-24 ordinary dumps began
-    54 to 58 ms after S!, sooner than the 68 ms the part after a trigger lasts."""
+    51 to 60 ms after S!, sooner than the 68 ms the part after a trigger lasts."""
     worker = OPS243ClubSpeed("/dev/fake-ops", radar_factory=lambda port: FakeRadar())
     dump = synthetic_dump(85.0, 120.0)
     radar = worker.radar = FakeRadar([dump])
@@ -657,9 +657,9 @@ def test_without_a_sample_time_a_second_dump_is_never_this_swings(first_byte_ms)
     assert held(dump[:30], dump)  # the same sample time does
 
 
-@pytest.mark.parametrize(("first_byte_ms", "own"), [(32.0, True), (47.0, True), (53.9, False)])
+@pytest.mark.parametrize(("first_byte_ms", "own"), [(32.0, True), (47.0, True), (50.8, False)])
 def test_an_ordinary_answer_is_not_the_boards_own_dump(first_byte_ms, own):
-    """Of 374 saved dumps the earliest began 53.4 ms after S!, and on the bench 53.9."""
+    """Of 374 saved dumps the earliest began 53.4 ms after S!, and of 300 on the bench 50.8."""
     worker = OPS243ClubSpeed("/dev/fake-ops", radar_factory=lambda port: FakeRadar())
     worker.self_trigger_on = True
     radar = worker.radar = FakeRadar()

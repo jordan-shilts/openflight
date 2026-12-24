@@ -155,8 +155,8 @@ MAX_CONSECUTIVE_FAILURES = 3
 BROKEN_REPLY_QUIET_S = 0.5
 BROKEN_REPLY_SHOWN = 200  # characters of it kept, to find out why
 # An answer to S! begins up to this long before the part after the trigger can have
-# filled: at most 14.9 ms on 374 saved dumps, 14.4 ms on the bench (2026-12-24).
-ANSWER_EARLY_MS = 18.0
+# filled: at most 14.9 ms on 374 saved dumps, 17.5 ms on 300 on the bench (2026-12-24).
+ANSWER_EARLY_MS = 20.0
 SAMPLE_TIME = re.compile(r'"sample_time"\s*:\s*"?([\d.]+)')
 # The board puts its trigger exactly S#n segments into the buffer (68.0 ms at
 # S#16, 30 ksps; every saved dump is 68.0, 26.0 or 205.0 ms). A dump is read at
