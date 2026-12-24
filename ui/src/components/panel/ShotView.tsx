@@ -195,14 +195,9 @@ export function ShotView({
       <span className="shot-view__replay-label">{t('shot.replayFlight')}</span>
     </button>
   );
-  // Its touch area is the whole flight.
+  const turn = () => onFromAboveChange?.(!above);
   const turnButton = (
-    <button
-      type="button"
-      className="shot-view__replay shot-view__turn"
-      aria-pressed={above}
-      onClick={() => onFromAboveChange?.(!above)}
-    >
+    <button type="button" className="shot-view__replay shot-view__turn" aria-pressed={above} onClick={turn}>
       <svg className="shot-view__replay-icon" viewBox="0 0 24 24" aria-hidden="true">
         {above ? (
           <path d="M3 18h18M4 18C8 4 15 4 19 14" />
@@ -235,6 +230,10 @@ export function ShotView({
             targetYards={drill?.targetYards}
             old={isOld}
           />
+          {/* The same as the small button by the landing angle, which has the name. */}
+          {canTurn ? (
+            <button type="button" className="shot-view__turn-area" tabIndex={-1} aria-hidden="true" onClick={turn} />
+          ) : null}
           {bannerRow ? null : banner}
           {canReplay ? (
             <FlightCard shot={shot}>

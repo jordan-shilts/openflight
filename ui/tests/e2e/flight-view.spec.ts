@@ -100,6 +100,18 @@ for (const viewport of [...KIOSK_VIEWPORTS, PHONE_PORTRAIT]) {
       expect(layout).toEqual({ covered: [], inside: true, scrolls: false });
       await tapFlight();
       await expect(apex).toHaveText(/^Apex/);
+
+      // The flight's touch area stays off everything else there is to tap.
+      const blocked = await page.evaluate(() =>
+        [...document.querySelectorAll('.panel button:not(.shot-view__turn-area), .panel-footer button')]
+          .filter((button) => {
+            const { left, top, width, height } = button.getBoundingClientRect();
+            const hit = document.elementFromPoint(left + width / 2, top + height / 2);
+            return width > 0 && hit?.classList.contains('shot-view__turn-area');
+          })
+          .map((button) => button.textContent)
+      );
+      expect(blocked).toEqual([]);
     });
 
     test('runs the picture to the bottom of the screen, under the tabs', async ({ page }) => {
