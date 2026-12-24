@@ -52,6 +52,7 @@ from .clubs.physics import (
 )
 from .d_plane import estimate_club_delivery
 from .launch_monitor import SPIN_CONFIDENCE_HIGH, SPIN_CONFIDENCE_RELIABLE, Shot, summarize_shots
+from .measure_reasons import fill_shot_reasons
 from .measured_shot import ClubDelivery, parse_measured_shot
 from . import system_power
 from .local_origin import is_local_request
@@ -2493,6 +2494,7 @@ def post_measured_shot():
         ball_speed_source=swing.ball_speed_source,
         camera_launch=swing.camera_launch,
         radar_launch=swing.radar_launch,
+        **(swing.reasons or {}),
     )
     if swing.launch.radar is not None:
         _apply_radar_launch(shot, swing.launch.radar)
@@ -3495,7 +3497,14 @@ def _forward_shot_to_simulators(shot: Shot) -> None:
     if shot.ball_speed_source == "unsure":
         # A wrong speed would count as a stroke in the round; the golfer hits again.
         logger.info("[sim] shot #%s not sent: its speed is unsure", shot.shot_number)
-        socketio.emit("sim_shot_dropped", {"reason": "ball speed unsure"})
+        socketio.emit(
+            "sim_shot_dropped",
+            {
+                "reason": "ball speed unsure",
+                "status_reason_code": shot.status_reason_code,
+                "status_reason": shot.status_reason,
+            },
+        )
         return
     try:
         resolved = resolve_shot(shot, sim_player_state)
@@ -4911,6 +4920,8 @@ def _finalize_shot_detected(
             spin_for_carry,
             "" if shot.spin_rpm and shot.spin_rpm > 0 else " avg",
         )
+    if shot.mode == MEASURED_SHOT_MODE:
+        fill_shot_reasons(shot)
     if shot.spin_rejection_reason:
         logger.info(
             "[SERVER] Spin unavailable: %s (snr=%s, candidate=%s rpm)",

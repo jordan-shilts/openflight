@@ -106,6 +106,7 @@ from openflight.camera.square_level import (  # noqa: E402
 from openflight.camera.strike_check import StrikeCheck, check_strike_in_clip  # noqa: E402
 from openflight.clubs.physics import get_club_physics  # noqa: E402
 from openflight.durable import sync_soon, wait_for_sync  # noqa: E402
+from openflight import measure_reasons  # noqa: E402
 from openflight.ops243_club_speed import (  # noqa: E402
     ball_tolerance_mph,
     club_type_of,
@@ -611,6 +612,15 @@ TI_LAUNCH_KEYS = (
     "vertical_single_channel",
     "vertical_component_std_deg",
 )
+
+
+def estimate_code(basis: str) -> str:
+    """The ``measure_reasons`` code for ``estimated_ball_mph``'s basis."""
+    if basis.startswith("the speed radar's club"):
+        return "estimated_from_club"
+    if basis.startswith("median of the last"):
+        return "estimated_from_history"
+    return "estimated_typical"
 
 
 def phantom_reason(record: dict) -> str | None:
@@ -1783,9 +1793,13 @@ class KioskStatus(threading.Thread):
         self._state: str | None = None
         self._ti_sent: str | None = None
 
-    def ready(self, result: str | None = None) -> None:
-        """The radar can take a swing; ``result`` says how the last wait ended."""
-        self._reports.put({"state": "ready", "result": result})
+    def ready(self, result: str | None = None, reason: str | None = None) -> None:
+        """The radar can take a swing; ``result`` says how the last wait ended,
+        ``reason`` why it gave no shot (a ``measure_reasons`` code)."""
+        report = {"state": "ready", "result": result}
+        if reason is not None and result not in (None, "shot"):
+            report["result_reason"] = reason
+        self._reports.put(report)
 
     def measuring(self) -> None:
         """A swing froze the radar; the dump is on its way."""
@@ -2159,7 +2173,11 @@ class RadarWorker(threading.Thread):
         if speed is None:
             return None
         speed = round(speed, 1)
-        record["unsure_hit"] = {"ball_speed_mph": speed, "basis": basis}
+        record["unsure_hit"] = {
+            "ball_speed_mph": speed,
+            "basis": basis,
+            "code": "unsure_speed_unconfirmed",
+        }
         print(f"RADAR #{capture.sequence}: hit kept, speed unsure: {speed:.1f} mph ({basis})")
         payload = {"ball_speed_mph": speed, "ball_speed_source": "unsure"}
         camera_launch = getattr(self, "camera_launch", None)
@@ -2459,7 +2477,11 @@ class RadarWorker(threading.Thread):
             f" {ops_ball:.1f} mph disagree, neither a strike off a {pick.club_mph:.1f} mph"
             f" club: hit kept, speed unsure: {speed:.1f} mph"
         )
-        record["unsure_hit"] = {"ball_speed_mph": speed, "basis": basis}
+        record["unsure_hit"] = {
+            "ball_speed_mph": speed,
+            "basis": basis,
+            "code": "unsure_radars_disagree",
+        }
         out = dict(payload) if speed == ti_ball else {"ball_speed_mph": speed}
         out["ball_speed_source"] = "unsure"
         return out
@@ -2600,6 +2622,7 @@ class RadarWorker(threading.Thread):
                     case_roll_deg=case_roll_deg,
                 )
             return payload
+        code = None  # why the speed is an estimate or unsure (``measure_reasons``)
         if evidence.ball_mph is not None:
             speed, source, basis = evidence.ball_mph, "ops243", "the speed radar's ball"
         elif chip:
@@ -2613,9 +2636,11 @@ class RadarWorker(threading.Thread):
         else:
             speed, basis = self.estimated_ball_mph(club, evidence.fastest_clear_mph)
             source = "estimated"
+            code = estimate_code(basis)
             doubted = self.doubt_estimate(capture, measurement, speed, evidence, club)
             if doubted is not None:
                 speed, source, basis = doubted
+                code = "unsure_estimate_contradicted" if source == "unsure" else None
             # The clip check and a full swing on the OPS are not enough for an
             # estimate: a dark club stopping over the ball after a full practice
             # swing passes both. Unless the camera followed a ball at it, it is unsure.
@@ -2637,9 +2662,16 @@ class RadarWorker(threading.Thread):
             ):
                 source = "unsure"
                 basis += "; the camera did not follow a ball"
-                record["unsure_hit"] = {"ball_speed_mph": round(speed, 1), "basis": basis}
+                code = "unsure_estimate_not_followed"
+                record["unsure_hit"] = {
+                    "ball_speed_mph": round(speed, 1),
+                    "basis": basis,
+                    "code": code,
+                }
         speed = round(speed, 1)
         check.update({"ball_speed_mph": speed, "ball_speed_source": source, "basis": basis})
+        if code is not None:
+            check["code"] = code
         print(
             f"RADAR #{capture.sequence}: strike kept, the camera saw the ball leave and the"
             f" speed radar saw the swing: ball {speed:.1f} mph ({basis})"
@@ -2691,6 +2723,7 @@ class RadarWorker(threading.Thread):
             record["unsure_hit"] = {
                 "ball_speed_mph": out.get("ball_speed_mph"),
                 "basis": "the clip check saw no resting ball",
+                "code": "unsure_no_resting_ball",
             }
             print(
                 f"RADAR #{capture.sequence}: shot kept as unsure, the clip check saw no"
@@ -2711,7 +2744,11 @@ class RadarWorker(threading.Thread):
         if speed is None:
             return None
         speed = round(speed, 1)
-        record["unsure_hit"] = {"ball_speed_mph": speed, "basis": basis}
+        record["unsure_hit"] = {
+            "ball_speed_mph": speed,
+            "basis": basis,
+            "code": "unsure_strike_unclear",
+        }
         print(f"RADAR #{capture.sequence}: hit kept, speed unsure: {speed:.1f} mph ({basis})")
         out = {"ball_speed_mph": speed, "ball_speed_source": "unsure"}
         camera_launch = getattr(self, "camera_launch", None)
@@ -2822,7 +2859,7 @@ class RadarWorker(threading.Thread):
         else:
             return None
         speed = round(speed, 1)
-        record["unsure_hit"] = {"ball_speed_mph": speed, "basis": basis}
+        record["unsure_hit"] = {"ball_speed_mph": speed, "basis": basis, "code": "unsure_low_rate"}
         print(
             f"RADAR #{capture.sequence}: strike kept, speed unsure: {speed:.1f} mph ({basis};"
             " the speed radar read the swing at a low rate)"
@@ -3022,7 +3059,16 @@ class RadarWorker(threading.Thread):
         return typical, f"typical {club or 'unknown club'} speed"
 
     def post(self, capture, payload: dict, club: str | None, record: dict, shown_s: float) -> str:
-        """Send one shot to the kiosk, log it and learn from it; returns "shot"."""
+        """Send one shot to the kiosk, log it and learn from it; returns "shot".
+
+        Why the shot is unsure or estimated, and why any value is missing, go
+        along with it and into its record (``measure_reasons``); added in place,
+        so whoever holds the payload sees them."""
+        reasons = measure_reasons.explain_shot(
+            record, payload, speed_radar=getattr(self, "ops_club_speed", None) is not None
+        )
+        payload.update(reasons)
+        record.update(reasons)
         if self.args.post_to:
             posting = time.monotonic()
             status = post_shot(self.args.post_to, payload)
@@ -3049,7 +3095,11 @@ class RadarWorker(threading.Thread):
                     self.kiosk_status.learn_wait(
                         capture.dump_duration_s, self.expected_analysis_s()
                     )
-                self.kiosk_status.ready(result)
+                reason = getattr(self, "last_reason", None)
+                if reason is None:
+                    self.kiosk_status.ready(result)
+                else:
+                    self.kiosk_status.ready(result, reason)
 
     def strike_without_ti(self, capture, club: str | None, record: dict, **rig) -> dict | None:
         """The strike decision for a swing with no TI reading (its dump failed,
@@ -3067,6 +3117,7 @@ class RadarWorker(threading.Thread):
         from openflight.iwr6843.shot import process_dump  # pylint: disable=import-outside-toplevel
 
         result = "failed"
+        self.last_reason = None
         stages = self.Stages(capture)
         club = self.current_club()
         camera_launch = getattr(self, "camera_launch", None)
@@ -3296,6 +3347,10 @@ class RadarWorker(threading.Thread):
         check = getattr(clip, "check", None)
         if check is not None:
             record["clip_check"] = check
+        no_shot = measure_reasons.explain_no_shot(record, result, clip_verdict=clip_verdict(check))
+        if no_shot is not None:
+            record.update(measure_reasons.status_fields(no_shot))
+            self.last_reason = no_shot
         with self.results_path.open("a", encoding="utf-8") as handle:
             handle.write(json.dumps(record, default=str) + "\n")
         sync_soon(self.results_path)

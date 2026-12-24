@@ -19,6 +19,7 @@ import math
 from dataclasses import dataclass
 from types import SimpleNamespace
 
+from .measure_reasons import clean_reasons
 from .rig_setup import CAMERA_AIM_STATUSES
 
 BALL_SPEED_MPH = (5.0, 250.0)
@@ -185,6 +186,9 @@ class MeasuredSwing:
     club_speed_mph: float | None = None
     club_speed_source: str | None = None
     ball_speed_source: str = "radar"
+    # Why the shot is unsure or estimated and why values are missing
+    # (``measure_reasons.clean_reasons``): known codes only, texts from the table.
+    reasons: dict | None = None
 
 
 def parse_measured_shot(payload: object) -> MeasuredSwing:
@@ -215,6 +219,7 @@ def parse_measured_shot(payload: object) -> MeasuredSwing:
         club_speed_mph=club_speed,
         club_speed_source=club_speed_source,
         ball_speed_source=ball_speed_source,
+        reasons=clean_reasons(payload) or None,
     )
 
 

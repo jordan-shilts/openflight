@@ -28,6 +28,9 @@ export interface MeasuringStatusMessage {
   /** Seconds already gone when this was sent; non-zero for a screen that joined mid-wait. */
   elapsed_s?: number;
   result?: 'shot' | MeasuringNotice;
+  /** Why the wait gave no shot (a `reason.<code>` i18n key's code), and its English text. */
+  result_reason?: string;
+  result_reason_text?: string;
   /** Sent as false while the OPS243 speed radar does not answer. */
   speed_radar_ok?: boolean;
   /** A setup problem the recorder found on its own (e.g. Setup's Net cuts the TI ball line). */

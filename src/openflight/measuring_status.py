@@ -16,6 +16,8 @@ import threading
 import time
 from typing import Callable
 
+from .measure_reasons import STATUS_REASONS
+
 OFFLINE = "offline"
 READY = "ready"
 MEASURING = "measuring"
@@ -62,6 +64,11 @@ def parse_report(payload) -> dict:
             raise ValueError(f"expected_s must be a number up to {MAX_EXPECTED_S:g}")
         expected_s = float(expected_s)
     report = {"state": state, "result": result, "expected_s": expected_s}
+    # Why the wait gave no shot (a ``measure_reasons`` code). An unknown code is
+    # dropped, not refused: a newer recorder must not lose its ready report.
+    result_reason = payload.get("result_reason")
+    if result in ("no_ball", "failed") and result_reason in STATUS_REASONS:
+        report["result_reason"] = result_reason
     speed_radar_ok = payload.get("speed_radar_ok")
     if speed_radar_ok is not None:
         if not isinstance(speed_radar_ok, bool):
@@ -120,6 +127,7 @@ class MeasuringStatus:
         speed_radar_ok: bool = True,
         radar_notice: str | None = None,
         ti_radar: str = "ok",
+        result_reason: str | None = None,
     ) -> dict:
         """Record what the recorder said; tell the screen only when it is news.
 
@@ -145,6 +153,9 @@ class MeasuringStatus:
             payload = self._payload()
         if result is not None:
             payload["result"] = result
+            if result_reason in STATUS_REASONS:
+                payload["result_reason"] = result_reason
+                payload["result_reason_text"] = STATUS_REASONS[result_reason][0]
         if changed:
             self._on_change(payload)
         return payload
