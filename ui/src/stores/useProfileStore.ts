@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import type { Profile, ProfilesSnapshot } from '../types/profile';
+import type { Profile, ProfilesSnapshot, SimPlayerHint } from '../types/profile';
 
 /**
  * A mirror of the server's roster, not a source of truth.
@@ -14,6 +14,8 @@ interface ProfileState {
   activeProfileId: string;
   /** False until the first snapshot arrives; the UI shows a skeleton meanwhile. */
   loaded: boolean;
+  /** The game's last player name when it was not followed (see SimPlayerHint). */
+  simPlayerHint: SimPlayerHint | null;
   applySnapshot: (snapshot: ProfilesSnapshot) => void;
 }
 
@@ -21,12 +23,14 @@ export const useProfileStore = create<ProfileState>((set) => ({
   profiles: [],
   activeProfileId: '',
   loaded: false,
+  simPlayerHint: null,
   applySnapshot: (snapshot) => {
     if (!snapshot || !Array.isArray(snapshot.profiles)) return;
     set({
       profiles: snapshot.profiles,
       activeProfileId: snapshot.active_profile_id ?? '',
       loaded: true,
+      simPlayerHint: snapshot.sim_player ?? null,
     });
   },
 }));

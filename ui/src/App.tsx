@@ -33,6 +33,7 @@ import {
   AimBanner,
   MeasuringBanner,
   SimProblemBanner,
+  SimPlayerBanner,
   MorePanel,
   MenuSheet,
   PanelFooter,
@@ -413,6 +414,7 @@ function AppContent() {
                   <>
                     <AimBanner />
                     <SimProblemBanner />
+                    <SimPlayerBanner profileName={activeProfileName} onAdd={(name) => socketService.addProfile(name)} />
                     <MeasuringBanner />
                   </>
                 }
