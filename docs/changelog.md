@@ -101,6 +101,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   sending. On 27 recorded swings every fit is identical to the last bit.
 
 ### Added
+- **A faster camera mode, off by default.** `--fps 480 --camera-rows 36,240` reads
+  240 of the picture's 400 rows, so the OV9281 can run at about 460 frames a second
+  instead of 230 with the same shutter time. Frames keep their full size with the
+  unread rows black, so the calibration and the aim still hold, and the ball trigger
+  keeps the rate it was tuned at. It needs the OpenFlight camera driver; without it
+  the recorder runs as before. `scripts/hardware-test/camera_fast_mode_check.py`
+  says whether a rig runs it steadily. Not yet proven on real swings.
 - **The speed radar can start a recording too** (`--ops243-self-trigger`, off until
   its bench test passes, firmware 1.3.2 or later): a second way in for swings the camera
   misses. A practice swing starts one as well, and shows nothing: the camera must see

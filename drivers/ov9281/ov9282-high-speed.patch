@@ -1,57 +1,42 @@
 --- a/drivers/media/i2c/ov9282.c
 +++ b/drivers/media/i2c/ov9282.c
 @@ -29,6 +29,8 @@
-
+ 
  #define OV9282_REG_TIMING_HTS	0x380c
  #define OV9282_TIMING_HTS_MAX	0x7fff
 +#define OV9282_REG_Y_ADDR_START	0x3802
 +#define OV9282_REG_Y_ADDR_END	0x3806
-
+ 
  /* Lines per frame */
  #define OV9282_REG_LPFR		0x380e
-@@ -96,6 +98,12 @@
- #define OV9282_PIXEL_ARRAY_TOP		8U
+@@ -97,6 +99,12 @@
  #define OV9282_PIXEL_ARRAY_WIDTH	1280U
  #define OV9282_PIXEL_ARRAY_HEIGHT	800U
-+
+ 
 +/* Output-row offset for the experimental vertically sampled strip modes. */
 +static int strip_y_offset;
 +module_param(strip_y_offset, int, 0664);
 +MODULE_PARM_DESC(strip_y_offset,
 +		 "Vertical strip offset in output pixels; negative is up, positive is down");
-
++
  #define OV9282_REG_MIN		0x00
  #define OV9282_REG_MAX		0xfffff
-@@ -281,6 +289,9 @@
+ 
+@@ -281,6 +289,10 @@ static struct ov9282_reg_list common_regs_list = {
  #define MODE_1280_800		0
  #define MODE_1280_720		1
  #define MODE_640_400		2
 +#define MODE_640_200		3
 +#define MODE_640_100		4
 +#define MODE_320_200		5
-
++#define MODE_640_240		6
+ 
  #define DEFAULT_MODE		MODE_1280_720
-
-@@ -361,6 +372,77 @@
- 	{0x3809, 0x80},
- 	{0x380a, 0x01},
- 	{0x380b, 0x90},
-+	{0x3810, 0x00},
-+	{0x3811, 0x04},
-+	{0x3812, 0x00},
-+	{0x3813, 0x04},
-+	{0x3814, 0x31},
-+	{0x3815, 0x22},
-+	{0x3820, 0x60},
-+	{0x3821, 0x01},
-+	{0x4008, 0x02},
-+	{0x4009, 0x05},
-+	{0x400c, 0x00},
-+	{0x400d, 0x03},
-+	{0x4507, 0x03},
-+	{0x4509, 0x80},
-+};
-+
+ 
+@@ -377,6 +389,151 @@ static const struct ov9282_reg mode_640x400_regs[] = {
+ 	{0x4509, 0x80},
+ };
+ 
 +/*
 + * Experimental high-speed strip mode for impact capture.  It preserves the
 + * proven 640-pixel horizontal sampling and trims the vertical sensor window
@@ -107,13 +92,20 @@
 +	{0x3809, 0x80},
 +	{0x380a, 0x00},
 +	{0x380b, 0x64},
- 	{0x3810, 0x00},
- 	{0x3811, 0x04},
- 	{0x3812, 0x00},
-@@ -375,6 +457,46 @@
- 	{0x400d, 0x03},
- 	{0x4507, 0x03},
- 	{0x4509, 0x80},
++	{0x3810, 0x00},
++	{0x3811, 0x04},
++	{0x3812, 0x00},
++	{0x3813, 0x04},
++	{0x3814, 0x31},
++	{0x3815, 0x22},
++	{0x3820, 0x60},
++	{0x3821, 0x01},
++	{0x4008, 0x02},
++	{0x4009, 0x05},
++	{0x400c, 0x00},
++	{0x400d, 0x03},
++	{0x4507, 0x03},
++	{0x4509, 0x80},
 +};
 +
 +/*
@@ -154,10 +146,46 @@
 +	{0x4507, 0x00},
 +	{0x4509, 0x00},
 +	{0x4800, 0x00},
- };
-
++};
++
++/*
++ * The 640x200 strip with 40 more output rows: 480 active rows, enough for the
++ * resting ball and a full shot's climb, at twice the 640x400 mode's usual rate.
++ */
++static const struct ov9282_reg mode_640x240_regs[] = {
++	{0x3778, 0x10},
++	{0x3800, 0x00},
++	{0x3801, 0x00},
++	{0x3802, 0x00},
++	{0x3803, 0xa0},
++	{0x3804, 0x05},
++	{0x3805, 0x0f},
++	{0x3806, 0x02},
++	{0x3807, 0x8f},
++	{0x3808, 0x02},
++	{0x3809, 0x80},
++	{0x380a, 0x00},
++	{0x380b, 0xf0},
++	{0x3810, 0x00},
++	{0x3811, 0x04},
++	{0x3812, 0x00},
++	{0x3813, 0x04},
++	{0x3814, 0x31},
++	{0x3815, 0x22},
++	{0x3820, 0x60},
++	{0x3821, 0x01},
++	{0x4008, 0x02},
++	{0x4009, 0x05},
++	{0x400c, 0x00},
++	{0x400d, 0x03},
++	{0x4507, 0x03},
++	{0x4509, 0x80},
++};
++
  /* Supported sensor mode configurations */
-@@ -440,8 +562,79 @@
+ static const struct ov9282_mode supported_modes[] = {
+ 	[MODE_1280_800] = {
+@@ -440,8 +597,101 @@ static const struct ov9282_mode supported_modes[] = {
  			.regs = mode_640x400_regs,
  		},
  	},
@@ -219,8 +247,27 @@
 +			.regs = mode_320x200_regs,
 +		},
 +	},
++	[MODE_640_240] = {
++		.width = 640,
++		.height = 240,
++		.hblank_min = { 890, 816 },
++		.vblank = 1022,
++		.vblank_min = 22,
++		.vblank_max = 51540,
++		.link_freq_idx = 0,
++		.crop = {
++			.left = OV9282_PIXEL_ARRAY_LEFT,
++			.top = OV9282_PIXEL_ARRAY_TOP + 160,
++			.width = 1280,
++			.height = 480
++		},
++		.reg_list = {
++			.num_of_regs = ARRAY_SIZE(mode_640x240_regs),
++			.regs = mode_640x240_regs,
++		},
++	},
  };
-
+ 
 +static int ov9282_strip_y_offset(const struct ov9282_mode *mode)
 +{
 +	int max_offset;
@@ -229,7 +276,7 @@
 +		return clamp(strip_y_offset, -75, 75);
 +
 +	if (!(mode->width == 640 &&
-+	      (mode->height == 200 || mode->height == 100)))
++	      (mode->height == 240 || mode->height == 200 || mode->height == 100)))
 +		return 0;
 +
 +	/* Two native sensor rows produce one output row in the strip modes. */
@@ -240,10 +287,10 @@
  /**
   * to_ov9282() - ov9282 V4L2 sub-device to ov9282 device.
   * @subdev: pointer to ov9282 V4L2 sub-device
-@@ -544,6 +737,37 @@
+@@ -544,6 +794,42 @@ static int ov9282_write_regs(struct ov9282 *ov9282,
  	return 0;
  }
-
+ 
 +static int ov9282_apply_strip_y_offset(struct ov9282 *ov9282)
 +{
 +	const struct ov9282_mode *mode = ov9282->cur_mode;
@@ -258,7 +305,7 @@
 +		y_start = 150 + 2 * offset;
 +		y_end = 665 + 2 * offset;
 +	} else if (mode->width == 640 &&
-+		   (mode->height == 200 || mode->height == 100)) {
++		   (mode->height == 240 || mode->height == 200 || mode->height == 100)) {
 +		sensor_y_start = mode->crop.top - OV9282_PIXEL_ARRAY_TOP + 2 * offset;
 +		y_start = sensor_y_start;
 +		/* The sensor window includes the eight dummy rows on each edge. */
@@ -283,19 +330,19 @@
  /**
   * ov9282_update_controls() - Update control ranges based on streaming mode
   * @ov9282: pointer to ov9282 device
-@@ -930,6 +1154,8 @@
+@@ -930,6 +1216,8 @@ static int ov9282_get_selection(struct v4l2_subdev *sd,
  		mutex_lock(&ov9282->mutex);
  		sel->r = *__ov9282_get_pad_crop(ov9282, sd_state, sel->pad,
  						sel->which);
 +		if (sel->which == V4L2_SUBDEV_FORMAT_ACTIVE)
 +			sel->r.top += 2 * ov9282_strip_y_offset(ov9282->cur_mode);
  		mutex_unlock(&ov9282->mutex);
-
+ 
  		return 0;
-@@ -1046,6 +1272,12 @@
+@@ -1046,6 +1334,12 @@ static int ov9282_start_streaming(struct ov9282 *ov9282)
  		return ret;
  	}
-
+ 
 +	ret = ov9282_apply_strip_y_offset(ov9282);
 +	if (ret) {
 +		dev_err(ov9282->dev, "fail to apply vertical strip offset");

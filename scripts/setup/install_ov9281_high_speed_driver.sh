@@ -13,6 +13,8 @@ KERNEL_BUILD="/lib/modules/$KERNEL_RELEASE/build"
 MODULE_ROOT="$WORK_ROOT/module-root"
 MODULE_DIR="$MODULE_ROOT/drivers/media/i2c"
 JOBS="${OPENFLIGHT_KERNEL_JOBS:-$(nproc)}"
+KERNEL_SOURCE="${OPENFLIGHT_KERNEL_SOURCE:-}"
+DRIVER_FILE="drivers/media/i2c/ov9282.c"
 RESTORE=false
 
 usage() {
@@ -28,6 +30,8 @@ stock driver source under:
 Environment overrides:
   OPENFLIGHT_KERNEL_WORKDIR  Build workspace root
   OPENFLIGHT_KERNEL_JOBS     Parallel build jobs (default: $JOBS)
+  OPENFLIGHT_KERNEL_SOURCE   The stock ov9282.c for this kernel, or the top of a
+                             kernel source tree that holds it. Used as given.
 
 Options:
   --restore  Restore the stock module backup for the running kernel
@@ -69,8 +73,8 @@ if [[ ! -f "$PATCH_FILE" ]]; then
 fi
 
 MODINFO_BIN="$(command -v modinfo || true)"
-if [[ -z "$MODINFO_BIN" && -x /sbin/modinfo ]]; then
-    MODINFO_BIN=/sbin/modinfo
+if [[ -z "$MODINFO_BIN" && -x /usr/sbin/modinfo ]]; then
+    MODINFO_BIN=/usr/sbin/modinfo
 fi
 if [[ -z "$MODINFO_BIN" ]]; then
     echo "modinfo is required but was not found." >&2
@@ -104,7 +108,7 @@ echo "  Module:  $module_path"
 
 sudo apt-get update
 sudo apt-get install -y \
-    build-essential git patch xz-utils
+    build-essential curl git patch xz-utils
 
 if [[ ! -f "$KERNEL_BUILD/Makefile" || ! -f "$KERNEL_BUILD/Module.symvers" ]]; then
     echo "Installing headers for $KERNEL_RELEASE..."
@@ -115,7 +119,61 @@ if [[ ! -f "$KERNEL_BUILD/Makefile" || ! -f "$KERNEL_BUILD/Module.symvers" ]]; t
     exit 1
 fi
 
+# Raspberry Pi's apt archive only lists its newest kernel source, so a Pi that has not
+# taken the newest kernel finds no package. For the kernels below, the one stock file
+# this build needs is pinned instead. Each line is: kernel, commit in
+# github.com/raspberrypi/linux, sha256 of ov9282.c at that commit. The hash was checked
+# against a second source: upstream's file plus rpi/rpi.patch from the matching
+# RPi-Distro/linux-packaging release tag gives the same bytes.
+pinned_driver_source() {
+    case "$1" in
+        6.18.50) echo "cff533aec2fa601846766b32ff57204e0a61bed7 e3cbe822bc9823eac88c218dcfc9464aa7cd31cd9c45a73864c7b77670ca4bef" ;;
+    esac
+}
+
+use_given_source() {
+    local given="$KERNEL_SOURCE"
+    if [[ -d "$given" ]]; then
+        given="$given/$DRIVER_FILE"
+    fi
+    if [[ ! -f "$given" ]]; then
+        echo "OPENFLIGHT_KERNEL_SOURCE has no ov9282.c: $given" >&2
+        exit 1
+    fi
+    echo "Using driver source $given"
+    cp "$given" "$MODULE_DIR/ov9282.c"
+}
+
+download_pinned_source() {
+    local commit="$1" expected="$2"
+    local url="https://raw.githubusercontent.com/raspberrypi/linux/$commit/$DRIVER_FILE"
+    local download="$WORK_ROOT/download/ov9282-$commit.c"
+
+    mkdir -p "$WORK_ROOT/download"
+    echo "apt has no source for $KERNEL_VERSION. Downloading its ov9282.c from raspberrypi/linux..."
+    curl --fail --silent --show-error --location --proto '=https' -o "$download" "$url"
+    if ! echo "$expected  $download" | sha256sum --check --status; then
+        echo "The downloaded ov9282.c is not the expected file. Nothing was installed." >&2
+        exit 1
+    fi
+    cp "$download" "$MODULE_DIR/ov9282.c"
+}
+
 prepare_driver_source() {
+    rm -rf "$MODULE_ROOT"
+    mkdir -p "$MODULE_DIR"
+    if [[ -n "$KERNEL_SOURCE" ]]; then
+        use_given_source
+    else
+        fetch_driver_source
+    fi
+    cat >"$MODULE_DIR/Makefile" <<'EOF'
+obj-m += ov9282.o
+EOF
+}
+
+fetch_driver_source() {
+    local pinned
     local package_version
     local package_deb
     local extracted_tar
@@ -133,8 +191,13 @@ prepare_driver_source() {
             '
     )"
     if [[ -z "$package_version" ]]; then
+        pinned="$(pinned_driver_source "$KERNEL_VERSION")"
+        if [[ -n "$pinned" ]]; then
+            download_pinned_source ${pinned}
+            return
+        fi
         echo "No Raspberry Pi $SOURCE_PACKAGE package matches kernel $KERNEL_VERSION." >&2
-        echo "Update apt metadata or provide OPENFLIGHT_KERNEL_SOURCE." >&2
+        echo "Update the kernel, or set OPENFLIGHT_KERNEL_SOURCE to its stock ov9282.c." >&2
         exit 1
     fi
 
@@ -149,7 +212,7 @@ prepare_driver_source() {
         exit 1
     fi
 
-    rm -rf "$WORK_ROOT/package" "$MODULE_ROOT"
+    rm -rf "$WORK_ROOT/package"
     mkdir -p "$WORK_ROOT/package"
     dpkg-deb -x "$package_deb" "$WORK_ROOT/package"
     extracted_tar="$(find "$WORK_ROOT/package/usr/src" -maxdepth 1 -name 'linux-source-*.tar.*' -print -quit)"
@@ -167,11 +230,7 @@ prepare_driver_source() {
         exit 1
     fi
 
-    mkdir -p "$MODULE_DIR"
     tar -xOf "$extracted_tar" "$archive_member" >"$MODULE_DIR/ov9282.c"
-    cat >"$MODULE_DIR/Makefile" <<'EOF'
-obj-m += ov9282.o
-EOF
 }
 
 prepare_driver_source

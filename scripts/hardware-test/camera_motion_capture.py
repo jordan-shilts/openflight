@@ -72,6 +72,7 @@ from openflight.camera.aim import (  # noqa: E402
 from openflight.camera.aim_view import aim_view  # noqa: E402
 from openflight.camera.ball_leaves_trigger import BallLeavesTrigger  # noqa: E402
 from openflight.camera.capture_runtime import (  # noqa: E402
+    SENSOR_OUTPUT_ROWS,
     CameraCaptureRuntime,
     CameraCaptureSettings,
 )
@@ -125,6 +126,10 @@ from openflight.ops243_club_speed import (  # noqa: E402
 )
 from openflight.selection_history import MAX_SWING_AGE_S  # noqa: E402
 
+# The trigger's rules were tuned on the camera at this requested rate (about 230
+# delivered); a faster camera shows it every n-th frame, so they still hold.
+TRIGGER_FPS = 240.0
+
 
 def parse_roi(value: str) -> tuple[float, float, float, float]:
     """x,y,width,height as fractions of the frame."""
@@ -134,11 +139,35 @@ def parse_roi(value: str) -> tuple[float, float, float, float]:
     return tuple(parts)  # type: ignore[return-value]
 
 
+def parse_camera_rows(value: str) -> tuple[int, int]:
+    """FIRST,COUNT rows of the picture."""
+    try:
+        first, count = (int(part) for part in value.split(","))
+    except ValueError as error:
+        raise argparse.ArgumentTypeError("--camera-rows needs FIRST,COUNT") from error
+    if first < 0 or count <= 0 or first + count > SENSOR_OUTPUT_ROWS:
+        raise argparse.ArgumentTypeError(
+            f"--camera-rows must lie inside the {SENSOR_OUTPUT_ROWS} rows"
+        )
+    return first, count
+
+
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--width", type=int, default=640)
     parser.add_argument("--height", type=int, default=400)
     parser.add_argument("--fps", type=float, default=240.0)
+    parser.add_argument(
+        "--camera-rows",
+        type=parse_camera_rows,
+        default=None,
+        metavar="FIRST,COUNT",
+        help=(
+            "Read only these rows of the 640x400 picture so the camera can run faster, "
+            'e.g. "36,240" with --fps 480 (about 460 delivered). Needs the OpenFlight '
+            "OV9281 driver; without it the camera runs the full picture at 240"
+        ),
+    )
     parser.add_argument("--pre-ms", type=float, default=150.0)
     parser.add_argument("--post-ms", type=float, default=100.0)
     parser.add_argument("--exposure-us", type=int, default=1000, help="Starting exposure")
@@ -5352,6 +5381,7 @@ def main(argv: list[str] | None = None) -> int:
         rotate_180=args.rotate_180,
         auto_exposure=not args.fixed_exposure,
         auto_exposure_state_path=None,
+        sensor_rows=args.camera_rows,
         history_ms=RADAR_START_HISTORY_MS if args.ops243_self_trigger else 0.0,
     )
     motion_settings = MotionTriggerSettings(
@@ -5445,6 +5475,7 @@ def main(argv: list[str] | None = None) -> int:
         settings=settings,
         use_gpio_trigger=False,
         frame_listener=lambda frame: worker_holder["worker"].listen(frame),
+        listener_fps=TRIGGER_FPS,
     )
     worker = TriggerWorker(
         runtime,
@@ -5477,10 +5508,13 @@ def main(argv: list[str] | None = None) -> int:
         ti_supervisor.start()
     status = runtime.auto_exposure_status()
     print(
-        f"Camera armed at {args.width}x{args.height}, {args.fps:.0f} fps requested, "
+        f"Camera armed at {args.width}x{runtime.settings.sensor_height}, "
+        f"{runtime.settings.fps:.0f} fps requested, "
         f"{runtime.settings.exposure_us}us x{runtime.settings.gain:g} "
         f"({status.get('status')}: {status.get('message')})"
     )
+    if runtime.full_frame_reason is not None:
+        print(f"CAMERA: fast mode off, full picture instead: {runtime.full_frame_reason}")
     aim_check = (
         None
         if camera_launch is None
