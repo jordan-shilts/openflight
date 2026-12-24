@@ -66,8 +66,7 @@ STATUS_REASONS: dict[str, tuple[str, str]] = {
     ),
     "unsure_ball_in_place": (
         "Ball still in place",
-        "Shot unsure: a radar read a strike, but the camera saw a ball still in"
-        " place",
+        "Shot unsure: a radar read a strike, but the camera saw a ball still in place",
     ),
     "estimated_from_club": (
         "Estimated from club",

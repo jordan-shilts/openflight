@@ -101,9 +101,7 @@ def test_a_folded_ball_replaces_the_ti_ball_only_when_the_camera_timed_it(
     assert set(camera.rigs[0]) == {"geometry", "case_pitch_deg", "case_roll_deg"}
 
 
-def test_an_unsettled_pick_against_a_folded_ball_keeps_the_ti_ball_as_unsure(
-    tmp_path, monkeypatch
-):
+def test_an_unsettled_pick_against_a_folded_ball_keeps_the_ti_ball_as_unsure(tmp_path, monkeypatch):
     pick = BallPick(48.0, "unsure", 48.0, 60.0, 20.0, 2.4, 3.0)
     ops = FoldedPickingOps(FOLDED_SWING, pick=pick, heard_ball=48.0)
     shot = measurement(corrected=60.0)

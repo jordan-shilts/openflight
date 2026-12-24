@@ -6,7 +6,6 @@ import subprocess
 import termios
 import threading
 import time
-from pathlib import Path
 
 from test_iwr6843_supervisor import (  # noqa: F401
     CONFIG,

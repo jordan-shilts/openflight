@@ -576,9 +576,7 @@ def _not_left(frames, trigger_index, watch: SpotWatch, found: BallSize | None) -
         another = _another_ball(frames, watch, found)
         if another is not None:
             note = f"can't tell: the ball at ({x}, {y}) stayed, but {another}"
-            return StrikeCheck(
-                None, found, None, False, note, verdict=UNKNOWN, stayed_at=(x, y)
-            )
+            return StrikeCheck(None, found, None, False, note, verdict=UNKNOWN, stayed_at=(x, y))
         return StrikeCheck(
             None,
             found,

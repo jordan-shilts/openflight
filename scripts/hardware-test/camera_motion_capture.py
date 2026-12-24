@@ -3067,9 +3067,7 @@ class RadarWorker(threading.Thread):
         record["unsure_hit"] = {
             "ball_speed_mph": speed,
             "basis": basis,
-            "code": (
-                "unsure_speed_unconfirmed" if verdict == "left" else "unsure_strike_unclear"
-            ),
+            "code": "unsure_speed_unconfirmed" if verdict == "left" else "unsure_strike_unclear",
         }
         print(f"RADAR #{capture.sequence}: hit kept, speed unsure: {speed:.1f} mph ({basis})")
         out = {"ball_speed_mph": speed, "ball_speed_source": "unsure"}
