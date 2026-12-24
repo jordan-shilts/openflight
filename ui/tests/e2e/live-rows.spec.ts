@@ -97,6 +97,7 @@ for (const viewport of [...KIOSK_VIEWPORTS, { width: 390, height: 844 }]) {
         useSystemStore.getState().setStorageStatus({ low: true, free_gb: 18, swings_left: 1104 });
       }, '/src/stores/useSystemStore.ts');
       await expect(line).toContainText('Room for about 1104 swings');
+      await expect(page.locator('.shot-view__scene')).toBeVisible();
 
       const layout = await page.evaluate(() => {
         const text = document.querySelector('.storage-alert .sim-player__text')!;

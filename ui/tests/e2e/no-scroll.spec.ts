@@ -114,7 +114,7 @@ const SCREENS: Record<string, (page: Page) => Promise<void>> = {
     await page.getByRole('button', { name: /^Wedge chart/ }).click();
   },
   'Big number': (page) => page.locator('.shot-view__big').click(),
-  'Switch player': (page) => page.getByRole('button', { name: 'Switch profile' }).click(),
+  'Switch player': (page) => page.getByRole('button', { name: 'Switch player' }).click(),
   'System status': (page) => page.getByLabel('Server connected').click(),
   'Random targets': async (page) => {
     await openView(page, 'Practice');
@@ -155,7 +155,7 @@ const SCREENS: Record<string, (page: Page) => Promise<void>> = {
   More: (page) => page.locator('.panel-footer__tabs').getByRole('button', { name: 'More' }).click(),
   Troubleshooting: async (page) => {
     await openView(page, 'Troubleshooting');
-    await expect(page.locator('.more__cards--trouble')).toBeVisible();
+    await expect(page.locator('.more__trouble')).toBeVisible();
   },
   'Phone link': async (page) => {
     await page.route('**/api/phone-link', (route) =>
@@ -182,10 +182,10 @@ const SCREENS: Record<string, (page: Page) => Promise<void>> = {
     await openView(page, 'Setup');
     await expect(page.locator('.aim-picture__hint')).toBeVisible();
   },
-  Profiles: (page) => openView(page, 'Profiles'),
+  Players: (page) => openView(page, 'Players'),
   'Name keyboard': async (page) => {
-    await openView(page, 'Profiles');
-    await page.getByRole('button', { name: 'Add profile' }).click();
+    await openView(page, 'Players');
+    await page.getByRole('button', { name: 'Add player' }).click();
     await expect(page.getByRole('group', { name: 'Keyboard' })).toBeVisible();
   },
   Shots: (page) => openView(page, 'Shots'),
@@ -206,6 +206,11 @@ const SCREENS: Record<string, (page: Page) => Promise<void>> = {
     await expect(page.getByRole('dialog')).toBeVisible();
   },
   Club: (page) => openView(page, 'Club'),
+  'Club, how it is worked out': async (page) => {
+    await openView(page, 'Club');
+    await page.getByRole('button', { name: 'About Club' }).click();
+    await expect(page.getByRole('dialog', { name: 'Club' })).toBeVisible();
+  },
   Camera: (page) => openView(page, 'Camera'),
   Debug: (page) => openView(page, 'Debug'),
   'Debug tuning': async (page) => {

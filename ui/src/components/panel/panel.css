@@ -1049,7 +1049,6 @@
 
 .profiles-panel__name {
   max-width: 100%;
-  overflow: hidden;
   font-weight: 700;
   font-size: clamp(1.1rem, 4.4vh, 1.6rem);
   line-height: 1.15;

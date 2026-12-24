@@ -572,6 +572,30 @@
     border-radius: var(--tile-radius);
   }
 
+  /* The game's name over the shot it missed, so the box stays two lines high. */
+  .panel:has(> .live-panel__body--shot) > .sim-problem {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    grid-template-areas: 'dot label more' 'dot detail more';
+    align-content: center;
+  }
+
+  .sim-problem__dot {
+    grid-area: dot;
+  }
+
+  .sim-problem__label {
+    grid-area: label;
+  }
+
+  .sim-problem__detail {
+    grid-area: detail;
+  }
+
+  .sim-problem__more {
+    grid-area: more;
+  }
+
   /* On Data and Flight an alert takes the place of the names in the header: its own row would crush the picture. */
   .panel:has(> .live-panel__body:not(.live-panel__body--shot)) {
     position: relative;
@@ -626,6 +650,12 @@
   /* Mock mode: the range runs under the header here, so below its buttons. */
   .panel-app .panel-app__main:has(.shot-view):not(:has(.drill-banner)) .simulate-bubble {
     top: calc(anchor(top) + var(--gap) + var(--tile) + var(--gap-in));
+  }
+
+  .panel-app
+    .panel-app__main:has(.shot-view):has(.panel > :is(.sim-problem, .aim-banner, .sim-player)):not(:has(.drill-banner))
+    .simulate-bubble {
+    top: calc(anchor(top) + var(--gap) + 2 * var(--tile) + 4 * var(--gap-in));
   }
 
   /* Mock mode: beside the drill's card, never on its Stop button. */

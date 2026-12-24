@@ -100,7 +100,7 @@ test('keeps shutdown on the Settings page and asks for confirmation', async ({ p
   await shutDown.click();
 
   await expect(page.getByRole('dialog', { name: 'Shut down OpenFlight?' })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Shut Down', exact: true })).toBeVisible();
+  await expect(page.getByRole('dialog').getByRole('button', { name: 'Shut down', exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Cancel' })).toBeVisible();
 });
 
@@ -162,14 +162,14 @@ test('switches between primary navigation views', async ({ page }) => {
   await expect(tabs).toHaveText([/^Live$/, /^Practice$/, /^Bag$/, /^Session2$/, /^More$/]);
   await expect(tabs.first()).toHaveAttribute('aria-pressed', 'true');
 
-  await openView(page, 'Profiles');
-  await expect(page.getByRole('region', { name: 'Profiles' })).toBeVisible();
-  await expect(page.locator('.panel-header').getByRole('button', { name: 'Add profile' })).toBeVisible();
+  await openView(page, 'Players');
+  await expect(page.getByRole('region', { name: 'Players' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Add player' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Simulate shot' })).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Change club' })).toHaveCount(0);
 
   await openView(page, 'Stats');
-  await expect(page.getByText('Avg ball')).toBeVisible();
+  await expect(page.getByText('Average ball speed')).toBeVisible();
   await expect(page.locator('.panel-header').getByRole('button', { name: 'Clear session' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Simulate shot' })).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Change club' })).toHaveCount(0);
@@ -181,7 +181,7 @@ test('switches between primary navigation views', async ({ page }) => {
   await expect(page.getByRole('button', { name: 'Change club' })).toHaveCount(0);
 
   await openView(page, 'Camera');
-  await expect(page.getByRole('heading', { name: 'Camera Not Available' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'No camera picture' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Simulate shot' })).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Change club' })).toHaveCount(0);
 
@@ -191,8 +191,8 @@ test('switches between primary navigation views', async ({ page }) => {
   await expect(page.getByRole('button', { name: 'Simulate shot' })).toHaveCount(0);
 
   await openView(page, 'Debug');
-  await expect(page.getByRole('heading', { name: 'System Status' })).toBeVisible();
-  await expect(page.getByText('mock')).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'System status' })).toBeVisible();
+  await expect(page.getByText('mock', { exact: true })).toBeVisible();
   await expect(page.locator('.panel-header').getByRole('button', { name: 'Record' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Simulate shot' })).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Change club' })).toHaveCount(0);
@@ -207,10 +207,10 @@ test('selecting a profile opens Live and does not offer delete on the active pro
   await gotoApp(page);
   await dismissPicker(page);
 
-  await openView(page, 'Profiles');
-  await page.getByRole('button', { name: 'Add profile' }).click();
+  await openView(page, 'Players');
+  await page.getByRole('button', { name: 'Add player' }).click();
   await page.getByPlaceholder('Name').fill('Alex');
-  await page.getByRole('dialog', { name: 'Add profile' }).getByRole('button', { name: 'Add profile' }).click();
+  await page.getByRole('dialog', { name: 'Add player' }).getByRole('button', { name: 'Add player' }).click();
 
   await expect(page.getByLabel('Remove Profile 1')).toBeVisible();
   await expect(page.getByLabel('Remove Alex')).toHaveCount(0);
@@ -224,17 +224,17 @@ test('does not allow deleting a profile that still has shots', async ({ page }) 
   await gotoApp(page);
   await dismissPicker(page);
 
-  await openView(page, 'Profiles');
-  await page.getByRole('button', { name: 'Add profile' }).click();
+  await openView(page, 'Players');
+  await page.getByRole('button', { name: 'Add player' }).click();
   await page.getByPlaceholder('Name').fill('Alex');
-  await page.getByRole('dialog', { name: 'Add profile' }).getByRole('button', { name: 'Add profile' }).click();
+  await page.getByRole('dialog', { name: 'Add player' }).getByRole('button', { name: 'Add player' }).click();
 
   await withControlSocket(async (socket) => {
     await simulateShot(socket);
   });
 
   await page.locator('.profiles-panel__card').filter({ hasText: 'Profile 1' }).click();
-  await openView(page, 'Profiles');
+  await openView(page, 'Players');
 
   await expect(page.getByLabel('Remove Alex')).toHaveCount(0);
 
@@ -266,10 +266,10 @@ test('confirms before clearing and only removes that profile, then returns to Li
   await gotoApp(page);
   await dismissPicker(page);
 
-  await openView(page, 'Profiles');
-  await page.getByRole('button', { name: 'Add profile' }).click();
+  await openView(page, 'Players');
+  await page.getByRole('button', { name: 'Add player' }).click();
   await page.getByPlaceholder('Name').fill('Alex');
-  await page.getByRole('dialog', { name: 'Add profile' }).getByRole('button', { name: 'Add profile' }).click();
+  await page.getByRole('dialog', { name: 'Add player' }).getByRole('button', { name: 'Add player' }).click();
   await expect(page.getByLabel('Remove Alex')).toHaveCount(0);
 
   await withControlSocket(async (socket) => {
@@ -281,7 +281,7 @@ test('confirms before clearing and only removes that profile, then returns to Li
 
   const dialog = page.getByRole('dialog', { name: "Clear Alex's session?" });
   await expect(dialog).toBeVisible();
-  await expect(dialog).toContainText("This removes Alex's shots. Other profiles are kept.");
+  await expect(dialog).toContainText('Saved shots stay in Bag.');
 
   await dialog.getByRole('button', { name: 'Cancel' }).click();
   await expect(dialog).toHaveCount(0);
@@ -297,7 +297,7 @@ test('confirms before clearing and only removes that profile, then returns to Li
   await expect(page.locator('.panel-header__subtitle')).toHaveText('Alex');
   await expect(page.getByText('Ready', { exact: true })).toBeVisible();
 
-  await openView(page, 'Profiles');
+  await openView(page, 'Players');
   await page.locator('.profiles-panel__card').filter({ hasText: 'Profile 1' }).click();
   await openView(page, 'Shots');
   await expect(page.locator('.shots-panel__row')).toHaveCount(1);
@@ -366,18 +366,18 @@ test('clicking the rename control opens the rename dialog and renames the profil
   await gotoApp(page);
   await dismissPicker(page);
 
-  await openView(page, 'Profiles');
-  await page.getByRole('button', { name: 'Add profile' }).click();
+  await openView(page, 'Players');
+  await page.getByRole('button', { name: 'Add player' }).click();
   await page.getByRole('textbox').fill('Rnage');
-  await page.getByRole('button', { name: 'Add profile' }).last().click();
+  await page.getByRole('button', { name: 'Add player' }).last().click();
 
   await page.getByLabel('Rename Rnage').click();
-  const dialog = page.getByRole('dialog', { name: 'Rename profile' });
+  const dialog = page.getByRole('dialog', { name: 'Rename player' });
   await expect(dialog).toBeVisible();
   await expect(dialog.getByRole('textbox')).toHaveValue('Rnage');
 
   await dialog.getByRole('textbox').fill('Range');
-  await dialog.getByRole('button', { name: 'Rename profile' }).click();
+  await dialog.getByRole('button', { name: 'Rename player' }).click();
 
   await expect(dialog).toHaveCount(0);
   await expect(page.locator('.profiles-panel__card').filter({ hasText: 'Range' })).toBeVisible();
@@ -389,20 +389,20 @@ test('types a new profile name with the on-screen keyboard', async ({ page }) =>
   await gotoApp(page);
   await dismissPicker(page);
 
-  await openView(page, 'Profiles');
-  await page.getByRole('button', { name: 'Add profile' }).click();
+  await openView(page, 'Players');
+  await page.getByRole('button', { name: 'Add player' }).click();
 
-  const dialog = page.getByRole('dialog', { name: 'Add profile' });
+  const dialog = page.getByRole('dialog', { name: 'Add player' });
   await expect(dialog.getByRole('group', { name: 'Keyboard' })).toBeVisible();
   await expect(dialog.getByRole('button', { name: 'Q', exact: true })).toBeInViewport();
-  await expect(dialog.getByRole('button', { name: 'Add profile', exact: true })).toBeInViewport();
+  await expect(dialog.getByRole('button', { name: 'Add player', exact: true })).toBeInViewport();
   await dialog.getByRole('button', { name: 'A', exact: true }).click();
   await dialog.getByRole('button', { name: 'L', exact: true }).click();
   await dialog.getByRole('button', { name: 'E', exact: true }).click();
   await dialog.getByRole('button', { name: 'X', exact: true }).click();
   await expect(dialog.getByRole('textbox')).toHaveValue('Alex');
 
-  await dialog.getByRole('button', { name: 'Add profile', exact: true }).click();
+  await dialog.getByRole('button', { name: 'Add player', exact: true }).click();
   await expect(page.locator('.profiles-panel__card').filter({ hasText: 'Alex' })).toBeVisible();
 });
 
@@ -410,16 +410,16 @@ test('pressing Enter in the name dialog confirms the rename', async ({ page }) =
   await gotoApp(page);
   await dismissPicker(page);
 
-  await openView(page, 'Profiles');
-  await page.getByRole('button', { name: 'Add profile' }).click();
+  await openView(page, 'Players');
+  await page.getByRole('button', { name: 'Add player' }).click();
   await page.getByRole('textbox').fill('Rnage');
-  await page.getByRole('button', { name: 'Add profile' }).last().click();
+  await page.getByRole('button', { name: 'Add player' }).last().click();
 
   await page.getByLabel('Rename Rnage').click();
   await page.getByRole('textbox').fill('Range');
   await page.getByRole('textbox').press('Enter');
 
-  await expect(page.getByRole('dialog', { name: 'Rename profile' })).toHaveCount(0);
+  await expect(page.getByRole('dialog', { name: 'Rename player' })).toHaveCount(0);
   await expect(page.locator('.profiles-panel__card').filter({ hasText: 'Range' })).toBeVisible();
 });
 
@@ -427,10 +427,10 @@ test('renaming a profile keeps its shots', async ({ page }) => {
   await gotoApp(page);
   await dismissPicker(page);
 
-  await openView(page, 'Profiles');
-  await page.getByRole('button', { name: 'Add profile' }).click();
+  await openView(page, 'Players');
+  await page.getByRole('button', { name: 'Add player' }).click();
   await page.getByRole('textbox').fill('Rnage');
-  await page.getByRole('button', { name: 'Add profile' }).last().click();
+  await page.getByRole('button', { name: 'Add player' }).last().click();
 
   // The server makes the new profile active as soon as it's created.
   await withControlSocket(async (socket) => {
@@ -439,7 +439,7 @@ test('renaming a profile keeps its shots', async ({ page }) => {
 
   await page.getByLabel('Rename Rnage').click();
   await page.getByRole('textbox').fill('Range');
-  await page.getByRole('button', { name: 'Rename profile' }).last().click();
+  await page.getByRole('button', { name: 'Rename player' }).last().click();
 
   // The header subtitle also renders the active profile's name, so scope to
   // the roster card to avoid an ambiguous match.
@@ -576,10 +576,10 @@ test('display route shows latest shot and recent shots from mock backend session
   await gotoApp(page, '/display');
 
   await expect(page.getByText('OpenFlight Display')).toBeVisible();
-  await expect(page.getByText('Socket connected')).toBeVisible();
+  await expect(page.getByText('Monitor connected')).toBeVisible();
   await expect(page.getByLabel('Recent shots').locator('.display-shot-chip')).toHaveCount(3);
-  await expect(page.getByLabel('Recent shots')).toContainText('pw');
-  await expect(page.getByLabel('Recent shots')).toContainText('7-iron');
+  await expect(page.getByLabel('Recent shots')).toContainText('Pitching Wedge');
+  await expect(page.getByLabel('Recent shots')).toContainText('7 Iron');
 });
 
 test('refreshes the display camera preview at supported kiosk sizes', async ({ page }) => {
