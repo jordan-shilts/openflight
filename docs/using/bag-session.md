@@ -15,7 +15,7 @@
   right the middle shot finishes.
 
 A club needs five shots before it gets a band or counts towards a gap. Unsure,
-estimated and simulated shots never count. Wedge chart balls are part swings,
+estimated and simulated shots never count. Half and three-quarter wedge chart balls are part swings,
 so they stay out as well, and the page says how many. The putter is not shown.
 
 If the stored shots cannot be read, the page says so and shows today's.

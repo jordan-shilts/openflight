@@ -84,7 +84,7 @@ describe('BagPanel', () => {
     };
     const html = render(rows('lw', 60, 6), { practiceRecords: [record] });
     expect(html).toContain('Shots counted: 5.');
-    expect(html).toContain('Wedge chart balls are part swings, so they are left out too: 1.');
+    expect(html).toContain('Half and three-quarter wedge chart balls are left out too: 1.');
   });
 
   it('counts shots without a known club instead of dropping them silently', () => {

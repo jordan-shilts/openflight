@@ -3,6 +3,7 @@ import type { HistoryRow } from '../../services/shotHistory';
 import type { Shot } from '../../types/shot';
 import { isPuttShot } from '../../types/shot';
 import { useDrillStore, type Drill } from '../../stores/useDrillStore';
+import { usePracticeStore } from '../../stores/usePracticeStore';
 import { t as translate } from '../../i18n';
 import { useI18n } from '../../i18n/useI18n';
 import type { UnitSystem } from '../../utils/units';
@@ -10,6 +11,7 @@ import { formatDistance, formatSpeed } from '../../utils/units';
 import { DrillBanner } from './DrillBanner';
 import { RangeScene } from './RangeScene';
 import { heroStatId, isLoose, SHOT_STAT_IDS, shotSentence, shotStats, usualValue, type ShotStat } from './shotReadout';
+import { partSwings } from './shotPool';
 import { rangeBar, usualRanges, type UsualMetricId, type UsualRange } from './usualRange';
 import './ShotView.css';
 
@@ -109,7 +111,15 @@ export function ShotView({
     () => earlierShots.filter((earlier) => earlier.club === shot.club),
     [earlierShots, shot.club]
   );
-  const ranges = useMemo(() => usualRanges(shot, earlierShots, history), [shot, earlierShots, history]);
+  const practiceRecords = usePracticeStore((state) => state.records);
+  const ranges = useMemo(() => {
+    const part = partSwings(practiceRecords);
+    return usualRanges(
+      shot,
+      earlierShots.filter((earlier) => !part.hasShot(earlier)),
+      history.filter((row) => !part.hasRow(row))
+    );
+  }, [shot, earlierShots, history, practiceRecords]);
   // t() is a stable import, so the language has to be named as an input.
   // eslint-disable-next-line react-hooks/exhaustive-deps -- see above
   const stats = useMemo(() => shotStats(shot, unitSystem), [shot, unitSystem, locale]);

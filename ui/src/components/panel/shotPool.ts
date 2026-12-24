@@ -42,7 +42,7 @@ function storedSide(row: HistoryRow, values: UsualValues): number | null {
   return values.carry * Math.tan(values.launch_h * RADIANS);
 }
 
-function shownSide(shot: Shot, values: UsualValues): number | null {
+export function shownSide(shot: Shot, values: UsualValues): number | null {
   return values.launch_h === null ? null : (shot.trajectory?.points.at(-1)?.[2] ?? null);
 }
 
@@ -92,7 +92,7 @@ function onOtherDays(first: unknown, second: unknown): boolean {
 }
 
 /**
- * Finds the balls of the wedge chart drill, which are part swings on purpose.
+ * Finds the wedge chart's half and three-quarter balls, which are short on purpose.
  * A stored shot goes by shot number and ball speed, like `isSameShot`; numbers
  * start over each session, so a match from another day is a different ball.
  */
@@ -100,7 +100,7 @@ export function partSwings(records: PracticeRecord[]) {
   const timestamps = new Set<unknown>();
   const byNumber = new Map<unknown, PracticeRecord['data'][]>();
   for (const { kind, data } of records) {
-    if (kind !== 'wedge_ball') continue;
+    if (kind !== 'wedge_ball' || data.swing === 'full') continue;
     timestamps.add(data.shot_timestamp);
     byNumber.set(data.shot_number, [...(byNumber.get(data.shot_number) ?? []), data]);
   }
@@ -116,7 +116,7 @@ export function partSwings(records: PracticeRecord[]) {
   };
 }
 
-/** The pool without wedge chart balls, and how many of them that left out. */
+/** The pool without the wedge chart's part swings, and how many of them that left out. */
 export function fullSwingPool(
   player: Player,
   sessionShots: Shot[],

@@ -90,6 +90,12 @@ const wedgeBall = (
 describe('wedge chart balls', () => {
   const stored = row({ shot_number: 9, ball_speed_mph: 60.12, shot_at: '2026-12-22T18:00:00+00:00' });
 
+  it('count like any other shot when they were full swings', () => {
+    const { hasShot, hasRow } = partSwings([wedgeBall({ swing: 'full' })]);
+    expect(hasShot(shot({ timestamp: '2026-12-22T10:00:00' }))).toBe(false);
+    expect(hasRow(stored)).toBe(false);
+  });
+
   it('are found on screen by timestamp', () => {
     const { hasShot } = partSwings([wedgeBall()]);
     expect(hasShot(shot({ timestamp: '2026-12-22T10:00:00' }))).toBe(true);

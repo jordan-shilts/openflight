@@ -107,7 +107,7 @@ describe('SessionPanel', () => {
     expect(render([shot('a', { ball_speed_source: 'unsure' })], 'a')).toContain('its speed is not certain');
     expect(render([shot('a', { launch_angle_vertical_source: 'mock' })], 'a')).toContain('came from the test button');
     const record: PracticeRecord = { id: 'r', profile_id: 'morgan', kind: 'wedge_ball', data: { shot_timestamp: 'a' } };
-    expect(render([shot('a')], 'a', [record])).toContain('A wedge chart ball.');
+    expect(render([shot('a')], 'a', [record])).toContain('A wedge chart ball with a part swing.');
   });
 
   it('closes the sheet of a ball that is gone', () => {

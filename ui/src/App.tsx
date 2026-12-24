@@ -39,6 +39,7 @@ import {
   PickerOverlay,
   PhoneLinkOverlay,
   PlayerStrip,
+  PracticePanel,
   ClubPanel,
   ShotsPanel,
   StatsPanel,
@@ -55,6 +56,7 @@ import { getTrainingImplementLabel } from './data/trainingImplements';
 import { unlockAudioCue } from './utils/audioCue';
 import { useLaunchDaddy, LaunchDaddyOverlay, LaunchDaddyBrand } from './components/LaunchDaddy';
 
+import { forgetDeletedShot } from './components/panel/wedgeDrill';
 import { useI18n } from './i18n/useI18n';
 import './components/panel/panel.css';
 import './components/panel/pages.css';
@@ -213,6 +215,7 @@ function AppContent() {
   const handleDeleteShot = (timestamp: string) => {
     useValidationStore.getState().removeEntry(timestamp);
     socketService.deleteShot(timestamp);
+    void forgetDeletedShot(activeProfileId, timestamp);
   };
 
   const openAddProfile = () => {
@@ -241,13 +244,22 @@ function AppContent() {
     closeProfileDialog();
   };
 
+  const selectClub = (id: string) => {
+    setSelectedClub(id);
+    socketService.setClub(id);
+  };
+
+  const showShotScreen = () => {
+    setCurrentView('live');
+    setLiveView('shot');
+  };
+
   const handlePickerSelect = (id: string) => {
     if (isSwingSpeedMode) {
       setSelectedTrainingImplement(id);
       socketService.setTrainingImplement(id);
     } else {
-      setSelectedClub(id);
-      socketService.setClub(id);
+      selectClub(id);
     }
     setPickerOpen(false);
   };
@@ -398,6 +410,20 @@ function AppContent() {
             </ShotProcessingArea>
             {debugMode && <SimShotBadges latestSimShots={latestSimShots} />}
           </>
+        )}
+        {currentView === 'practice' && (
+          <PracticePanel
+            profileId={activeProfileId}
+            profileName={activeProfileName}
+            shots={shots}
+            history={shotHistory}
+            connected={connected}
+            swingSpeedMode={isSwingSpeedMode}
+            onShowLive={() => setCurrentView('live')}
+            onShowShot={showShotScreen}
+            onShowPractice={() => setCurrentView('practice')}
+            onSelectClub={selectClub}
+          />
         )}
         {currentView === 'club' && (
           <ClubPanel

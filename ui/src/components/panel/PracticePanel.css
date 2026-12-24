@@ -1,0 +1,291 @@
+/* The practice hub, the wedge chart and the random targets page. */
+
+/* The header names the page; an upright phone has no room for it there. */
+.practice__title {
+  display: none;
+}
+
+.practice .page__columns {
+  margin-top: 0;
+}
+
+.practice__cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr));
+  gap: 0.75rem;
+}
+
+.page .practice__card {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  padding: 0.9rem 1rem 1rem;
+  border: 1px solid var(--color-border);
+  border-radius: 0.75rem;
+  background: var(--color-surface);
+  color: var(--color-text);
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.practice__card svg {
+  display: block;
+  width: 100%;
+  height: min(7rem, 21vh);
+  margin-top: auto;
+  padding-top: 0.6rem;
+}
+
+.practice-art__on {
+  fill: color-mix(in srgb, var(--page-turf) 55%, #b9e08c);
+}
+
+.practice-art__off {
+  fill: color-mix(in srgb, var(--color-text) 16%, var(--color-surface));
+}
+
+.practice-art__pole {
+  stroke: var(--color-text);
+  stroke-width: 3;
+}
+
+.practice-art__flag {
+  fill: var(--page-mark);
+}
+
+.practice-art__ball {
+  fill: var(--page-ball);
+  stroke: rgba(20, 20, 15, 0.5);
+}
+
+.practice__speed,
+.practice__running {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.practice__speed {
+  margin-top: 0.75rem;
+  padding: 0.65rem 1rem;
+  border: 1px solid var(--color-border-soft);
+  border-radius: 0.75rem;
+}
+
+.practice__speed strong {
+  font-size: 0.875rem;
+}
+
+.practice__speed .page__button {
+  flex: none;
+}
+
+.practice__running {
+  margin-bottom: 0.75rem;
+}
+
+.practice__running .drill-banner {
+  flex: 1;
+  justify-content: space-between;
+}
+
+.practice__side {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+  min-width: 0;
+}
+
+.practice__side .page__title {
+  font-size: 1.0625rem;
+}
+
+.page .practice__start {
+  flex: 1;
+  min-height: 3rem;
+  font-size: 0.9375rem;
+}
+
+.page__button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.practice__question,
+.practice__fact {
+  margin: 0;
+  font-size: 0.875rem;
+  font-weight: 600;
+  line-height: 1.35;
+}
+
+.practice__fact {
+  padding-top: 0.6rem;
+  border-top: 1px solid var(--color-border-soft);
+}
+
+.practice__alert {
+  margin: 0;
+  padding: 0.5rem 0.7rem;
+  border-left: 3px solid var(--page-mark);
+  background: color-mix(in srgb, var(--page-mark) 14%, transparent);
+  color: var(--color-text);
+  font-size: 0.8125rem;
+  line-height: 1.35;
+}
+
+/* ------------------------------------------------------------ wedge chart -- */
+
+.wedge__grid {
+  display: grid;
+  grid-template-columns: 2.6rem repeat(3, minmax(0, 1fr));
+  gap: 0.35rem;
+  align-items: center;
+}
+
+.wedge__head {
+  color: var(--color-text-muted);
+  font-size: 0.6875rem;
+  text-align: center;
+}
+
+.wedge__head:first-child {
+  text-align: left;
+}
+
+.wedge__club {
+  font-weight: 700;
+  font-size: 0.9375rem;
+}
+
+.page .wedge__square {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.15rem;
+  min-width: 0;
+  min-height: max(44px, 13.5vh);
+  padding: 0.2rem;
+  border: 1px dashed var(--color-border);
+  border-radius: 0.6rem;
+  background: transparent;
+  color: var(--color-text-muted);
+  font-family: inherit;
+  cursor: pointer;
+}
+
+.page .wedge__square--filled {
+  border: 1px solid transparent;
+  background: var(--page-turf);
+  color: var(--page-ball);
+}
+
+.page .wedge__square[aria-pressed='true'] {
+  outline: 3px solid var(--page-mark);
+  outline-offset: 0;
+}
+
+.wedge__carry {
+  font-size: 1.5rem;
+}
+
+.wedge__square small {
+  font-size: 0.625rem;
+  line-height: 1.1;
+}
+
+/* --------------------------------------------------------- random targets -- */
+
+.targets__limit {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.6fr);
+  align-items: center;
+  gap: 0.5rem;
+  font-size: 0.875rem;
+}
+
+.targets__facts {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.5rem;
+  margin: 0;
+}
+
+.targets__facts dt {
+  color: var(--color-text-muted);
+  font-size: 0.6875rem;
+}
+
+.targets__facts dd {
+  margin: 0.25rem 0 0;
+  font-size: 1.75rem;
+}
+
+.targets__facts small {
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+
+.targets__balls {
+  display: grid;
+  grid-template-columns: repeat(10, minmax(0, 1fr));
+  gap: 0.25rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  text-align: center;
+}
+
+.targets__balls li {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+  font-size: 0.75rem;
+}
+
+.targets__balls small {
+  color: var(--color-text-muted);
+  font-size: 0.625rem;
+}
+
+.targets__bar {
+  display: flex;
+  align-items: flex-end;
+  height: max(2rem, 11vh);
+  border-radius: 0.25rem;
+  background: color-mix(in srgb, var(--color-text) 10%, transparent);
+  overflow: hidden;
+}
+
+.targets__bar span {
+  width: 100%;
+  background: color-mix(in srgb, var(--page-turf) 55%, #b9e08c);
+}
+
+@media (max-width: 640px) and (orientation: portrait) {
+  .page .wedge__square {
+    min-height: 4rem;
+  }
+
+  .practice .practice__title {
+    display: block;
+    margin-bottom: 0.6rem;
+  }
+
+  .panel:has(.practice__title) .panel-header__identity > :nth-child(n + 4) {
+    display: none;
+  }
+}
+
+@media (max-height: 420px) {
+  .page.practice {
+    padding-bottom: 0.6rem;
+  }
+
+  .practice__card svg {
+    height: 13vh;
+  }
+}
