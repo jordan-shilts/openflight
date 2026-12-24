@@ -165,7 +165,7 @@ describe('LivePanel', () => {
   it('shows the profile and club in the header', () => {
     const html = render(makeShot(), [makeShot(), makeShot(), makeShot()]);
 
-    expect(html).toContain('panel-header__subtitle"><span class="live-panel__saving">Saving as </span>James<');
+    expect(html).toContain('panel-header__subtitle">James<');
     expect(html).toContain('panel-header__club">DR<');
     expect(html).not.toContain('mph / yds');
     expect(html).not.toContain('Shot 03');

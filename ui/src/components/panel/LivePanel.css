@@ -45,10 +45,3 @@
     font-size: 0.875rem;
   }
 }
-
-/* A phone has room for the name alone. */
-@media (max-width: 640px) and (orientation: portrait) {
-  .live-panel__saving {
-    display: none;
-  }
-}

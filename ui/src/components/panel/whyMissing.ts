@@ -1,0 +1,68 @@
+import { t } from '../../i18n';
+import type { MessageKey } from '../../i18n/en';
+import type { MissingField, Shot } from '../../types/shot';
+import { hasMeasuredLaunch, isPuttShot, isSwingSpeedShot, startLineStatus } from '../../types/shot';
+import { isSimulatedShot } from './usualRange';
+
+/** The recorder's name for a number, by the id the screens use. */
+const FIELDS: Record<string, MissingField> = {
+  ball_speed: 'ball_speed',
+  club_speed: 'club_speed',
+  launch_v: 'launch',
+  launch_h: 'direction',
+  carry: 'carry',
+};
+
+function speedReason(shot: Shot): MessageKey | null {
+  if (shot.ball_speed_source === 'unsure') return 'why.speedUnsure';
+  if (shot.ball_speed_source === 'estimated' || !Number.isFinite(shot.ball_speed_mph)) return 'why.speedNotTimed';
+  return null;
+}
+
+/** Worked out from what the shot kept: older shots carry no reason of their own. */
+function fallbackReason(id: string, shot: Shot): MessageKey | null {
+  switch (id) {
+    case 'ball_speed':
+      return speedReason(shot);
+    case 'club_speed':
+      return shot.club_speed_mph === null ? 'why.clubNotSeen' : null;
+    case 'smash':
+      return speedReason(shot) ?? (shot.club_speed_mph === null ? 'why.clubNotSeen' : null);
+    case 'launch_v':
+      return hasMeasuredLaunch(shot) ? null : 'why.launchNotSeen';
+    case 'launch_h': {
+      const status = startLineStatus(shot);
+      if (status === 'measured') return null;
+      return status === 'notAimed' ? 'why.notAimed' : 'why.directionNotSeen';
+    }
+    case 'carry':
+      return speedReason(shot) ?? (hasMeasuredLaunch(shot) || isPuttShot(shot) ? null : 'why.launchNotSeen');
+    case 'spin':
+      return shot.spin_source === 'measured' ? null : 'why.spinNotMeasured';
+    default:
+      return null;
+  }
+}
+
+/**
+ * Why a number is missing or doubtful, in a few words; null when it was measured.
+ * The recorder's own reason comes first, else one worked out from the shot.
+ */
+export function whyMissing(id: string, shot: Shot): string | null {
+  if (isSimulatedShot(shot) || isSwingSpeedShot(shot)) return null;
+  const told = shot.missing?.find((entry) => entry.field === FIELDS[id])?.text;
+  if (told) return told;
+  const key = fallbackReason(id, shot);
+  return key === null ? null : t(key);
+}
+
+/** The one reason worth a line beside the whole shot, the most serious first; null when all was read. */
+export function whyDoubtful(shot: Shot): string | null {
+  if (shot.status_reason) return shot.status_reason;
+  for (const id of ['ball_speed', 'launch_v', 'launch_h', 'club_speed']) {
+    if (isPuttShot(shot) && id !== 'ball_speed') return null;
+    const why = whyMissing(id, shot);
+    if (why !== null) return why;
+  }
+  return null;
+}

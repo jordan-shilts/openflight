@@ -217,7 +217,7 @@ test('selecting a profile opens Live and does not offer delete on the active pro
 
   await page.locator('.profiles-panel__card').filter({ hasText: 'Profile 1' }).click();
   await expect(page.locator('.panel-header__title')).toHaveText('Live');
-  await expect(page.locator('.panel-header__subtitle')).toHaveText('Saving as Profile 1');
+  await expect(page.locator('.panel-header__subtitle')).toHaveText('Profile 1');
 });
 
 test('does not allow deleting a profile that still has shots', async ({ page }) => {
@@ -294,7 +294,7 @@ test('confirms before clearing and only removes that profile, then returns to Li
     .click();
 
   await expect(page.locator('.panel-header__title')).toHaveText('Live');
-  await expect(page.locator('.panel-header__subtitle')).toHaveText('Saving as Alex');
+  await expect(page.locator('.panel-header__subtitle')).toHaveText('Alex');
   await expect(page.getByText('Ready', { exact: true })).toBeVisible();
 
   await openView(page, 'Profiles');

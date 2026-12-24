@@ -54,7 +54,7 @@ test.beforeEach(async () => {
 
 const switchButton = (page: Page) =>
   page.locator('.panel-header').getByRole('button', { name: 'Switch profile', exact: true });
-const savingAs = (page: Page) => page.locator('.panel-header__subtitle');
+const playerShown = (page: Page) => page.locator('.panel-header__subtitle');
 
 /** Opens the player picker from the Live header. */
 async function openPlayers(page: Page) {
@@ -90,14 +90,14 @@ test.describe('switching players', () => {
     await gotoApp(page);
     await dismissPicker(page);
 
-    await expect(savingAs(page)).toHaveText('Saving as Profile 1');
+    await expect(playerShown(page)).toHaveText('Profile 1');
     let picker = await openPlayers(page);
     await expect(picker.getByRole('button', { name: 'Profile 1 (0)' })).toHaveAttribute('aria-pressed', 'true');
     await picker.getByRole('button', { name: 'Morgan (1)' }).click();
     await expect(picker).toBeHidden();
 
     await expect(page.locator('.panel-header__title')).toHaveText('Live');
-    await expect(savingAs(page)).toHaveText('Saving as Morgan');
+    await expect(playerShown(page)).toHaveText('Morgan');
     await openDataView(page);
     await expect(page.locator('.live-panel__grid .metric-card')).toHaveCount(10);
 
@@ -130,7 +130,7 @@ test.describe('switching players', () => {
     const picker = await openPlayers(page);
     await picker.getByRole('button', { name: 'Close Switch profile' }).click();
     await expect(picker).toBeHidden();
-    await expect(savingAs(page)).toHaveText('Saving as Profile 1');
+    await expect(playerShown(page)).toHaveText('Profile 1');
   });
 });
 
@@ -173,7 +173,7 @@ for (const viewport of KIOSK_VIEWPORTS) {
       await expect(options).toHaveCount(MAX_PROFILES); // no room to add another
       for (const option of await options.all()) await expect(option).toBeInViewport({ ratio: 1 });
       await options.last().tap();
-      await expect(savingAs(page)).toHaveText(`Saving as ${names[names.length - 1]}`);
+      await expect(playerShown(page)).toHaveText(`${names[names.length - 1]}`);
 
       await openView(page, 'Profiles');
       const panel = page.locator('.panel');
