@@ -89,10 +89,17 @@ export const fr: Messages = {
   'setup.courseDetail': 'La caméra trouve chaque balle',
   'setup.monitor': 'Moniteur',
   'setup.target': 'Cible',
-  'setup.radar': 'Radar',
   'setup.ballDistance': 'Distance de la balle',
   'setup.net': 'Filet',
   'setup.radarHeight': 'Hauteur du radar',
+  'setup.height': 'Hauteur',
+  'setup.netDistance': 'Distance du filet',
+  'setup.undo': 'Annuler',
+  'setup.checkNet': 'Vérifiez le filet',
+  'setup.netTooClose': 'Filet trop près. Mesurez depuis le moniteur',
+  'setup.measureBall': 'Du moniteur à la balle',
+  'setup.measureNet': 'Du moniteur au filet',
+  'setup.measureHeight': 'Du sol au radar',
   'setup.auto': 'Auto',
   'setup.on': 'Oui',
   'setup.off': 'Non',
@@ -125,6 +132,8 @@ export const fr: Messages = {
     "Gauche et droite sont vues de derrière le moniteur, face à la cible. Si l'anneau n'est pas sur votre balle, fiez-vous à la balle.",
   'setup.infoBallLine':
     "Avec la ligne par la balle, tout droit va de la caméra à travers la balle. Sans elle, c'est la ligne droite réglée sur vos coups.",
+  'setup.infoRoom':
+    "Touchez le moniteur, la balle ou le filet, puis faites-le glisser ou utilisez moins et plus. Les deux distances partent du moniteur. Les distances sont à l'échelle.",
   'setup.infoDistances':
     "La caméra apprend l'échelle avec la distance mesurée en Simulateur. Sur le parcours, Auto mesure la distance à chaque swing ; plus ou moins la règle à la main.",
   'setup.infoStraight':

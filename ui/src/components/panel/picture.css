@@ -376,10 +376,6 @@
     height: 16rem;
   }
 
-  .room-picture {
-    flex: none;
-  }
-
   .picture-page__side--rows {
     gap: var(--gap);
   }
