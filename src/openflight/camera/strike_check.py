@@ -68,7 +68,7 @@ from __future__ import annotations
 import math
 import zipfile
 import zlib
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 import numpy as np
@@ -82,6 +82,7 @@ from openflight.camera.ball_size import (
     BallSize,
     measure_ball_before_impact,
 )
+from openflight.camera.clip_rate import look_count, look_start
 from openflight.camera.flight_fit import RestingBall, find_resting_ball
 
 # Where a resting ball is looked for, as fractions of the frame (rows, then
@@ -856,12 +857,27 @@ def _not_left(frames, trigger_index, watch: SpotWatch, found: BallSize | None) -
 def check_strike_in_clip(
     clip_dir: Path | str, *, previous: tuple[float, float] | None = None
 ) -> StrikeCheck:
-    """``check_strike`` on a saved shot-format clip; an unreadable clip saw no ball."""
+    """``check_strike`` on a saved shot-format clip; an unreadable clip saw no ball.
+
+    A clip from a faster camera is read at the rate the rules were tuned at
+    (``clip_rate``); the frames reported are the saved clip's own."""
     try:
         with np.load(Path(clip_dir) / "frames.npz") as archive:
             frames = archive["frames"]
             trigger_index = int(archive["pre_trigger_count"]) - 1
+            looks = look_count(archive.get("sensor_timestamp_ns"))
     except (OSError, KeyError, ValueError, EOFError, zipfile.BadZipFile, zlib.error):
         # a clip cut short or damaged on the SD card: the camera can't tell
         return StrikeCheck(None, None, None, False, "clip unreadable", False)
-    return check_strike(frames, trigger_index, previous=previous)
+    if looks == 1:
+        return check_strike(frames, trigger_index, previous=previous)
+    start = look_start(trigger_index, looks)
+    check = check_strike(frames[start::looks], trigger_index // looks, previous=previous)
+    if check.rest is None:
+        return check
+    rest = replace(
+        check.rest,
+        gone_at=start + looks * check.rest.gone_at,
+        sharp_frames=looks * check.rest.sharp_frames,
+    )
+    return replace(check, rest=rest)

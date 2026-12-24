@@ -69,6 +69,7 @@ import numpy as np
 from scipy import ndimage
 from scipy.optimize import least_squares
 
+from openflight.camera.clip_rate import look_count, look_start, one_look
 from openflight.camera.flight_search import Screen, best_cell
 from openflight.camera.lens import Lens
 from openflight.camera.shaft_line import follows_the_shaft
@@ -260,6 +261,10 @@ RISING_VLA_RANGE_DEG = (-1.0, 50.0)
 # struck 7 ms after the trigger by an independent fit, spot empty at +6), and a
 # search around the emptied spot alone read it 6.8 deg off.
 DEPARTURE_SHIFT_FRAMES = 3
+# A faster camera's clip is fitted twice, on every other frame (``_both_looks``).
+# Two readings of one ball this far apart are not both of the ball.
+LOOKS_AGREE_DEG = 3.0
+LOOKS_AGREE_SPEED = 0.10
 
 
 @dataclass(frozen=True)
@@ -381,6 +386,9 @@ class PreparedClip:
     # the blob maps made for this clip so far; copies made with ``replace``
     # share them (same frames, same background)
     blob_maps: BlobMaps | None = field(default=None, repr=False)
+    # the same swing in the frames between this clip's, from a faster camera
+    # (``clip_rate``): fitted on its own, and the two compared (``_both_looks``)
+    other_look: PreparedClip | None = None
 
 
 class CameraModel:
@@ -1065,7 +1073,31 @@ def prepare_launch(
     (the last swing's resting ball) help ``choose_resting_ball``.
     ``departure_index``, the frame the clip check saw the ball's spot empty
     in: DEPARTURE_SHIFT_FRAMES or more after the trigger, the search is made
-    around the frame before it too (``PreparedClip.shifted``)."""
+    around the frame before it too (``PreparedClip.shifted``).
+
+    A clip from a faster camera is prepared as two at the rate the rules were tuned
+    at (``PreparedClip.other_look``)."""
+    looks = look_count(timestamps_ns) if len(frames) == len(timestamps_ns) else 1
+    prepared = None
+    for look in reversed(range(min(looks, 2))):
+        departure = departure_index
+        if departure is not None:  # the look's first frame at or after it
+            departure = -(-(departure - look_start(trigger_index, looks, look)) // looks)
+        one = _prepare_look(
+            *one_look(frames, timestamps_ns, trigger_index, looks, look),
+            focal_px,
+            ball_hint,
+            previous_ball,
+            departure,
+        )
+        prepared = one if prepared is None else replace(one, other_look=prepared)
+    return prepared
+
+
+def _prepare_look(  # pylint: disable=too-many-arguments
+    frames, timestamps_ns, trigger_index, focal_px, ball_hint, previous_ball, departure_index
+) -> PreparedClip:
+    """``prepare_launch`` on a clip at the usual rate."""
     prepared = _prepare_launch(
         frames, timestamps_ns, trigger_index, focal_px, ball_hint, previous_ball
     )
@@ -1129,6 +1161,8 @@ def _prepare_launch(  # pylint: disable=too-many-arguments
 def warm_launch(prepared: PreparedClip) -> None:
     """Make the blob maps the slow and recovery searches would need, ahead of
     the ball speed. Changes no result: a search makes what is missing."""
+    if prepared.other_look is not None:
+        warm_launch(prepared.other_look)
     for clip in (prepared, prepared.shifted):
         if clip is None or clip.status is not None or clip.frames_dropped:
             continue
@@ -1210,7 +1244,52 @@ def _search_launch(
     return launch, (hla, vla, impact)
 
 
+def _both_looks(prepared: PreparedClip, fit) -> CameraLaunch | None:
+    """``fit`` (a prepared clip to its launch) on both looks at a faster camera's clip.
+
+    Both read: their mean, or neither when they differ by more than LOOKS_AGREE_DEG
+    or LOOKS_AGREE_SPEED ("looks_disagree"). One read: that one, which is what the
+    usual rate would have had. Impact stays timed from the clip's own trigger."""
+    one = fit(prepared)
+    if prepared.other_look is None:
+        return one
+    other = fit(prepared.other_look)
+    if other is None or not other.accepted:
+        if one is None or one.accepted or other is None:
+            return one or other
+        # "the ball stayed" doubts the strike itself: only when both looks say it
+        return other if one.status == "ball_stayed" else one
+    other = _retimed(prepared, prepared.other_look, other)
+    if one is None or not one.accepted:
+        return other
+    apart = max(abs(one.hla_axis_deg - other.hla_axis_deg), abs(one.vla_deg - other.vla_deg))
+    speeds = [x.camera_speed_mph for x in (one, other) if x.camera_speed_mph is not None]
+    differ = len(speeds) == 2 and max(speeds) > (1.0 + LOOKS_AGREE_SPEED) * min(speeds)
+    if apart > LOOKS_AGREE_DEG or (differ and one.method == "camera_speed"):
+        return replace(one, accepted=False, status="looks_disagree")
+    return replace(
+        one,
+        hla_axis_deg=(one.hla_axis_deg + other.hla_axis_deg) / 2.0,
+        vla_deg=(one.vla_deg + other.vla_deg) / 2.0,
+        impact_ms=(one.impact_ms + other.impact_ms) / 2.0,
+        camera_speed_mph=sum(speeds) / len(speeds) if speeds else None,
+        camera_speed_sigma_mph=(
+            one.camera_speed_sigma_mph
+            if one.camera_speed_mph is not None
+            else other.camera_speed_sigma_mph
+        ),
+    )
+
+
 def finish_launch(
+    prepared: PreparedClip, ball_speed_mps: float, geometry: CameraGeometry
+) -> CameraLaunch:
+    """The flight search on a prepared clip, once the radar has the ball speed
+    (``_finish_look``); on a faster camera's clip, on both looks at it."""
+    return _both_looks(prepared, lambda look: _finish_look(look, ball_speed_mps, geometry))
+
+
+def _finish_look(
     prepared: PreparedClip, ball_speed_mps: float, geometry: CameraGeometry
 ) -> CameraLaunch:
     """The flight search on a prepared clip, once the radar has the ball speed
@@ -1270,6 +1349,13 @@ def follow_unread_launch(
     not let it replace or retime anything already measured."""
     if not (math.isfinite(ball_speed_mps) and ball_speed_mps > SLOW_BALL_MAX_MPH * MPH):
         return None
+    spots = _both_looks(prepared, lambda look: _follow_look(look, ball_speed_mps, geometry))
+    return spots if spots is not None and spots.accepted else None
+
+
+def _follow_look(
+    prepared: PreparedClip, ball_speed_mps: float, geometry: CameraGeometry
+) -> CameraLaunch | None:
     if _check_prepared(prepared, geometry) is not None:
         return None
     spots = _spot_launch(prepared, ball_speed_mps, geometry)
@@ -1281,11 +1367,17 @@ def follow_unread_launch(
 
 def _from_own_trigger(prepared: PreparedClip, shifted: CameraLaunch) -> CameraLaunch:
     """A launch of ``prepared.shifted``, timed from the clip's own trigger."""
-    if shifted.impact_ms is None:
-        return shifted
-    stamps = prepared.timestamps_ns
-    moved = int(stamps[prepared.shifted.trigger_index]) - int(stamps[prepared.trigger_index])
-    return replace(shifted, impact_ms=shifted.impact_ms + moved / 1e6)
+    return _retimed(prepared, prepared.shifted, shifted)
+
+
+def _retimed(prepared: PreparedClip, other: PreparedClip, launch: CameraLaunch) -> CameraLaunch:
+    """``other``'s launch, timed from ``prepared``'s trigger."""
+    if launch.impact_ms is None:
+        return launch
+    moved = int(other.timestamps_ns[other.trigger_index]) - int(
+        prepared.timestamps_ns[prepared.trigger_index]
+    )
+    return replace(launch, impact_ms=launch.impact_ms + moved / 1e6)
 
 
 def _spot_launch(
@@ -1622,7 +1714,7 @@ def finish_launch_without_speed(prepared: PreparedClip, geometry: CameraGeometry
     that track are fitted with speed free (``_fit_track``), which must be
     tight. Its ``hits`` are the seed search's. Raises ValueError when the
     clip was prepared for another focal length."""
-    return _launch_without_speed(prepared, geometry, _timing())
+    return _both_looks(prepared, lambda look: _launch_without_speed(look, geometry, _timing()))
 
 
 def camera_speed_check(prepared: PreparedClip, geometry: CameraGeometry) -> CameraLaunch:
@@ -1630,7 +1722,8 @@ def camera_speed_check(prepared: PreparedClip, geometry: CameraGeometry) -> Came
     posting one: up to 70 m/s, from more seeds, one centre fewer (CHECK_*).
     A speed the radar may have read wrong (the OPS243 at 10 ksps, where every
     ball over ~70 mph folds to a slower one) stands only when this agrees."""
-    return _launch_without_speed(prepared, geometry, _check_timing())
+    timing = _check_timing()
+    return _both_looks(prepared, lambda look: _launch_without_speed(look, geometry, timing))
 
 
 def _launch_without_speed(
