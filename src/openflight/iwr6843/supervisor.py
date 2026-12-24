@@ -398,7 +398,8 @@ class SwitchingMonitor:
         self.hold_s = hold_s
         self._sequence = 0
         self._offset = 0
-        self._last_edge = 0.0
+        self._last_edge = 0.0  # the last edge's own stamp (wall time)
+        self._last_edge_mono: float | None = None
         self._last_trigger_mono: float | None = None
         self._debounce_s = debounce_s
         self._clock = clock
@@ -461,12 +462,21 @@ class SwitchingMonitor:
             if accepted:
                 self._last_trigger_mono = self._clock()
             return accepted
+        now = self._clock()
         edge = time.time() if timestamp is None else float(timestamp)
         with self._lock:
-            if self._stopped or edge - self._last_edge < self._debounce_s:
+            # An echo is close on the monotonic clock and on the edges' own
+            # stamps. Never the wall alone: a clock stepped back would refuse
+            # every strike until it caught up.
+            if self._stopped or (
+                self._last_edge_mono is not None
+                and now - self._last_edge_mono < self._debounce_s
+                and 0.0 <= edge - self._last_edge < self._debounce_s
+            ):
                 return False
+            self._last_edge_mono = now
             self._last_edge = edge
-            self._last_trigger_mono = now = self._clock()
+            self._last_trigger_mono = now
             self._sequence += 1
             if self._monitor is not None:
                 self._offset += 1  # the TI's own count does not know this swing
@@ -478,10 +488,19 @@ class SwitchingMonitor:
                 raw=None,
                 path=None,
                 error=TI_OFFLINE_ERROR,
+                trigger_monotonic=now,
             )
             self._standin.append((now + self.hold_s, capture))
             self._lock.notify_all()
         return True
+
+    def clock_moved(self) -> None:
+        """The wall clock was stepped: forget the last edge, here and in the TI."""
+        with self._lock:
+            self._last_edge_mono = None
+            monitor = self._monitor
+        if monitor is not None and hasattr(monitor, "clock_moved"):
+            monitor.clock_moved()
 
     def capture_for_shot(self, impact_timestamp: float | None, *, timeout_s: float = 12.0):
         """Next capture: stand-in ones first, then the TI's (renumbered)."""

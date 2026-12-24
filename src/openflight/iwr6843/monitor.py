@@ -52,12 +52,21 @@ class IWR6843Capture:
     path: Path | None
     error: str | None = None
     temperature_report: dict[str, int] | None = None
+    # ``time.monotonic()`` at the edge. The wall stamp above is taken once, at
+    # the edge, and only labels the swing; every wait and age is timed on this.
+    trigger_monotonic: float | None = None
 
     @property
     def valid(self) -> bool:
         """Whether a complete dump was captured."""
         return self.raw is not None and self.error is None
 
+
+# Edges closer than this on the monotonic clock are one strike ringing.
+DEBOUNCE_S = 0.1
+# Wall minus monotonic moving by more than this between two edges: the clock
+# was stepped (a client time, NTP).
+CLOCK_STEP_S = 1.0
 
 # Failed dumps in a row before the monitor asks the TI whether it lost its setup.
 FAILED_DUMPS_TO_CHECK = 2
@@ -110,7 +119,11 @@ class IWR6843CaptureMonitor:
         self._capture_active = False
         self._sequence = 0
         self._last_edge_timestamp = 0.0
-        self._events: queue.Queue[float | None] = queue.Queue(maxsize=1)
+        self._last_edge_monotonic: float | None = None
+        self._last_wall_minus_mono: float | None = None
+        # (wall stamp, monotonic) per accepted edge; a bare float is read as a
+        # wall stamp taken now.
+        self._events: queue.Queue = queue.Queue(maxsize=1)
         self._captures: deque[IWR6843Capture] = deque()
         self._condition = threading.Condition()
         self._worker: threading.Thread | None = None
@@ -230,22 +243,32 @@ class IWR6843CaptureMonitor:
         """Queue a GPIO edge without doing serial work in the callback."""
         if not self._running or not self._armed:
             return False
+        edge_monotonic = time.monotonic()
         edge_timestamp = time.time() if timestamp is None else float(timestamp)
         with self._condition:
+            self._note_clock_step(edge_timestamp - edge_monotonic)
             # Reject acoustic ringing and any second edge while the seven-second
             # UART dump is in flight. The OPS side makes the same shot wait.
             # Re-check running/armed under the lock: stop() may have won the race.
+            # An echo is close on the monotonic clock and on the edges' own
+            # stamps; on wall time alone a clock stepped back would refuse
+            # every strike until it caught up.
             if (
                 not self._running
                 or not self._armed
                 or self._capture_active
                 or not self._events.empty()
-                or edge_timestamp - self._last_edge_timestamp < 0.1
+                or (
+                    self._last_edge_monotonic is not None
+                    and edge_monotonic - self._last_edge_monotonic < DEBOUNCE_S
+                    and 0.0 <= edge_timestamp - self._last_edge_timestamp < DEBOUNCE_S
+                )
             ):
                 logger.debug("[IWR6843] Ignoring duplicate/busy trigger edge")
                 return False
             self._last_edge_timestamp = edge_timestamp
-            self._events.put_nowait(edge_timestamp)
+            self._last_edge_monotonic = edge_monotonic
+            self._events.put_nowait((edge_timestamp, edge_monotonic))
             self._report_status(MEASURING)
             self._condition.notify_all()
         for observer in self._trigger_observers:
@@ -254,6 +277,18 @@ class IWR6843CaptureMonitor:
             except Exception:  # pylint: disable=broad-exception-caught
                 logger.warning("[IWR6843] Trigger observer failed", exc_info=True)
         return True
+
+    def _note_clock_step(self, wall_minus_mono: float) -> None:
+        """Forget the last edge's wall stamp once the wall clock was stepped."""
+        previous, self._last_wall_minus_mono = self._last_wall_minus_mono, wall_minus_mono
+        if previous is not None and abs(wall_minus_mono - previous) > CLOCK_STEP_S:
+            self.clock_moved()
+
+    def clock_moved(self) -> None:
+        """The wall clock was stepped: the last edge's wall stamp means nothing now."""
+        logger.info("[IWR6843] The clock moved: last edge forgotten")
+        self._last_edge_timestamp = 0.0
+        self._last_edge_monotonic = None
 
     def _validate_dump(self, raw: bytes) -> dict:
         if len(raw) < HEADER.size:
@@ -281,11 +316,15 @@ class IWR6843CaptureMonitor:
                 edge_timestamp = self._events.get()
             if edge_timestamp is None or not self._running:
                 break
+            if isinstance(edge_timestamp, tuple):
+                edge_timestamp, edge_monotonic = edge_timestamp
+            else:
+                edge_monotonic = time.monotonic()
             with self._condition:
                 self._capture_active = True
                 self._sequence += 1
                 sequence = self._sequence
-            start = time.time()
+            start = time.monotonic()
             raw = None
             path = None
             error = None
@@ -312,12 +351,15 @@ class IWR6843CaptureMonitor:
                 self.failed_in_a_row += 1
                 if self.failed_in_a_row >= FAILED_DUMPS_TO_CHECK:
                     self._check_after_failed_dumps()
-            completed = time.time()
+            completed = time.monotonic()
             capture = IWR6843Capture(
                 sequence=sequence,
                 trigger_timestamp=edge_timestamp,
-                completed_timestamp=completed,
+                # carried from the edge's stamp, so a step mid-dump never
+                # splits one swing's times
+                completed_timestamp=edge_timestamp + (completed - edge_monotonic),
                 dump_duration_s=completed - start,
+                trigger_monotonic=edge_monotonic,
                 raw=raw,
                 path=path,
                 error=error,
@@ -383,7 +425,9 @@ class IWR6843CaptureMonitor:
         timeout_s: float = 12.0,
     ) -> IWR6843Capture | None:
         """Consume the capture nearest an OPS impact timestamp."""
-        deadline = time.monotonic() + timeout_s
+        called_monotonic = time.monotonic()
+        called_wall = time.time()
+        deadline = called_monotonic + timeout_s
         with self._condition:
             while True:
                 if impact_timestamp is None and self._captures:
@@ -418,10 +462,12 @@ class IWR6843CaptureMonitor:
                     ) <= self.match_tolerance_s and (
                         self._capture_active or not self._events.empty()
                     )
-                    if (
-                        time.time() > impact_timestamp + self.match_tolerance_s
-                        and not matching_capture_active
-                    ):
+                    # how old the impact is, read once against the wall clock
+                    # and then timed on the monotonic one
+                    impact_age_s = (called_wall - impact_timestamp) + (
+                        time.monotonic() - called_monotonic
+                    )
+                    if impact_age_s > self.match_tolerance_s and not matching_capture_active:
                         return None
 
                 remaining = deadline - time.monotonic()

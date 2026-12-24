@@ -656,6 +656,8 @@ class RecorderClockNotes:
         self.session_dir = Path(session_dir)
         self.guard = guard or ClockGuard()
         self.jumps: list[Jump] = []
+        # heard once per jump (the recorder forgets its monitors' last edge)
+        self.on_jump: Optional[Callable[[Jump], None]] = None
         self._poll_s = poll_s
         self._stop = threading.Event()
         self._thread: Optional[threading.Thread] = None
@@ -677,6 +679,11 @@ class RecorderClockNotes:
         except OSError:
             logger.warning("[CLOCK] Could not note the clock jump in %s", self.session_dir)
         print(f"[CLOCK] The clock moved {jump.offset_s:+.0f} s; {self.session_dir.name} is re-dated at exit")
+        if self.on_jump is not None:
+            try:
+                self.on_jump(jump)
+            except Exception:  # pylint: disable=broad-exception-caught
+                logger.exception("[CLOCK] Handling the clock jump failed")
         return jump
 
     def start(self) -> "RecorderClockNotes":

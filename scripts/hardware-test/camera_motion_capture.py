@@ -538,10 +538,13 @@ class TriggerWorker(threading.Thread):
             return
         cooldown_s = getattr(getattr(self.trigger, "settings", None), "cooldown_s", 0.0)
         self._armed_after = self._clock() + cooldown_s
+        # The swing's wall stamp is read once, here, and carried to the radar,
+        # the OPS and the clip, so a clock step can never split one swing.
+        stamp = time.time()
         # Freeze the radar first: its ring is only ~72 ms long.
         if self.on_trigger is not None:
-            self.on_trigger(time.time())
-        if self.runtime.notify_trigger():
+            self.on_trigger(stamp)
+        if self.runtime.notify_trigger(stamp):
             self.triggers += 1
             reason = getattr(self.trigger, "last_reason", "")
             why = f", {reason}" if reason else ""
@@ -1668,12 +1671,6 @@ def rig_geometry(
     return geometry if isinstance(geometry, dict) and "tee_range_m" in geometry else None
 
 
-def swing_age_s(trigger_timestamp: float) -> float | None:
-    """Seconds since the swing, or None when the clock was set in between."""
-    age = time.time() - trigger_timestamp
-    return round(age, 3) if 0 <= age <= MAX_SWING_AGE_S else None
-
-
 def kiosk_club(
     url: str, age_s: float | None = None, *, opener=urllib.request.urlopen
 ) -> str | None:
@@ -2106,6 +2103,49 @@ def _ti_ball_mph(measurement) -> float | None:
 FOLDED_SPEED_TOLERANCE = 0.2
 
 
+def completed_monotonic(capture, *, fallback: float | None) -> float | None:
+    """When a capture's readout ended, on the monotonic clock.
+
+    From its trigger's monotonic time plus the readout's length (the two wall
+    stamps are carried from one reading, so their difference is never a clock
+    step); ``fallback`` when the capture has no monotonic time.
+    """
+    mono = getattr(capture, "trigger_monotonic", None)
+    trigger = getattr(capture, "trigger_timestamp", None)
+    completed = getattr(capture, "completed_timestamp", None)
+    if mono is None or trigger is None or completed is None:
+        return fallback
+    return float(mono) + max(0.0, float(completed) - float(trigger))
+
+
+def swing_age_s(capture, *, clock: Callable[[], float] = time.monotonic) -> float | None:
+    """Seconds since this swing's trigger, or None if unknown or implausible.
+
+    The kiosk files the shot under the club and player in play at the strike,
+    and dates it there on its own clock. Read on the monotonic clock, so a
+    wall-clock step between the trigger and the post changes nothing; a capture
+    without that stamp goes by its wall time.
+    """
+    mono = getattr(capture, "trigger_monotonic", None)
+    age = time.time() - capture.trigger_timestamp if mono is None else clock() - float(mono)
+    return round(age, 3) if 0 <= age <= MAX_SWING_AGE_S else None
+
+
+def mark_clock_busy(write=None, *, clock: Callable[[], float] = time.monotonic) -> None:
+    """Tell the set-clock wrapper a swing has started, at the trigger edge itself.
+
+    The kiosk writes the same file when the recorder's "measuring" report
+    reaches it, a few ms later through a queue; writing it here first closes
+    that window. Best effort, and never raises into the trigger path.
+    """
+    from openflight import clock_sync  # pylint: disable=import-outside-toplevel
+
+    try:
+        (write or clock_sync.write_busy_until)(clock() + clock_sync.IDLE_AFTER_S)
+    except Exception:  # pylint: disable=broad-exception-caught
+        pass
+
+
 class RadarWorker(threading.Thread):
     """Analyze each TI dump with the radar-only pipeline as it arrives."""
 
@@ -2119,8 +2159,14 @@ class RadarWorker(threading.Thread):
             self._mark = time.monotonic()
             # The readout ended when the capture completed; the time it then
             # sat queued (a previous swing still being logged) is waited too.
-            completed = getattr(capture, "completed_timestamp", None)
-            queued_s = 0.0 if completed is None else max(0.0, time.time() - completed)
+            # (on the monotonic clock when the capture has its trigger's, so a
+            # wall-clock step meanwhile is never counted as waiting)
+            completed = completed_monotonic(capture, fallback=None)
+            if completed is not None:
+                queued_s = max(0.0, self._mark - completed)
+            else:
+                stamp = getattr(capture, "completed_timestamp", None)
+                queued_s = 0.0 if stamp is None else max(0.0, time.time() - stamp)
             self.seconds: dict[str, float] = {"queued": queued_s}
 
         def lap(self, name: str) -> float:
@@ -2492,7 +2538,7 @@ class RadarWorker(threading.Thread):
     def club_for(self, capture) -> str | None:
         """The kiosk's club when this swing was made, if it can be read, else --club."""
         if self.args.club_from:
-            club = kiosk_club(self.args.club_from, swing_age_s(capture.trigger_timestamp))
+            club = kiosk_club(self.args.club_from, swing_age_s(capture))
             if club is not None:
                 return club
         return self.args.club
@@ -3289,7 +3335,7 @@ class RadarWorker(threading.Thread):
         if self.args.post_to:
             # The readout took seconds: the kiosk files the shot under the club and
             # player in play when the ball was hit, not the ones picked since.
-            age_s = swing_age_s(capture.trigger_timestamp)
+            age_s = swing_age_s(capture)
             if age_s is not None:
                 payload = {**payload, "swing_age_s": age_s}
             posting = time.monotonic()
@@ -3667,6 +3713,8 @@ def radar_trigger(
 
     def on_trigger(timestamp: float) -> bool:
         accepted = monitor.notify_trigger(timestamp)
+        if accepted and kiosk_status is not None:
+            mark_clock_busy()  # before the queued "measuring" report reaches the kiosk
         if accepted and ops_club_speed is not None:
             ops_club_speed.trigger(timestamp)
         if accepted and kiosk_status is not None:
@@ -3691,6 +3739,8 @@ def sound_trigger(
     """
 
     def on_edge(timestamp: float) -> None:
+        if kiosk_status is not None:
+            mark_clock_busy()  # before the queued "measuring" report reaches the kiosk
         if ops_club_speed is not None:
             ops_club_speed.trigger(timestamp)
         if kiosk_status is not None:
@@ -4698,6 +4748,9 @@ def main(argv: list[str] | None = None) -> int:
     if kiosk_status is not None and not sound:
         # Ready waits for the camera's cooldown too, not only the radars.
         kiosk_status.camera_armed = lambda: worker.camera_armed
+    if radar_monitor is not None and hasattr(radar_monitor, "clock_moved"):
+        # a step forgets the last edge (the echo check is on the monotonic clock anyway)
+        clock_notes.on_jump = lambda _jump: radar_monitor.clock_moved()
 
     if radar_watchdog is not None:
         radar_watchdog.start()

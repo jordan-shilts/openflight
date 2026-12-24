@@ -513,6 +513,8 @@ def test_a_stand_in_capture_becomes_a_camera_and_ops_shot(tmp_path, monkeypatch)
     switch.notify_trigger(1765000000.0)
 
     assert worker.measure(switch.capture_for_shot(None)) == "shot"
+    # dated at its strike by the kiosk (seconds since the trigger, monotonic)
+    assert 0.0 <= posted[0].pop("swing_age_s") < 5.0
     assert posted == [{"ball_speed_mph": 102.3, "ball_speed_source": "ops243"}]
     assert logged(tmp_path)["error"] == TI_OFFLINE_ERROR
 

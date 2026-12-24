@@ -2716,7 +2716,7 @@ def post_measured_shot():
     player = get_profile_store().active_at(swing.swing_age_s)
     shot = Shot(
         ball_speed_mph=swing.ball_speed_mph,
-        timestamp=datetime.now(),
+        timestamp=_struck_at(swing.swing_age_s),
         club=_club_at_swing(swing.swing_age_s),
         profile_id=player.id,
         profile_name=player.name,
@@ -2763,6 +2763,16 @@ def post_measured_shot():
             "saved": saved,
         }
     ), 201
+
+
+def _struck_at(swing_age_s: float) -> datetime:
+    """When a posted swing was struck, on the kiosk's clock as it reads now.
+
+    The recorder times the swing's age on the monotonic clock, so a wall-clock
+    step (NTP, a client time) between the strike and the post leaves the shot
+    dated at its strike in the same frame as the log the jump re-dated.
+    """
+    return datetime.now() - timedelta(seconds=swing_age_s)
 
 
 # A "putt" the camera or radar measured leaving this steeply, this fast, was a

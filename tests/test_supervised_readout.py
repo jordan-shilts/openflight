@@ -424,3 +424,13 @@ def test_the_recorder_puts_the_readout_queue_in_front_of_the_supervised_ti(tmp_p
         ("ready", True, "restarting"),
     ]
     assert made["sent"][-1] == {"state": "offline"}
+
+
+def test_a_clock_step_reaches_the_radar_behind_the_readout_queue():
+    """The recorder tells its monitor that the clock moved; the queue must pass it on."""
+    moved = []
+    ti = SimpleNamespace(capture_busy=False, clock_moved=lambda: moved.append(True))
+
+    ReadoutQueue(ti).clock_moved()
+
+    assert moved == [True]

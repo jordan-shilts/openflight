@@ -66,6 +66,8 @@ CAMERA_AIM_CONFIDENCES = ("high", "held", "none")
 CAMERA_WORD_MAX_CHARS = 24
 
 
+
+
 def _number(
     payload: dict,
     key: str,
@@ -191,7 +193,8 @@ class MeasuredSwing:
     club_speed_mph: float | None = None
     club_speed_source: str | None = None
     ball_speed_source: str = "radar"
-    # How long before this post the ball was hit; 0 from a recorder that doesn't say.
+    # How long before this post the ball was hit, on the recorder's monotonic clock
+    # (the kiosk dates the shot by it); 0 from a recorder that doesn't say.
     swing_age_s: float = 0.0
     # Why the shot is unsure or estimated and why values are missing
     # (``measure_reasons.clean_reasons``): known codes only, texts from the table.

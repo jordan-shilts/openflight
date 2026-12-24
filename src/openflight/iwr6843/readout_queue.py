@@ -129,6 +129,7 @@ class ReadoutQueue:
                 raw=None,
                 path=None,
                 error=TI_BUSY_ERROR,
+                trigger_monotonic=self._clock(),
             )
             self._stand_ins.append((self._clock() + self.hold_s, capture))
             self.busy_swings += 1
@@ -137,6 +138,14 @@ class ReadoutQueue:
             " so the camera (and the speed radar, if it is ready) measure this one"
         )
         return True
+
+    def clock_moved(self) -> None:
+        """The wall clock was stepped: the last edge's wall stamp means nothing now."""
+        with self._lock:
+            self._last_edge = float("-inf")
+        moved = getattr(self._monitor, "clock_moved", None)
+        if moved is not None:
+            moved()
 
     def _ti_takes(self, edge: float) -> bool:
         """Offer an edge to the TI; True when it reads the swing out."""
