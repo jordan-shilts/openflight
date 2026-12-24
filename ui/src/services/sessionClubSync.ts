@@ -5,7 +5,7 @@ import { useSystemStore } from '../stores/useSystemStore';
  * Unlike the active profile, the UI does not echo club on connect, so restoring
  * from session_state cannot ping-pong with set_club.
  */
-export function ingestSessionClub(club: string | undefined): void {
+export function ingestSessionClub(club: string | undefined, fromSim = false): void {
   if (!club) return;
-  useSystemStore.getState().setServerClub(club);
+  useSystemStore.getState().setServerClub(club, fromSim);
 }

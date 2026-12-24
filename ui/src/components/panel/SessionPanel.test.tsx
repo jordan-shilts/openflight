@@ -99,13 +99,25 @@ describe('SessionPanel', () => {
     expect(html).not.toContain('usual carry');
   });
 
+  it('marks an estimated carry and an unread side instead of repeating why in every row', () => {
+    const guessed = { angle_source: 'estimated', launch_angle_vertical_source: 'estimated' } as const;
+    const html = render([
+      shot('a', { ...guessed, launch_angle_horizontal: null, launch_angle_horizontal_source: null }),
+    ]);
+    const row = html.slice(html.indexOf('session__list')).replace(/aria-label="[^"]*"/g, '');
+    expect(row).toContain('>~145<');
+    expect(row.match(/>—</g)).toHaveLength(1);
+    expect(row).not.toMatch(/estimated|seen/i);
+  });
+
   it('keeps an unsure ball in the list, labelled, without a carry or a place in the pattern', () => {
     const html = render([
       shot('a'),
       shot('b', { ball_speed_source: 'unsure' }),
       shot('c', { launch_angle_horizontal: null }),
     ]);
-    expect(html.match(/class="session__shot"/g)).toHaveLength(3);
+    expect(html.match(/class="session__shot[ "]/g)).toHaveLength(3);
+    expect(html.match(/>—</g)).toHaveLength(3);
     expect(html).toContain('Speed not confirmed');
     expect(html).toContain('Direction not seen');
     expect(html.match(/class="dispersion__shot/g)).toHaveLength(1);

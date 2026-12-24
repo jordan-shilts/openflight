@@ -736,6 +736,7 @@ export const pt: Messages = {
 
   'app.changeImplement': 'Trocar implemento',
   'app.changeClub': 'Trocar taco',
+  'app.pickClub': 'Escolha um taco',
   'app.clearSession': 'Limpar sessão',
   'clearSession.confirm': 'Limpar a sessão de {name}?',
   'clearSession.detail': 'As tacadas salvas continuam na Bolsa.',

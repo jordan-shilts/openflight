@@ -157,8 +157,8 @@ class SocketService {
       console.warn(`Sim shot dropped: ${data.reason}`);
     });
 
-    this.socket.on('club_changed', (data: { club: string }) => {
-      ingestSessionClub(data.club);
+    this.socket.on('club_changed', (data: { club: string; from_sim?: boolean }) => {
+      ingestSessionClub(data.club, data.from_sim);
     });
 
     this.socket.on('profiles', (data: ProfilesSnapshot) => {
@@ -178,7 +178,7 @@ class SocketService {
       if (data.debug_mode !== undefined) {
         systemStore.setDebugMode(data.debug_mode);
       }
-      ingestSessionClub(data.club);
+      ingestSessionClub(data.club, data.club_from_sim);
     });
 
     this.socket.on('debug_toggled', (data: { enabled: boolean }) => {

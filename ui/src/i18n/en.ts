@@ -734,6 +734,7 @@ export const en = {
 
   'app.changeImplement': 'Change implement',
   'app.changeClub': 'Change club',
+  'app.pickClub': 'Pick a club',
   'app.clearSession': 'Clear session',
   'clearSession.confirm': "Clear {name}'s session?",
   'clearSession.detail': 'Saved shots stay in Bag.',

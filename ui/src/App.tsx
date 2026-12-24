@@ -87,13 +87,14 @@ function AppContent() {
   const speedRadarArming = useMeasuringStore((state) => state.speedRadarArming);
   const recorder = recorderStatus(recorderState, recorderSeen, speedRadarArming);
   const resultPending = useMeasuringStore((state) => state.resultPending);
-  const { connected, mockMode, debugMode, latestSimShots, serverClub } = useSystemStore(
+  const { connected, mockMode, debugMode, latestSimShots, serverClub, serverClubFromSim } = useSystemStore(
     useShallow((state) => ({
       connected: state.connected,
       mockMode: state.mockMode,
       debugMode: state.debugMode,
       latestSimShots: state.latestSimShots,
       serverClub: state.serverClub,
+      serverClubFromSim: state.serverClubFromSim,
     }))
   );
   const { latestShot, shots, isNewShot, shotProcessingPhase, shotVersion } = useShotStore(
@@ -158,6 +159,7 @@ function AppContent() {
   const [serverSwingInProgress, setServerSwingInProgress] = useState(false);
   // Never opens by itself: the kiosk keeps the last club and follows the simulator's.
   const [pickerOpen, setPickerOpen] = useState(false);
+  const [pickPutOff, setPickPutOff] = useState<string | null>(null);
   const [playerPickerOpen, setPlayerPickerOpen] = useState(false);
   const [profileDialog, setProfileDialog] = useState<{ mode: 'add' | 'rename'; target: Profile | null } | null>(null);
   const [profileDialogName, setProfileDialogName] = useState('');
@@ -183,12 +185,21 @@ function AppContent() {
     setSelectedClub(serverClub);
   }
 
+  // A club that is not in the player's bag, and that the game did not name, was left
+  // over from before: ask for one. The monitor asks by itself on Live, once each time.
+  const clubNamedByGame = serverClubFromSim && serverClub === selectedClub;
+  const clubToPick = serverClub !== null && activeBag !== null && !clubNamedByGame && !activeBag.includes(selectedClub);
+  const pickKey = clubToPick ? `${activeProfileId} ${selectedClub}` : null;
+
   const { isLaunchDaddyMode, isExploding, triggerExplosion } = useLaunchDaddy();
   const isDisplayRoute = typeof window !== 'undefined' && window.location.pathname.replace(/\/$/, '') === '/display';
   const isSwingSpeedMode = triggerStatus.mode === 'swing-speed';
   const activeImplementLabel = isSwingSpeedMode
     ? getTrainingImplementLabel(selectedTrainingImplement)
-    : getClubName(selectedClub);
+    : clubToPick
+      ? t('app.pickClub')
+      : getClubName(selectedClub);
+  const askForClub = clubToPick && !isSwingSpeedMode && !phone && currentView === 'live' && pickPutOff !== pickKey;
 
   useEffect(() => {
     return socketService.onSessionCleared(() => {
@@ -729,13 +740,20 @@ function AppContent() {
         />
       ) : null}
 
-      {pickerOpen ? (
+      {pickerOpen || askForClub ? (
         <PickerOverlay
           title={isSwingSpeedMode ? t('app.selectImplement') : t('app.selectClub')}
           selectedId={isSwingSpeedMode ? selectedTrainingImplement : selectedClub}
-          sections={isSwingSpeedMode ? trainingImplementSections() : clubSections(activeBag, selectedClub)}
+          sections={
+            isSwingSpeedMode
+              ? trainingImplementSections()
+              : clubSections(activeBag, clubNamedByGame ? selectedClub : undefined)
+          }
           onSelect={handlePickerSelect}
-          onClose={() => setPickerOpen(false)}
+          onClose={() => {
+            setPickerOpen(false);
+            setPickPutOff(pickKey);
+          }}
           wide={isSwingSpeedMode}
         />
       ) : null}

@@ -26,6 +26,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   touchscreen, drag the shots up and down instead of turning pages. **Clubs** and
   **Shots** are always in sight, a tapped club opens its shots, and
   **‹ All clubs** goes back. Notes on what was measured moved behind the "i".
+- **Live asks for a club when the selected one is not in the player's bag**, unless
+  the simulator named it.
 - **The Picture is simpler, and shows how the ball curved.** On the monitor the
   numbers stand in one even stack without the lines of text, a small slider beside
   each shows your average and usual range with a dot for this shot, and the flight

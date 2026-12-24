@@ -195,8 +195,9 @@
   font-size: 0.8333rem;
 }
 
-.session__finish--wide {
-  grid-column: span 2;
+.session__none,
+.session__shot--unsure .session__speed .page__number {
+  color: var(--color-text-muted);
 }
 
 /* The carry is the number of the row; the speed only backs it up. */
