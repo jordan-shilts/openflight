@@ -2047,8 +2047,10 @@ class TestFindClubSpeedOverlap:
             club_type=club_type,
         )
 
-        assert club_speed == pytest.approx(69.0)
-        assert club_ts == 29.0
+        # the club is read before the ball line shows (from -2 ms), not on the
+        # merged terminal trace (69 mph, smash 1.01): round of 2026-12-23
+        assert club_speed == pytest.approx(62.0)
+        assert club_ts < 28.0
 
     def test_ball_contaminated_plateau_falls_back_to_credible_candidate(self, processor):
         """A non-wedge plateau above 95% of ball speed is likely the ball."""

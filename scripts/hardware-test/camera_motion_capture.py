@@ -105,7 +105,11 @@ from openflight.camera.square_level import (  # noqa: E402
 from openflight.camera.strike_check import StrikeCheck, check_strike_in_clip  # noqa: E402
 from openflight.clubs.physics import get_club_physics  # noqa: E402
 from openflight.durable import sync_soon, wait_for_sync  # noqa: E402
-from openflight.ops243_club_speed import ball_tolerance_mph, club_type_of  # noqa: E402
+from openflight.ops243_club_speed import (  # noqa: E402
+    ball_tolerance_mph,
+    club_type_of,
+    physical_smash,
+)
 
 
 def parse_roi(value: str) -> tuple[float, float, float, float]:
@@ -592,6 +596,20 @@ FOLLOWED_MIN_HITS = 8
 FOLLOWED_MIN_SHARE = 0.6
 UNSURE_MIN_MPH = 15.0
 UNSURE_MIN_TRACK_POINTS = 25
+# An estimated strike speed (the OPS's club times the club's smash) is not
+# posted as a measurement when the OPS read a ball this much under it: on
+# 2026-12-19 all four estimates sat 30-50% over the OPS's ball (17:24:42, a
+# "7-iron" at 123.3 estimated: TI 65, OPS 74, 178 yd posted for ~70).
+ESTIMATE_OPS_UNDER = 0.8
+# A TI line that ends this close to the Net cap was cut there (net_limit.LIMIT_TOUCH_M).
+TI_CAPPED_M = 0.15
+# Launch keys a strike carries over from the TI's held reading of the same ball
+# (the vertical only: the sideways needs the radar's launch for the aim merge).
+TI_LAUNCH_KEYS = (
+    "launch_angle_vertical",
+    "vertical_single_channel",
+    "vertical_component_std_deg",
+)
 
 
 def phantom_reason(record: dict) -> str | None:
@@ -2324,6 +2342,70 @@ class RadarWorker(threading.Thread):
         record["ti_ball_overruled"] = {"ti_ball_mph": ti_ball, "ops_ball_mph": round(ball, 2)}
         return {"ball_speed_mph": round(ball, 1), "ball_speed_source": "ops243"}
 
+    def pick_ball_speed(self, capture, measurement, payload, club, record: dict):
+        """The OPS's ball in place of the TI's when the two disagree and only the
+        OPS's is a strike, or the TI's low line reads under it (``pick_ball``).
+
+        2026-12-23 #42: a capped TI clutter line (79.4 mph, smash 0.96) went up
+        over the OPS's 114.2 (smash 1.38). On a disagreement the TI's angles came
+        from the wrong line and go too, as in ``overrule_unseen_ti_ball``; on a
+        low line of the same ball only its speed is replaced. Any failure keeps
+        the TI's shot.
+        """
+        ops = getattr(self, "ops_club_speed", None)
+        pick_for = getattr(ops, "ball_pick_for", None)
+        if pick_for is None or payload is None or "ti_ball_overruled" in record:
+            return payload
+        ti_ball = payload["ball_speed_mph"]
+        limit = getattr(measurement, "net_limit", None)
+        capped = bool(
+            limit is not None
+            and getattr(limit, "status", None) == "net"
+            and limit.search_limit_m is not None
+            and limit.line_end_m is not None
+            and limit.search_limit_m - limit.line_end_m <= TI_CAPPED_M
+        )
+        try:
+            pick = pick_for(
+                capture.trigger_timestamp,
+                ti_ball,
+                club=club,
+                ti_quality=getattr(measurement, "quality", None),
+                ti_capped=capped,
+                wait_s=OPS_RESULT_WAIT_S,
+            )
+        except Exception as error:  # pylint: disable=broad-exception-caught
+            print(f"RADAR #{capture.sequence}: speed radar ball pick failed: {error}")
+            return payload
+        if pick is None:
+            return payload
+        ball = round(pick.ball_mph, 1)
+        record["ball_pick"] = pick.to_record()
+        if pick.reason == "low_quality":
+            print(
+                f"RADAR #{capture.sequence}: the TI's low line read {ti_ball:.1f} mph, under"
+                f" the speed radar's {ball:.1f} mph ball; that goes up"
+            )
+            out = dict(payload)
+            out["ball_speed_mph"] = ball
+            out["ball_speed_source"] = "ops243"
+            return out
+        why = (
+            f"its ball is no strike off a {pick.club_mph:.1f} mph club (smash {pick.ti_smash:.2f})"
+            if pick.reason == "smash"
+            else "its line ended at the Net cap"
+        )
+        print(
+            f"RADAR #{capture.sequence}: the TI's {ti_ball:.1f} mph and the speed radar's"
+            f" {ball:.1f} mph disagree; {why}: the speed radar's ball goes up"
+        )
+        record["ti_ball_overruled"] = {
+            "ti_ball_mph": ti_ball,
+            "ops_ball_mph": round(pick.ops_ball_mph, 2),
+            "reason": pick.reason,
+        }
+        return {"ball_speed_mph": ball, "ball_speed_source": "ops243"}
+
     def add_club_speed(self, capture, measurement, payload, club, record: dict):
         """The payload with the OPS243's club speed when its gates pass, else unchanged.
 
@@ -2473,6 +2555,9 @@ class RadarWorker(threading.Thread):
         else:
             speed, basis = self.estimated_ball_mph(club, evidence.fastest_clear_mph)
             source = "estimated"
+            doubted = self.doubt_estimate(capture, measurement, speed, evidence, club)
+            if doubted is not None:
+                speed, source, basis = doubted
             # The clip check and a full swing on the OPS are not enough for an
             # estimate: a dark club stopping over the ball after a full practice
             # swing passes both. Unless the camera followed a ball at it, it is unsure.
@@ -2480,7 +2565,7 @@ class RadarWorker(threading.Thread):
             # struck ball's does ("left"): a club stopping over the ball leaves the
             # spot dark some other way ("unknown"). Four real strikes estimated in the
             # saved sessions were seen leaving that way but not followed in flight.
-            if (
+            elif (
                 self.clip_check_verdict(capture) != "left"
                 and self.camera_followed(
                     capture,
@@ -2501,12 +2586,13 @@ class RadarWorker(threading.Thread):
             f"RADAR #{capture.sequence}: strike kept, the camera saw the ball leave and the"
             f" speed radar saw the swing: ball {speed:.1f} mph ({basis})"
         )
-        if source == "radar":
+        if source == "radar" and held_payload is not None:
             # already carries the camera's reading
             return self.strike_club_speed(capture, held_payload, speed, club, record)
         payload = self.strike_club_speed(
             capture, {"ball_speed_mph": speed, "ball_speed_source": source}, None, club, record
         )
+        payload = self.carry_ti_launch(payload, held_payload, measurement, record)
         if camera_launch is None:
             return payload
         return camera_launch.apply(
@@ -2698,6 +2784,81 @@ class RadarWorker(threading.Thread):
             case_roll_deg=rig.get("case_roll_deg"),
             speed_mph=speed,
         )
+
+    def doubt_estimate(
+        self, capture, measurement, estimate_mph: float, evidence, club: str | None
+    ) -> tuple[float, str, str] | None:
+        """A better speed than the estimate, or "unsure", when the OPS read a ball
+        well under it; None leaves the estimate.
+
+        The estimate is the OPS's fastest clear line times the club's smash, and
+        that line can be the ball itself or a club the ball never matched (Dec 19
+        17:24:42: 123.3 mph estimated off a 92.1 mph line; OPS ball 73.9, TI 65).
+        A TI line of this swing whose speed is a strike's off that club (it was
+        not credible enough to post on its own) goes up instead; with none, the
+        shot goes up as "unsure" (kept, never sent to a simulator). Today's #19
+        (OPS ball 75.3 under a 112 mph club, TI 154) shows the OPS can be wrong
+        the other way, so the OPS's ball itself is never posted here.
+        """
+        ops = getattr(self, "ops_club_speed", None)
+        near = getattr(ops, "near", None)
+        heard = near(capture.trigger_timestamp) if near is not None else None
+        ops_ball = getattr(heard, "ball_speed_mph", None)
+        if ops_ball is None or ops_ball >= ESTIMATE_OPS_UNDER * estimate_mph:
+            return None
+        swing_club = evidence.fastest_clear_mph
+        track = getattr(measurement, "track", None)
+        if (
+            measurement is not None
+            and track is not None
+            and measurement.ball_found
+            and measurement.quality != "reject"
+            and swing_club
+        ):
+            ti_ball = ball_speed(measurement)
+            low, high = physical_smash(club)
+            if low <= ti_ball / swing_club <= high:
+                return (
+                    ti_ball,
+                    "radar",
+                    f"the TI radar's line, a strike off the {swing_club:.1f} mph club (the"
+                    f" speed radar's ball, {ops_ball:.1f} mph, was under the {estimate_mph:.1f}"
+                    " mph estimate)",
+                )
+        return (
+            estimate_mph,
+            "unsure",
+            f"estimate {estimate_mph:.1f} mph unconfirmed: the speed radar read a"
+            f" {ops_ball:.1f} mph ball",
+        )
+
+    @staticmethod
+    def carry_ti_launch(payload: dict, held_payload: dict | None, measurement, record: dict) -> dict:
+        """A strike posted at the OPS's ball keeps the TI's launch of the same ball.
+
+        2026-12-23 #57 (seq 83) style: the TI read the ball and its angles, the
+        camera said "stayed", the phantom check held the TI back, and the strike
+        went up at the OPS's ball with the club's typical launch. When the held
+        TI ball agrees with the strike's (same ball), its measured angles go
+        along; the camera's own reading still replaces them when it has one.
+        """
+        if held_payload is None or payload.get("ball_speed_source") != "ops243":
+            return payload
+        if "launch_angle_vertical" not in held_payload:
+            return payload
+        if held_payload.get("launch_angle_vertical_source") == "camera":
+            return payload  # the strike's own camera fit decides that one
+        if "ti_ball_overruled" in record:
+            return payload
+        ti_ball = held_payload.get("ball_speed_mph")
+        if ti_ball is None or abs(ti_ball - payload["ball_speed_mph"]) > ball_tolerance_mph(ti_ball):
+            return payload
+        out = dict(payload)
+        for key in TI_LAUNCH_KEYS:
+            if key in held_payload and key not in out:
+                out[key] = held_payload[key]
+        record.setdefault("camera_strike", {})["ti_launch_kept"] = True
+        return out
 
     def camera_timed_strike(
         self,
@@ -2992,6 +3153,7 @@ class RadarWorker(threading.Thread):
                     record["lcmf"] = launch.to_dict()
                 payload = shot_payload(measurement, launch=launch, horizontal_zeroed=zeroed)
                 payload = self.overrule_unseen_ti_ball(capture, payload, record)
+                payload = self.pick_ball_speed(capture, measurement, payload, club, record)
                 stages.lap("launch")
                 if (
                     payload is not None
@@ -3012,7 +3174,9 @@ class RadarWorker(threading.Thread):
                         case_pitch_deg=case_pitch,
                         case_roll_deg=case_roll,
                         speed_mph=(
-                            payload["ball_speed_mph"] if "ti_ball_overruled" in record else None
+                            payload["ball_speed_mph"]
+                            if payload.get("ball_speed_source") == "ops243"
+                            else None
                         ),
                     )
                 stages.lap("camera")

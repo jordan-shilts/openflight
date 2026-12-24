@@ -89,6 +89,7 @@ from pathlib import Path
 from typing import Callable, Optional
 
 from .clubs import ClubType
+from .clubs.physics import get_club_physics
 from .durable import sync_soon
 from .measured_shot import CLUB_SPEED_MPH
 from .rolling_buffer.processor import RollingBufferProcessor
@@ -582,6 +583,106 @@ def unseen_ti_ball(capture: Optional[OPSCapture], ti_ball_mph: Optional[float]) 
     return own
 
 
+# Which radar's ball goes up when the TI and the OPS disagree (``pick_ball``).
+# Garage round 2026-12-23 #42 (seq 65), a 6-iron: the TI posted 79.4 mph off a
+# clutter line the Net cap had cut at 2.77 m, the OPS read the ball at 114.2 off
+# an 82.7 mph club and was refused as "ball speeds disagree". 79.4 / 82.7 = 0.96
+# is no strike; 114.2 / 82.7 = 1.38 is a 6-iron's. A ball faster than its club by
+# at least SMASH_MIN and by no more than the club's typical smash plus
+# SMASH_HIGH_SLACK (at most SMASH_HIGH_MAX) is physical.
+SMASH_MIN = 1.0
+SMASH_HIGH_SLACK = 0.12
+SMASH_HIGH_MAX = 1.6
+# A TI line of quality "low" that sits this far under the OPS's ball (and inside
+# ball_tolerance_mph) gives way to it: on 2026-12-23 (#4, 5, 9, 47, 70) and
+# 2026-12-19 the capped low TI read 3-5 mph under an OPS that the uncapped TI
+# agreed with to ~1 mph.
+LOW_TI_UNDER_MPH = 2.0
+
+
+def physical_smash(club: Optional[str]) -> tuple[float, float]:
+    """The (low, high) ball/club speed ratio a real strike with ``club`` gives."""
+    optimal = get_club_physics(club_type_of(club)).optimal_smash
+    return SMASH_MIN, min(SMASH_HIGH_MAX, optimal + SMASH_HIGH_SLACK)
+
+
+@dataclass(frozen=True)
+class BallPick:
+    """The OPS's ball in place of the TI's, and why (``pick_ball``)."""
+
+    ball_mph: float
+    reason: str  # "smash", "capped" or "low_quality"
+    ops_ball_mph: float
+    ti_ball_mph: float
+    club_mph: Optional[float] = None
+    ops_smash: Optional[float] = None
+    ti_smash: Optional[float] = None
+
+    def to_record(self) -> dict:
+        """The swing's ``radar.jsonl`` entry."""
+        return {
+            "reason": self.reason,
+            "ops_ball_mph": _rounded(self.ops_ball_mph, 2),
+            "ti_ball_mph": _rounded(self.ti_ball_mph, 2),
+            "club_mph": _rounded(self.club_mph, 2),
+            "ops_smash": _rounded(self.ops_smash, 3),
+            "ti_smash": _rounded(self.ti_smash, 3),
+        }
+
+
+def pick_ball(  # pylint: disable=too-many-return-statements
+    capture: Optional[OPSCapture],
+    ti_ball_mph: Optional[float],
+    *,
+    club: Optional[str] = None,
+    ti_quality: Optional[str] = None,
+    ti_capped: bool = False,
+) -> Optional[BallPick]:
+    """The OPS's ball when it, not the TI's, is the strike's; None keeps the TI's.
+
+    Only an OPS ball that is the fastest thing the OPS saw clearly counts
+    (``swing_evidence``): an OPS "ball" under the club was the club (2026-12-23
+    #19: OPS 75.3 mph off a 112 mph club, TI 154). Then:
+
+    * the two disagree (``ball_tolerance_mph``): the OPS's wins when its ball is
+      physical against the OPS's club (``physical_smash``) and the TI's is not,
+      or the TI's line ended at the Net cap (``ti_capped``: it was cut there);
+    * they agree, but the TI's line is of quality "low" and LOW_TI_UNDER_MPH or
+      more under the OPS's: the OPS's wins.
+
+    The club is the OPS's own pick for no club in particular (its plateau before
+    the ball), not the wedges' terminal pick, which sits at the ball.
+    """
+    if capture is None or capture.status != "ok" or ti_ball_mph is None or ti_ball_mph <= 0:
+        return None
+    evidence = swing_evidence(capture)
+    if evidence is None or evidence.ball_mph is None:
+        return None
+    ops_ball = evidence.ball_mph
+    club_mph = capture.club_speed_mph
+    has_club = club_mph is not None and club_mph > 0
+    ops_smash = ops_ball / club_mph if has_club else None
+    ti_smash = ti_ball_mph / club_mph if has_club else None
+
+    def pick(reason: str) -> BallPick:
+        return BallPick(ops_ball, reason, ops_ball, ti_ball_mph, club_mph, ops_smash, ti_smash)
+
+    if abs(ops_ball - ti_ball_mph) <= ball_tolerance_mph(ti_ball_mph):
+        if ti_quality == "low" and ops_ball - ti_ball_mph >= LOW_TI_UNDER_MPH:
+            return pick("low_quality")
+        return None
+    if not has_club:
+        return None
+    low, high = physical_smash(club)
+    ops_physical = low <= ops_smash <= high
+    ti_physical = low <= ti_smash <= high
+    if ops_physical and not ti_physical:
+        return pick("smash")
+    if ops_physical and ti_capped:
+        return pick("capped")
+    return None
+
+
 def _default_radar(port: str):
     from .ops243 import OPS243Radar  # pylint: disable=import-outside-toplevel
 
@@ -750,6 +851,25 @@ class OPS243ClubSpeed(threading.Thread):
     ) -> Optional[float]:
         """``unseen_ti_ball`` for this swing's capture."""
         return unseen_ti_ball(self.wait_near(timestamp, wait_s), ti_ball_mph)
+
+    def ball_pick_for(
+        self,
+        timestamp: float,
+        ti_ball_mph: Optional[float],
+        *,
+        club: Optional[str] = None,
+        ti_quality: Optional[str] = None,
+        ti_capped: bool = False,
+        wait_s: float = RESULT_WAIT_S,
+    ) -> Optional[BallPick]:
+        """``pick_ball`` for this swing's capture."""
+        return pick_ball(
+            self.wait_near(timestamp, wait_s),
+            ti_ball_mph,
+            club=club,
+            ti_quality=ti_quality,
+            ti_capped=ti_capped,
+        )
 
     def evidence_for(
         self, timestamp: float, *, wait_s: float = RESULT_WAIT_S
