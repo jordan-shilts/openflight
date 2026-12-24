@@ -834,6 +834,7 @@ export const fr: Messages = {
   'reason.unsure_estimate_contradicted': 'Estimation club contredite',
   'reason.unsure_no_resting_ball': "Pas de balle à l'adresse",
   'reason.unsure_strike_unclear': 'Impact non confirmé',
+  'reason.unsure_ball_covered': 'Balle couverte, pas frappée',
   'reason.unsure_low_rate': 'Radar de vitesse replié',
   'reason.unsure_radars_disagree': 'Radars en désaccord',
   'reason.unsure_ball_in_place': 'Une balle est restée',
@@ -890,6 +891,8 @@ export const fr: Messages = {
     "Coup incertain : la caméra n'a vu aucune balle à l'adresse, elle n'a donc pas pu confirmer l'impact",
   'reasonDetail.unsure_strike_unclear':
     "Coup incertain : la caméra n'a pas pu dire si la balle est partie ; seul un radar l'a lue",
+  'reasonDetail.unsure_ball_covered':
+    "Coup incertain : un pied ou un objet large a couvert ou poussé la balle, la caméra n'a donc pas pu confirmer l'impact",
   'reasonDetail.unsure_low_rate':
     "Vitesse incertaine : le radar de vitesse a lu ce swing à basse fréquence, et la caméra n'a pas pu confirmer la vitesse",
   'reasonDetail.unsure_radars_disagree':

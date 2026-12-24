@@ -8,6 +8,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **A ball covered or pushed by a foot is never taken for a ball struck.** On
+  2026-12-19 people walked at the mat and a shoe slid over the resting ball; its
+  spot went dark in two frames, the clip check said the ball left, and the TI's
+  101.7 mph would have gone to the simulator as a lob wedge. The clip check now
+  calls a spot that emptied "unknown" (never "left") when something far bigger
+  than a clubhead lay over it, much of its surroundings changed as it emptied,
+  a ball came to rest beside it, or no ball-shaped change left it even with the
+  light held steady. A radar reading on such a swing is kept as unsure, with the
+  new reason "Ball covered, not hit" (`unsure_ball_covered`), and never sent. On
+  the nine saved sessions all 192 real strikes keep their verdict and none of
+  the 191 non-strikes is "left" any more (18 were).
 - **Every screen redrawn for the monitor.** Five large tabs, tiles, even gaps and
   far fewer words, in one look. Nothing scrolls: long lists turn pages. More
   holds Setup, Settings, Players, Shots, Stats, Club, Phone and Troubleshooting.

@@ -488,3 +488,109 @@ def test_a_change_no_ball_makes_leaves_the_verdict_stayed(spot):
     check = check_strike(scene_clip(ball_leaves=False, spots=[spot]), TRIGGER)
 
     assert check.verdict == "stayed"
+
+
+# A ball covered or pushed is not a ball struck (2026-12-19 16:52, folder
+# 20261219_164356 #4: a shoe slid over the resting ball, the TI read 101.7 mph).
+# Synthetic frames with the shapes of those clips; no recordings of people here.
+
+
+def _box(y0, y1, x0, x1):
+    mask = np.zeros((HEIGHT, WIDTH), dtype=np.float32)
+    mask[max(0, y0) : max(0, y1), max(0, x0) : max(0, x1)] = 1.0
+    return mask
+
+
+def _clip(frame_at, seed=7):
+    rng = np.random.default_rng(seed)
+    frames = [frame_at(index) + rng.normal(0.0, 2.0, (HEIGHT, WIDTH)) for index in range(FRAMES)]
+    return np.clip(np.rint(frames), 0, 255).astype(np.uint8)
+
+
+def _mat_with_ball(ball_xy=BALL, diameter=12.5):
+    empty = np.full((HEIGHT, WIDTH), 40.0, dtype=np.float32)
+    ball = disc(diameter, *ball_xy)
+    return empty, empty * (1.0 - ball) + 210.0 * ball
+
+
+def test_a_leg_standing_over_the_ball_after_it_went_dark_is_not_a_strike():
+    """Dec 19 #7, #8, #12 and 20261219_165406 #35: a leg or a body came down over
+    the ball, its spot went dark in one frame and stayed dark, as a struck ball's
+    does; but the change over the spot is far bigger than any clubhead."""
+    empty, with_ball = _mat_with_ball()
+    leg = _box(150, 300, 230, 340)
+
+    def frame_at(index):
+        if index <= TRIGGER:
+            return with_ball
+        return empty * (1.0 - leg) + 15.0 * leg
+
+    check = check_strike(_clip(frame_at), TRIGGER)
+
+    assert not check.left
+    assert check.verdict == "unknown" and check.covered
+    assert "bigger than a club" in check.note
+    assert check.to_record()["covered"] is True
+
+
+def test_a_ball_pushed_a_little_aside_is_not_a_strike():
+    """Dec 19 #5 and #6: a foot pushed the ball, which rolled a short way and came
+    to rest beside its spot; the spot itself emptied in a frame."""
+    empty, with_ball = _mat_with_ball()
+    pushed = disc(12.5, BALL[0] + 35.0, BALL[1])
+    pushed_frame = empty * (1.0 - pushed) + 210.0 * pushed
+
+    check = check_strike(
+        _clip(lambda index: with_ball if index <= TRIGGER else pushed_frame), TRIGGER
+    )
+
+    assert not check.left
+    assert check.covered
+    assert "came to rest beside it" in check.note
+
+
+def test_a_shoe_sliding_over_a_small_ball_is_not_a_strike():
+    """Dec 19 #4: a dark shoe that stood beside a small ball (about 6 px) slid
+    over it, 3 px a frame, its toe's lit rim first, and covered the lit strip of
+    mat under it. The shoe was there before the swing and is hardly darker than
+    the mat, so little of the frame changed; but nothing ball-shaped left."""
+    background = np.full((HEIGHT, WIDTH), 27.0, dtype=np.float32)
+    background[238:246] = 48.0  # the lit strip of mat
+    ball_xy = (266.0, 233.0)
+    ball = disc(6.0, *ball_xy)
+    rng = np.random.default_rng(11)
+
+    def frame_at(index):
+        toe = int(round(ball_xy[0] - 6.0 + 3.0 * (index - TRIGGER)))
+        frame = background * (1.0 - ball) + 240.0 * ball
+        frame[222:250, 150:toe] = 30.0  # the shoe
+        frame[222:250, max(150, toe - 3) : toe] = 70.0  # its toe's rim
+        return frame
+
+    frames = [frame_at(index) + rng.normal(0.0, 2.0, (HEIGHT, WIDTH)) for index in range(FRAMES)]
+    frames = np.clip(np.rint(frames), 0, 255).astype(np.uint8)
+
+    check = check_strike(frames, TRIGGER)
+
+    assert not check.left
+    assert check.verdict == "unknown" and check.covered
+    assert "nothing ball-shaped left it" in check.note
+
+
+def test_a_struck_ball_with_its_clubhead_passing_still_counts():
+    """The clubhead sweeps over the spot in a frame or two and is gone: small,
+    fast, and nothing it leaves behind looks like a covered ball."""
+    empty, with_ball = _mat_with_ball()
+
+    def frame_at(index):
+        if index <= TRIGGER:
+            return with_ball
+        if index <= TRIGGER + 2:
+            head = disc(22.0, BALL[0] + 20.0 * (index - TRIGGER), BALL[1] - 4.0)
+            return empty * (1.0 - head) + 150.0 * head
+        return empty
+
+    check = check_strike(_clip(frame_at), TRIGGER)
+
+    assert check.left and check.verdict == "left"
+    assert not check.covered

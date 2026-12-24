@@ -832,6 +832,7 @@ export const en = {
   'reason.unsure_estimate_contradicted': 'Club estimate disagrees',
   'reason.unsure_no_resting_ball': 'No ball at address',
   'reason.unsure_strike_unclear': 'Strike not confirmed',
+  'reason.unsure_ball_covered': 'Ball covered, not hit',
   'reason.unsure_low_rate': 'Speed radar folded',
   'reason.unsure_radars_disagree': 'Radars disagree',
   'reason.unsure_ball_in_place': 'Ball still in place',
@@ -888,6 +889,8 @@ export const en = {
     'Shot unsure: the camera saw no ball at address, so it could not confirm a strike',
   'reasonDetail.unsure_strike_unclear':
     'Shot unsure: the camera could not tell whether the ball left; only a radar read it',
+  'reasonDetail.unsure_ball_covered':
+    'Shot unsure: a foot or something large covered the ball or pushed it, so the camera could not confirm a strike',
   'reasonDetail.unsure_low_rate':
     'Speed unsure: the speed radar read this swing at a low rate, and the camera could not confirm the speed',
   'reasonDetail.unsure_radars_disagree':

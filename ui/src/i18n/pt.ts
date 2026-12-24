@@ -834,6 +834,7 @@ export const pt: Messages = {
   'reason.unsure_estimate_contradicted': 'Estimativa do taco discorda',
   'reason.unsure_no_resting_ball': 'Sem bola parada',
   'reason.unsure_strike_unclear': 'Impacto não confirmado',
+  'reason.unsure_ball_covered': 'Bola coberta, sem tacada',
   'reason.unsure_low_rate': 'Radar de velocidade dobrado',
   'reason.unsure_radars_disagree': 'Radares discordam',
   'reason.unsure_ball_in_place': 'Uma bola não se moveu',
@@ -889,6 +890,8 @@ export const pt: Messages = {
   'reasonDetail.unsure_no_resting_ball':
     'Tacada incerta: a câmera não viu nenhuma bola parada, então não pôde confirmar o impacto',
   'reasonDetail.unsure_strike_unclear': 'Tacada incerta: a câmera não soube dizer se a bola saiu; só um radar a leu',
+  'reasonDetail.unsure_ball_covered':
+    'Tacada incerta: um pé ou algo grande cobriu ou empurrou a bola, então a câmera não pôde confirmar o impacto',
   'reasonDetail.unsure_low_rate':
     'Velocidade incerta: o radar de velocidade leu este swing em baixa frequência, e a câmera não pôde confirmar a velocidade',
   'reasonDetail.unsure_radars_disagree':

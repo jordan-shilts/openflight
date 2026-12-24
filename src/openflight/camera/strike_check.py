@@ -47,6 +47,20 @@ a second ball on the mat, a struck ball too dim or shaded for its own spot to be
 watched came out "stayed" and overruled both radars. A ball-sized change on the
 mat away from the ball that stayed (``_another_ball``), or a resting spot shaded
 before the swing and dark after it, makes that "unknown" too.
+
+A ball covered or pushed is not a ball struck (2026-12-19 16:52, folder
+20261219_164356 #4): people walked at the mat, a shoe slid over the resting
+ball, its spot went dark in two frames and the TI read 101.7 mph. The spot
+emptied as a struck ball's does, so the check said "left" and the swing would
+have gone to the simulator as a lob wedge. So a spot that emptied counts as a
+ball leaving only when nothing says it was covered (``covered_by``): a large
+region of change over the spot, far bigger than a clubhead, or much of its
+surroundings changed as it emptied; no ball-shaped change seen leaving at all;
+or a ball nearly as bright as the resting one beside the spot at the clip's end (the
+ball pushed or rolled a little). Any of those makes the verdict "unknown" with
+``covered`` set, and a radar reading then goes up unsure, never sent. On the
+nine sessions that holds for none of the 192 real strikes and for all 18
+non-strikes the check had as "left".
 """
 
 from __future__ import annotations
@@ -60,7 +74,13 @@ from pathlib import Path
 import numpy as np
 from scipy import ndimage
 
-from openflight.camera.ball_size import BallSize, measure_ball_before_impact
+from openflight.camera.ball_size import (
+    EDGE_MARGIN_BOTTOM,
+    EDGE_MARGIN_TOP,
+    EDGE_MARGIN_X,
+    BallSize,
+    measure_ball_before_impact,
+)
 from openflight.camera.flight_fit import RestingBall, find_resting_ball
 
 # Where a resting ball is looked for, as fractions of the frame (rows, then
@@ -157,6 +177,42 @@ SAME_BALL_PX = 15.0
 # golfer's legs of 2026-12-23 seq 60 was 7 px wide, and above ``WIDE_ROWS``.
 OTHER_BALL_WIDTH_RATIO = (0.7, 1.5)
 
+# A ball covered or pushed, not struck (``covered_by``). A pixel has changed when
+# it moved COVER_CHANGE_LEVEL counts from the frames before, or COVER_CHANGE_SHARE
+# of its own brightness where the scene is brighter.
+COVER_CHANGE_LEVEL = 12.0
+COVER_CHANGE_SHARE = 0.25
+# The region of change over the spot, in each of the COVER_FRAMES frames after it
+# emptied: a clubhead and shaft covered at most 1409 px (0.55 % of the 640 x 400
+# frame) in the third-largest of those frames across the 192 real strikes; a shoe,
+# a leg or a body over the ball 3800-33000 px. It must be this share of the frame
+# in COVER_MIN_FRAMES of them.
+COVER_FRAMES = 10
+COVER_MIN_FRAMES = 3
+COVER_MIN_SHARE = 0.012
+# The spot's surroundings (rows above, rows below, columns either side) just after
+# it emptied (frames gone_at + 2 .. + 6, their median): real strikes changed at
+# most 0.084 of them (the club gone on), feet walking over 0.12-0.57.
+COVER_BOX = (50, 20, 70)
+COVER_BOX_FRAMES = (2, 7)
+COVER_BOX_MAX_CHANGED = 0.12
+# A ball beside the spot at the clip's end, nearly as bright as the resting one
+# (its top-hat at NEARBY_MIN_LEVEL of the resting ball's or more, where there was
+# none before), NEARBY_PX from it and not below it: the ball pushed or rolling
+# slowly. Below the spot sit the tee and the floor reflection a struck ball
+# uncovers (real strikes up to 0.97 of the ball, 7-12 px below); level with it or
+# above, real strikes reached 0.71.
+NEARBY_PX = (15, 60)
+NEARBY_MAX_BELOW_PX = 4
+NEARBY_MIN_LEVEL = 0.9
+# ...and at rest: as bright in each of the clip's last frames, within this share
+# (a club or a flash passing through at the clip's end rises and falls: Dec 19
+# 20261219_165406 clip 84 under a brighter lamp, 47 to 181 counts in 8 frames).
+NEARBY_STEADY = 0.7
+# The departure search's edges, and a ball's half-width more: a spot this near
+# them is never asked whether a ball-shaped change left it.
+DEPARTURE_EDGE_PAD_PX = 10
+
 
 @dataclass(frozen=True)
 class SpotDeparture:
@@ -196,6 +252,7 @@ class StrikeCheck:
     verdict: str = UNKNOWN
     stayed_at: tuple[int, int] | None = None  # the resting ball still there
     unclear: tuple[tuple[int, int, str], ...] = ()
+    covered: bool = False  # the spot emptied, but covered or pushed, not struck
 
     @property
     def left(self) -> bool:
@@ -222,6 +279,8 @@ class StrikeCheck:
             record["stayed_at"] = list(self.stayed_at)
         if self.unclear:
             record["unclear"] = [list(item) for item in self.unclear]
+        if self.covered:
+            record["covered"] = True
         if self.rest is not None:
             record["spot"] = {
                 "level": round(self.rest.level, 1),
@@ -491,6 +550,113 @@ def _diameter(before: np.ndarray, x: int, y: int) -> float:
     return 2.0 * math.sqrt(area / math.pi)
 
 
+def _changed(frame: np.ndarray, before: np.ndarray) -> np.ndarray:
+    """Where ``frame`` differs from the scene before the swing (``COVER_CHANGE_*``)."""
+    return np.abs(frame - before) > np.maximum(COVER_CHANGE_LEVEL, COVER_CHANGE_SHARE * before)
+
+
+def _top_hat(image: np.ndarray) -> np.ndarray:
+    """Small bright things: ``_spots``' filter."""
+    return ndimage.uniform_filter(image - ndimage.uniform_filter(image, 25), 5)
+
+
+def covered_by(  # pylint: disable=too-many-locals
+    frames: np.ndarray, trigger_index: int, spot: SpotDeparture, found: BallSize | None
+) -> str | None:
+    """Why a spot that emptied was a ball covered or pushed, not struck; None when
+    nothing says so. ``found`` is the departure search's ball.
+
+    Every frame is read under the light before the swing (``_light``), so a lamp
+    that dims or brightens at the trigger changes nothing here."""
+    count, height, width = frames.shape
+    x, y, gone = spot.x, spot.y, spot.gone_at
+    stack = frames.astype(np.float32)
+    before = np.median(stack[:BEFORE_FRAMES], axis=0)
+    light = _light(stack, before)
+
+    def seen(index: int) -> np.ndarray:
+        return stack[index] / light[index]
+
+    big = 0
+    for index in range(gone + 1, min(count, gone + 1 + COVER_FRAMES)):
+        changed = ndimage.binary_opening(_changed(seen(index), before))
+        labels, _ = ndimage.label(changed)
+        near = labels[max(0, y - 6) : y + 7, max(0, x - 6) : x + 7]
+        touching = np.unique(near[near > 0])
+        area = int(np.isin(labels, touching).sum()) if len(touching) else 0
+        big += area >= COVER_MIN_SHARE * height * width
+    if big >= COVER_MIN_FRAMES:
+        return "something far bigger than a club covered it"
+
+    above, below, side = COVER_BOX
+    box = (slice(max(0, y - above), y + below), slice(max(0, x - side), x + side))
+    first, last = gone + COVER_BOX_FRAMES[0], min(count, gone + COVER_BOX_FRAMES[1])
+    if first < last:
+        after = np.median([seen(index)[box] for index in range(first, last)], axis=0)
+        if float(_changed(after, before[box]).mean()) > COVER_BOX_MAX_CHANGED:
+            return "much of its surroundings changed as it emptied"
+
+    end = np.median([seen(index) for index in range(count - END_FRAMES, count)], axis=0)
+    top_before = _top_hat(before)
+    rest_level = max(float(top_before[y, x]), 1.0)
+    inner, outer = NEARBY_PX
+    rows = slice(max(0, y - outer), min(height, y + outer + 1))
+    cols = slice(max(0, x - outer), min(width, x + outer + 1))
+    new = _top_hat(end)[rows, cols] - np.maximum(top_before[rows, cols], 0.0)
+    yy, xx = np.mgrid[rows, cols]
+    distance = np.hypot(xx - x, yy - y)
+    new[(distance < inner) | (distance > outer) | (yy - y > NEARBY_MAX_BELOW_PX)] = -np.inf
+    if float(new.max()) >= NEARBY_MIN_LEVEL * rest_level:
+        row, col = np.unravel_index(int(np.argmax(new)), new.shape)
+        ny, nx = rows.start + int(row), cols.start + int(col)
+        core = (slice(max(0, ny - 4), ny + 5), slice(max(0, nx - 4), nx + 5))
+        lit = np.array(
+            [float(seen(index)[core].mean()) for index in range(count - END_FRAMES, count)]
+        ) - float(before[core].mean())
+        if lit.min() >= NEARBY_STEADY * lit.max() > 0.0:
+            return "a ball came to rest beside it"
+
+    if (
+        found is None
+        and _departure_searched(x, y, height, width)
+        and _steady_departure(stack, before, light, spot, trigger_index) is None
+    ):
+        # The spot went dark, yet no ball-shaped change left it, not even with the
+        # light held steady and the ball at the sensor's white: nothing fast came
+        # along and took a ball (a shoe sliding over it, 20261219_164356 #4).
+        return "nothing ball-shaped left it"
+    return None
+
+
+def _departure_searched(x: int, y: int, height: int, width: int) -> bool:
+    """Whether the departure search looks at a ball on this spot at all: it
+    leaves out the frame's edges (``ball_size.EDGE_MARGIN_*``), so near them its
+    finding nothing says nothing of how the ball left."""
+    pad = DEPARTURE_EDGE_PAD_PX
+    return (
+        int(width * EDGE_MARGIN_X) + pad <= x < width - int(width * EDGE_MARGIN_X) - pad
+        and int(height * EDGE_MARGIN_TOP) + pad
+        <= y
+        < height - int(height * EDGE_MARGIN_BOTTOM) - pad
+    )
+
+
+def _steady_departure(
+    stack: np.ndarray, before: np.ndarray, light: np.ndarray, spot, trigger_index: int
+) -> BallSize | None:
+    """The departure search (``measure_ball_before_impact``) once more, with each
+    frame under the light before the swing and the resting ball brought up to the
+    sensor's white: its levels are absolute, so a dimmer lamp or a lamp dimming at
+    the trigger lost real strikes' departures (stress test: 10 of 192 at 0.6 times
+    the light, 15 with the lamp a quarter dimmer from the trigger on). Every real
+    ball on the Mac is clipped at white, so this changes nothing at the usual light."""
+    y, x = spot.y, spot.x
+    peak = float(before[max(0, y - 2) : y + 3, max(0, x - 2) : x + 3].max())
+    gain = float(np.clip(SENSOR_WHITE / max(peak, 1.0), 1.0, 1.0 / LIGHT_GAIN_RANGE[0]))
+    steady = np.clip(np.rint(stack / light[:, None, None] * gain), 0, 255).astype(np.uint8)
+    return measure_ball_before_impact(steady, trigger_frame_index=trigger_index, rest_row=y)
+
+
 def check_strike(
     frames: np.ndarray,
     trigger_index: int,
@@ -522,6 +688,23 @@ def check_strike(
     )
     if spot is None:
         return _not_left(frames, trigger_index, watch, found)
+    why = covered_by(frames, trigger_index, spot, found)
+    if why is not None:
+        change = (
+            ""
+            if found is None
+            else f"; the change at ({found.x:.0f}, {found.y:.0f}) was not a ball leaving"
+        )
+        return StrikeCheck(
+            None,
+            found,
+            spot,
+            False,
+            f"can't tell: the spot at ({spot.x}, {spot.y}) went dark but {why}{change}",
+            verdict=UNKNOWN,
+            unclear=((spot.x, spot.y, why),),
+            covered=True,
+        )
     if found is not None:
         apart = math.hypot(found.x - spot.x, found.y - spot.y)
         if apart <= SAME_BALL_PX and found.found_by != "loose":
