@@ -6,7 +6,10 @@ export function StraightPicture({ set }: { set: boolean }) {
   return (
     <svg className="setup-drawing" viewBox="0 0 470 236" aria-hidden="true">
       <rect className="setup-drawing__ground" x="-600" y="46" width="1700" height="130" />
-      <path className={`setup-drawing__line${set ? ' setup-drawing__line--set' : ''}`} d="M82 111H384" />
+      <path
+        className={`setup-drawing__line setup-drawing__line--grass${set ? ' setup-drawing__line--set' : ''}`}
+        d="M82 111H384"
+      />
       <rect className="setup-drawing__monitor" x="38" y="76" width="44" height="70" rx="8" />
       <circle className="setup-drawing__lens" cx="72" cy="111" r="6" />
       <circle className="setup-drawing__ball" cx="180" cy="111" r="11" />

@@ -63,7 +63,7 @@ for (const viewport of [...KIOSK_VIEWPORTS, PHONE_PORTRAIT]) {
       expect(pictures).toBe(after);
     });
 
-    test('walks through every step, and no step is ticked in the dark', async ({ page }) => {
+    test('walks through every step, and the aim is not ticked in the dark', async ({ page }) => {
       const dark = { ...aimReading(320), verdict: 'too_dark', view: null };
       await page.route('**/api/camera-aim', (route) => route.fulfill({ json: dark }));
       await page.route('**/api/camera/preview.jpg**', (route) =>
@@ -85,7 +85,7 @@ for (const viewport of [...KIOSK_VIEWPORTS, PHONE_PORTRAIT]) {
         await page.getByRole('button', { name: 'Next' }).click();
         await expect(page.locator('.step-tile[aria-current]')).toContainText(name);
       }
-      await page.getByRole('button', { name: 'Done' }).click();
+      await page.getByRole('button', { name: 'Done', exact: true }).click();
       await expect(page.getByRole('heading', { name: 'Still to do' })).toBeVisible();
       await expect(tiles).toHaveCount(5);
     });

@@ -190,7 +190,7 @@ const SCREENS: Record<string, (page: Page) => Promise<void>> = {
   },
   'Setup overview': async (page) => {
     await openSetupStep(page, 'Straight line');
-    await page.getByRole('button', { name: 'Done' }).click();
+    await page.getByRole('button', { name: 'Done', exact: true }).click();
     await expect(page.locator('.setup__overview .step-tile')).toHaveCount(5);
   },
   'Setup, place': (page) => openSetupStep(page, 'Place'),

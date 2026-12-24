@@ -237,6 +237,11 @@
   stroke-linecap: round;
 }
 
+/* On the grass, which is as dark in the light theme. */
+.setup-drawing__line--grass {
+  stroke: #ffd400;
+}
+
 .setup-drawing__line--set {
   stroke-dasharray: none;
 }
@@ -430,6 +435,19 @@
   pointer-events: none;
 }
 
+/* Over the camera's picture, not the page: bright in the light theme too. */
+.aim-picture__overlay.tone--good {
+  color: #4ade80;
+}
+
+.aim-picture__overlay.tone--warn {
+  color: #fbbf24;
+}
+
+.aim-picture__overlay.tone--bad {
+  color: var(--page-mark);
+}
+
 .aim-picture__overlay * {
   fill: none;
   stroke: currentColor;
@@ -592,8 +610,8 @@
 }
 
 .straight-dots > .straight-dots__done {
-  border-color: var(--page-ball);
-  background: var(--page-ball);
+  border-color: var(--color-text);
+  background: var(--color-text);
 }
 
 @media (max-height: 520px) and (orientation: landscape) {
