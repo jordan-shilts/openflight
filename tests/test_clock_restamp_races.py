@@ -5,10 +5,13 @@ from __future__ import annotations
 import json
 import threading
 import time
+from pathlib import Path
 
-from test_clock_sync import a_shot, jump_now
+import pytest
+from test_clock_sync import NOW, REAL, FakeClock, a_shot, jump_now
 
 from openflight import clock_sync
+from openflight.clock_sync import ClockGuard, ClockService, RecorderClockNotes
 from openflight.session_logger import SessionLogger
 
 DAY = 86400.0
@@ -92,3 +95,55 @@ def test_a_listener_that_logs_does_not_deadlock(tmp_path):
         "shot_detected",
         "clock_jump",
     ]
+
+
+# --- a step within the first second ------------------------------------------------------
+
+
+def _service(c, jumps):
+    return ClockService(
+        is_busy=lambda: False,
+        on_jump=lambda jump, source: jumps.append(jump),
+        set_time=lambda epoch: setattr(c, "w", epoch),
+        synced=lambda: False,
+        wall=c.wall,
+        mono=c.mono,
+        clock_file=Path("/nonexistent/clock"),
+        source_hint=Path("/nonexistent/hint"),
+    )
+
+
+def test_a_step_before_the_first_poll_is_noticed():
+    c, jumps = FakeClock(), []
+    service = _service(c, jumps)
+    service.start(poll_s=60)
+    c.jump(3 * DAY)
+    service.tick()
+    service.stop()
+    assert [j.offset_s for j in jumps] == [pytest.approx(3 * DAY)]
+
+
+def test_a_client_time_applied_before_any_poll_is_noticed():
+    c, jumps = FakeClock(), []
+    service = _service(c, jumps)
+    assert service.offer(REAL, "iPhone").action == "apply"
+    service.tick()
+    assert [j.offset_s for j in jumps] == [pytest.approx(REAL - NOW)]
+
+
+def test_the_recorder_notes_a_step_before_its_first_poll(tmp_path, monkeypatch):
+    monkeypatch.setattr(clock_sync, "ntp_synced", lambda: False)
+    c = FakeClock()
+    guard = ClockGuard(wall=c.wall, mono=c.mono)
+    notes = RecorderClockNotes(tmp_path, guard=guard, poll_s=60).start()
+    c.jump(3 * DAY)
+    assert notes.check().offset_s == pytest.approx(3 * DAY)
+
+
+def test_the_recorder_takes_its_baseline_before_it_names_the_folder():
+    source = (
+        Path(__file__).resolve().parents[1] / "scripts/hardware-test/camera_motion_capture.py"
+    ).read_text()
+    named = source.index('session_dir = args.outdir / time.strftime("%Y%m%d_%H%M%S")')
+    assert source.index("clock_guard = ClockGuard().prime()") < named
+    assert "RecorderClockNotes(session_dir, guard=clock_guard).start()" in source[named:]

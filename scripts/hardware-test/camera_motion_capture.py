@@ -108,7 +108,7 @@ from openflight.camera.square_level import (  # noqa: E402
     slide_deg,
 )
 from openflight.camera.strike_check import StrikeCheck, check_strike_in_clip  # noqa: E402
-from openflight.clock_sync import RecorderClockNotes  # noqa: E402
+from openflight.clock_sync import ClockGuard, RecorderClockNotes  # noqa: E402
 from openflight.clubs.physics import get_club_physics  # noqa: E402
 from openflight.durable import sync_soon, wait_for_sync  # noqa: E402
 from openflight.ops243_club_speed import (  # noqa: E402
@@ -4736,11 +4736,12 @@ def main(argv: list[str] | None = None) -> int:
             if kiosk_status is not None:
                 kiosk_status.close()
             return 0
+    clock_guard = ClockGuard().prime()  # before the name: a step from here on is noticed
     # Named after the wait, so a session folder holds what was recorded.
     session_dir = args.outdir / time.strftime("%Y%m%d_%H%M%S")
     session_dir.mkdir(parents=True, exist_ok=True)
     # No RTC battery: the Mac or a phone may set the clock after this name was taken.
-    clock_notes = RecorderClockNotes(session_dir).start()
+    clock_notes = RecorderClockNotes(session_dir, guard=clock_guard).start()
     settings = CameraCaptureSettings(
         width=args.width,
         height=args.height,

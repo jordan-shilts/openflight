@@ -284,6 +284,13 @@ class ClockGuard:
         self._mono = mono
         self._delta: Optional[float] = None
 
+    def prime(self) -> "ClockGuard":
+        """Take the baseline now, unless there is one: a step before the first
+        :meth:`check` could not be told from the clock having always been so."""
+        if self._delta is None:
+            self._delta = self._wall() - self._mono()
+        return self
+
     def check(self) -> Optional[Jump]:
         mono = self._mono()
         delta = self._wall() - mono
@@ -369,6 +376,7 @@ class ClockService:
 
     def _apply(self, epoch_s: float, source: str, decision: Decision) -> Decision:
         self._pending = None
+        self.guard.prime()  # a client can be served before start()'s baseline
         self._expect = (source, self._mono())
         try:
             self._set_time(epoch_s)
@@ -438,6 +446,7 @@ class ClockService:
         }
 
     def start(self, poll_s: float = POLL_S) -> None:
+        self.guard.prime()  # now, not at the first poll: NTP can step the clock before it
         self.floor()  # taken now, before any client time can move the clock
 
         def run():
@@ -687,6 +696,8 @@ class RecorderClockNotes:
         return jump
 
     def start(self) -> "RecorderClockNotes":
+        self.guard.prime()
+
         def run():
             while not self._stop.wait(self._poll_s):
                 self.check()
