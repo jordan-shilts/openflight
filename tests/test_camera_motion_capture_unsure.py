@@ -55,12 +55,16 @@ def test_a_ball_the_radars_could_not_settle_stays_unsure_when_rebuilt(
         verdict, left=verdict == "left", unclear=[[300, 234, "emptied slowly"]], found=[1, 2, 3]
     )
 
-    assert measure(worker, monkeypatch, shot=shot) == "shot"
+    result = measure(worker, monkeypatch, shot=shot)
 
-    assert [p["ball_speed_source"] for p in posted] == ["unsure"]
     record = logged(tmp_path)
-    assert record["unsure_hit"]["ball_speed_mph"] == posted[0]["ball_speed_mph"]
-    if verdict == "left":
+    if verdict == "unknown":  # no ball seen leaving and no two radars on one ball
+        assert (result, posted) == ("no_ball", [])
+        assert record["unconfirmed_reading"] == {"ops_ball_mph": 95.0, "ti_ball_mph": 140.0}
+    else:
+        assert result == "shot"
+        assert [p["ball_speed_source"] for p in posted] == ["unsure"]
+        assert record["unsure_hit"]["ball_speed_mph"] == posted[0]["ball_speed_mph"]
         assert record["status_reason_code"] == "unsure_radars_disagree"
         assert record["camera_strike"]["ball_speed_source"] == "unsure"
 
@@ -135,19 +139,25 @@ def test_a_folded_ball_near_the_tis_does_not_overrule_the_camera(
     assert posted[0]["ball_speed_mph"] == 50.0  # the TI's: the folded read comes last
 
 
-def test_a_fast_ti_line_beside_a_folded_read_is_kept_when_the_check_could_not_tell(
-    tmp_path, monkeypatch
+@pytest.mark.parametrize(("watched", "result"), [(False, "shot"), (True, "no_ball")])
+def test_a_fast_ti_line_beside_a_folded_read_when_the_check_could_not_tell(
+    tmp_path, monkeypatch, watched, result
 ):
-    """This swing raised a NameError in the radar worker and was never logged."""
+    """This swing raised a NameError in the radar worker and was never logged. A
+    folded read backs no ball, so the TI's stands alone: it shows only when the
+    camera could not watch the clip."""
     ops = FoldedPickingOps(FOLDED_SWING, heard_ball=48.0)
     shot = measurement(corrected=92.9, low=True, quality="reject")
     shot.track.rms_bins = 0.31
     worker, posted = worker_for(tmp_path, monkeypatch, ops, shot=shot, camera=BallNotSeen())
     worker.ball_sizes = sizes_with("unknown")
+    worker.ball_sizes.clip_near(0.0).check["watched"] = watched
 
-    assert measure(worker, monkeypatch, shot=shot) == "shot"
+    assert measure(worker, monkeypatch, shot=shot) == result
 
-    assert posted == [{"ball_speed_mph": 92.9, "ball_speed_source": "unsure"}]
+    kept = [{"ball_speed_mph": 92.9, "ball_speed_source": "unsure"}]
+    assert posted == (kept if result == "shot" else [])
+    assert logged(tmp_path)["sequence"] == 3
 
 
 # --- 3. a ball that stayed in place against two radars ---------------------------

@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- **Somebody moving by the monitor no longer shows as a shot.** On 2026-12-24 a
+  person walking past came up as an "unsure" 33.7 mph shot, and a hand over the
+  mat as 99.0 mph. One radar had read each, and any single reading was shown when
+  the camera could not tell whether a ball left. Now a reading needs backing: the
+  ball seen leaving, both radars on the same ball, or the camera following the
+  ball off its spot. Without it no shot is shown, saved or counted, and what the
+  radar read stays in the recorder's `radar.jsonl` (`unconfirmed_reading`). A clip
+  the camera could not watch, or too dark to show a ball, still shows the reading
+  as unsure.
+
 ### Changed
 - **Every phone screen is redrawn, upright and sideways.** Live fills the phone
   with the flight, the carry and five numbers, and the row that says when the
