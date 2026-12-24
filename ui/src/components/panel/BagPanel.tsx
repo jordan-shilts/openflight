@@ -1,5 +1,5 @@
 import { Fragment, useMemo, useRef, useState, type CSSProperties } from 'react';
-import { BAG_CLUB_IDS, getClubLabel, getClubName } from '../../data/clubs';
+import { getClubLabel, getClubName } from '../../data/clubs';
 import { useDragScroll } from '../../hooks/useDragScroll';
 import { useI18n } from '../../i18n/useI18n';
 import type { PracticeRecord } from '../../services/practiceRecords';
@@ -9,10 +9,12 @@ import type { Shot } from '../../types/shot';
 import { filterShotsByProfile } from '../../types/shot';
 import type { UnitSystem } from '../../utils/units';
 import { formatDistance, getDistanceUnit } from '../../utils/units';
-import { bagGaps, bagRows, bagScale, type BagRow, type ClubPair } from './bag';
+import { bagGaps, bagScale, talliedRows, type BagRow, type ClubPair, type TalliedRow } from './bag';
+import { BagTally } from './BagTally';
+import { leftOutText, otherPlayers, tallyShots } from './bagTally';
 import { DispersionChart } from './DispersionChart';
 import { PanelHeader } from './PanelHeader';
-import { fullSwingPool, landings } from './shotPool';
+import { landings, sortShots } from './shotPool';
 import { sideText } from './shotReadout';
 import { MIN_USUAL_SHOTS } from './usualRange';
 import './BagPanel.css';
@@ -58,7 +60,7 @@ function GapSentences({ rows, unitSystem }: { rows: BagRow[]; unitSystem: UnitSy
   );
 }
 
-function ClubDetail({ row, unitSystem }: { row: BagRow; unitSystem: UnitSystem }) {
+function ClubDetail({ row, unitSystem }: { row: TalliedRow; unitSystem: UnitSystem }) {
   const { t } = useI18n();
   const unit = getDistanceUnit(unitSystem);
   const spots = landings(row.shots);
@@ -92,6 +94,7 @@ function ClubDetail({ row, unitSystem }: { row: BagRow; unitSystem: UnitSystem }
       )}
       <p className="page__note">
         {t('bag.counted', { count: row.count })}
+        {row.tally.hit > row.tally.counted ? ` ${t('bag.leftOut', { reasons: leftOutText(row.tally, t) })}` : null}
         {spots.length > 0 && spots.length < row.count ? ` ${t('bag.directionsRead', { count: spots.length })}` : null}
       </p>
       {spots.length > 0 ? (
@@ -124,25 +127,25 @@ export function BagPanel({
   const pageRef = useRef<HTMLDivElement>(null);
   const dragScroll = useDragScroll(pageRef);
 
-  const { pool, partSwingCount } = useMemo(
+  const hits = useMemo(
     () =>
-      fullSwingPool(
-        { id: profileId, name: profileName },
-        filterShotsByProfile(shots, profileId),
-        history,
-        practiceRecords
-      ),
+      sortShots({ id: profileId, name: profileName }, filterShotsByProfile(shots, profileId), history, practiceRecords),
     [shots, profileId, profileName, history, practiceRecords]
   );
-  const rows = useMemo(() => bagRows(pool, lastOnly), [pool, lastOnly]);
+  const rows = useMemo(() => talliedRows(hits, lastOnly), [hits, lastOnly]);
   const { widest } = bagGaps(rows);
   const at = bagScale(rows);
-  const mostHit = rows.reduce<BagRow | undefined>(
+  const mostHit = rows.reduce<TalliedRow | undefined>(
     (best, row) => (best && best.count >= row.count ? best : row),
     undefined
   );
   const selected = rows.find((row) => row.club === pickedClub) ?? mostHit;
-  const otherClubs = pool.filter((shot) => !BAG_CLUB_IDS.includes(shot.club)).length;
+
+  const fewText = ({ count, tally }: TalliedRow) => {
+    const out = tally.hit - tally.counted;
+    const soFar = t('bag.soFar', { count, needed: MIN_USUAL_SHOTS });
+    return out > 0 ? `${soFar}, ${t('bag.outCount', { count: out })}` : soFar;
+  };
 
   const failed =
     historyStatus === 'failed' ? (
@@ -156,11 +159,7 @@ export function BagPanel({
       </div>
     ) : null;
   const rules = (
-    <p className="page__note">
-      {t('bag.rules')}
-      {partSwingCount > 0 ? ` ${t('bag.partSwings', { count: partSwingCount })}` : null}
-      {otherClubs > 0 ? ` ${t('bag.unknownClub', { count: otherClubs })}` : null}
-    </p>
+    <BagTally tally={tallyShots(hits)} others={otherPlayers({ id: profileId, name: profileName }, history)} />
   );
 
   if (!profileId || !selected) {
@@ -236,7 +235,7 @@ export function BagPanel({
                           median: formatDistance(carry.median, unitSystem),
                           unit: getDistanceUnit(unitSystem),
                         })
-                      : `${getClubName(row.club)}. ${t('bag.soFar', { count: row.count, needed: MIN_USUAL_SHOTS })}`
+                      : `${getClubName(row.club)}. ${fewText(row)}`
                   }
                   onClick={() => setPickedClub(row.club)}
                 >
@@ -253,7 +252,7 @@ export function BagPanel({
                       <span className="page__number bag__median">{formatDistance(carry.median, unitSystem)}</span>
                     </>
                   ) : (
-                    <span className="bag__few">{t('bag.soFar', { count: row.count, needed: MIN_USUAL_SHOTS })}</span>
+                    <span className="bag__few">{fewText(row)}</span>
                   )}
                 </button>
                 {row === selected ? <ClubDetail row={row} unitSystem={unitSystem} /> : null}
