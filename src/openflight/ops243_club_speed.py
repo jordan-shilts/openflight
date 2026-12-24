@@ -124,9 +124,12 @@ MATCH_TOLERANCE_S = 0.5
 # This many empty or unreadable dumps in a row and the OPS is presumed gone.
 MAX_CONSECUTIVE_FAILURES = 3
 # The board puts its trigger exactly S#n segments into the buffer (68.0 ms at
-# S#16, 30 ksps). Further off than this, it is not sampling at 30 ksps
-# (garage 2026-12-12: 205.0 ms, its 10 ksps default) and the dump is unreadable.
-TRIGGER_SPLIT_TOLERANCE_MS = 10.0
+# S#16, 30 ksps; every saved dump is 68.0, 26.0 or 205.0 ms). A dump is read at
+# the configured setting only when its trigger sits on that whole segment
+# (SEGMENT_FIT_TOLERANCE, about 0.6 ms) and it came back no slower than that
+# setting allows (DUMP_TIME_SLACK_S). A looser band is not safe: at 10 ksps,
+# S#5 and S#6 put the trigger at 64.0 and 76.8 ms, and read at 30 ksps a
+# 33 mph chip comes out near 100 mph.
 # The settings a dump's split may be read at besides the configured S#16 at
 # 30 ksps: the two the board has been seen to fall back to (2026-12-23 and Dec 11
 # #34: S#6 at 30 ksps, its trigger 25.6 ms in; Dec 12 14:11, Dec 19 and
@@ -136,6 +139,9 @@ TRIGGER_SPLIT_TOLERANCE_MS = 10.0
 SEEN_SETTINGS = ((30000, 6), (10000, 16))
 # How close the trigger must sit to a whole segment to name the board's setting.
 SEGMENT_FIT_TOLERANCE = 0.15
+# The same band in milliseconds at the configured 30 ksps (about 0.64 ms): how
+# far the trigger may sit from the configured S#n split (split_ms).
+TRIGGER_SPLIT_TOLERANCE_MS = SEGMENT_FIT_TOLERANCE * SEGMENT_SAMPLES / SAMPLE_RATE_KSPS
 # The board samples the post-trigger part of its buffer before it sends a byte,
 # so the dump cannot come back sooner than that plus its transfer. 25.6 ms is
 # both S#6 at 30 ksps (111 ms after the trigger) and S#2 at 10 ksps (384 ms): a
@@ -170,17 +176,36 @@ def settings_from_split(
     setting's post-trigger sampling plus the transfer was sampled at a lower
     rate (DUMP_TIME_SLACK_S). None when no setting fits.
     """
-    segment = num_samples / SEGMENTS
     for rate, whole in SEEN_SETTINGS:
-        index = offset_ms / 1000.0 * rate
-        if not 0 < index < num_samples or abs(index / segment - whole) > SEGMENT_FIT_TOLERANCE:
-            continue
-        if dump_s is not None and transfer_s is not None:
-            post_s = (num_samples - whole * segment) / rate
-            if dump_s > transfer_s + post_s + DUMP_TIME_SLACK_S:
-                continue
-        return rate, whole
+        if split_fits(offset_ms, num_samples, rate, whole, dump_s=dump_s, transfer_s=transfer_s):
+            return rate, whole
     return None
+
+
+def split_fits(
+    offset_ms: float,
+    num_samples: int,
+    rate: int,
+    whole: int,
+    *,
+    dump_s: Optional[float] = None,
+    transfer_s: Optional[float] = None,
+) -> bool:
+    """Whether a trigger ``offset_ms`` in, and a dump that took ``dump_s``, fit S#``whole`` at ``rate``.
+
+    The trigger must sit within SEGMENT_FIT_TOLERANCE of that whole segment, and
+    (when both times are known) the dump may not take longer than the setting's
+    post-trigger sampling plus its transfer (DUMP_TIME_SLACK_S).
+    """
+    segment = num_samples / SEGMENTS
+    index = offset_ms / 1000.0 * rate
+    if not 0 < index < num_samples or abs(index / segment - whole) > SEGMENT_FIT_TOLERANCE:
+        return False
+    if dump_s is not None and transfer_s is not None:
+        post_s = (num_samples - whole * segment) / rate
+        if dump_s > transfer_s + post_s + DUMP_TIME_SLACK_S:
+            return False
+    return True
 
 
 def split_ms(pre_trigger_segments: int) -> tuple[float, float]:
@@ -1115,28 +1140,38 @@ class OPS243ClubSpeed(threading.Thread):
                 response_bytes=len(response),
             )
         offset_ms = capture.trigger_offset_ms
-        if abs(offset_ms - self.pre_ms) > TRIGGER_SPLIT_TOLERANCE_MS:
+        per_second = getattr(self.radar, "bytes_per_second", None)
+        transfer_s = (
+            len(response) / per_second
+            if isinstance(per_second, (int, float)) and per_second > 0
+            else None
+        )
+        if not split_fits(
+            offset_ms,
+            capture.num_samples,
+            SAMPLE_RATE_KSPS * 1000,
+            self.pre_trigger_segments,
+            dump_s=dump_s,
+            transfer_s=transfer_s,
+        ):
             result = OPSCapture(
                 timestamp,
                 "wrong_rate",
                 detail=(
-                    f"its trigger sits {offset_ms:.0f} ms into the buffer, not "
-                    f"{self.pre_ms:.0f}: the OPS243 is not sampling at {SAMPLE_RATE_KSPS} ksps"
+                    f"its trigger sits {offset_ms:.1f} ms into the buffer and the dump took "
+                    f"{dump_s:.2f} s, which do not fit S#{self.pre_trigger_segments} at "
+                    f"{SAMPLE_RATE_KSPS} ksps ({self.pre_ms:.0f} ms): the OPS243 is not "
+                    f"sampling at {SAMPLE_RATE_KSPS} ksps at S#{self.pre_trigger_segments}"
                 ),
                 dump_s=dump_s,
                 response_bytes=len(response),
                 trigger_offset_ms=offset_ms,
             )
-            per_second = getattr(self.radar, "bytes_per_second", None)
             settings = settings_from_split(
                 offset_ms,
                 capture.num_samples,
                 dump_s=dump_s,
-                transfer_s=(
-                    len(response) / per_second
-                    if isinstance(per_second, (int, float)) and per_second > 0
-                    else None
-                ),
+                transfer_s=transfer_s,
             )
             if settings is not None:
                 rate, segments = settings
