@@ -84,6 +84,15 @@ reference.
   ~1.8 deg left and the late shots were sent ~1.4 deg right of their line
   (hole 15's 5-iron: +6.4 sent, ~+5.0 against the line followed by the scene).
 
+* A hand-set line in doubt (``line_in_doubt``): the recorder started, and the scene
+  the line was saved with is not there (or was already lost before). The monitor may
+  stand anywhere, so the saved line with its last turn is a guess that nothing here
+  backs. Round 2026-12-24: a line set from shots was carried on at a 4.7 deg turn from
+  before a restart, with the ball 0.5-2 deg off the axis, and all 47 shots went out
+  about 3 deg too far left. Until the line is set again, the first full swings' balls
+  give it, as on the ball line (the monitor usually stands behind the ball), flagged
+  "held" as before. A ball too far off the axis leaves the saved line standing.
+
 The radar's sideways reading turns with the monitor too. Its offset from the
 camera, both in the monitor's own frame, is learned from shots both measured,
 so a shot the camera missed can still be given a target-relative direction.
@@ -521,6 +530,10 @@ class CameraAim:  # pylint: disable=too-many-instance-attributes
     # the anchored ball line: its full swings' ball directions, each at zero
     # bump of the scene taken with it (empty: not anchored since it was turned on)
     ball_line_anchor: list[float] = field(default_factory=list)
+    # a hand-set line whose scene was not there when the recorder started, and the
+    # first full swings' ball directions since, at zero bump, that stand in for it
+    line_in_doubt: bool = False
+    doubt_anchor: list[float] = field(default_factory=list)
     # The swing recorder reads and learns on its radar thread while Setup
     # peeks and sets from the preview server's.
     lock: threading.RLock = field(default_factory=threading.RLock, repr=False, compare=False)
@@ -614,6 +627,8 @@ class CameraAim:  # pylint: disable=too-many-instance-attributes
         aim.last_bump_deg = _finite_or(data.get("last_bump_deg"), 0.0)
         aim.reference_bump_deg = _finite_or(data.get("reference_bump_deg"), 0.0)
         aim.unverified = data.get("unverified") is True
+        aim.line_in_doubt = data.get("line_in_doubt") is True or aim.unverified
+        aim.doubt_anchor = _numbers(data.get("doubt_anchor"))[:BALL_LINE_ANCHOR_BALLS]
         aim.last_good = reference
         # a saved scene: the first clip says whether the monitor still stands
         # where it was (a restart, or a move while it was off)
@@ -650,6 +665,8 @@ class CameraAim:  # pylint: disable=too-many-instance-attributes
             "ball_line_run": self.ball_line_run[-BALL_RUN_KEPT:],
             "ball_line_anchor": self.ball_line_anchor[:BALL_LINE_ANCHOR_BALLS],
             "ball_line_pending_run": self.ball_line_pending_run[-BALL_LINE_ANCHOR_BALLS:],
+            "line_in_doubt": self.line_in_doubt,
+            "doubt_anchor": self.doubt_anchor[:BALL_LINE_ANCHOR_BALLS],
             "ball_line_since": self.ball_line_since,
             "ball_line_retake": self.ball_line_retake,
             "ball_px": None if self.ball_px is None else list(self.ball_px),
@@ -675,6 +692,8 @@ class CameraAim:  # pylint: disable=too-many-instance-attributes
             self.reference_pending = quiet_mean is None
             self.reference_bump_deg = 0.0
             self.unverified = False
+            self.line_in_doubt = False
+            self.doubt_anchor = []
             self.last_good = self.reference
             self.last_lost = None
             self.last_bump_deg = 0.0
@@ -919,7 +938,8 @@ class CameraAim:  # pylint: disable=too-many-instance-attributes
         the target is. ``swing`` names it, so it teaches once however often
         it is read.
 
-        * A line set by hand after the ball line was switched on: it stands.
+        * A line set by hand after the ball line was switched on: it stands,
+          unless it is in doubt (``_doubted_line``).
         * Anchored and the scene recognised (or briefly hidden): the scene's
           reading of the anchored line. Until ``BALL_LINE_ANCHOR_BALLS`` full
           swings agree, each one's ball, less the scene's bump, joins the
@@ -935,7 +955,7 @@ class CameraAim:  # pylint: disable=too-many-instance-attributes
         """
         with self.lock:
             if not self.ball_line or self._hand_set_wins():
-                return reading
+                return self._doubted_line(reading, bearing_deg, full_swing and learn)
             if learn and swing is not None:
                 if swing == self._ball_line_swing:
                     learn = False  # this swing has taught the line already
@@ -1001,6 +1021,37 @@ class CameraAim:  # pylint: disable=too-many-instance-attributes
                 # accepted) stands in, nothing taken
                 source=("ball_line_blind" if blind else "ball_line") if taken else "own_ball",
             )
+
+    def _doubted_line(
+        self, reading: AimReading, bearing_deg: float | None, learn: bool
+    ) -> AimReading:
+        """The line the balls give while a hand-set line is in doubt and this scene
+        does not vouch for it; ``reading`` otherwise. The first
+        ``BALL_LINE_ANCHOR_BALLS`` full swings' balls give it, the scene follows it."""
+        if (
+            not self.line_in_doubt
+            or self.method not in HAND_SET_METHODS
+            or reading.status not in ("scene_lost", "unverified")
+            or reading.bump_deg is None
+        ):
+            return reading
+        anchor = self.doubt_anchor
+        bearing = _finite_or(bearing_deg, None)
+        if bearing is not None and abs(bearing) <= BALL_LINE_MAX_DEG:
+            zero = bearing - reading.bump_deg
+            if learn and len(anchor) < BALL_LINE_ANCHOR_BALLS:
+                self.doubt_anchor = anchor = [*anchor, zero]
+                self._save()
+            anchor = anchor or [zero]
+        if not anchor:
+            return reading
+        return AimReading(
+            status=reading.status,
+            target_yaw_deg=float(statistics.median(anchor)) + reading.bump_deg,
+            bump_deg=reading.bump_deg,
+            shift=reading.shift,
+            source="own_ball",
+        )
 
     def _two_balls_elsewhere(self, reading: AimReading, bearing: float | None) -> bool:
         """Whether this swing and the one before both hid the scene and had
@@ -1233,6 +1284,8 @@ class CameraAim:  # pylint: disable=too-many-instance-attributes
         if shift.match >= MIN_SCENE_MATCH:
             return
         # this clip reads "scene_lost" (held) as any unrecognised one does
+        self.line_in_doubt = True
+        self.doubt_anchor = []
         if self.ball_line and self.method == "ball_line" and self.ball_line_anchor:
             self.ball_line_anchor = []
             self.ball_line_pending = None

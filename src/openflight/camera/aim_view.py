@@ -72,7 +72,8 @@ def aim_view(
         elif aim.target_yaw_deg is not None:
             guide = aim.target_yaw_deg
             if reading is not None and reading.measured:
-                now = guide + reading.bump_deg
+                # a turn too large to aim by has no direction, only the turn
+                now = reading.target_yaw_deg if reading.usable else guide + reading.bump_deg
         lines = {
             name: None if bearing is None else bearing_line(model, bearing, width, height)
             for name, bearing in (("guide", guide), ("line", now))

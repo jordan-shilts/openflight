@@ -256,3 +256,65 @@ def test_the_still_zone_check_reads_only_recent_frames():
     swing = [scene(ball=None)] * 5 + [scene(ball=None, club_x=300)]
     fired = _feed(trigger, swing, 11.0)
     assert [why for _t, why in fired] == ["motion (no resting ball seen)"]
+
+
+# The round of 2026-12-24: the lamp had the mat as white as the ball lying on it, and the
+# trigger watched the ball on only 10 of 89 readings.
+
+
+def bright_mat_scene(ball=True, club_x=None, lamp_foot=False):
+    """A ball touching a mat strip that is at the camera's white, as it is."""
+    image = scene(ball=None).astype(np.float32)
+    if ball:
+        yy, xx = np.ogrid[:400, :640]
+        image[(yy - 230) ** 2 + (xx - 320) ** 2 <= 36] = 255
+    image[236:246, 270:372] = 255
+    if lamp_foot:
+        image[226:236, 436:446] = 255
+    if club_x is not None:
+        image[215:300, club_x : club_x + 6] = 180
+    return np.clip(image, 0, 255).astype(np.uint8)
+
+
+def test_a_ball_on_a_mat_as_bright_as_itself_is_watched_and_fires():
+    still = [bright_mat_scene() for _ in range(30)]
+    strike = [bright_mat_scene(ball=False, club_x=300)]
+    trigger = BallLeavesTrigger(MOTION, BALL)
+
+    assert _feed(trigger, still, 0.0) == []
+    assert any(abs(r - 230) <= 4 and abs(c - 320) <= 2 for r, c in trigger.tracked)
+    assert [reason for _at, reason in _feed(trigger, strike, 30 / FPS)] == ["ball left"]
+
+
+def test_a_mat_with_no_ball_on_it_is_not_watched():
+    trigger, _fired = run([bright_mat_scene(ball=False) for _ in range(40)])
+
+    assert trigger.tracked == []
+
+
+def test_a_ball_on_a_bright_mat_keeps_the_motion_fallback():
+    """A slow chip moves too gently for "ball left", so motion must still start it."""
+    trigger = BallLeavesTrigger(MOTION, HOLD)
+
+    assert _feed(trigger, [bright_mat_scene() for _ in range(40)], 0.0) == []
+    fired = _feed(trigger, [bright_mat_scene(club_x=420)], 40 / FPS)
+
+    assert [reason for _at, reason in fired] == ["motion (no resting ball seen)"]
+
+
+def test_a_lamp_foot_that_outlived_a_shot_no_longer_passes_for_the_ball():
+    """Taken for a ball at rest, it left only three times the usual motion to fire."""
+    trigger = BallLeavesTrigger(MOTION, HOLD)
+    still = [bright_mat_scene(lamp_foot=True) for _ in range(40)]
+    empty = [bright_mat_scene(ball=False, lamp_foot=True) for _ in range(60)]
+
+    _feed(trigger, still, 0.0)
+    swing = bright_mat_scene(ball=False, club_x=300, lamp_foot=True)
+    assert [r for _at, r in _feed(trigger, [swing], 40 / FPS)] == ["ball left"]
+    _feed(trigger, empty[:2], 41 / FPS)
+    assert _feed(trigger, empty, 12.0) == []
+    fired = _feed(
+        trigger, [bright_mat_scene(ball=False, club_x=300, lamp_foot=True)], 12.0 + 60 / FPS
+    )
+
+    assert [reason for _at, reason in fired] == ["motion (no resting ball seen)"]

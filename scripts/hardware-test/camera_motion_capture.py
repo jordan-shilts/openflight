@@ -623,6 +623,10 @@ FOLLOWED_MIN_HITS = 8
 FOLLOWED_MIN_SHARE = 0.6
 UNSURE_MIN_MPH = 15.0
 UNSURE_MIN_TRACK_POINTS = 25
+# A covered ball was swung at when the speed radar's club was at least this fast. Feet
+# walking by read 16-33 mph on the round of 2026-12-24; the club that folded the mat
+# over the ball there, 49.
+SWUNG_CLUB_MIN_MPH = 40.0
 # An estimated strike speed (the OPS's club times the club's smash) is posted
 # as "estimated" only when the OPS heard no ball, or heard one within
 # ``ball_tolerance_mph`` of the estimate: on 2026-12-19 all four estimates sat
@@ -1231,7 +1235,7 @@ class CameraLaunchReader:
         taken for it) never moves the line: before, the line was taken from
         the ball before the fit was judged."""
         inputs, self._ball_line_inputs = self._ball_line_inputs, None
-        if inputs is None or not self.aim.ball_line:
+        if inputs is None or not (self.aim.ball_line or self.aim.line_in_doubt):
             return aim
         swing, scene, bearing, quiet_mean, full_swing, ball, refused = inputs
         if refused is not None:  # not level, or not a ball: it teaches nothing
@@ -3329,11 +3333,17 @@ class RadarWorker(threading.Thread):
           no ball for (``only_the_ti_heard_it``);
         * both radars on the same ball;
         * a ball-shaped change on the spot that went dark (``ball_left_a_doubted_spot``);
+        * a ball seen in the air after its spot was covered (``popped``), or a covered
+          ball with a club swung at it (``a_club_was_swung``): the club dug in under a
+          soft mat, which folded over the ball (2026-12-24 11:16 and 11:44). Its speed
+          stays unsure;
         * a ball at rest whose spot went dark, and the camera following the ball from
           it. Following proves nothing when no ball was at rest, or a foot covered
           it: the fit follows a hand or a shoe as well.
         """
         if check.get("left") or ball_left_a_doubted_spot(check):
+            return False
+        if check.get("popped") or (check.get("covered") and self.a_club_was_swung(capture)):
             return False
         if not check.get("watched"):
             return self.only_the_ti_heard_it(capture, measurement)
@@ -3356,6 +3366,14 @@ class RadarWorker(threading.Thread):
         launch = record.get("camera_launch") or {}
         followed = launch.get("accepted") and (launch.get("hits") or 0) >= FOLLOWED_MIN_HITS
         return not followed
+
+    def a_club_was_swung(self, capture) -> bool:
+        """Whether the speed radar read something as fast as a swung club before the ball
+        (``SWUNG_CLUB_MIN_MPH``): no foot walking over a ball moves like that."""
+        near = getattr(getattr(self, "ops_club_speed", None), "near", None)
+        heard = None if near is None else near(capture.trigger_timestamp)
+        club = getattr(heard, "club_speed_mph", None)
+        return club is not None and club >= SWUNG_CLUB_MIN_MPH
 
     def only_the_ti_heard_it(self, capture, measurement) -> bool:
         """Whether the TI read a ball in a swing the speed radar recorded and heard no
