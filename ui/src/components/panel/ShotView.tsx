@@ -153,8 +153,12 @@ export function ShotView({
     <span className="shot-view__words">{words}</span>
   );
 
+  const banner = drill ? <DrillBanner drill={drill} /> : null;
+  const bannerRow = Boolean(drill?.describe().choices);
+
   return (
     <div className="shot-view">
+      {bannerRow ? banner : null}
       <div className="shot-view__scene">
         <RangeScene
           key={replays}
@@ -165,7 +169,7 @@ export function ShotView({
           unitSystem={unitSystem}
           targetYards={drill?.targetYards}
         />
-        {drill ? <DrillBanner drill={drill} /> : null}
+        {bannerRow ? null : banner}
         <div className="shot-view__hero">
           <button
             type="button"
@@ -221,6 +225,7 @@ export function ShotView({
       {bigNumber ? (
         <div className="shot-view__room">
           {statusBanner}
+          {drill ? <DrillBanner drill={drill} /> : null}
           <button
             type="button"
             className="shot-view__room-number"

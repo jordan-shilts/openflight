@@ -252,6 +252,7 @@ function AppContent() {
   const showShotScreen = () => {
     setCurrentView('live');
     setLiveView('shot');
+    setBigNumber(false);
   };
 
   const handlePickerSelect = (id: string) => {

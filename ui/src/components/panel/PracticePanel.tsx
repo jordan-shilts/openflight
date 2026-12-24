@@ -12,6 +12,7 @@ import { DrillBanner } from './DrillBanner';
 import { PanelAction } from './PanelAction';
 import { PanelHeader } from './PanelHeader';
 import { PRACTICE_CARDS } from './practiceCards';
+import { PROVING_DRILL } from './provingDrill';
 import { fullSwingPool } from './shotPool';
 import './PracticePanel.css';
 
@@ -70,6 +71,9 @@ export function PracticePanel({
     [profileName, shots, profileId, history, records]
   );
 
+  // The proving run's own page already shows where the run stands.
+  const shownOnPage = drill?.kind === PROVING_DRILL && page === PROVING_DRILL;
+
   let blocked: string | null = null;
   if (!profileId) blocked = t('practice.noPlayer');
   else if (swingSpeedMode) blocked = t('practice.swingSpeedOn');
@@ -98,7 +102,7 @@ export function PracticePanel({
         onPointerCancel={dragScroll.onPointerCancel}
         onClickCapture={dragScroll.onClickCapture}
       >
-        {drill && !drill.finished ? (
+        {drill && !drill.finished && !shownOnPage ? (
           <div className="practice__running">
             <DrillBanner drill={drill} />
             <button type="button" className="page__button" onClick={onShowShot}>

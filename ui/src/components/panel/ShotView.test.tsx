@@ -204,6 +204,30 @@ describe('ShotView', () => {
     expect(sentence(render(makeShot({ timestamp: 'earlier' }), { drill }))).toContain('longer than your usual');
   });
 
+  it('gives a drill with answers its own row above the range', () => {
+    const drill: Drill = {
+      kind: 'test',
+      profileId: 'morgan',
+      describe: () => ({
+        caption: 'Ball 1 of 18',
+        headline: 'Driver',
+        action: 'Stop',
+        choices: [
+          { label: 'Right', onPress: () => {} },
+          { label: 'Wrong', onPress: () => {} },
+        ],
+      }),
+      onShot: () => {},
+      onAction: () => {},
+    };
+    const html = render(makeShot(), { drill });
+
+    expect(plain(html)).toContain('Ball 1 of 18 Driver Right Wrong Stop');
+    expect(html.indexOf('drill-banner--choices')).toBeLessThan(html.indexOf('shot-view__scene'));
+    expect(html.match(/class="drill-banner /g)).toHaveLength(1);
+    expect(render(makeShot(), { drill, big: true }).split('shot-view__room"')[1]).toContain('Right');
+  });
+
   it('trusts a camera direction whose height had to be estimated', () => {
     const html = render(makeShot({ angle_source: 'estimated', launch_angle_vertical_source: 'estimated' }));
     expect(sentence(html)).toContain('Finished 7 yds right.');
