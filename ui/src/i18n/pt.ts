@@ -572,6 +572,7 @@ export const pt: Messages = {
   'shutdown.shutDown': 'Desligar',
   'shutdown.cancel': 'Cancelar',
 
+  'storage.low': 'Cabem cerca de {swings} tacadas. Ligue o computador que recolhe as gravações.',
   'power.pluggedIn': 'Na tomada',
   'power.onBattery': 'Na bateria',
   'power.label': '{source}, {percent} de bateria',

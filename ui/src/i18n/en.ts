@@ -572,6 +572,7 @@ export const en = {
   'shutdown.shutDown': 'Shut Down',
   'shutdown.cancel': 'Cancel',
 
+  'storage.low': 'Room for about {swings} swings. Turn on the computer that collects the recordings.',
   'power.pluggedIn': 'Plugged in',
   'power.onBattery': 'On battery',
   'power.label': '{source}, {percent} battery',
