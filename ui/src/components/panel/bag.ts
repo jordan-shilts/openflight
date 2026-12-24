@@ -1,10 +1,21 @@
 import { BAG_CLUB_IDS } from '../../data/clubs';
-import { summarize, type PooledShot, type PoolSummary } from './shotPool';
+import { tallyShots, type Tally } from './bagTally';
+import { summarize, type PooledShot, type PoolSummary, type SortedShot } from './shotPool';
+import { usualRange, type UsualRange } from './usualRange';
 
 /** One full swing club this player has hit. */
 export interface BagRow extends PoolSummary {
   club: string;
   shots: PooledShot[];
+}
+
+/** A club's row with every shot hit with it, counted or not. */
+export interface TalliedRow extends BagRow {
+  tally: Tally;
+  /** Ball speeds of every shot whose speed was read, launch read or not; null for too few. */
+  ballSpeed: UsualRange | null;
+  /** The middle carry with guessed launches included, when too few were read for `carry`. */
+  estimatedCarry: number | null;
 }
 
 /** Two clubs next to each other in the bag. */
@@ -28,6 +39,36 @@ export function bagRows(pool: PooledShot[], lastOnly = false): BagRow[] {
     }
     const shots = lastOnly ? all.filter((shot) => shot.carry !== null).slice(-LAST_SHOTS) : all;
     return [{ club, shots, ...summarize(shots) }];
+  });
+}
+
+/** The same rows from every shot hit, so a club whose shots were all left out still shows. */
+export function talliedRows(shots: SortedShot[], lastOnly = false): TalliedRow[] {
+  const pool = shots.flatMap(({ leftOut, values }) => (values && !leftOut ? [values] : []));
+  const rows = new Map(bagRows(pool, lastOnly).map((row) => [row.club, row]));
+  return BAG_CLUB_IDS.flatMap((club) => {
+    const hits = shots.filter((shot) => shot.club === club);
+    const tally = tallyShots(hits);
+    if (tally.hit === 0) {
+      return [];
+    }
+    const row = rows.get(club) ?? { club, shots: [], ...summarize([]) };
+    const last = <T>(values: T[]) => (lastOnly ? values.slice(-LAST_SHOTS) : values);
+    const speeds = last(hits.flatMap(({ values }) => (values?.ball_speed == null ? [] : [values.ball_speed])));
+    const carries = last(
+      hits.flatMap(({ leftOut, values, estimatedCarry }) => {
+        const carry = leftOut === null ? values?.carry : estimatedCarry;
+        return carry == null ? [] : [carry];
+      })
+    );
+    return [
+      {
+        ...row,
+        tally,
+        ballSpeed: usualRange(speeds),
+        estimatedCarry: row.carry ? null : (usualRange(carries)?.median ?? null),
+      },
+    ];
   });
 }
 

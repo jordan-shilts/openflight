@@ -57,6 +57,17 @@ describe('shot pool', () => {
     expect(shotPool(MORGAN, [shot()], [row({ shot_number: 9, ball_speed_mph: 110.02 })])).toHaveLength(1);
   });
 
+  it('keeps a stored shot that only looks like one on screen, from another day', () => {
+    const today = shot({ timestamp: '2026-12-23T18:00:00' });
+    const same = { shot_number: 9, ball_speed_mph: 110 };
+    expect(shotPool(MORGAN, [today], [row({ ...same, shot_at: '2026-12-01T18:00:00+00:00' })])).toHaveLength(2);
+    expect(shotPool(MORGAN, [today], [row({ ...same, shot_at: '2026-12-23T18:00:00+00:00' })])).toHaveLength(1);
+  });
+
+  it('counts an older shot stored before the monitor said where its speed came from', () => {
+    expect(shotPool(MORGAN, [], [row({ ball_speed_source: null, launch_source: null })])[0].carry).toBe(140);
+  });
+
   it('leaves out other players, unsure hits and unnamed players', () => {
     expect(shotPool(MORGAN, [], [row({ profile_name: 'Taylor' }), row({ ball_speed_source: 'unsure' })])).toEqual([]);
     expect(shotPool(MORGAN, [shot({ ball_speed_source: 'unsure' })], [])).toEqual([]);

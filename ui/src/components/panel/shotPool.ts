@@ -1,14 +1,18 @@
 import type { HistoryRow } from '../../services/shotHistory';
 import type { PracticeRecord } from '../../services/practiceRecords';
 import type { Shot } from '../../types/shot';
+import { getDisplayCarryYards, isSwingSpeedShot } from '../../types/shot';
 import type { Landing } from './DispersionChart';
 import {
+  historyProblem,
   historyValues,
   isPlayersRow,
   isSameShot,
   MIN_USUAL_SHOTS,
+  shotProblem,
   shotValues,
   usualRange,
+  type ShotProblem,
   type UsualRange,
   type UsualValues,
 } from './usualRange';
@@ -23,6 +27,20 @@ export interface PooledShot extends UsualValues {
   today: boolean;
 }
 
+/** Why a shot is not in a club's carry numbers; `noCarry` had no launch read, so its carry would be a guess. */
+export type LeftOutReason = ShotProblem | 'partSwing' | 'noCarry';
+
+/** One shot the player hit, stored or from today. */
+export interface SortedShot {
+  club: string;
+  /** Null when it counts towards the club's carry. */
+  leftOut: LeftOutReason | null;
+  /** Null when none of its values can be trusted. */
+  values: PooledShot | null;
+  /** With its launch guessed from the club: only for a `noCarry` shot, and always shown as estimated. */
+  estimatedCarry: number | null;
+}
+
 export interface Player {
   id: string;
   name: string;
@@ -35,15 +53,69 @@ const RADIANS = Math.PI / 180;
  * server flew them straight along their start line, and this is that landing.
  * A shot with a spin axis curved by an amount nobody stored, so it has no side.
  */
-function storedSide(row: HistoryRow, values: UsualValues): number | null {
+export function storedSide(row: HistoryRow, values: UsualValues): number | null {
   if (values.carry === null || values.launch_h === null || row.spin_axis_deg != null) {
     return null;
   }
   return values.carry * Math.tan(values.launch_h * RADIANS);
 }
 
+/** How far right of the target line it finished, when its direction was read. */
+export function finishSide(shot: Shot): number | null {
+  return shot.trajectory?.points.at(-1)?.[2] ?? shot.finish_side_yards ?? null;
+}
+
 export function shownSide(shot: Shot, values: UsualValues): number | null {
-  return values.launch_h === null ? null : (shot.trajectory?.points.at(-1)?.[2] ?? null);
+  return values.launch_h === null ? null : finishSide(shot);
+}
+
+/** Every shot of one player, oldest first, each once, with why it is left out of the carry numbers. */
+export function sortShots(
+  player: Player,
+  sessionShots: Shot[],
+  history: HistoryRow[],
+  records: PracticeRecord[] = []
+): SortedShot[] {
+  if (!player.name) {
+    return [];
+  }
+  const drill = partSwings(records);
+  const reason = (problem: ShotProblem | null, partSwing: boolean, carry: number | null | undefined) =>
+    problem ?? (partSwing ? 'partSwing' : carry == null ? 'noCarry' : null);
+  // A shot on screen stands for its stored copy.
+  const stored = history
+    .filter((row) => isPlayersRow(row, player.id, player.name) && !sessionShots.some((shot) => isSameShot(row, shot)))
+    .map((row, index): SortedShot => {
+      const values = historyValues(row);
+      const club = row.club ?? '';
+      const leftOut = reason(historyProblem(row), drill.hasRow(row), values?.carry);
+      return {
+        club,
+        leftOut,
+        estimatedCarry: leftOut === 'noCarry' ? row.carry_yards : null,
+        values: values && { ...values, key: `stored-${index}`, club, side: storedSide(row, values), today: false },
+      };
+    });
+  const shown = sessionShots
+    .filter((shot) => !isSwingSpeedShot(shot))
+    .map((shot): SortedShot => {
+      const values = shotValues(shot);
+      const leftOut = reason(shotProblem(shot), drill.hasShot(shot), values?.carry);
+      const carry = getDisplayCarryYards(shot);
+      return {
+        club: shot.club,
+        leftOut,
+        estimatedCarry: leftOut === 'noCarry' && Number.isFinite(carry) ? carry : null,
+        values: values && {
+          ...values,
+          key: shot.timestamp,
+          club: shot.club,
+          side: shownSide(shot, values),
+          today: true,
+        },
+      };
+    });
+  return [...stored, ...shown];
 }
 
 /**
@@ -52,25 +124,7 @@ export function shownSide(shot: Shot, values: UsualValues): number | null {
  * for the usual ranges.
  */
 export function shotPool(player: Player, sessionShots: Shot[], history: HistoryRow[]): PooledShot[] {
-  if (!player.name) {
-    return [];
-  }
-  const stored = history.flatMap((row, index): PooledShot[] => {
-    if (!isPlayersRow(row, player.id, player.name) || !row.club || sessionShots.some((shot) => isSameShot(row, shot))) {
-      return [];
-    }
-    const values = historyValues(row);
-    return values
-      ? [{ ...values, key: `stored-${index}`, club: row.club, side: storedSide(row, values), today: false }]
-      : [];
-  });
-  const shown = sessionShots.flatMap((shot): PooledShot[] => {
-    const values = shotValues(shot);
-    return values
-      ? [{ ...values, key: shot.timestamp, club: shot.club, side: shownSide(shot, values), today: true }]
-      : [];
-  });
-  return [...stored, ...shown];
+  return sortShots(player, sessionShots, history).flatMap(({ club, values }) => (club && values ? [values] : []));
 }
 
 /** Middle value, or null for none. */
@@ -83,18 +137,9 @@ export function median(values: number[]): number | null {
   return sorted.length % 2 === 1 ? sorted[middle] : (sorted[middle - 1] + sorted[middle]) / 2;
 }
 
-/** Far enough apart that no clock or time zone mix-up explains it. */
-const OTHER_DAY_MS = 36 * 60 * 60 * 1000;
-
-function onOtherDays(first: unknown, second: unknown): boolean {
-  // NaN when either time is missing, which is not "far apart".
-  return Math.abs(Date.parse(String(first)) - Date.parse(String(second))) > OTHER_DAY_MS;
-}
-
 /**
  * Finds the wedge chart's half and three-quarter balls, which are short on purpose.
- * A stored shot goes by shot number and ball speed, like `isSameShot`; numbers
- * start over each session, so a match from another day is a different ball.
+ * A stored shot goes by shot number, ball speed and day, like `isSameShot`.
  */
 export function partSwings(records: PracticeRecord[]) {
   const timestamps = new Set<unknown>();
@@ -104,15 +149,26 @@ export function partSwings(records: PracticeRecord[]) {
     timestamps.add(data.shot_timestamp);
     byNumber.set(data.shot_number, [...(byNumber.get(data.shot_number) ?? []), data]);
   }
+  const isStoredBall = (row: Pick<HistoryRow, 'shot_number' | 'ball_speed_mph' | 'shot_at'>) =>
+    (byNumber.get(row.shot_number) ?? []).some(
+      (data) =>
+        typeof data.ball_speed_mph === 'number' &&
+        isSameShot(row, {
+          shot_number: row.shot_number,
+          ball_speed_mph: data.ball_speed_mph,
+          timestamp: data.shot_timestamp,
+        })
+    );
   return {
-    hasShot: (shot: Shot) => timestamps.has(shot.timestamp),
-    hasRow: (row: HistoryRow) =>
-      (byNumber.get(row.shot_number) ?? []).some(
-        (data) =>
-          typeof data.ball_speed_mph === 'number' &&
-          isSameShot(row, { shot_number: row.shot_number, ball_speed_mph: data.ball_speed_mph }) &&
-          !onOtherDays(row.shot_at, data.shot_timestamp)
-      ),
+    hasShot: (shot: Shot) =>
+      timestamps.has(shot.timestamp) ||
+      (shot.stored === true &&
+        isStoredBall({
+          shot_number: shot.shot_number ?? null,
+          ball_speed_mph: shot.ball_speed_mph,
+          shot_at: shot.timestamp,
+        })),
+    hasRow: (row: HistoryRow) => isStoredBall(row),
   };
 }
 
@@ -123,15 +179,9 @@ export function fullSwingPool(
   history: HistoryRow[],
   records: PracticeRecord[]
 ): { pool: PooledShot[]; partSwingCount: number } {
-  const drill = partSwings(records);
-  const drillShots = new Set(sessionShots.filter(drill.hasShot).map((shot) => shot.timestamp));
-  // Today's shots stay in for the matching, so a stored copy of a drill ball is not counted instead.
-  const pool = shotPool(
-    player,
-    sessionShots,
-    history.filter((row) => !drill.hasRow(row))
-  ).filter((shot) => !drillShots.has(shot.key));
-  return { pool, partSwingCount: shotPool(player, sessionShots, history).length - pool.length };
+  const known = sortShots(player, sessionShots, history, records).filter(({ club, values }) => club && values);
+  const pool = known.flatMap(({ leftOut, values }) => (values && leftOut !== 'partSwing' ? [values] : []));
+  return { pool, partSwingCount: known.length - pool.length };
 }
 
 /** The shots a pattern can show: those with both a carry and a side. */

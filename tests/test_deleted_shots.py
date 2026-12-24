@@ -7,7 +7,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from openflight import deleted_shots as deleted_shots_module, history, server as server_module
+from openflight import deleted_shots as deleted_shots_module, server as server_module
 from openflight.clubs import ClubType
 from openflight.deleted_shots import DeletedShots, deleted_shots_path
 from openflight.launch_monitor import Shot
@@ -96,7 +96,6 @@ class TestDeletingOnTheMonitor:
             server_module, "get_session_logger", lambda: SimpleNamespace(log_dir=tmp_path)
         )
         monkeypatch.setattr("openflight.cloud_shots.CONFIG_PATH", tmp_path / "no-supabase.json")
-        history.clear_cache()
         return SimpleNamespace(log=log, client=server_module.app.test_client())
 
     def stored(self, rig):

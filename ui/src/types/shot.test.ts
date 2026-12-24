@@ -46,7 +46,7 @@ describe('computeStats', () => {
   it('reports no carry and only a roll for a putting-only set', () => {
     const stats = computeStats([putt(12)]);
 
-    expect(stats.avg_carry_est).toBe(0);
+    expect(stats.avg_carry_est).toBeNull();
     expect(stats.avg_roll_ft).toBe(12);
     expect(computeStats([carryShot(143, 119)]).avg_roll_ft).toBeNull();
   });
