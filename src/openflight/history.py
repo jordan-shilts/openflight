@@ -46,6 +46,12 @@ SHOT_COLUMNS = (
     "source",
     "launch_source",
 )
+# Kept in the shot row's ``data`` JSON, not columns of their own: why the shot is
+# unsure or estimated (``status_reason``, text or null) and what was left out
+# (``missing``, a list of {"field", "code", "text"}; ``measure_reasons``).
+# ``missing`` is JSON, so the select takes it with ``->``, not ``->>``.
+DATA_COLUMNS = ("status_reason", "missing")
+DATA_SELECT = ("status_reason:data->>status_reason", "missing:data->missing")
 SESSION_COLUMNS = ("id", "started_at", "info")
 CLOUD_TIMEOUT_S = 4.0
 CLOUD_CACHE_S = 10.0
@@ -76,13 +82,32 @@ def cloud_history(config: CloudConfig, *, opener: Callable = urllib.request.urlo
     """Every stored shot and session for this device, oldest first."""
     shots = _get(
         config,
-        f"{SHOTS}?select={','.join(SHOT_COLUMNS)}&order=shot_at.asc&limit={MAX_SHOTS}",
+        f"{SHOTS}?select={','.join(SHOT_COLUMNS + DATA_SELECT)}"
+        f"&order=shot_at.asc&limit={MAX_SHOTS}",
         opener,
     )
     sessions = _get(
         config, f"{SESSIONS}?select={','.join(SESSION_COLUMNS)}&order=started_at.asc", opener
     )
-    return {"shots": shots, "sessions": sessions}
+    return {"shots": [_cloud_shot(shot) for shot in shots], "sessions": sessions}
+
+
+def _cloud_shot(row: dict) -> dict:
+    """A shot as Supabase sent it, with the data fields always present."""
+    out = dict(row)
+    for key in DATA_COLUMNS:
+        out.setdefault(key, None)
+    return out
+
+
+def _shot(row: dict) -> dict:
+    """A ``cloud_shots.shot_row`` as /api/history shows it: its columns and the
+    data fields, the same shape Supabase gives."""
+    data = row.get("data") or {}
+    out = _columns(row, SHOT_COLUMNS)
+    for key in DATA_COLUMNS:
+        out[key] = data.get(key)
+    return out
 
 
 def _columns(row: dict, columns: tuple) -> dict:
@@ -99,9 +124,7 @@ def device_history(log_dir: Path) -> dict:
             if entry.get("type") == "session_start":
                 session = session_row(entry, LOCAL_DEVICE_ID)
             elif entry.get("type") == "shot_detected" and not is_simulated(entry):
-                shots.append(
-                    _columns(shot_row(entry, session["id"], LOCAL_DEVICE_ID), SHOT_COLUMNS)
-                )
+                shots.append(_shot(shot_row(entry, session["id"], LOCAL_DEVICE_ID)))
                 found = True
         if found:
             sessions.append(_columns(session, SESSION_COLUMNS))
@@ -118,7 +141,7 @@ def _add_pending(history: dict, outbox: Outbox) -> int:
         if item["table"] == SHOTS:
             pending += 1
             if row["id"] not in have_shots:
-                history["shots"].append(_columns(row, SHOT_COLUMNS))
+                history["shots"].append(_shot(row))
                 have_shots.add(row["id"])
         elif row["id"] not in have_sessions:
             history["sessions"].append(_columns(row, SESSION_COLUMNS))

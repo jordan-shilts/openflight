@@ -94,7 +94,8 @@ def test_device_history_reads_measured_shots_from_the_logs(logs):
 
     assert [s["shot_number"] for s in result["shots"]] == [1, 3]
     assert [s["profile_name"] for s in result["shots"]] == ["Morgan", "Taylor"]
-    assert set(result["shots"][0]) == set(history.SHOT_COLUMNS)  # no heavy data
+    # no heavy data: the columns, and the reasons kept in the row's data
+    assert set(result["shots"][0]) == set(history.SHOT_COLUMNS + history.DATA_COLUMNS)
     assert [s["id"] for s in result["sessions"]] == [
         SESSION["session_uuid"]
     ]  # empty sessions left out
@@ -119,7 +120,8 @@ def test_the_cloud_copy_is_shown_when_it_answers(logs):
     )
 
     assert result["source"] == "cloud"
-    assert result["shots"] == cloud and result["sessions"] == [{"id": "s"}]
+    assert result["shots"] == [{**cloud[0], "status_reason": None, "missing": None}]
+    assert result["sessions"] == [{"id": "s"}]
     url, headers = seen[0]
     assert "order=shot_at.asc" in url and "select=id,session_id" in url
     assert headers["x-openflight-device-token"] == CONFIG.device_token
@@ -191,3 +193,78 @@ def test_the_kiosk_serves_the_feed_and_the_page(logs, monkeypatch, tmp_path):
     assert b"Shot History" in client.get("/history").data
     monkeypatch.setattr(server_module, "HISTORY_PAGE", tmp_path / "missing.html")
     assert client.get("/history").status_code == 404
+
+
+# --- why a shot is unsure and what it left out (``measure_reasons``) ---------
+
+UNSURE = {
+    "ball_speed_source": "unsure",
+    "status_reason_code": "unsure_low_rate",
+    "status_reason": "Speed unsure: the speed radar read this swing at a low rate",
+    "missing": [
+        {"field": "ball_speed", "code": "unsure_low_rate", "text": "Speed radar folded"},
+        {"field": "club_speed", "code": "club_speed_low_rate", "text": "Speed radar folded"},
+    ],
+}
+
+
+def test_the_cloud_select_takes_the_reasons_from_the_rows_data():
+    seen = []
+    row = {
+        "id": "a",
+        "shot_at": "2026-11-19T21:45:11+00:00",
+        "status_reason": UNSURE["status_reason"],
+        "missing": UNSURE["missing"],
+    }
+
+    result = history.load_history(None, config=CONFIG, opener=cloud_opener([row], [], seen))
+
+    url = seen[0][0]
+    # the text with ->>, the list as JSON with ->
+    assert ",status_reason:data->>status_reason," in url
+    assert ",missing:data->missing&" in url
+    assert result["shots"][0]["status_reason"] == UNSURE["status_reason"]
+    assert result["shots"][0]["missing"] == UNSURE["missing"]
+
+
+def test_the_device_logs_give_the_same_reasons(tmp_path):
+    log = tmp_path / "session_20261119_214400_range.jsonl"
+    entries = [SESSION, shot(1, **UNSURE), shot(2)]
+    log.write_text("".join(json.dumps(entry) + "\n" for entry in entries))
+
+    result = history.load_history(tmp_path)
+
+    first, second = result["shots"]
+    assert first["status_reason"] == UNSURE["status_reason"]
+    assert first["missing"] == UNSURE["missing"]
+    assert isinstance(first["missing"], list)
+    assert second["status_reason"] is None and second["missing"] is None
+
+
+def test_a_waiting_shot_shows_its_reasons_too(logs, tmp_path):
+    outbox = Outbox(tmp_path / "outbox.jsonl")
+    uploader = CloudShots(CONFIG, outbox, post=lambda *a, **k: None)
+    uploader.observe(SESSION)
+    uploader.observe(shot(9, **UNSURE))
+
+    result = history.load_history(logs, config=CONFIG, outbox=outbox, opener=cloud_opener([], []))
+
+    waiting = [s for s in result["shots"] if s.get("shot_number") == 9][0]
+    assert waiting["missing"] == UNSURE["missing"]
+    assert waiting["status_reason"] == UNSURE["status_reason"]
+
+
+def test_the_kiosk_feed_has_the_reasons(monkeypatch, tmp_path):
+    from types import SimpleNamespace
+
+    log = tmp_path / "session_20261119_214400_range.jsonl"
+    log.write_text(json.dumps(SESSION) + "\n" + json.dumps(shot(1, **UNSURE)) + "\n")
+    monkeypatch.setattr(
+        server_module, "get_session_logger", lambda: SimpleNamespace(log_dir=tmp_path)
+    )
+    monkeypatch.setattr("openflight.cloud_shots.CONFIG_PATH", tmp_path / "no-supabase.json")
+
+    feed = server_module.app.test_client().get("/api/history").get_json()
+
+    assert feed["shots"][0]["status_reason"] == UNSURE["status_reason"]
+    assert feed["shots"][0]["missing"] == UNSURE["missing"]
