@@ -370,7 +370,7 @@ export const fr: Messages = {
   // (codes from openflight.measure_reasons): a few words under the number.
   'reason.unsure_speed_unconfirmed': 'Vitesse non confirmée',
   'reason.unsure_estimate_not_followed': 'Estimée, balle non suivie',
-  'reason.unsure_estimate_contradicted': 'Estimée, radars en désaccord',
+  'reason.unsure_estimate_contradicted': 'Estimation club contredite',
   'reason.unsure_no_resting_ball': "Pas de balle à l'adresse",
   'reason.unsure_strike_unclear': 'Impact non confirmé',
   'reason.unsure_low_rate': 'Radar de vitesse replié',
@@ -418,7 +418,7 @@ export const fr: Messages = {
   // The same, in a sentence.
   'reasonDetail.unsure_speed_unconfirmed': "Vitesse incertaine : la caméra a vu un coup, mais aucun second capteur n'a confirmé la vitesse du radar",
   'reasonDetail.unsure_estimate_not_followed': "Vitesse incertaine : c'est une estimation d'après la vitesse du club, et la caméra n'a pas suivi la balle en vol",
-  'reasonDetail.unsure_estimate_contradicted': "Vitesse incertaine : c'est une estimation d'après la vitesse du club, et le radar de vitesse a lu une balle plus lente",
+  'reasonDetail.unsure_estimate_contradicted': "Vitesse incertaine : la balle du radar de vitesse ne correspond pas à l'estimation d'après la vitesse du club",
   'reasonDetail.unsure_no_resting_ball': "Coup incertain : la caméra n'a vu aucune balle à l'adresse, elle n'a donc pas pu confirmer l'impact",
   'reasonDetail.unsure_strike_unclear': "Coup incertain : la caméra n'a pas pu dire si la balle est partie ; seul un radar l'a lue",
   'reasonDetail.unsure_low_rate': "Vitesse incertaine : le radar de vitesse a lu ce swing à basse fréquence, et la caméra n'a pas pu confirmer la vitesse",

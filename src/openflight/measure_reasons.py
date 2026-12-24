@@ -44,9 +44,9 @@ STATUS_REASONS: dict[str, tuple[str, str]] = {
         " follow the ball in flight",
     ),
     "unsure_estimate_contradicted": (
-        "Estimate, radars disagree",
-        "Speed unsure: it is an estimate from the club speed, and the speed radar read a"
-        " slower ball",
+        "Club estimate disagrees",
+        "Speed unsure: the speed radar's ball did not match the estimate from the club"
+        " speed",
     ),
     "unsure_no_resting_ball": (
         "No ball at address",

@@ -599,11 +599,12 @@ FOLLOWED_MIN_HITS = 8
 FOLLOWED_MIN_SHARE = 0.6
 UNSURE_MIN_MPH = 15.0
 UNSURE_MIN_TRACK_POINTS = 25
-# An estimated strike speed (the OPS's club times the club's smash) is not
-# posted as a measurement when the OPS read a ball this much under it: on
-# 2026-12-19 all four estimates sat 30-50% over the OPS's ball (17:24:42, a
-# "7-iron" at 123.3 estimated: TI 65, OPS 74, 178 yd posted for ~70).
-ESTIMATE_OPS_UNDER = 0.8
+# An estimated strike speed (the OPS's club times the club's smash) is posted
+# as "estimated" only when the OPS heard no ball, or heard one within
+# ``ball_tolerance_mph`` of the estimate: on 2026-12-19 all four estimates sat
+# 30-50% over the OPS's ball (17:24:42, a "7-iron" at 123.3 estimated: TI 65,
+# OPS 74, 178 yd posted for ~70), and an estimate even 15% over a measured
+# ball would in effect boost it.
 # A TI line that ends this close to the Net cap was cut there (net_limit.LIMIT_TOUCH_M).
 TI_CAPPED_M = 0.15
 # Launch keys a strike carries over from the TI's held reading of the same ball
@@ -2664,6 +2665,7 @@ class RadarWorker(threading.Thread):
             code = estimate_code(basis)
             doubted = self.doubt_estimate(capture, measurement, speed, evidence, club)
             if doubted is not None:
+                check["estimate_mph"] = round(speed, 1)  # kept in the log only
                 speed, source, basis = doubted
                 code = "unsure_estimate_contradicted" if source == "unsure" else None
             # The clip check and a full swing on the OPS are not enough for an
@@ -2908,23 +2910,24 @@ class RadarWorker(threading.Thread):
     def doubt_estimate(
         self, capture, measurement, estimate_mph: float, evidence, club: str | None
     ) -> tuple[float, str, str] | None:
-        """A better speed than the estimate, or "unsure", when the OPS read a ball
-        well under it; None leaves the estimate.
+        """A better speed than the estimate, or "unsure" at the OPS's ball, when the
+        OPS read a ball outside ``ball_tolerance_mph`` of it; None leaves the estimate.
 
         The estimate is the OPS's fastest clear line times the club's smash, and
         that line can be the ball itself or a club the ball never matched (Dec 19
         17:24:42: 123.3 mph estimated off a 92.1 mph line; OPS ball 73.9, TI 65).
         A TI line of this swing whose speed is a strike's off that club (it was
         not credible enough to post on its own) goes up instead; with none, the
-        shot goes up as "unsure" (kept, never sent to a simulator). Today's #19
-        (OPS ball 75.3 under a 112 mph club, TI 154) shows the OPS can be wrong
-        the other way, so the OPS's ball itself is never posted here.
+        shot goes up as "unsure" (kept, never sent to a simulator) at the OPS's
+        measured ball, never at the invented estimate. Today's #19 (OPS ball 75.3
+        under a 112 mph club, TI 154) shows the OPS can be wrong the other way, so
+        the OPS's ball is only ever shown as unsure here, never sent.
         """
         ops = getattr(self, "ops_club_speed", None)
         near = getattr(ops, "near", None)
         heard = near(capture.trigger_timestamp) if near is not None else None
         ops_ball = getattr(heard, "ball_speed_mph", None)
-        if ops_ball is None or ops_ball >= ESTIMATE_OPS_UNDER * estimate_mph:
+        if ops_ball is None or abs(ops_ball - estimate_mph) <= ball_tolerance_mph(ops_ball):
             return None
         swing_club = evidence.fastest_clear_mph
         track = getattr(measurement, "track", None)
@@ -2945,11 +2948,13 @@ class RadarWorker(threading.Thread):
                     f" speed radar's ball, {ops_ball:.1f} mph, was under the {estimate_mph:.1f}"
                     " mph estimate)",
                 )
+        # unsure, shown at the ball the OPS measured: the estimate is invented
+        # and stays in the log (the basis) only
         return (
-            estimate_mph,
+            ops_ball,
             "unsure",
-            f"estimate {estimate_mph:.1f} mph unconfirmed: the speed radar read a"
-            f" {ops_ball:.1f} mph ball",
+            f"the speed radar's ball; estimate {estimate_mph:.1f} mph unconfirmed: the"
+            f" speed radar read a {ops_ball:.1f} mph ball",
         )
 
     @staticmethod

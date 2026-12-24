@@ -366,7 +366,7 @@ export const en = {
   // (codes from openflight.measure_reasons): a few words under the number.
   'reason.unsure_speed_unconfirmed': 'Speed not confirmed',
   'reason.unsure_estimate_not_followed': 'Estimate, ball not tracked',
-  'reason.unsure_estimate_contradicted': 'Estimate, radars disagree',
+  'reason.unsure_estimate_contradicted': 'Club estimate disagrees',
   'reason.unsure_no_resting_ball': 'No ball at address',
   'reason.unsure_strike_unclear': 'Strike not confirmed',
   'reason.unsure_low_rate': 'Speed radar folded',
@@ -414,7 +414,7 @@ export const en = {
   // The same, in a sentence.
   'reasonDetail.unsure_speed_unconfirmed': "Speed unsure: the camera saw a hit, but no second sensor confirmed the radar's speed",
   'reasonDetail.unsure_estimate_not_followed': 'Speed unsure: it is an estimate from the club speed, and the camera did not follow the ball in flight',
-  'reasonDetail.unsure_estimate_contradicted': 'Speed unsure: it is an estimate from the club speed, and the speed radar read a slower ball',
+  'reasonDetail.unsure_estimate_contradicted': "Speed unsure: the speed radar's ball did not match the estimate from the club speed",
   'reasonDetail.unsure_no_resting_ball': 'Shot unsure: the camera saw no ball at address, so it could not confirm a strike',
   'reasonDetail.unsure_strike_unclear': 'Shot unsure: the camera could not tell whether the ball left; only a radar read it',
   'reasonDetail.unsure_low_rate': 'Speed unsure: the speed radar read this swing at a low rate, and the camera could not confirm the speed',

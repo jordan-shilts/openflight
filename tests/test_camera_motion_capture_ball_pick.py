@@ -85,10 +85,22 @@ def test_an_estimate_far_over_the_ops_ball_goes_up_unsure(tmp_path, monkeypatch)
 
     measure(worker, monkeypatch)
 
-    assert posted == [
-        {"ball_speed_mph": round(88.6 * SMASH_7_IRON, 1), "ball_speed_source": "unsure"}
-    ]
-    assert "unconfirmed" in logged(tmp_path)["camera_strike"]["basis"]
+    # unsure at the ball the OPS measured; the invented estimate is in the log only
+    assert posted == [{"ball_speed_mph": 73.9, "ball_speed_source": "unsure"}]
+    strike = logged(tmp_path)["camera_strike"]
+    assert "unconfirmed" in strike["basis"]
+    assert strike["estimate_mph"] == round(88.6 * SMASH_7_IRON, 1)
+
+
+def test_an_estimate_just_past_the_ball_tolerance_goes_up_unsure(tmp_path, monkeypatch):
+    # 118.7 estimated over an OPS ball 15% under it: 17.8 mph, past the 5 mph tolerance
+    ops = PickingOps(FULL_SWING_NO_BALL, heard_ball=100.9)
+    worker, posted = worker_for(tmp_path, monkeypatch, ops)
+    monkeypatch.setattr(worker, "clip_check_verdict", lambda _capture: "left")
+
+    measure(worker, monkeypatch)
+
+    assert posted == [{"ball_speed_mph": 100.9, "ball_speed_source": "unsure"}]
 
 
 def test_a_doubted_estimate_takes_a_physical_ti_line(tmp_path, monkeypatch):
@@ -103,7 +115,8 @@ def test_a_doubted_estimate_takes_a_physical_ti_line(tmp_path, monkeypatch):
 
 
 def test_an_estimate_near_the_ops_ball_stays_an_estimate(tmp_path, monkeypatch):
-    ops = PickingOps(FULL_SWING_NO_BALL, heard_ball=105.0)
+    # 118.7 estimated, the OPS ball within ball_tolerance_mph (5.7 mph) of it
+    ops = PickingOps(FULL_SWING_NO_BALL, heard_ball=114.0)
     worker, posted = worker_for(tmp_path, monkeypatch, ops)
     # the camera saw the ball leave (an estimate it did not see is unsure on its own)
     monkeypatch.setattr(worker, "clip_check_verdict", lambda _capture: "left")

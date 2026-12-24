@@ -369,7 +369,7 @@ export const es: Messages = {
   // (codes from openflight.measure_reasons): a few words under the number.
   'reason.unsure_speed_unconfirmed': 'Velocidad sin confirmar',
   'reason.unsure_estimate_not_followed': 'Estimada, bola sin seguir',
-  'reason.unsure_estimate_contradicted': 'Estimada, radares discrepan',
+  'reason.unsure_estimate_contradicted': 'Estimación del palo discrepa',
   'reason.unsure_no_resting_ball': 'Sin bola en reposo',
   'reason.unsure_strike_unclear': 'Impacto sin confirmar',
   'reason.unsure_low_rate': 'Radar de velocidad plegado',
@@ -417,7 +417,7 @@ export const es: Messages = {
   // The same, in a sentence.
   'reasonDetail.unsure_speed_unconfirmed': 'Velocidad dudosa: la cámara vio un golpe, pero ningún segundo sensor confirmó la velocidad del radar',
   'reasonDetail.unsure_estimate_not_followed': 'Velocidad dudosa: es una estimación a partir de la velocidad del palo y la cámara no siguió la bola en vuelo',
-  'reasonDetail.unsure_estimate_contradicted': 'Velocidad dudosa: es una estimación a partir de la velocidad del palo y el radar de velocidad leyó una bola más lenta',
+  'reasonDetail.unsure_estimate_contradicted': 'Velocidad dudosa: la bola del radar de velocidad no coincidió con la estimación a partir de la velocidad del palo',
   'reasonDetail.unsure_no_resting_ball': 'Golpe dudoso: la cámara no vio ninguna bola en reposo, así que no pudo confirmar el impacto',
   'reasonDetail.unsure_strike_unclear': 'Golpe dudoso: la cámara no pudo saber si la bola salió; solo la leyó un radar',
   'reasonDetail.unsure_low_rate': 'Velocidad dudosa: el radar de velocidad leyó este swing a baja frecuencia y la cámara no pudo confirmar la velocidad',
