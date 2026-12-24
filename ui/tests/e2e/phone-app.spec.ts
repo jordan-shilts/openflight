@@ -286,14 +286,14 @@ for (const viewport of KIOSK_VIEWPORTS) {
       const code = screen.getByRole('img', { name: `QR code for ${PHONE_URL}` });
       await expect(code).toBeInViewport({ ratio: 1 });
       const box = await code.boundingBox();
-      expect(box!.width).toBeGreaterThanOrEqual(240);
+      expect(box!.width).toBeGreaterThanOrEqual(180);
       expect(Math.abs(box!.width - box!.height)).toBeLessThanOrEqual(1);
       await expect(code.locator('rect')).toHaveAttribute('fill', '#ffffff');
-      await expect(screen.getByText(PHONE_URL, { exact: true })).toBeInViewport({ ratio: 1 });
-      await expect(screen.getByText('http://openflight.local:8080')).toBeInViewport({ ratio: 1 });
-      await expect(screen.getByRole('listitem')).toHaveCount(3);
-      await expect(screen.getByText('Only on this Wi-Fi, for anyone on it.')).toBeInViewport({ ratio: 1 });
-      expect(overlap(box, await screen.locator('.phone-link__guide').boundingBox())).toBe(false);
+      await expect(screen.getByText(`${PHONE_URL} · http://openflight.local:8080`)).toBeInViewport({ ratio: 1 });
+      await expect(screen.getByText('Join the same Wi-Fi as this screen.')).toBeInViewport({ ratio: 1 });
+      const mine = screen.getByRole('img', { name: 'QR code that makes a phone yours' });
+      await expect(mine).toBeInViewport({ ratio: 1 });
+      expect(overlap(box, await mine.boundingBox())).toBe(false);
 
       await screen.getByRole('button', { name: 'Close Open on your phone' }).tap();
       await expect(screen).toBeHidden();

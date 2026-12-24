@@ -6,7 +6,7 @@ import stat
 import pytest
 from phones import OWN_SCREEN
 
-from openflight import server as server_module
+from openflight import server as server_module, shots_site
 from openflight.trusted_phones import (
     ACCESS,
     CODE_LIFETIME_S,
@@ -207,6 +207,50 @@ def test_a_paired_phone_is_still_not_the_recorder_nor_the_monitors_screen(phones
 
     for method, rule in closed_routes(Access.DEVICE):
         assert phone.http.open(rule, method=method, json={}).status_code == 403, rule
+
+
+class _Site:
+    """A linked website, as far as the server looks at it."""
+
+    config = shots_site.SiteConfig("https://shots.example", "t" * 43)
+
+    def changed(self):
+        pass
+
+
+LINK = "https://shots.example/#phone=abc"
+
+
+def test_the_owners_phone_gets_a_link_to_the_website_and_a_friend_does_not(phones, monkeypatch):
+    monkeypatch.setattr(server_module, "site_uploader", _Site())
+    monkeypatch.setattr(shots_site, "sign_in_link", lambda _config: LINK)
+    phone, _code, _response = pair(phones)
+    friend = phones()
+
+    answer = phone.http.post("/api/my-phone/site")
+    assert answer.get_json() == {"url": LINK}
+    assert answer.headers["Cache-Control"] == "no-store"
+    assert friend.http.post("/api/my-phone/site").status_code == 403
+
+    phone.connect()
+    assert phone.heard("access") == [{"owner": True, "site": True}]
+    assert friend.heard("access") == [{"owner": False}]
+
+
+def test_no_website_or_no_internet_leaves_the_phone_paired(phones, monkeypatch, caplog):
+    monkeypatch.setattr(server_module, "site_uploader", None)
+    phone, _code, _response = pair(phones)
+    assert phone.http.post("/api/my-phone/site").status_code == 404
+
+    def down(_config):
+        raise shots_site.NotReached("down")
+
+    monkeypatch.setattr(server_module, "site_uploader", _Site())
+    monkeypatch.setattr(shots_site, "sign_in_link", down)
+    answer = phone.http.post("/api/my-phone/site")
+    assert (answer.status_code, answer.get_json()["reason"]) == (502, "unreachable")
+    assert "t" * 43 not in caplog.text
+    assert phone.connect().heard("access") == [{"owner": True, "site": True}]
 
 
 def test_forgetting_all_phones_reaches_a_phone_that_is_connected(phones):

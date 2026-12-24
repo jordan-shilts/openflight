@@ -2,7 +2,7 @@ import { useI18n } from '../../i18n/useI18n';
 import { useAccessStore, type AccessNotice } from '../../stores/useAccessStore';
 import { AppAlert } from './AppAlert';
 
-const KIND = { refused: 'warning', badCode: 'warning', paired: 'done' } as const;
+const KIND = { refused: 'warning', badCode: 'warning', noSite: 'warning', paired: 'done' } as const;
 
 /** Says that only the owner can do what was asked, or how pairing this phone went. */
 export function AccessAlert({ notice: given }: { notice?: AccessNotice }) {

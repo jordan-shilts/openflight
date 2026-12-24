@@ -8,6 +8,9 @@ import { socketService } from './socketService';
 const MY_PHONE = '/api/my-phone';
 const FRAGMENT = 'my-phone';
 
+/** An address on the private website. On its own so that a test can watch it. */
+export const leaveFor = { open: (url: string) => window.location.assign(url) };
+
 export interface PairingCode {
   code: string;
   expires_in_s: number;
@@ -51,15 +54,31 @@ export function takePairingCode(
   return code;
 }
 
-/** Make this phone the owner's, then connect again: a connection keeps the cookies it started with. */
+/**
+ * Opens the private website with this phone signed in, and tells it where the
+ * monitor is, for its way back. False when there is none or it did not answer.
+ */
+export async function openSite(): Promise<boolean> {
+  const link = await ask<{ url: string }>(`${MY_PHONE}/site`, { method: 'POST' });
+  if (!link) return false;
+  leaveFor.open(`${link.url}&home=${encodeURIComponent(window.location.origin)}`);
+  return true;
+}
+
+/**
+ * Make this phone the owner's, then go on to the private website: one scan is
+ * enough for home and away. Without a website it stays here, and connects again:
+ * a connection keeps the cookies it started with.
+ */
 export async function claimMyPhone(code: string): Promise<void> {
   const claimed = await ask(MY_PHONE, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ code }),
   });
-  useAccessStore.getState().notify(claimed === null ? 'badCode' : 'paired');
   if (claimed !== null) socketService.reconnect();
+  if (claimed !== null && (await openSite())) return;
+  useAccessStore.getState().notify(claimed === null ? 'badCode' : 'paired');
 }
 
 /** Watches for a scanned code, also one opened while the page was already there. */

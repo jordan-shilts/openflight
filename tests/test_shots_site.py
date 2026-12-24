@@ -167,6 +167,40 @@ class TestSend:
             shots_site.send(CONFIG, content(), opener=lambda *a, **k: pytest.fail("sent"))
 
 
+class TestSignInLink:
+    def test_asks_with_the_token_and_puts_the_code_after_the_hash(self):
+        asked = []
+
+        def opener(request, timeout):
+            asked.append(request)
+            assert timeout == shots_site.CODE_TIMEOUT_S
+            return Reply(b'{"code": "phone.1.a&b"}')
+
+        link = shots_site.sign_in_link(CONFIG, opener=opener)
+
+        assert link == "https://shots.example/#phone=phone.1.a%26b"
+        [request] = asked
+        assert (request.get_method(), request.full_url) == (
+            "POST",
+            "https://shots.example/api/code",
+        )
+        assert request.get_header("Authorization") == f"Bearer {TOKEN}"
+
+    @pytest.mark.parametrize("answer", [b"", b"<html>", b"[]", b"{}"])
+    def test_an_answer_without_a_code_is_no_link(self, answer):
+        with pytest.raises(shots_site.NotReached):
+            shots_site.sign_in_link(CONFIG, opener=lambda *_a, **_k: Reply(answer))
+
+    @pytest.mark.parametrize("error", [refusal(401), refusal(405), TimeoutError()])
+    def test_an_older_website_or_no_network_is_not_reached(self, error):
+        def opener(*_args, **_kwargs):
+            raise error
+
+        with pytest.raises(shots_site.NotReached) as raised:
+            shots_site.sign_in_link(CONFIG, opener=opener)
+        assert TOKEN not in str(raised.value)
+
+
 class Website:
     """Takes what the thread posts; ``fails`` are raised first, one a try."""
 

@@ -70,8 +70,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   touchscreen and your own phone can change it. See [Each player's own clubs](using/bag-session.md#each-players-own-clubs).
 - **Your past shots anywhere, on a private website.** The monitor can send its
   shot history to a site of your own that shows Session, Bag, Shots, Stats and
-  Club with the monitor off, and opens with no signal. It is read-only, behind
-  one sign-in key, and off until you set it up. See
+  Club with the monitor off, and opens with no signal. It is read-only, and off
+  until you set it up. Scanning **Your phone** on the monitor signs the phone in
+  there too, with a code that works once; there is no key to type. See
   [Your shots away from the monitor](using/shots-website.md).
 - **Drives and woods keep their direction when the clubhead hides them.** On
   2026-12-23, 23 of 54 shots at 60 mph or more had no measured direction. The
@@ -84,7 +85,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Friends can follow on their own phones.** Several people scan the code at
   once, see every shot, and pick the club and who is hitting. Clearing and
   deleting shots, settings and shutting down stay with the touchscreen and your
-  own phone, paired once with **Make this my phone**; the monitor refuses them
+  own phone, paired by scanning **Your phone** once; the monitor refuses them
   from anyone else. A computer or phone that did those things before has to be
   paired once. Two people picking at the same moment always leaves every screen
   on the same club and player, and a phone that wakes no longer misses a shot hit

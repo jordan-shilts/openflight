@@ -1,4 +1,4 @@
-import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
+import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 
 /**
  * Who may read and who may send. Two separate secrets, neither of them kept
@@ -10,6 +10,8 @@ import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
 const COOKIE = '__Host-shots';
 const YEAR_S = 365 * 24 * 60 * 60;
 const MIN_COOKIE_SECRET = 32;
+/** How long a code signs in, in seconds, by where it goes: the monitor's to a phone, a browser's to its icon. */
+export const CODE_LIFETIME_S = { phone: 5 * 60, icon: 15 * 60 };
 
 export class NotSetUp extends Error {}
 
@@ -67,4 +69,27 @@ export function isSignedIn(request, config, now = Date.now()) {
   const [, expires, given] = /^(\d{1,12})\.([\w-]{43})$/.exec(sent?.slice(COOKIE.length + 1) ?? '') ?? [];
   if (!expires || Number(expires) * 1000 <= now) return false;
   return timingSafeEqual(Buffer.from(given), Buffer.from(signature(expires, config)));
+}
+
+/** Its own kind of message, so a code is never a cookie nor the other way round. */
+function codeSignature(use, expires, nonce, { cookieSecret, keyHash }) {
+  return createHmac('sha256', cookieSecret)
+    .update(`shots-site:code:v1:${use}:${expires}:${nonce}:${keyHash}`)
+    .digest('base64url');
+}
+
+/** Signs one browser in, once, for a short while. Nothing is kept until it is used. */
+export function newCode(use, config, now = Date.now()) {
+  const expires = Math.floor(now / 1000) + CODE_LIFETIME_S[use];
+  const nonce = randomBytes(12).toString('base64url');
+  return `${use}.${expires}.${nonce}.${codeSignature(use, expires, nonce, config)}`;
+}
+
+/** What a code is for and the name to remember it by, or null when it is not one of ours or too old. */
+export function readCode(code, config, now = Date.now()) {
+  if (typeof code !== 'string') return null;
+  const [, use, expires, nonce, given] = /^(phone|icon)\.(\d{1,12})\.([\w-]{16})\.([\w-]{43})$/.exec(code) ?? [];
+  if (!use || Number(expires) * 1000 <= now) return null;
+  if (!timingSafeEqual(Buffer.from(given), Buffer.from(codeSignature(use, expires, nonce, config)))) return null;
+  return { use, name: `${expires}-${nonce}` };
 }

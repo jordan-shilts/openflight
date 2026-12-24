@@ -1753,6 +1753,19 @@ def api_forget_my_phones():
     return _my_phones_reply()
 
 
+@app.route("/api/my-phone/site", methods=["POST"])
+def api_my_phone_site():
+    """A link that signs the owner's phone in to the private website of past shots."""
+    if site_uploader is None:
+        return jsonify({"error": "No shots website is linked", "reason": "no_site"}), 404
+    try:
+        url = shots_site.sign_in_link(site_uploader.config)
+    except (shots_site.NotReached, shots_site.NotTaken) as error:
+        logger.warning("[SITE] No sign-in link for a phone: %s", error)
+        return jsonify({"error": "The website did not answer", "reason": "unreachable"}), 502
+    return jsonify({"url": url}), 200, {"Cache-Control": "no-store"}
+
+
 @app.route("/<path:path>")
 def static_files(path):
     """Serve static files."""
@@ -3480,9 +3493,15 @@ def _send_storage_status(to: str) -> None:
         socketio.emit("storage_status", storage_watch.status, to=to)
 
 
+def _access_of(caller) -> dict:
+    """What a client is told of its role; ``site`` when it can also open the private website."""
+    owner = is_owner(caller, get_trusted_phones())
+    return {"owner": owner, **({"site": True} if owner and site_uploader else {})}
+
+
 def _send_access(to: str) -> None:
     """Tell the client this request came from whether it is the owner's."""
-    socketio.emit("access", {"owner": is_owner(request, get_trusted_phones())}, to=to)
+    socketio.emit("access", _access_of(request), to=to)
 
 
 def _send_access_to_all() -> None:
@@ -3491,8 +3510,7 @@ def _send_access_to_all() -> None:
     for sid, _eio_sid in list(server.manager.get_participants("/", None)):
         environ = server.get_environ(sid, namespace="/")
         if environ:
-            owner = is_owner(app.request_class(environ), get_trusted_phones())
-            socketio.emit("access", {"owner": owner}, to=sid)
+            socketio.emit("access", _access_of(app.request_class(environ)), to=sid)
 
 
 @socketio.on("connect")

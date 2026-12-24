@@ -98,7 +98,9 @@ test.describe('a phone and its connection', () => {
 });
 
 for (const viewport of KIOSK_VIEWPORTS) {
-  test(`shows two codes on its own Wi-Fi at ${viewport.width}×${viewport.height}`, async ({ page }) => {
+  test(`shows its own Wi-Fi's code before the two for the page at ${viewport.width}×${viewport.height}`, async ({
+    page,
+  }) => {
     await page.setViewportSize(viewport);
     const url = 'http://10.42.0.1:8080';
     await page.route('**/api/phone-link', (route) =>
@@ -117,13 +119,17 @@ for (const viewport of KIOSK_VIEWPORTS) {
 
     const join = page.getByRole('img', { name: 'QR code to join the Wi-Fi OpenFlight' });
     const open = page.getByRole('img', { name: `QR code for ${url}` });
-    for (const code of [join, open]) {
+    const mine = page.getByRole('img', { name: 'QR code that makes a phone yours' });
+    const codes = [join, mine, open];
+    for (const code of codes) {
       await expect(code).toBeInViewport({ ratio: 1 });
       expect((await code.boundingBox())!.width).toBeGreaterThanOrEqual(180);
     }
     // Apart, so a camera takes in one at a time.
-    const left = (await join.boundingBox())!;
-    expect((await open.boundingBox())!.x - (left.x + left.width)).toBeGreaterThanOrEqual(60);
-    await expect(page.getByText(url)).toBeInViewport({ ratio: 1 });
+    const boxes = await Promise.all(codes.map(async (code) => (await code.boundingBox())!));
+    for (const [at, box] of boxes.slice(1).entries()) {
+      expect(box.x - (boxes[at].x + boxes[at].width)).toBeGreaterThanOrEqual(60);
+    }
+    await expect(page.getByText(url, { exact: true })).toBeInViewport({ ratio: 1 });
   });
 }

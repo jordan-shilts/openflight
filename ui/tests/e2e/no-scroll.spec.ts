@@ -247,7 +247,7 @@ const SCREENS: Record<string, (page: Page) => Promise<void>> = {
       })
     );
     await openView(page, 'Phone');
-    await expect(page.locator('.qr-code')).toBeVisible();
+    await expect(page.locator('.qr-code')).toHaveCount(2);
   },
   Setup: (page) => openView(page, 'Setup'),
   'Setup with the live picture': async (page) => {

@@ -1,12 +1,14 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { useI18n } from '../../i18n/useI18n';
 import { fetchPhoneLink } from '../../services/phoneLink';
+import { useAccessStore } from '../../stores/useAccessStore';
 import { choosePhoneLink, wifiQrText, type PhoneLink, type PhoneLinkChoice } from '../../utils/phoneLink';
 import { isMonitorsOwnScreen } from '../../utils/ownScreen';
 import { QrCode } from '../ui/QrCode';
 import { EmptyState } from './EmptyState';
-import { MyPhone } from './MyPhone';
+import { MyPhoneCode, MyPhoneCount } from './MyPhone';
 import { PanelAction } from './PanelAction';
+import { useMyPhones } from './useMyPhones';
 import './PhoneLinkOverlay.css';
 
 /** Still asking, an address to show, or (null) nothing a phone could reach. */
@@ -43,40 +45,87 @@ interface PhoneLinkViewProps extends PhoneLinkOverlayProps {
   onRetry: () => void;
 }
 
-/** The QR code for the kiosk's address, the address as text, and three steps; or two codes on the Pi's own Wi-Fi. */
+/** The window itself; `action` stands beside the way out. */
+function PhoneLinkDialog({
+  action,
+  onClose,
+  children,
+}: PhoneLinkOverlayProps & { action?: ReactNode; children: ReactNode }) {
+  const { t } = useI18n();
+  const title = t('menu.openOnPhone');
+  return (
+    <div className="picker-overlay phone-link" role="dialog" aria-modal="true" aria-label={title}>
+      <div className="picker-overlay__header">
+        <span className="picker-overlay__title">{title}</span>
+        {action}
+        <button
+          type="button"
+          className="picker-overlay__close"
+          onClick={onClose}
+          aria-label={t('picker.close', { title })}
+        >
+          ✕
+        </button>
+      </div>
+      <div className="phone-link__body">{children}</div>
+    </div>
+  );
+}
+
+/** On the monitor: a code for the owner's phone beside one for a friend's, and first its own Wi-Fi's if it has one. */
+function MonitorsCodes({ choice, onClose }: { choice: PhoneLinkChoice } & PhoneLinkOverlayProps) {
+  const { t } = useI18n();
+  const mine = useMyPhones();
+  const site = useAccessStore((state) => state.site);
+  const { primary, alternates, wifi } = choice;
+  const step = wifi ? '2. ' : '';
+  return (
+    <PhoneLinkDialog onClose={onClose} action={<MyPhoneCount {...mine} />}>
+      <ol className={`phone-link__codes phone-link__codes--${wifi ? 'three' : 'two'}`}>
+        {wifi ? <JoinWifi wifi={wifi} /> : null}
+        <li>
+          <p className="phone-link__step">{`${step}${t('myPhone.yours')}`}</p>
+          <p className="phone-link__what">{t(site ? 'myPhone.anywhere' : 'myPhone.everything')}</p>
+          <MyPhoneCode url={primary.url} pairing={mine.pairing} onRetry={mine.onRetry} />
+        </li>
+        <li>
+          <p className="phone-link__step">{`${step}${t('myPhone.friends')}`}</p>
+          <p className="phone-link__what">{t('myPhone.friendsCan')}</p>
+          <QrCode value={primary.url} label={t('phone.qrLabel', { url: primary.url })} />
+          <p className="phone-link__link">
+            {(wifi ? [primary] : [primary, ...alternates.slice(0, 1)]).map(({ url }) => url).join(' · ')}
+          </p>
+        </li>
+      </ol>
+      {wifi ? null : <p className="phone-link__what">{t('phone.stepWifi')}</p>}
+    </PhoneLinkDialog>
+  );
+}
+
+function JoinWifi({ wifi }: { wifi: NonNullable<PhoneLinkChoice['wifi']> }) {
+  const { t } = useI18n();
+  return (
+    <li>
+      <p className="phone-link__step">{t('phone.joinWifi')}</p>
+      <p className="phone-link__what">{wifi.ssid}</p>
+      <QrCode value={wifiQrText(wifi)} label={t('phone.wifiQrLabel', { ssid: wifi.ssid })} />
+    </li>
+  );
+}
+
+/** The codes to scan at the monitor; on a phone or laptop, the address to pass on and three steps. */
 export function PhoneLinkView({ lookup, onRetry, onClose, ownScreen = isMonitorsOwnScreen() }: PhoneLinkViewProps) {
   const { t } = useI18n();
-  const [pairing, setPairing] = useState(false);
-  const title = t('menu.openOnPhone');
-  const canPair = ownScreen && lookup !== 'loading' && lookup !== null;
+  if (ownScreen && lookup !== 'loading' && lookup !== null) return <MonitorsCodes choice={lookup} onClose={onClose} />;
 
   let body;
-  if (canPair && pairing) {
-    body = <MyPhone url={lookup.primary.url} />;
-  } else if (lookup === 'loading') {
+  if (lookup === 'loading') {
     body = <p className="phone-link__status">{t('phone.loading')}</p>;
   } else if (lookup === null) {
     body = (
       <EmptyState icon="phone" title={t('phone.unavailable')} detail={t('phone.unavailableDetail')}>
         <PanelAction onClick={onRetry}>{t('phone.retry')}</PanelAction>
       </EmptyState>
-    );
-  } else if (lookup.wifi) {
-    // No home Wi-Fi: the phone joins the monitor's own first, then opens the page.
-    const { primary, wifi } = lookup;
-    body = (
-      <ol className="phone-link__codes">
-        <li>
-          <p className="phone-link__step">{t('phone.joinWifi')}</p>
-          <QrCode value={wifiQrText(wifi)} label={t('phone.wifiQrLabel', { ssid: wifi.ssid })} />
-          <p className="phone-link__url">{wifi.ssid}</p>
-        </li>
-        <li>
-          <p className="phone-link__step">{t('phone.openPage')}</p>
-          <QrCode value={primary.url} label={t('phone.qrLabel', { url: primary.url })} />
-          <p className="phone-link__url">{primary.url}</p>
-        </li>
-      </ol>
     );
   } else {
     const { primary, alternates } = lookup;
@@ -104,25 +153,5 @@ export function PhoneLinkView({ lookup, onRetry, onClose, ownScreen = isMonitors
     );
   }
 
-  return (
-    <div className="picker-overlay phone-link" role="dialog" aria-modal="true" aria-label={title}>
-      <div className="picker-overlay__header">
-        <span className="picker-overlay__title">{title}</span>
-        {canPair ? (
-          <PanelAction variant="secondary" onClick={() => setPairing((current) => !current)}>
-            {t(pairing ? 'myPhone.friends' : 'myPhone.make')}
-          </PanelAction>
-        ) : null}
-        <button
-          type="button"
-          className="picker-overlay__close"
-          onClick={onClose}
-          aria-label={t('picker.close', { title })}
-        >
-          ✕
-        </button>
-      </div>
-      <div className="phone-link__body">{body}</div>
-    </div>
-  );
+  return <PhoneLinkDialog onClose={onClose}>{body}</PhoneLinkDialog>;
 }

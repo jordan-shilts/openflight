@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 // @ts-expect-error plain JavaScript, as Vercel runs it
 import { createHandlers } from '../../shots-site/server/handlers.js';
 // @ts-expect-error plain JavaScript, as Vercel runs it
-import { signedInCookie } from '../../shots-site/server/auth.js';
+import { newCode, signedInCookie } from '../../shots-site/server/auth.js';
 
 const KEY = 'site-key-for-tests-only-0123456789abcdef';
 const TOKEN = 'upload-token-for-tests-only-0123456789';
@@ -30,11 +30,13 @@ const UPLOAD = {
 };
 
 let kept: Buffer | null;
+let used: Set<string>;
 const store = {
   read: vi.fn(async () => kept),
   write: vi.fn(async (bytes: Buffer) => {
     kept = bytes;
   }),
+  useOnce: vi.fn(async (name: string) => !used.has(name) && Boolean(used.add(name))),
 };
 const handlers = (env: Record<string, string> = ENV) => createHandlers({ store, env });
 const call = (method: string, headers: Record<string, string> = {}, body?: BodyInit) =>
@@ -42,6 +44,13 @@ const call = (method: string, headers: Record<string, string> = {}, body?: BodyI
 
 const signIn = (key: unknown, env = ENV): Promise<Response> =>
   handlers(env).signIn(call('POST', { 'Content-Type': 'application/json' }, JSON.stringify({ key })));
+const signInWith = (code: unknown, env = ENV): Promise<Response> =>
+  handlers(env).signIn(call('POST', { 'Content-Type': 'application/json' }, JSON.stringify({ code })));
+const askCode = (
+  headers: Record<string, string> = { Authorization: `Bearer ${TOKEN}` },
+  env = ENV
+): Promise<Response> => handlers(env).code(call('POST', headers));
+const CONFIG = { cookieSecret: ENV.COOKIE_SECRET, keyHash: ENV.SITE_KEY_SHA256 };
 const read = (cookie: string, env = ENV): Promise<Response> =>
   handlers(env).history(call('GET', cookie ? { cookie } : {}));
 const send = (body: unknown, token = TOKEN, env = ENV): Promise<Response> =>
@@ -56,6 +65,7 @@ const cookieOf = (response: Response) => (response.headers.get('set-cookie') ?? 
 
 beforeEach(() => {
   kept = null;
+  used = new Set();
   vi.clearAllMocks();
   vi.spyOn(console, 'error').mockImplementation(() => undefined);
 });
@@ -96,6 +106,81 @@ describe('signing in', () => {
 
     expect(response.status).toBe(200);
     expect(response.headers.get('set-cookie')).toMatch(/^__Host-shots=; .*Max-Age=0/);
+  });
+});
+
+describe('a code from the monitor', () => {
+  const codeFrom = async (response: Response) => (await response.json()).code as string;
+
+  it('signs one phone in, once', async () => {
+    const answer = await askCode();
+    const code = await codeFrom(answer);
+    const [first, second] = await Promise.all([signInWith(code), signInWith(code)]);
+
+    expect(answer.headers.get('cache-control')).toBe('private, no-store');
+    expect([first.status, second.status].sort()).toEqual([200, 401]);
+    expect((await signInWith(code)).status).toBe(401);
+    const taken = first.ok ? first : second;
+    expect((await read(cookieOf(taken))).status).toBe(404);
+  });
+
+  it('comes with one more for the home-screen icon, which gives no further one', async () => {
+    const phone = await (await signInWith(await codeFrom(await askCode()))).json();
+    const icon = await signInWith(phone.icon_code);
+
+    expect(icon.status).toBe(200);
+    expect(await icon.json()).toEqual({ signed_in: true });
+    expect((await signInWith(phone.icon_code)).status).toBe(401);
+  });
+
+  it('is only for the monitor to ask for', async () => {
+    const cookie = cookieOf(await signIn(KEY));
+
+    for (const headers of [{}, { cookie }, { Authorization: `Bearer ${KEY}` }, { Authorization: 'Bearer wrong' }]) {
+      const response = await askCode(headers as Record<string, string>);
+      expect(response.status).toBe(401);
+      expect(await response.text()).not.toContain('phone.');
+    }
+  });
+
+  it('ends after minutes, and nothing like it works', async () => {
+    const now = Date.now();
+    expect((await signInWith(newCode('phone', CONFIG, now - 299_000))).status).toBe(200);
+    expect((await signInWith(newCode('icon', CONFIG, now - 899_000))).status).toBe(200);
+    vi.clearAllMocks();
+
+    const code = newCode('phone', CONFIG) as string;
+    const [use, expires, nonce, signature] = code.split('.');
+    const flipped = (signature[0] === 'A' ? 'B' : 'A') + signature.slice(1);
+    const cookie = cookieOf(await signIn(KEY)).split('=')[1];
+    for (const wrong of [
+      newCode('phone', CONFIG, now - 301_000),
+      newCode('icon', CONFIG, now - 901_000),
+      newCode('phone', { ...CONFIG, keyHash: sha256('another key') }),
+      `icon.${expires}.${nonce}.${signature}`,
+      `${use}.${Number(expires) + 60}.${nonce}.${signature}`,
+      `${use}.${expires}.${nonce}.${flipped}`,
+      cookie,
+      '',
+      null,
+      42,
+      [code],
+      KEY,
+    ]) {
+      const response = await signInWith(wrong);
+      expect(response.status, String(wrong)).toBe(401);
+      expect(response.headers.get('set-cookie')).toBeNull();
+    }
+    expect(store.useOnce).not.toHaveBeenCalled();
+    expect((await read(`__Host-shots=${expires}.${signature}`)).status).toBe(401);
+  });
+
+  it('signs nobody in when it cannot be marked as used', async () => {
+    store.useOnce.mockRejectedValueOnce(new Error('store down'));
+    const response = await signInWith(newCode('phone', CONFIG));
+
+    expect(response.status).toBe(500);
+    expect(response.headers.get('set-cookie')).toBeNull();
   });
 });
 
@@ -224,6 +309,8 @@ describe('when it is not set up', () => {
       await signIn('', env),
       await read(cookie, env),
       await send(UPLOAD, TOKEN, env),
+      await askCode(undefined, env),
+      await signInWith(newCode('phone', CONFIG), env),
     ]) {
       expect(response.status).toBe(503);
       expect(response.headers.get('set-cookie')).toBeNull();
