@@ -23,7 +23,8 @@ describe('stored shots', () => {
   it('keeps the last good answer when a later one fails', async () => {
     const { load } = useShotHistoryStore.getState();
     await load(async () => [ROW]);
+    expect(useShotHistoryStore.getState().status).toBe('ready');
     await load(async () => null);
-    expect(useShotHistoryStore.getState().rows).toEqual([ROW]);
+    expect(useShotHistoryStore.getState()).toMatchObject({ rows: [ROW], status: 'failed' });
   });
 });

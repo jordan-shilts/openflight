@@ -138,6 +138,13 @@
   background: rgba(11, 32, 39, 0.72);
 }
 
+/* A drill in progress: top right, where the sky is. */
+.shot-view .drill-banner {
+  position: absolute;
+  top: 0.6rem;
+  right: 0.6rem;
+}
+
 .shot-view__strip {
   flex: none;
   display: grid;
@@ -302,6 +309,11 @@
     top: calc(anchor(top) + 12px);
     bottom: auto;
   }
+
+  /* With a drill up there too, it steps down below it. */
+  .panel-app__main:has(.drill-banner) .simulate-bubble {
+    top: calc(anchor(top) + 5rem);
+  }
 }
 
 @media (max-width: 640px) and (orientation: portrait) {
@@ -320,6 +332,16 @@
     width: 86%;
     justify-content: flex-start;
     padding-top: 1.5rem;
+  }
+
+  /* The number starts below the drill's strip. */
+  .shot-view__scene:has(.drill-banner) .shot-view__hero {
+    padding-top: 5rem;
+  }
+
+  .shot-view .drill-banner {
+    left: 0.6rem;
+    justify-content: space-between;
   }
 
   .shot-view__replay {

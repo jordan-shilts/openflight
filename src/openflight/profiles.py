@@ -113,6 +113,11 @@ class ProfileStore:
 
     # -- reads ---------------------------------------------------------
 
+    @property
+    def path(self) -> Path:
+        """Where the roster is kept."""
+        return self._path
+
     def list(self) -> List[Profile]:  # pylint: disable=redefined-builtin
         """All profiles, in insertion order."""
         return list(self._profiles)

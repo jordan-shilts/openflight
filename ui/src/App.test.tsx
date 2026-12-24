@@ -31,6 +31,8 @@ describe('App shell', () => {
       'club',
       'stats',
       'shots',
+      'bag',
+      'session',
       'camera',
       'setup',
       'profiles',

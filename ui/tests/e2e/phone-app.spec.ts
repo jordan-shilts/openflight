@@ -93,6 +93,14 @@ const TAB_CHECKS: Record<string, (page: Page) => Promise<void>> = {
     }
     expect(overlap(await row.locator('.shots-panel__profile-club').boundingBox(), remove)).toBe(false);
   },
+  Bag: async (page) => {
+    // Only simulated shots here, and those never count.
+    await expect(page.getByText('No shots to show yet')).toBeVisible();
+  },
+  Session: async (page) => {
+    await expect(page.locator('.session__shot')).toHaveCount(2);
+    await expect(page.locator('.session__finish').first()).toHaveText('Simulated');
+  },
   Camera: async (page) => {
     const message = await page.locator('.camera-feed__message p').boundingBox();
     expect(message!.x).toBeGreaterThanOrEqual(12);

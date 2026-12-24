@@ -1,0 +1,44 @@
+# Bag and Session
+
+## Bag
+
+![Bag: carry and gaps for each club, and where one club lands](images/bag.png)
+
+**Bag** shows how far the player who is up hits each club, longest club first.
+
+- The band is where eight of ten carries land. The line on it, and the number,
+  are the middle shot.
+- The orange line marks the **widest gap** between two neighbouring clubs.
+  Clubs that carry about the same distance are named too.
+- **Last 10 each** counts only the ten latest shots with each club.
+- **Tap a club** to see where its shots landed from above, and how far left or
+  right the middle shot finishes.
+
+A club needs five shots before it gets a band or counts towards a gap. Unsure,
+estimated and simulated shots never count. Wedge chart balls are part swings,
+so they stay out as well, and the page says how many. The putter is not shown.
+
+If the stored shots cannot be read, the page says so and shows today's.
+
+## Session
+
+![Session: today's balls with one club](images/session.png)
+
+**Session** lists every ball the player hit today, newest first, one club at a
+time. A ball that was read unsure stays in the list but not in the pattern.
+
+After a restart or a cleared session the monitor's list starts empty. Balls stored
+earlier today still count here, in the pattern and in the recap, and the page says
+how many there are, but they can no longer be opened.
+
+- **Tap a ball** for all its values and how each was obtained: measured,
+  calculated or estimated.
+- **Delete** asks once more, then takes the ball off today's list. A copy that is
+  already in the stored [shot history](cloud-sync.md) stays there.
+- **Finish session** sums up the day. The **steadiest club** has the tightest
+  carries for its distance. **Work on next** is the club whose middle shot
+  finishes farthest off line for its distance. It clears nothing.
+
+![The recap after pressing Finish session](images/session-recap.png)
+
+Export, upload and clearing a session are still on **Shots** and **Stats**.

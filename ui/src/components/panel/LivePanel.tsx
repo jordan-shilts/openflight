@@ -6,6 +6,8 @@ import { useUnitPreference } from '../../state/useUnitPreference';
 import { useI18n } from '../../i18n/useI18n';
 import { useSharedFitFontSize } from '../../hooks/useFitFontSize';
 import { MetricCard } from '../ui/MetricCard';
+import { useDrillStore } from '../../stores/useDrillStore';
+import { DrillBanner } from './DrillBanner';
 import { FlightView } from './FlightView';
 import { PanelHeader } from './PanelHeader';
 import { ShotView } from './ShotView';
@@ -66,6 +68,7 @@ export function LivePanel({
 }: LivePanelProps) {
   const { locale, t } = useI18n();
   const { unitSystem } = useUnitPreference();
+  const drill = useDrillStore((state) => state.drill);
   const profileShots = useMemo(() => filterShotsByProfile(shots, profileId), [shots, profileId]);
   const displayedShot = profileShots[profileShots.length - 1] ?? null;
   const earlierShots = useMemo(() => profileShots.slice(0, -1), [profileShots]);
@@ -116,6 +119,7 @@ export function LivePanel({
         {header}
         {statusBanner}
         <div className="panel__body panel__body--empty live-panel__empty">
+          {drill ? <DrillBanner drill={drill} /> : null}
           {recorderLive ? (
             // The banner already says Ready or Measuring; don't say it twice.
             <span className="panel__empty-detail live-panel__empty-detail">{t('measuring.firstSwing')}</span>

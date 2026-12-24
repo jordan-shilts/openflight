@@ -2,10 +2,12 @@ import { useMemo, useState, type ReactNode } from 'react';
 import type { HistoryRow } from '../../services/shotHistory';
 import type { Shot } from '../../types/shot';
 import { isPuttShot } from '../../types/shot';
+import { useDrillStore, type Drill } from '../../stores/useDrillStore';
 import { t as translate } from '../../i18n';
 import { useI18n } from '../../i18n/useI18n';
 import type { UnitSystem } from '../../utils/units';
 import { formatDistance, formatSpeed } from '../../utils/units';
+import { DrillBanner } from './DrillBanner';
 import { RangeScene } from './RangeScene';
 import { heroStatId, isLoose, SHOT_STAT_IDS, shotSentence, shotStats, usualValue, type ShotStat } from './shotReadout';
 import { rangeBar, usualRanges, type UsualMetricId, type UsualRange } from './usualRange';
@@ -24,6 +26,8 @@ interface ShotViewProps {
   /** One number across the whole screen, to read from the ball. Kept by the parent, so it outlasts a shot. */
   bigNumber: boolean;
   onBigNumberChange?: (big: boolean) => void;
+  /** Omit to read `useDrillStore`; pass it in tests, where SSR keeps the store's first state. */
+  drill?: Drill | null;
   /** Ready, measuring and warning lines, kept in view over the full screen number. */
   statusBanner?: ReactNode;
 }
@@ -91,8 +95,11 @@ export function ShotView({
   onSelectMetric,
   bigNumber,
   onBigNumberChange,
+  drill: drillProp,
   statusBanner,
 }: ShotViewProps) {
+  const storeDrill = useDrillStore((state) => state.drill);
+  const drill = drillProp !== undefined ? drillProp : storeDrill;
   const { t, locale } = useI18n();
   const [replays, setReplays] = useState(0);
   // An enriched shot can get its trajectory after mounting; play it when it lands.
@@ -146,7 +153,9 @@ export function ShotView({
           showFlight={showFlight}
           animate={animate || mountedWithoutTrajectory || replays > 0}
           unitSystem={unitSystem}
+          targetYards={drill?.targetYards}
         />
+        {drill ? <DrillBanner drill={drill} /> : null}
         <div className="shot-view__hero">
           <button
             type="button"
@@ -157,7 +166,7 @@ export function ShotView({
             {heroNumber}
             {caption}
           </button>
-          <p className="shot-view__sentence">{shotSentence(shot, ranges, unitSystem)}</p>
+          <p className="shot-view__sentence">{drill?.sentence?.(shot) ?? shotSentence(shot, ranges, unitSystem)}</p>
         </div>
         {canReplay ? (
           <button type="button" className="shot-view__replay" onClick={() => setReplays((count) => count + 1)}>

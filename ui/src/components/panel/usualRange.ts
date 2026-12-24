@@ -34,6 +34,13 @@ export function quantile(values: number[], fraction: number): number {
   return sorted[below] + (sorted[above] - sorted[below]) * (position - below);
 }
 
+/** Where eight of ten values fall, or null for too few of them. */
+export function usualRange(values: number[]): UsualRange | null {
+  return values.length >= MIN_USUAL_SHOTS
+    ? { low: quantile(values, 0.1), high: quantile(values, 0.9), median: quantile(values, 0.5) }
+    : null;
+}
+
 /** Made by the Simulate shot button, not hit. */
 export function isSimulatedShot(shot: Shot): boolean {
   return shot.mode === 'mock' || [shot.angle_source, shot.launch_angle_vertical_source].map(String).includes('mock');
@@ -41,12 +48,8 @@ export function isSimulatedShot(shot: Shot): boolean {
 
 /** What a live shot adds to the usual numbers, or null when none of it can be trusted. */
 export function shotValues(shot: Shot): UsualValues | null {
-  if (
-    isSimulatedShot(shot) ||
-    isPuttShot(shot) ||
-    isSwingSpeedShot(shot) ||
-    UNTRUSTED_SPEED.has(shot.ball_speed_source ?? '')
-  ) {
+  const notABall = isSimulatedShot(shot) || isPuttShot(shot) || isSwingSpeedShot(shot);
+  if (notABall || UNTRUSTED_SPEED.has(shot.ball_speed_source ?? '')) {
     return null;
   }
   const launchRead = shot.angle_source !== 'estimated' && shot.launch_angle_vertical !== null;
@@ -86,7 +89,8 @@ export function isPlayersRow(row: HistoryRow, profileId: string | undefined, pro
   return Boolean(profileName) && row.profile_name === profileName;
 }
 
-function isSameShot(row: HistoryRow, shot: Shot): boolean {
+/** Whether a stored shot is one that is also on screen. */
+export function isSameShot(row: HistoryRow, shot: Pick<Shot, 'shot_number' | 'ball_speed_mph'>): boolean {
   return (
     row.shot_number != null &&
     row.shot_number === shot.shot_number &&
@@ -114,9 +118,7 @@ export function usualRanges(shot: Shot, earlierShots: Shot[], history: HistoryRo
   const ranges: UsualRanges = {};
   for (const id of METRIC_IDS) {
     const known = values.map((entry) => entry[id]).filter((value) => value !== null);
-    if (known.length >= MIN_USUAL_SHOTS) {
-      ranges[id] = { low: quantile(known, 0.1), high: quantile(known, 0.9), median: quantile(known, 0.5) };
-    }
+    ranges[id] = usualRange(known) ?? undefined;
   }
   return ranges;
 }
