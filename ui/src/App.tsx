@@ -32,6 +32,7 @@ import {
   SimulateBubble,
   AimBanner,
   MeasuringBanner,
+  SimProblemBanner,
   MorePanel,
   MenuSheet,
   PanelFooter,
@@ -407,6 +408,7 @@ function AppContent() {
                 statusBanner={
                   <>
                     <AimBanner />
+                    <SimProblemBanner />
                     <MeasuringBanner />
                   </>
                 }

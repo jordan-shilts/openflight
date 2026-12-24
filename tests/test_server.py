@@ -5915,7 +5915,7 @@ class TestFlightTrajectoryPayload:
             def is_connected(self):
                 return True
 
-            def deliver_shot(self, resolved, on_delivered=None):
+            def deliver_shot(self, resolved, **_callbacks):
                 self.sent.append(resolved)
                 return True
 

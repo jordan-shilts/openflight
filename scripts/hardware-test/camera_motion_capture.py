@@ -98,6 +98,7 @@ from openflight.camera.square_level import aim_report, level_report  # noqa: E40
 from openflight.clubs.physics import get_club_physics  # noqa: E402
 from openflight.durable import sync_soon, wait_for_sync  # noqa: E402
 from openflight.ops243_club_speed import ball_tolerance_mph, club_type_of  # noqa: E402
+from openflight.selection_history import MAX_SWING_AGE_S  # noqa: E402
 
 
 def parse_roi(value: str) -> tuple[float, float, float, float]:
@@ -1382,8 +1383,22 @@ def rig_geometry(
     return geometry if isinstance(geometry, dict) and "tee_range_m" in geometry else None
 
 
-def kiosk_club(url: str, *, opener=urllib.request.urlopen) -> str | None:
-    """The club selected on the kiosk, or None when it can't be read."""
+def swing_age_s(trigger_timestamp: float) -> float | None:
+    """Seconds since the swing, or None when the clock was set in between."""
+    age = time.time() - trigger_timestamp
+    return round(age, 3) if 0 <= age <= MAX_SWING_AGE_S else None
+
+
+def kiosk_club(
+    url: str, age_s: float | None = None, *, opener=urllib.request.urlopen
+) -> str | None:
+    """The club selected on the kiosk ``age_s`` seconds ago (now, without it).
+
+    None when it can't be read. A kiosk that doesn't know ``swing_age_s``
+    answers with its club now.
+    """
+    if age_s is not None:
+        url = f"{url}{'&' if '?' in url else '?'}swing_age_s={age_s}"
     try:
         with opener(url, timeout=2.0) as response:
             club = json.loads(response.read() or b"{}").get("club")
@@ -1443,7 +1458,8 @@ def post_shot(
         except ValueError as error:
             return f"kiosk reply unreadable ({error})"
         again = f" (kiosk was restarting: try {tries})" if tries > 1 else ""
-        return f"on screen as shot {body.get('shot_number')}{again}"
+        unsaved = " (not saved to the card yet)" if body.get("saved") is False else ""
+        return f"on screen as shot {body.get('shot_number')}{again}{unsaved}"
 
 
 UART_BAUD = 1_041_667
@@ -1879,10 +1895,10 @@ class RadarWorker(threading.Thread):
         measurement.confirmed_by = "speed radar and camera"
         return True
 
-    def current_club(self) -> str | None:
-        """The kiosk's selected club when it can be read, else --club."""
+    def club_for(self, capture) -> str | None:
+        """The kiosk's club when this swing was made, if it can be read, else --club."""
         if self.args.club_from:
-            club = kiosk_club(self.args.club_from)
+            club = kiosk_club(self.args.club_from, swing_age_s(capture.trigger_timestamp))
             if club is not None:
                 return club
         return self.args.club
@@ -2239,6 +2255,11 @@ class RadarWorker(threading.Thread):
     def post(self, capture, payload: dict, club: str | None, record: dict, shown_s: float) -> str:
         """Send one shot to the kiosk, log it and learn from it; returns "shot"."""
         if self.args.post_to:
+            # The readout took seconds: the kiosk files the shot under the club and
+            # player in play when the ball was hit, not the ones picked since.
+            age_s = swing_age_s(capture.trigger_timestamp)
+            if age_s is not None:
+                payload = {**payload, "swing_age_s": age_s}
             posting = time.monotonic()
             status = post_shot(self.args.post_to, payload)
             post_s = time.monotonic() - posting
@@ -2272,7 +2293,7 @@ class RadarWorker(threading.Thread):
 
         result = "failed"
         stages = self.Stages(capture)
-        club = self.current_club()
+        club = self.club_for(capture)
         camera_launch = getattr(self, "camera_launch", None)
         record = {
             "sequence": capture.sequence,
