@@ -56,7 +56,10 @@ function overflowing(page: Page): Promise<string[]> {
       }
       return null;
     };
-    const dialogs = document.querySelectorAll<HTMLElement>('[aria-modal="true"]');
+    // Whatever covers the whole screen on purpose; what is behind it is not for pressing.
+    const dialogs = document.querySelectorAll<HTMLElement>(
+      '[aria-modal="true"], .shot-view__room, .panel-header__status-menu'
+    );
     const front = dialogs[dialogs.length - 1] ?? document.body;
     for (const element of document.querySelectorAll<HTMLElement>('body, body *')) {
       const style = getComputedStyle(element);
@@ -88,7 +91,9 @@ function overflowing(page: Page): Promise<string[]> {
       if (getComputedStyle(parent).textOverflow === 'ellipsis' || parent.clientWidth === 1) continue;
       const range = document.createRange();
       range.selectNodeContents(texts.currentNode);
-      const clip = cutOffBy(range.getBoundingClientRect(), parent);
+      // A font's box is taller than its letters, by about a fifth above and below.
+      const { x, y, width, height } = range.getBoundingClientRect();
+      const clip = cutOffBy(new DOMRect(x, y + height / 5, width, height * 0.6), parent);
       if (clip) found.add(`"${words}" is cut off by ${name(clip)}`);
     }
     return [...found];
@@ -273,7 +278,7 @@ for (const viewport of KIOSK_VIEWPORTS) {
       });
     }
 
-    test('the page buttons reach the last shot in Session and in Shots', async ({ page }) => {
+    test('the page buttons reach the last shot in Session and in Shots, and every player', async ({ page }) => {
       const everyNumber = Array.from({ length: SHOT_COUNT }, (_, index) => String(SHOT_COUNT - index));
       await gotoApp(page);
       await page.getByRole('button', { name: 'Close Select club' }).click();
@@ -286,6 +291,14 @@ for (const viewport of KIOSK_VIEWPORTS) {
       await openView(page, 'Shots');
       const shots = page.locator('.shots-panel');
       expect(await textOnEveryPage(shots, shots.locator('.shots-panel__index'))).toEqual(everyNumber);
+
+      await openView(page, 'Stats');
+      await page.getByRole('button', { name: 'Leaderboard' }).click();
+      const players = page.locator('.stats-panel__players');
+      expect(await textOnEveryPage(players, players.locator('.stats-leaderboard__name'))).toEqual([
+        'Profile 1',
+        ...OTHER_PLAYERS,
+      ]);
     });
   });
 }

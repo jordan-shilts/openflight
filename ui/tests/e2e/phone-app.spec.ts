@@ -218,6 +218,7 @@ test.describe('phone held upright (390×844)', () => {
     await devtools.send('Emulation.setEmulatedMedia', { features: [{ name: 'display-mode', value: 'standalone' }] });
     await gotoApp(page);
     await dismissPicker(page);
+    expect(await page.evaluate(() => matchMedia('(display-mode: standalone)').matches)).toBe(true);
 
     await openTab(page, 'More');
     await expect(page.locator('.more__card', { hasText: 'Troubleshooting' })).toBeVisible();
