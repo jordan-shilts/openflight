@@ -89,9 +89,10 @@ reference.
   stand anywhere, so the saved line with its last turn is a guess that nothing here
   backs. Round 2026-12-24: a line set from shots was carried on at a 4.7 deg turn from
   before a restart, with the ball 0.5-2 deg off the axis, and all 47 shots went out
-  about 3 deg too far left. Until the line is set again, the first full swings' balls
-  give it, as on the ball line (the monitor usually stands behind the ball), flagged
-  "held" as before. A ball too far off the axis leaves the saved line standing.
+  about 3 deg too far left. Until the line is set again or its own scene is recognised
+  again, the first full swings' balls give it, as on the ball line (the monitor usually
+  stands behind the ball), flagged "held" as before. A ball too far off the axis leaves
+  the saved line standing.
 
 The radar's sideways reading turns with the monitor too. Its offset from the
 camera, both in the monitor's own frame, is learned from shots both measured,
@@ -1243,6 +1244,11 @@ class CameraAim:  # pylint: disable=too-many-instance-attributes
         if not self.registered:
             self._register(shift)
         if shift.match >= MIN_SCENE_MATCH:
+            if self.line_in_doubt and not self.unverified:
+                # the scene the line was set in is back: it vouches for the line
+                self.line_in_doubt = False
+                self.doubt_anchor = []
+                self.save()
             bump = self.reference_bump_deg + self._yaw(shift, quiet_mean)
             return self._aimed("unverified" if self.unverified else "set", signature, bump, shift)
         followed = self._follow(signature)

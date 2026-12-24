@@ -12,9 +12,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   2026-12-24 an iron dug in under the soft mat on 6 of 50 strikes. The clip check took
   the lifted mat for a foot over the ball: three shots were hidden and three shown as
   unsure. A ball seen flying off its spot now makes it a strike like any other. One
-  thrown up by the folded mat, or covered while the speed radar heard a club of 40 mph
-  or more, is shown as unsure and not sent to a simulator. A foot, hand or leg over
-  the ball still shows nothing.
+  thrown up by the folded mat with a ball on the speed radar, or covered while that
+  radar heard a club of 40 mph or more, is shown as unsure and not sent to a simulator.
+  A foot, hand or leg over the ball still shows nothing.
 - **The camera trigger sees a ball on a mat lit as white as the ball.** It knew the
   ball on 3 of those 50 strikes and now does on all 50, so more shots start on the ball
   leaving. The lamp's foot no longer passes for a second ball, which had left only

@@ -3333,23 +3333,27 @@ class RadarWorker(threading.Thread):
           no ball for (``only_the_ti_heard_it``);
         * both radars on the same ball;
         * a ball-shaped change on the spot that went dark (``ball_left_a_doubted_spot``);
-        * a ball seen in the air after its spot was covered (``popped``), or a covered
-          ball with a club swung at it (``a_club_was_swung``): the club dug in under a
-          soft mat, which folded over the ball (2026-12-24 11:16 and 11:44). Its speed
-          stays unsure;
+        * a covered ball with a club swung at it (``a_club_was_swung``), or one seen in
+          the air afterwards (``popped``) with a ball on the speed radar: the club dug in
+          under a soft mat, which folded over the ball (2026-12-24 11:16 and 11:44), or
+          hid a soft chip until it rose (2026-12-19 #80). Its speed stays unsure. The
+          angle radar's word is not enough: on 2026-12-19 #35 it read 65.5 mph off a
+          hand by the camera, with the lamp shining through the fingers like a ball;
         * a ball at rest whose spot went dark, and the camera following the ball from
           it. Following proves nothing when no ball was at rest, or a foot covered
           it: the fit follows a hand or a shoe as well.
         """
         if check.get("left") or ball_left_a_doubted_spot(check):
             return False
-        if check.get("popped") or (check.get("covered") and self.a_club_was_swung(capture)):
+        if check.get("covered") and self.a_club_was_swung(capture):
             return False
         if not check.get("watched"):
             return self.only_the_ti_heard_it(capture, measurement)
         found = measurement is not None and getattr(measurement, "ball_found", False)
         ti_ball = ball_speed(measurement) if found and measurement.track is not None else None
         ops_ball = self.ops_ball_heard(capture, ti_ball)
+        if check.get("popped") and ops_ball is not None:
+            return False
         if (
             ti_ball is not None
             and ops_ball is not None

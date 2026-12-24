@@ -460,6 +460,23 @@ def test_the_doubt_outlives_the_next_restart_and_ends_when_the_line_is_set(tmp_p
     assert reading.target_yaw_deg == pytest.approx(0.9, abs=0.1)
 
 
+def test_the_scene_coming_back_ends_the_doubt(tmp_path):
+    """Somebody stood in the way of the first clip after a restart: the line is right."""
+    scene = garage(1)
+    aim = CameraAim(tmp_path / "aim.json")
+    aim.set_straight(frame_from(scene, 0), 4.0, "clubs")
+    aim = CameraAim.load(tmp_path / "aim.json")
+    _swing(aim, garage(2), 1.0, seed=10)
+    assert aim.line_in_doubt
+
+    back = [_swing(aim, scene, 1.0, seed=11 + index) for index in range(4)]
+    hidden = _swing(aim, garage(3), 1.0, seed=20)
+
+    assert {(r.status, r.confidence) for r in back} == {("set", "high")}
+    assert hidden.target_yaw_deg == pytest.approx(4.0, abs=0.1)
+    assert not CameraAim.load(tmp_path / "aim.json").line_in_doubt
+
+
 def test_a_line_whose_scene_is_there_after_a_restart_stands(tmp_path):
     scene = garage(1)
     aim = CameraAim(tmp_path / "aim.json")
