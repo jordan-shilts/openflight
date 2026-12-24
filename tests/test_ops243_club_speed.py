@@ -1067,7 +1067,10 @@ def test_the_rearm_after_each_dump_is_timed_and_saved(stop_workers, tmp_path):
     assert wait_until(lambda: len(worker.rearm_times) == 1)
 
     assert 0.0 <= worker.rearm_times[0] < 5.0
-    [line] = (tmp_path / "ops243_rearm.jsonl").read_text().splitlines()
+    saved = tmp_path / "ops243_rearm.jsonl"
+    # the worker notes the time first, then writes the line
+    assert wait_until(lambda: saved.exists() and saved.read_text().endswith("\n"))
+    [line] = saved.read_text().splitlines()
     entry = json.loads(line)
     assert entry["trigger_timestamp"] == swing
     assert entry["status"] == "ok"
