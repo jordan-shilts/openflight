@@ -12,8 +12,8 @@ import type { PowerStatus } from '../../types/power';
 interface PanelFooterProps {
   currentView: PanelView;
   onChangeView: (view: PanelView) => void;
-  /** Asks first: this only opens the confirmation. */
-  onShutdown: () => void;
+  /** Asks first: this only opens the confirmation. Omit where there is no monitor to shut down. */
+  onShutdown?: () => void;
   shotCount: number;
   debugRecording: boolean;
   /** Before the tabs while Launch Daddy mode is active. */
