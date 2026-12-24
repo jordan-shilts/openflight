@@ -1,7 +1,5 @@
 import { useI18n } from '../../i18n/useI18n';
-import { useRigSetupStore } from '../../stores/useRigSetupStore';
-import { useShotStore } from '../../stores/useShotStore';
-import { currentAimStatus } from './squareLevel';
+import { isAimFault, useAimStatus } from './useAimStatus';
 import './AimBanner.css';
 
 const BANNERS = {
@@ -16,7 +14,7 @@ const BANNERS = {
  */
 export function AimBannerView({ status }: { status: string | null }) {
   const { t } = useI18n();
-  if (status !== 'moved' && status !== 'unset') return null;
+  if (!isAimFault(status)) return null;
   const banner = BANNERS[status];
   return (
     <div className="aim-banner" role="alert">
@@ -28,7 +26,5 @@ export function AimBannerView({ status }: { status: string | null }) {
 }
 
 export function AimBanner() {
-  const setupAim = useRigSetupStore((state) => state.snapshot?.camera_aim);
-  const lastShotAim = useShotStore((state) => state.latestShot?.camera_launch?.aim_status);
-  return <AimBannerView status={currentAimStatus(setupAim, lastShotAim)} />;
+  return <AimBannerView status={useAimStatus()} />;
 }

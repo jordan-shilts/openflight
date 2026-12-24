@@ -8,6 +8,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **Every saved shot on every screen.** Bag, Session, Shots, Stats, Club and
+  Profiles all read one shared list of the shots stored on the monitor. The Bag
+  shows how many were hit, how many count toward the carries, and why the rest
+  do not; a shot whose launch was not read still counts for ball speed. Session
+  has a Today / All shots switch. Deleted and simulated shots stay out.
+- **The shot history comes from this device first.** Supabase is the backup:
+  shots stored only there are added, and none is counted twice.
+- **A shot saved under the wrong player or club can be corrected** without
+  changing its stored copy or anything measured (`shot_corrections.py`).
+- **Shots go to GSPro's real player.** A stand-in name such as "Practice" or
+  "Guest", or a name nobody here has, keeps the last real player, and a
+  simulator never adds a profile. Live says who shots are saved as, and offers
+  to add a real player it does not know.
 - **Hear the result.** Turn on "Speak shots here" under More, on the phone, the
   Mac or any screen with a voice, and it says each shot ("152, 4 left"), why a
   swing gave none, and sounds a tone when the next one can go. "Test sound"

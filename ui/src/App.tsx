@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useMemo } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import { useSocket } from './hooks/useSocket';
 import { useSystemStore } from './stores/useSystemStore';
@@ -60,6 +60,7 @@ import { useSpeechStore } from './stores/useSpeechStore';
 import { useLaunchDaddy, LaunchDaddyOverlay, LaunchDaddyBrand } from './components/LaunchDaddy';
 
 import { recorderStatus } from './components/panel/recorderStatus';
+import { allShots } from './components/panel/allShots';
 import { forgetDeletedShot } from './components/panel/wedgeDrill';
 import { useI18n } from './i18n/useI18n';
 import './components/panel/panel.css';
@@ -305,6 +306,8 @@ function AppContent() {
   };
 
   const profileShots = filterShotsByProfile(shots, activeProfileId);
+  // One list for every screen that shows or counts shots, so their totals agree.
+  const everyShot = useMemo(() => allShots(shots, shotHistory, profiles), [shots, shotHistory, profiles]);
   const profileLatestShot = profileShots[profileShots.length - 1] ?? null;
   const profileIsNewShot = Boolean(
     isNewShot && latestShot && profileLatestShot && latestShot.timestamp === profileLatestShot.timestamp
@@ -415,7 +418,7 @@ function AppContent() {
                 headerAction={liveHeaderActions}
                 statusBanner={
                   <>
-                    <LiveAlert />
+                    <LiveAlert profileName={activeProfileName} onAddPlayer={(name) => socketService.addProfile(name)} />
                     <MeasuringBanner />
                   </>
                 }
@@ -429,7 +432,7 @@ function AppContent() {
                   <PlayerStrip
                     profiles={profiles}
                     activeProfileId={activeProfileId}
-                    shots={shots}
+                    shots={everyShot}
                     onSelectProfile={(profileId) => socketService.setActiveProfile(profileId)}
                     onAddProfile={openAddProfile}
                   />
@@ -456,7 +459,7 @@ function AppContent() {
         {currentView === 'more' && (
           <MorePanel
             profileName={activeProfileName}
-            shotCount={profileShots.length}
+            shotCount={filterShotsByProfile(everyShot, activeProfileId).length}
             debugRecording={debugMode}
             onOpen={setCurrentView}
             onOpenMenu={() => setMenuOpen(true)}
@@ -464,7 +467,7 @@ function AppContent() {
         )}
         {currentView === 'club' && (
           <ClubPanel
-            shots={shots}
+            shots={everyShot}
             profileId={activeProfileId}
             profileName={activeProfileName}
             clubLabel={activeImplementLabel}
@@ -475,7 +478,7 @@ function AppContent() {
           <ProfilesPanel
             profiles={profiles}
             activeProfileId={activeProfileId}
-            shots={shots}
+            shots={everyShot}
             loaded={profilesLoaded}
             onSelectProfile={handleSelectProfile}
             onRenameProfile={openRenameProfile}
@@ -485,7 +488,7 @@ function AppContent() {
         )}
         {currentView === 'stats' && (
           <StatsPanel
-            shots={shots}
+            shots={everyShot}
             activeClub={selectedClub}
             profileId={activeProfileId}
             profileName={activeProfileName}
@@ -497,7 +500,7 @@ function AppContent() {
         )}
         {currentView === 'shots' && (
           <ShotsPanel
-            shots={shots}
+            shots={everyShot}
             profileId={activeProfileId}
             profileName={activeProfileName}
             clubLabel={activeImplementLabel}
@@ -523,10 +526,9 @@ function AppContent() {
         {currentView === 'session' && (
           <SessionPanel
             key={activeProfileId}
-            shots={shots}
+            shots={everyShot}
             profileId={activeProfileId}
             profileName={activeProfileName}
-            history={shotHistory}
             practiceRecords={practiceRecords}
             onDeleteShot={handleDeleteShot}
           />
@@ -626,7 +628,7 @@ function AppContent() {
         onChangeView={setCurrentView}
         onOpenMenu={() => setMenuOpen((open) => !open)}
         menuOpen={menuOpen}
-        shotCount={profileShots.length}
+        shotCount={filterShotsByProfile(everyShot, activeProfileId).length}
         debugRecording={debugMode}
         brand={isLaunchDaddyMode ? <LaunchDaddyBrand /> : undefined}
         onShutdown={() => {

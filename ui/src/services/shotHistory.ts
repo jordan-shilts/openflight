@@ -2,6 +2,7 @@ import { getServerOrigin } from '../utils/serverOrigin';
 
 /** One stored shot from `GET /api/history`; only the fields the kiosk reads. */
 export interface HistoryRow {
+  id?: string;
   shot_number: number | null;
   shot_at?: string | null;
   club: string | null;
@@ -11,7 +12,13 @@ export interface HistoryRow {
   club_speed_mph: number | null;
   launch_v_deg: number | null;
   launch_h_deg: number | null;
+  smash_factor?: number | null;
+  spin_rpm?: number | null;
   spin_axis_deg?: number | null;
+  club_path_deg?: number | null;
+  attack_angle_deg?: number | null;
+  /** Feet; only a putt rolls. */
+  roll_distance_ft?: number | string | null;
   carry_yards: number | null;
   /** `simulated` is the kiosk's test button. */
   source: string | null;

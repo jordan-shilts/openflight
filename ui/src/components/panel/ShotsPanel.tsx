@@ -5,6 +5,7 @@ import {
   filterShotsByProfile,
   getDisplayCarryYards,
   getSwingSpeedMph,
+  hasMeasuredLaunch,
   isPuttShot,
   isSwingSpeedShot,
 } from '../../types/shot';
@@ -16,12 +17,14 @@ import { socketService } from '../../services/socketService';
 import type { UnitSystem } from '../../utils/units';
 import { formatDistance, formatRollDistance, formatSpeed, getRollDistanceUnit } from '../../utils/units';
 import { buildValidationCsv, comparatorDifference, downloadCsv } from '../../utils/validationCsv';
+import type { BagReason } from './bagTally';
 import { PanelHeader } from './PanelHeader';
 import { PanelAction } from './PanelAction';
 import { getHtmlLang } from '../../i18n';
 import { useI18n } from '../../i18n/useI18n';
 
 interface ShotsPanelProps {
+  /** Every shot, from `allShots`. */
   shots: Shot[];
   profileId: string;
   profileName: string;
@@ -31,6 +34,13 @@ interface ShotsPanelProps {
 }
 
 const COMPARATOR_DEVICES = ['Stack Radar', 'PRGR', 'TrackMan', 'Full Swing', 'Other'];
+
+/** What to say beside a shot whose numbers cannot all be trusted; null when they can. */
+function doubt(shot: Shot): BagReason | null {
+  if (isSwingSpeedShot(shot) || isPuttShot(shot)) return null;
+  if (shot.ball_speed_source === 'unsure' || shot.ball_speed_source === 'estimated') return shot.ball_speed_source;
+  return hasMeasuredLaunch(shot) ? null : 'noCarry';
+}
 
 function optionalNumber(value: number | null | undefined, digits = 1, signed = false): string {
   if (value === null || value === undefined || !Number.isFinite(value)) return '—';
@@ -53,13 +63,15 @@ function rowValues(shot: Shot, unitSystem: UnitSystem): string[] {
   }
 
   return [
-    formatSpeed(shot.ball_speed_mph, unitSystem, 1),
+    Number.isFinite(shot.ball_speed_mph) ? formatSpeed(shot.ball_speed_mph, unitSystem, 1) : '—',
     shot.club_speed_mph === null ? '—' : formatSpeed(shot.club_speed_mph, unitSystem, 1),
     optionalNumber(shot.launch_angle_vertical),
     shot.spin_rpm === null ? '—' : shot.spin_rpm.toLocaleString(getHtmlLang(), { maximumFractionDigits: 0 }),
     isPuttShot(shot)
       ? `${formatRollDistance(shot.roll_distance_ft, unitSystem)} ${getRollDistanceUnit(unitSystem)}`
-      : formatDistance(getDisplayCarryYards(shot), unitSystem, 0),
+      : Number.isFinite(getDisplayCarryYards(shot))
+        ? formatDistance(getDisplayCarryYards(shot), unitSystem, 0)
+        : '—',
   ];
 }
 
@@ -225,6 +237,7 @@ export function ShotsPanel({ shots, profileId, profileName, clubLabel, onDeleteS
           const shotNumber = profileShots.length - index;
           const entry = entries[shot.timestamp] ?? getEmptyValidationEntry();
           const isOpen = expanded === shot.timestamp;
+          const why = doubt(shot);
           const [ball, club, launch, spin, carry] = rowValues(shot, unitSystem);
 
           return (
@@ -239,7 +252,10 @@ export function ShotsPanel({ shots, profileId, profileName, clubLabel, onDeleteS
                   <span className="shots-panel__index">{shotNumber}</span>
                   <span className="shots-panel__profile">
                     <span className="shots-panel__profile-name">{profileName}</span>
-                    <span className="shots-panel__profile-club">{shot.training_implement_label ?? shot.club}</span>
+                    <span className="shots-panel__profile-club">
+                      {shot.training_implement_label ?? shot.club}
+                      {why ? ` · ${t(`bag.why.${why}`)}` : null}
+                    </span>
                   </span>
                   <span className="shots-panel__num shots-panel__value">{ball}</span>
                   <span className="shots-panel__num shots-panel__value">{club}</span>
@@ -258,14 +274,16 @@ export function ShotsPanel({ shots, profileId, profileName, clubLabel, onDeleteS
                       <span aria-hidden="true">▶</span>
                     </button>
                   ) : null}
-                  <button
-                    type="button"
-                    className="shots-panel__delete"
-                    aria-label={t('shots.delete', { n: shotNumber })}
-                    onClick={() => onDeleteShot(shot.timestamp)}
-                  >
-                    {t('shots.deleteShort')}
-                  </button>
+                  {shot.stored ? null : (
+                    <button
+                      type="button"
+                      className="shots-panel__delete"
+                      aria-label={t('shots.delete', { n: shotNumber })}
+                      onClick={() => onDeleteShot(shot.timestamp)}
+                    >
+                      {t('shots.deleteShort')}
+                    </button>
+                  )}
                 </div>
               </div>
               {isOpen ? <ValidationEditor shot={shot} entry={entry} onUpdate={updateEntry} /> : null}

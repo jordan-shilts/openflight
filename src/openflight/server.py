@@ -54,6 +54,7 @@ from .clubs.physics import (
 from .d_plane import estimate_club_delivery
 from .deleted_shots import DeletedShots, deleted_shots_path
 from .durable import wait_for_sync
+from .history import CloudCopy, load_history
 from .launch_monitor import SPIN_CONFIDENCE_HIGH, SPIN_CONFIDENCE_RELIABLE, Shot, summarize_shots
 from .measured_shot import ClubDelivery, parse_measured_shot
 from .measuring_status import (
@@ -80,11 +81,12 @@ from .phone_orientation import (
 )
 from .power import SUPPORTED_BATTERY_PROVIDERS, PowerMonitor, PowerStatus
 from .practice_records import PracticeRecords, RecordRefused, practice_path
-from .profiles import ProfileStore
+from .profiles import ORIGIN_MONITOR, ProfileStore, clean_profile_name, looks_like_stand_in
 from .rig_setup import CAMERA_AIMED_STATUSES, RigSetupError, RigSetupStore
 from .rolling_buffer.monitor import estimate_carry_with_spin, get_optimal_spin_for_ball_speed
 from .selection_history import MAX_SWING_AGE_S, SelectionHistory
 from .session_logger import get_session_logger, init_session_logger, log_session_error
+from .shot_corrections import ShotCorrections, shot_corrections_path
 from .shot_stream import SSE_MIMETYPE, ShotStreamBroker, ShotStreamFull
 from .sim import (
     IncompleteShotError,
@@ -1357,25 +1359,58 @@ def _share_player_with_sims() -> None:
             share(name)
 
 
-def _follow_sim_player(target: str, name: str) -> None:
-    """Make the profile the simulator named the active one, adding it if new.
+# The last player name a simulator gave and what the monitor made of it, for
+# the screen: {"target", "name", "followed", "reason"}; reason is "stand_in"
+# (Practice, Guest, an empty name) or "unknown" (no profile has that name).
+# None until a simulator names someone. Kept for this run only.
+last_sim_player: Optional[dict] = None
+# Socket events run side by side, so a double tap must not add a player twice.
+_add_profile_lock = threading.Lock()
 
-    The game and the monitor always show the same player, as they do the same
-    club. Names match without regard to case; a name-less update never gets here.
+
+def _sim_player_hint() -> Optional[dict]:
+    """The simulator's last player name when it was not followed, else None."""
+    if last_sim_player is None or last_sim_player["followed"]:
+        return None
+    return dict(last_sim_player)
+
+
+def _follow_sim_player(target: str, name: Optional[str]) -> None:
+    """Make the profile the simulator named the active one, when there is one.
+
+    The game and the monitor show the same player, as they do the same club,
+    so in a round every shot goes to the game's current player. A simulator
+    never adds a profile: a placeholder name (GSPro's range sends "Practice"),
+    an empty one, or a name nobody on the roster has keeps the last real
+    player, and the screen says so. Names match without regard to case.
     """
+    global last_sim_player  # pylint: disable=global-statement
     store = get_profile_store()
-    if store.get_active().name.casefold() == name.casefold():
-        return
-    match = next((p for p in store.list() if p.name.casefold() == name.casefold()), None)
-    if match is not None:
+    cleaned = (name or "").strip()
+    match = store.sim_player_match(cleaned)
+    if match is None:
+        reason = "stand_in" if looks_like_stand_in(cleaned) else "unknown"
+        logger.info(
+            "[sim] ← %s player %r not followed (%s); shots stay with %s",
+            target,
+            cleaned,
+            "a stand-in name" if reason == "stand_in" else "no profile by that name",
+            store.get_active().name,
+        )
+        state = {"target": target, "name": cleaned, "followed": False, "reason": reason}
+    else:
+        state = {"target": target, "name": match.name, "followed": True, "reason": None}
+    # The screen only says something when a name was not followed, so a
+    # followed name that is already the active player sends nothing.
+    hint_before = _sim_player_hint()
+    last_sim_player = state
+    changed = _sim_player_hint() != hint_before
+    if match is not None and store.get_active().id != match.id:
         store.set_active(match.id)
         logger.info("[sim] ← %s player: %s", target, match.name)
-    elif store.add(name) is not None:
-        logger.info("[sim] ← %s player: %s (new profile)", target, name)
-    else:
-        logger.warning("[sim] ← %s player %r could not be added as a profile", target, name)
-        return
-    _emit_profiles()
+        changed = True
+    if changed:
+        _emit_profiles()
 
 
 def _share_club_with_sims(club: ClubType) -> None:
@@ -1930,6 +1965,7 @@ def init_kld7(
         return False
 
 
+_cloud_copy = CloudCopy()
 HISTORY_PAGE = Path(__file__).resolve().parent / "web" / "history.html"
 
 
@@ -1945,9 +1981,8 @@ def shot_history_page():
 @app.route("/api/history")
 @app.route("/history/api/history")
 def shot_history_data():
-    """Every measured shot: from Supabase when it answers, else this device's logs."""
+    """Every measured shot: this device's logs, plus any only Supabase still has."""
     from . import cloud_shots  # pylint: disable=import-outside-toplevel
-    from .history import load_history  # pylint: disable=import-outside-toplevel
 
     session_log = get_session_logger()
     log_dir = getattr(session_log, "log_dir", None) or (Path.home() / "openflight_sessions")
@@ -1956,9 +1991,12 @@ def shot_history_data():
     except (KeyError, ValueError):
         config = None
     history = load_history(
-        Path(log_dir), config=config, outbox=cloud_shots.Outbox() if config is not None else None
+        Path(log_dir),
+        config=config,
+        outbox=cloud_shots.Outbox() if config is not None else None,
+        copy=_cloud_copy,
     )
-    history["shots"] = _deleted_shots().mark(history["shots"])
+    history["shots"] = _deleted_shots().mark(_shot_corrections().apply(history["shots"]))
     return jsonify(history), 200, {"Cache-Control": "no-store"}
 
 
@@ -1995,6 +2033,10 @@ def add_practice_record(profile_id: str):
 
 def _deleted_shots() -> DeletedShots:
     return DeletedShots(deleted_shots_path(get_profile_store().path))
+
+
+def _shot_corrections() -> ShotCorrections:
+    return ShotCorrections(shot_corrections_path(get_profile_store().path))
 
 
 def _practice_records() -> PracticeRecords:
@@ -2971,7 +3013,7 @@ def _emit_profiles(to: str | None = None) -> None:
     the roster. The phones get it either way.
     """
     snapshot = get_profile_store().snapshot()
-    socketio.emit("profiles", snapshot, to=to)
+    socketio.emit("profiles", {**snapshot, "sim_player": _sim_player_hint()}, to=to)
     _publish_phone_event(build_profiles_event(snapshot))
     _share_player_with_sims()
 
@@ -3011,7 +3053,27 @@ def handle_set_active_profile(data=None):
 @socketio.on("add_profile")
 def handle_add_profile(data=None):
     """Add a profile and make it active."""
-    get_profile_store().add(_payload_dict(data).get("name"))
+    global last_sim_player  # pylint: disable=global-statement
+    store = get_profile_store()
+    name = _payload_dict(data).get("name")
+    with _add_profile_lock:
+        asked = clean_profile_name(name).casefold()
+        from_sim = clean_profile_name(last_sim_player["name"]) if last_sim_player else ""
+        is_sims = bool(asked) and asked == from_sim.casefold()
+        # A second tap on "Add Riley" picks that player instead of making a namesake.
+        match = store.sim_player_match(name) if is_sims else None
+        if match is not None:
+            store.set_active(match.id)
+        else:
+            match = store.add(name, origin=ORIGIN_MONITOR)
+        if is_sims and match is not None:
+            # The game's player is on the roster and active: it is followed now.
+            last_sim_player = {
+                **last_sim_player,
+                "name": match.name,
+                "followed": True,
+                "reason": None,
+            }
     _emit_profiles()
 
 
@@ -3558,7 +3620,7 @@ def _sim_on_inbound(target: str, event) -> None:
                 since_shot_s=event.since_shot_s,
             )
     if isinstance(event, PlayerUpdate):
-        if event.name:
+        if event.name is not None or event.named:
             _follow_sim_player(target, event.name)
         sim_player_state.apply(event)
         club_value = sim_player_state.club.value

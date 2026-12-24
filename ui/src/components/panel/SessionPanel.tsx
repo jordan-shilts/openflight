@@ -4,28 +4,27 @@ import { useDragScroll } from '../../hooks/useDragScroll';
 import { useArmed } from '../../hooks/useArmed';
 import { useI18n } from '../../i18n/useI18n';
 import type { PracticeRecord } from '../../services/practiceRecords';
-import type { HistoryRow } from '../../services/shotHistory';
 import { useUnitPreference } from '../../state/useUnitPreference';
 import type { Shot } from '../../types/shot';
 import { filterShotsByProfile, isSwingSpeedShot } from '../../types/shot';
 import type { UnitSystem } from '../../utils/units';
 import { formatDistance, getDistanceUnit } from '../../utils/units';
+import { hitToday } from './allShots';
 import { sessionRecap } from './bag';
 import { DispersionChart } from './DispersionChart';
 import { PanelAction } from './PanelAction';
 import { PanelHeader } from './PanelHeader';
-import { clubCounts, earlierToday, finishText, mostHitClub, shotDetail } from './sessionShots';
+import { clubCounts, finishText, mostHitClub, shotDetail } from './sessionShots';
 import { fullSwingPool, landings, partSwings, shotPool } from './shotPool';
 import { shotStats, sideText } from './shotReadout';
 import { isSimulatedShot, MIN_USUAL_SHOTS } from './usualRange';
 import './SessionPanel.css';
 
 interface SessionPanelProps {
+  /** Every shot, from `allShots`. */
   shots: Shot[];
   profileId: string;
   profileName: string;
-  /** Stored shots, for the balls hit before the monitor last restarted. */
-  history: HistoryRow[];
   practiceRecords: PracticeRecord[];
   onDeleteShot: (timestamp: string) => void;
   /** Open on a sheet; for tests, which cannot tap. */
@@ -65,7 +64,8 @@ function ShotSheet({
   number: number;
   partSwing: boolean;
   unitSystem: UnitSystem;
-  onDelete: () => void;
+  /** None for a ball from an earlier session: only what is on screen can be deleted. */
+  onDelete?: () => void;
   onClose: () => void;
 }) {
   const { t } = useI18n();
@@ -96,7 +96,7 @@ function ShotSheet({
         ))}
       </dl>
       <div className="session-sheet__actions">
-        {deleting.isArmed() ? (
+        {onDelete && deleting.isArmed() ? (
           <>
             <p className="page__note">{t('session.deleteDetail')}</p>
             <PanelAction variant="danger" aria-disabled={settling} onClick={() => deleting.press(onDelete)}>
@@ -109,9 +109,11 @@ function ShotSheet({
         ) : (
           <>
             <PanelAction onClick={onClose}>{t('session.close')}</PanelAction>
-            <PanelAction variant="danger" onClick={() => deleting.press(onDelete)}>
-              {t('session.delete')}
-            </PanelAction>
+            {onDelete ? (
+              <PanelAction variant="danger" onClick={() => deleting.press(onDelete)}>
+                {t('session.delete')}
+              </PanelAction>
+            ) : null}
           </>
         )}
       </div>
@@ -182,12 +184,11 @@ function RecapSheet({
   );
 }
 
-/** Everything this player hit today, club by club, with a recap at the end. */
+/** Everything this player hit today, club by club, with a recap at the end; every saved ball is a tap away. */
 export function SessionPanel({
   shots,
   profileId,
   profileName,
-  history,
   practiceRecords,
   onDeleteShot,
   initialSheet = null,
@@ -195,6 +196,8 @@ export function SessionPanel({
   const { t } = useI18n();
   const { unitSystem } = useUnitPreference();
   const [pickedClub, setPickedClub] = useState<string | null>(null);
+  /** Null until picked: today's balls, or all of them when there are none today. */
+  const [pickedAll, setPickedAll] = useState<boolean | null>(null);
   const [sheet, setSheet] = useState<string | null>(initialSheet);
   const [selected, setSelected] = useState<string | null>(initialSheet);
   const pageRef = useRef<HTMLDivElement>(null);
@@ -202,14 +205,25 @@ export function SessionPanel({
   const chipsRef = useRef<HTMLDivElement>(null);
   const chipScroll = useDragScroll(chipsRef, 'x');
 
-  const today = useMemo(() => filterShotsByProfile(shots, profileId), [shots, profileId]);
-  const earlier = useMemo(
-    () => earlierToday({ id: profileId, name: profileName }, today, history),
-    [today, history, profileId, profileName]
-  );
-  const everyBall = [...earlier, ...today];
+  const player = { id: profileId, name: profileName };
+  const saved = useMemo(() => filterShotsByProfile(shots, profileId), [shots, profileId]);
+  const today = useMemo(() => hitToday(saved), [saved]);
+  const showAll = pickedAll ?? today.length === 0;
+  const everyBall = showAll ? saved : today;
   const counts = clubCounts(everyBall);
   const club = pickedClub !== null && counts.has(pickedClub) ? pickedClub : mostHitClub(everyBall);
+
+  const scopes =
+    saved.length > 0 ? (
+      <div className="page__row" role="group" aria-label={t('session.which')}>
+        <button type="button" className="page__button" aria-pressed={!showAll} onClick={() => setPickedAll(false)}>
+          {t('session.today')} <small>{today.length}</small>
+        </button>
+        <button type="button" className="page__button" aria-pressed={showAll} onClick={() => setPickedAll(true)}>
+          {t('session.allShots')} <small>{saved.length}</small>
+        </button>
+      </div>
+    ) : null;
 
   if (club === null) {
     return (
@@ -218,21 +232,20 @@ export function SessionPanel({
         <div className="panel__body panel__body--empty">
           <span className="panel__empty-title">{t(profileId ? 'session.empty' : 'bag.noPlayer')}</span>
           <span className="panel__empty-detail">{t(profileId ? 'session.emptyDetail' : 'bag.noPlayerDetail')}</span>
+          {scopes}
         </div>
       </div>
     );
   }
 
-  // Numbered over the whole session, as on the Shots screen.
-  const clubShots = today.map((shot, index) => ({ shot, number: index + 1 })).filter(({ shot }) => shot.club === club);
-  const spots = landings(
-    shotPool({ id: profileId, name: profileName }, today, earlier).filter((shot) => shot.club === club)
-  );
-  const earlierWithClub = earlier.filter((row) => row.club === club).length;
-  const clubTotal = clubShots.length + earlierWithClub;
-  const open = today.findIndex((shot) => shot.timestamp === sheet);
-  const fullSwings =
-    sheet === RECAP ? fullSwingPool({ id: profileId, name: profileName }, today, earlier, practiceRecords) : null;
+  // Numbered over everything shown, as on the Shots screen.
+  const clubShots = everyBall
+    .map((shot, index) => ({ shot, number: index + 1 }))
+    .filter(({ shot }) => shot.club === club);
+  const spots = landings(shotPool(player, everyBall, []).filter((shot) => shot.club === club));
+  const clubTotal = clubShots.length;
+  const open = everyBall.findIndex((shot) => shot.timestamp === sheet);
+  const fullSwings = sheet === RECAP ? fullSwingPool(player, today, [], practiceRecords) : null;
   const close = () => setSheet(null);
 
   return (
@@ -244,7 +257,8 @@ export function SessionPanel({
       />
       <div className="panel__body page" ref={pageRef} {...dragScroll}>
         <div className="session__top">
-          <h2 className="page__title">{t('session.count', { count: everyBall.length })}</h2>
+          <h2 className="page__title">{t(showAll ? 'session.saved' : 'session.count', { count: everyBall.length })}</h2>
+          {scopes}
           <div
             className="session__chips"
             role="group"
@@ -280,9 +294,6 @@ export function SessionPanel({
             )}
             {spots.length < clubTotal ? (
               <p className="page__note">{t('session.leftOut', { count: spots.length, total: clubTotal })}</p>
-            ) : null}
-            {earlierWithClub > 0 ? (
-              <p className="page__note">{t('session.earlier', { count: earlierWithClub })}</p>
             ) : null}
           </section>
           <ul className="session__list" aria-label={t('session.listLabel')}>
@@ -328,20 +339,24 @@ export function SessionPanel({
       {open >= 0 ? (
         <ShotSheet
           key={sheet}
-          shot={today[open]}
+          shot={everyBall[open]}
           number={open + 1}
-          partSwing={partSwings(practiceRecords).hasShot(today[open])}
+          partSwing={partSwings(practiceRecords).hasShot(everyBall[open])}
           unitSystem={unitSystem}
           onClose={close}
-          onDelete={() => {
-            onDeleteShot(today[open].timestamp);
-            close();
-          }}
+          onDelete={
+            everyBall[open].stored
+              ? undefined
+              : () => {
+                  onDeleteShot(everyBall[open].timestamp);
+                  close();
+                }
+          }
         />
       ) : null}
       {fullSwings ? (
         <RecapSheet
-          count={everyBall.length}
+          count={today.length}
           recap={sessionRecap(fullSwings.pool)}
           partSwingCount={fullSwings.partSwingCount}
           unitSystem={unitSystem}
