@@ -21,6 +21,7 @@ import { Chevron } from './components/phone/PhoneSelect';
 import { usePhone } from './utils/phone';
 import { ShotProcessingArea } from './components/ShotProcessingArea';
 import { ADD_PLAYER, playerSections } from './components/panel/playerSections';
+import { AccessAlert } from './components/panel/AccessAlert';
 import { AppAlert } from './components/panel/AppAlert';
 import { LostMonitorAlert } from './components/panel/LostMonitorAlert';
 import { ShutdownDialog, type ShutdownState } from './components/ShutdownDialog';
@@ -449,6 +450,7 @@ function AppContent() {
               onDismiss={dismissIWR6843Alert}
             />
           ) : null}
+          <AccessAlert />
           {sleepFailed ? (
             <AppAlert
               title={t('app.sleepFailed')}

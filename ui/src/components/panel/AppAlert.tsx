@@ -2,8 +2,8 @@ import { useI18n } from '../../i18n/useI18n';
 import './AppAlert.css';
 
 interface AppAlertProps {
-  /** A warning has time; a fault already cost something. */
-  kind?: 'fault' | 'warning';
+  /** A warning has time; a fault already cost something; `done` is good news. */
+  kind?: 'fault' | 'warning' | 'done';
   title: string;
   detail: string;
   /** Says which alert closes, when "Dismiss" alone would not. */

@@ -8,6 +8,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **Friends can follow on their own phones.** Several people scan the code at
+  once, see every shot, and pick the club and who is hitting. Clearing and
+  deleting shots, settings and shutting down stay with the touchscreen and your
+  own phone, paired once with **Make this my phone**; the monitor refuses them
+  from anyone else. A computer or phone that did those things before has to be
+  paired once. Two people picking at the same moment always leaves every screen
+  on the same club and player, and a phone that wakes no longer misses a shot hit
+  while it catches up. See [Friends' phones](using/phone.md#friends-phones).
 - **The phone page loads faster and reconnects at once.** Files go over Wi-Fi
   compressed (0.3 MB instead of 0.9 MB) and are kept by the phone, so opening it
   again sends about 1 KB. A phone that wakes catches up right away, says so when

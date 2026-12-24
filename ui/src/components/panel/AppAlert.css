@@ -69,3 +69,11 @@
   background: #14140f;
   color: #ffffff;
 }
+
+.app-alert--done {
+  background: #1f6b3a;
+}
+
+.app-alert--done .app-alert__button {
+  color: #14502b;
+}

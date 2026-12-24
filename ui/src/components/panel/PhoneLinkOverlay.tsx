@@ -2,8 +2,10 @@ import { useEffect, useState } from 'react';
 import { useI18n } from '../../i18n/useI18n';
 import { fetchPhoneLink } from '../../services/phoneLink';
 import { choosePhoneLink, wifiQrText, type PhoneLink, type PhoneLinkChoice } from '../../utils/phoneLink';
+import { isMonitorsOwnScreen } from '../../utils/ownScreen';
 import { QrCode } from '../ui/QrCode';
 import { EmptyState } from './EmptyState';
+import { MyPhone } from './MyPhone';
 import { PanelAction } from './PanelAction';
 import './PhoneLinkOverlay.css';
 
@@ -35,17 +37,23 @@ export function PhoneLinkOverlay({ onClose }: PhoneLinkOverlayProps) {
 }
 
 interface PhoneLinkViewProps extends PhoneLinkOverlayProps {
+  /** Pairing the owner's phone is done at the monitor itself. */
+  ownScreen?: boolean;
   lookup: PhoneLinkLookup;
   onRetry: () => void;
 }
 
 /** The QR code for the kiosk's address, the address as text, and three steps; or two codes on the Pi's own Wi-Fi. */
-export function PhoneLinkView({ lookup, onRetry, onClose }: PhoneLinkViewProps) {
+export function PhoneLinkView({ lookup, onRetry, onClose, ownScreen = isMonitorsOwnScreen() }: PhoneLinkViewProps) {
   const { t } = useI18n();
+  const [pairing, setPairing] = useState(false);
   const title = t('menu.openOnPhone');
+  const canPair = ownScreen && lookup !== 'loading' && lookup !== null;
 
   let body;
-  if (lookup === 'loading') {
+  if (canPair && pairing) {
+    body = <MyPhone url={lookup.primary.url} />;
+  } else if (lookup === 'loading') {
     body = <p className="phone-link__status">{t('phone.loading')}</p>;
   } else if (lookup === null) {
     body = (
@@ -100,6 +108,11 @@ export function PhoneLinkView({ lookup, onRetry, onClose }: PhoneLinkViewProps) 
     <div className="picker-overlay phone-link" role="dialog" aria-modal="true" aria-label={title}>
       <div className="picker-overlay__header">
         <span className="picker-overlay__title">{title}</span>
+        {canPair ? (
+          <PanelAction variant="secondary" onClick={() => setPairing((current) => !current)}>
+            {t(pairing ? 'myPhone.friends' : 'myPhone.make')}
+          </PanelAction>
+        ) : null}
         <button
           type="button"
           className="picker-overlay__close"

@@ -34,6 +34,39 @@ the address alone.
 
 ![Two QR codes side by side: Join the Wi-Fi, and Open the page](images/phone-join-the-monitors-wifi.png)
 
+## Friends' phones
+
+Anyone on the same Wi-Fi can scan the code, several at once. Every phone and the
+touchscreen show the same shots, club and player.
+
+| | Friends | Your phone and the touchscreen |
+| --- | --- | --- |
+| Follow every shot, watch replays | yes | yes |
+| Pick the club and who is hitting, add a player | yes | yes |
+| Save practice results | yes | yes |
+| Clear or delete shots, take practice balls out | no | yes |
+| Rename or remove players | no | yes |
+| Setup, settings, camera, upload, simulated shots | no | yes |
+| Turn off the screen, shut down | no | yes |
+
+The monitor itself refuses the rest, whatever the phone shows.
+
+To make a phone yours:
+
+1. On the touchscreen, open **Open on your phone** and tap **Make this my phone**.
+2. Scan that code with your phone. It works once, within 5 minutes. On a
+   computer, type the address shown beside it.
+3. Then add the page to the home screen.
+
+- **Pair first, then add the icon.** An iPhone gives the icon a copy of what
+  Safari knew when it was added. An icon that is older than the pairing stays a
+  friend's: remove it and add it again.
+- **Once per address.** The phone remembers it for the address it scanned, so
+  pair again on another Wi-Fi, on the Pi's own Wi-Fi, or after the Pi gets a new
+  IP address.
+- **Forget all phones**, on the same screen, makes every paired phone a friend's
+  again at once.
+
 ## When the phone sleeps or walks away
 
 - A phone that wakes, or comes back to the page, reconnects at once and picks
@@ -80,8 +113,10 @@ A phone set down by the mat can read each shot out while its screen is on. Tap *
 - **Android may add a shortcut, not an app.** Chrome only installs a page as an
   app over HTTPS. Over HTTP the home-screen icon can open as an ordinary
   browser tab, with the address bar showing.
-- **No login.** Anyone on the Wi-Fi who opens the address gets the whole UI,
-  including club and profile changes, Clear session and Shut down. Do not run
+- **No login.** Anyone on the Wi-Fi who opens the address can follow and pick the
+  club and player; see [Friends' phones](#friends-phones). That keeps friends from
+  clearing a session, not an attacker out: the page is plain HTTP, so someone
+  listening on the network could copy your phone's pairing. Do not run
   OpenFlight on a network you do not trust.
 - **The icon remembers one address.** If the router gives the Pi a new IP
   address the icon stops loading. Scan the code again, or reserve the Pi's
