@@ -37,6 +37,8 @@ start switched on. A bag needs at least one club.
 - When the bag's only fairway wood is a 5-wood or a 7-wood, a 3-wood is taken as
   that one, because GSPro can call it "W3". Saved 3-wood shots are shown under it
   too, but their stored copies do not change.
+- When the club left selected is not in the bag, Live opens the picker and the club
+  button says **Pick a club**.
 - The putter can be in the bag, but putts have no carry.
 
 A player who never set a bag sees every club they have hit, without the putter,
@@ -60,6 +62,8 @@ how many there are, but they can no longer be opened.
   carry and how many balls were hit with it. A "~" means estimated. **Tap a club**
   for its balls alone; on the touchscreen, **‹ All clubs** goes back.
 - **Shots** lists every ball, with clubs outside the bag too.
+- In the list a "~" marks an estimated carry, and a dash a carry or a side that was
+  not read. Tap the ball for the reason.
 - **The "i"** says why some balls have no landing spot.
 - **Hollow dots** in the strip on the right are balls whose side was not read, at
   the distance they went. Fainter ones are estimates.

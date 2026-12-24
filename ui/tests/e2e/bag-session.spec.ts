@@ -141,11 +141,20 @@ for (const viewport of KIOSK_VIEWPORTS) {
       await expect(page.locator('.club-tile__name')).toHaveText(mine);
       expect(await fitsSideways(page)).toBe(true);
 
+      // The club left from before is not in this bag: Live asks for one, once.
+      await withControlSocket((socket) => setClub(socket, '4-iron'));
       await openView(page, 'Live');
-      await page.getByRole('button', { name: /^Change club/ }).tap();
       const picks = page.locator('.picker-overlay__option');
       await expect(picks).toHaveText(mine);
       for (const pick of await picks.all()) await expect(pick).toBeInViewport({ ratio: 0.99 });
+      await page.getByRole('button', { name: /^Close/ }).tap();
+      await expect(picks).toHaveCount(0);
+
+      await page.getByRole('button', { name: 'Change club: Pick a club' }).tap();
+      await expect(picks).toHaveText(mine);
+      await picks.filter({ hasText: '7i' }).tap();
+      await expect(page.getByRole('button', { name: 'Change club: 7 Iron' })).toBeVisible();
+      await expect(picks).toHaveCount(0);
     });
 
     test('session, shots and stats all show every saved shot', async ({ page }) => {

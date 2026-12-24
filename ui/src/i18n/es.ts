@@ -738,6 +738,7 @@ export const es: Messages = {
 
   'app.changeImplement': 'Cambiar implemento',
   'app.changeClub': 'Cambiar palo',
+  'app.pickClub': 'Elige un palo',
   'app.clearSession': 'Borrar sesión',
   'clearSession.confirm': '¿Borrar la sesión de {name}?',
   'clearSession.detail': 'Los golpes guardados siguen en Bolsa.',

@@ -23,6 +23,7 @@ def server(monkeypatch):
     monkeypatch.setattr(srv.socketio, "emit", lambda *a, **k: emitted.append((a, k)))
     monkeypatch.setattr(srv, "get_session_logger", lambda: None)
     srv._emitted = emitted  # convenience handle for assertions
+    monkeypatch.setattr(srv, "active_club_from_sim", False)
     # Reset shared state between tests
     srv.sim_connectors = []
     srv.sim_player_state = srv.SimPlayerState()
@@ -167,7 +168,7 @@ def test_inbound_putter_from_the_green_switches_the_active_club(server, monkeypa
     assert set_clubs == [ClubType.PUTTER]
     assert server.active_club is ClubType.PUTTER
     changes = [a_[1] for a_, k in server._emitted if a_[0] == "club_changed"]
-    assert changes == [{"club": "putter"}]
+    assert changes == [{"club": "putter", "from_sim": True}]
 
 
 def test_inbound_update_without_a_club_keeps_the_picked_club(server, monkeypatch):
@@ -293,6 +294,17 @@ def test_a_game_naming_the_only_fairway_wood_wrong_plays_the_players_own(
     # A club that is not in the bag is still followed.
     assert picked == [ClubType.WOOD_5, ClubType.IRON_4]
     assert server.active_club is ClubType.IRON_4
+
+
+def test_the_screens_hear_whether_the_simulator_named_the_club(server):
+    def told():
+        return [a_[1] for a_, k in server._emitted if a_[0] == "club_changed"][-1]
+
+    server._sim_on_inbound("gspro", PlayerUpdate(handed="RH", club=ClubType.IRON_4))
+    assert told() == {"club": "4-iron", "from_sim": True}
+
+    server.apply_club_selection({"club": "7-iron"})
+    assert told() == {"club": "7-iron"}
 
 
 def test_inbound_error_emits_status(server):

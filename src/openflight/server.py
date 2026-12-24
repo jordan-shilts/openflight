@@ -307,6 +307,8 @@ def on_iwr6843_status(state: str) -> None:
 # and successful changes update this value atomically before being fanned out
 # over all enabled transports.
 active_club = ClubType.DRIVER
+# True while the club in play is one the simulator named, not a pick made here.
+active_club_from_sim = False
 club_selection_lock = threading.Lock()
 
 # Network shot delivery for phone apps. Always available: it exposes the same
@@ -1470,7 +1472,7 @@ def apply_iwr6843_orientation_calibration(payload):  # pylint: disable=too-many-
 
 def apply_club_selection(payload):
     """Set the club used to tag and process future shots."""
-    global active_club  # pylint: disable=global-statement
+    global active_club, active_club_from_sim  # pylint: disable=global-statement
     if not isinstance(payload, dict):
         return {"error": "Club selection must be a JSON object"}, 400
     club_name = payload.get("club")
@@ -1493,6 +1495,7 @@ def apply_club_selection(payload):
                 logger.exception("[SERVER] Failed to set club to %s", club.value)
                 return {"error": "OpenFlight could not change the club"}, 500
         active_club = club
+        active_club_from_sim = False
         response = {"status": "applied", "club": club.value}
         _broadcast_club_selection(club)
         # Only a pick made here is remembered: a simulator moving to the putter
@@ -1615,9 +1618,14 @@ def _share_club_with_sims(club: ClubType) -> None:
             share(club)
 
 
+def _club_data(club: ClubType) -> dict:
+    """The club in play for the screens, and whether the simulator named it."""
+    return {"club": club.value, **({"from_sim": True} if active_club_from_sim else {})}
+
+
 def _broadcast_club_selection(club: ClubType) -> None:
     """Fan one authoritative club update out over every active transport."""
-    club_data = {"club": club.value}
+    club_data = _club_data(club)
     _share_club_with_sims(club)
     try:
         socketio.emit("club_changed", club_data)
@@ -3318,6 +3326,7 @@ def _session_state_payload(*, include_runtime_meta: bool = False) -> dict:
         "stats": monitor.get_session_stats() if monitor else {},
         "shots": _session_shots(),
         "club": _current_club_id(),
+        "club_from_sim": active_club_from_sim,
     }
     if include_runtime_meta:
         payload.update(
@@ -3530,7 +3539,7 @@ def handle_connect():
     if power_monitor and power_monitor.status:
         socketio.emit("power_status", power_monitor.status.to_dict(), to=sid)
     _send_storage_status(to=sid)
-    socketio.emit("club_changed", {"club": active_club.value}, to=sid)
+    socketio.emit("club_changed", _club_data(active_club), to=sid)
     _emit_measuring_status(measuring_status.snapshot(), to=sid)
     notice = clock_service.recent_notice() if clock_service is not None else None
     if notice is not None:
@@ -4204,7 +4213,7 @@ def _sim_on_status(target: str, event) -> None:
 
 def _sim_on_inbound(target: str, event) -> None:
     """Apply an inbound simulator event (player/club update, error, ack)."""
-    global active_club  # pylint: disable=global-statement
+    global active_club, active_club_from_sim  # pylint: disable=global-statement
     if isinstance(event, (ShotAck, SimError)) and event.since_shot_s is not None:
         sl = get_session_logger()
         if sl:
@@ -4255,6 +4264,7 @@ def _sim_on_inbound(target: str, event) -> None:
                     monitor_updated = False
             if monitor_updated:
                 active_club = club
+                active_club_from_sim = True
                 _broadcast_club_selection(active_club)
     elif isinstance(event, SimError):
         logger.warning("[sim] ← %s error: %s", target, event.message)

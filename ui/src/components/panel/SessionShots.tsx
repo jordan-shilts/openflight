@@ -6,38 +6,40 @@ import { isSwingSpeedShot } from '../../types/shot';
 import { getDistanceUnit, getSpeedUnit } from '../../utils/units';
 import type { PhoneRow } from '../phone/PhoneShotList';
 import { useGrowingList } from '../phone/useGrowingList';
-import { finishText, finishYards, whenText, whyNoFinish } from './sessionShots';
+import { ESTIMATED } from './bag';
+import { finishText, finishYards, whenText } from './sessionShots';
 import { ShotCellText } from './ShotCellText';
 import { shotStats, sideShort } from './shotReadout';
 import { clubFullText, clubText, shotCell } from './shotTable';
 import { isSimulatedShot } from './usualRange';
 
-/** Carry and side of one ball, or one reason across both when neither is known. */
+const NOTHING = <span className="session__none">—</span>;
+
+/** Carry and side of one ball: "~" marks an estimate and a dash nothing to show. A tap on the ball says why. */
 function BallNumbers({ shot }: { shot: Shot }) {
   const { unitSystem } = useUnitPreference();
   const { t } = useI18n();
   const swing = isSwingSpeedShot(shot);
-  // An uncertain speed makes the carry a guess, so the reason takes its place.
-  const unsure = shot.ball_speed_source === 'unsure';
   const side = finishYards(shot);
-  const why = whyNoFinish(shot);
   const carry = shotCell('carry', shot, unitSystem);
+  // An uncertain speed makes the carry a guess that is not worth a number.
+  const noCarry = carry.text === null || shot.ball_speed_source === 'unsure';
+  const simulated = isSimulatedShot(shot);
   return (
     <>
-      {swing || unsure ? (
-        <span className="session__finish session__finish--wide">
-          <ShotCellText text={null} note={why} />
-        </span>
-      ) : (
-        <>
-          <span className="session__carry">
-            <ShotCellText {...carry} />
-          </span>
-          <span className="session__finish">
-            <ShotCellText text={side === null ? null : sideShort(side, unitSystem)} note={side === null ? why : null} />
-          </span>
-        </>
-      )}
+      <span className="session__carry">
+        {noCarry ? (
+          NOTHING
+        ) : (
+          <ShotCellText
+            text={carry.note && !simulated ? `${ESTIMATED}${carry.text}` : carry.text}
+            note={simulated ? carry.note : null}
+          />
+        )}
+      </span>
+      <span className="session__finish">
+        {side === null ? NOTHING : <ShotCellText text={sideShort(side, unitSystem)} note={null} />}
+      </span>
       <span className="session__speed">
         <ShotCellText
           {...(swing
@@ -87,7 +89,7 @@ export function SessionShots({
             <li key={shot.timestamp}>
               <button
                 type="button"
-                className="session__shot"
+                className={unsure ? 'session__shot session__shot--unsure' : 'session__shot'}
                 aria-pressed={shot.timestamp === selected}
                 aria-label={[
                   t('session.shotTitle', { number, club: clubFullText(shot) }),

@@ -738,6 +738,7 @@ export const fr: Messages = {
 
   'app.changeImplement': 'Changer d’outil',
   'app.changeClub': 'Changer de club',
+  'app.pickClub': 'Choisir un club',
   'app.clearSession': 'Effacer la session',
   'clearSession.confirm': 'Effacer la session de {name} ?',
   'clearSession.detail': 'Les coups enregistrés restent dans le Sac.',
