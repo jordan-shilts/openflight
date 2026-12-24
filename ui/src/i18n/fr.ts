@@ -27,6 +27,7 @@ export const fr: Messages = {
   'more.phoneTitle': 'Téléphone',
   'more.phone': 'Ouvrez ces écrans sur votre téléphone.',
   'more.backDetail': 'Vers les autres écrans.',
+  'info.about': 'À propos : {name}',
   'pager.previous': 'Page précédente',
   'pager.next': 'Page suivante',
   'pager.place': 'Page {page} sur {count}',
