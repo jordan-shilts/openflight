@@ -2414,7 +2414,7 @@ def _log_measured_shot_sources(shot: Shot) -> None:
     radar = shot.radar_launch or {}
     logger.info(
         "[SERVER] Measured swing: ball %s mph (%s), vertical %s (%s), horizontal %s (%s); "
-        "camera fit %s (accepted %s) vla=%s hla=%s hits=%s/%s aim=%s; "
+        "camera fit %s (accepted %s, %s) vla=%s hla=%s hits=%s/%s aim=%s (%s, %s); "
         "radar read vla=%s hla=%s; "
         "club speed %s (%s); club path %s, attack %s (%s)",
         shot.ball_speed_mph,
@@ -2425,11 +2425,14 @@ def _log_measured_shot_sources(shot: Shot) -> None:
         shot.launch_angle_horizontal_source,
         camera.get("status"),
         camera.get("accepted"),
+        camera.get("method"),
         camera.get("vla_deg"),
         camera.get("hla_deg"),
         camera.get("hits"),
         camera.get("frames"),
         camera.get("aim_status"),
+        camera.get("aim_source"),
+        camera.get("aim_confidence"),
         radar.get("vla_deg"),
         radar.get("hla_deg"),
         shot.club_speed_mph,

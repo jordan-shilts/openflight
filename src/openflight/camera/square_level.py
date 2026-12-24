@@ -67,6 +67,33 @@ def _rounded(value: float | None, digits: int = 2) -> float | None:
     return None if value is None else round(value, digits)
 
 
+def slide_deg(distance_m: float) -> float:
+    """The bearing of a ball ``SLIDE_IN`` beside the camera's line at this distance."""
+    return math.degrees(math.atan2(SLIDE_IN * INCH_M, max(distance_m, 1e-6)))
+
+
+def lines_report(aim: CameraAim, reading: AimReading | None, bearing_deg: float | None) -> dict:
+    """The three directions Setup's picture draws (deg from the camera axis, + right).
+
+    ``in_use``: the line shots are measured against now, the one to draw as
+    "the line" (``reading.target_yaw_deg``; None when no sideways goes out).
+    With the ball line anchored it is the anchored line followed by the
+    scene, not the line through the ball now: the two differ when the ball
+    was put down beside the anchor's spot, or the monitor slid.
+    ``guide``: where the line belongs: the camera's straight-ahead with the
+    ball line on (the monitor behind the ball), else where the line was set.
+    ``ball``: the teed ball's bearing (ball line only).
+    Lined up: ``in_use`` on ``guide``.
+    """
+    in_use = reading.target_yaw_deg if reading is not None and reading.usable else None
+    guide = 0.0 if aim.ball_line else aim.target_yaw_deg
+    return {
+        "in_use_deg": _rounded(in_use),
+        "guide_deg": _rounded(guide),
+        "ball_deg": _rounded(bearing_deg) if aim.ball_line else None,
+    }
+
+
 def ball_line_report(
     aim: CameraAim, bearing_deg: float | None, distance_m: float | None
 ) -> dict | None:
@@ -118,7 +145,14 @@ def aim_report(  # pylint: disable=too-many-arguments
         else round(reading.shift.match, 3),
         "scene_dx_px": None if reading is None or reading.shift is None else reading.shift.dx_px,
         "target_yaw_deg": _rounded(aim.target_yaw_deg),
+        # the line shots use now (``lines_report``'s in_use) and what it rests on
         "aimed_yaw_deg": _rounded(reading.target_yaw_deg) if reading and reading.usable else None,
+        "aim_source": None if reading is None else reading.source,
+        "aim_confidence": None if reading is None else reading.confidence,
+        "lines": lines_report(aim, reading, ball_bearing_deg),
+        # the ball line taken at this placement, or why it is to be taken again
+        "ball_line_anchored": aim.ball_line_anchored,
+        "ball_line_retake": aim.ball_line_retake if aim.ball_line else None,
         "method": aim.method,
         "set_at": aim.set_at,
         "still": still,

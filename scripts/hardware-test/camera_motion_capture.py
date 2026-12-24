@@ -95,7 +95,11 @@ from openflight.camera.self_geometry import (  # noqa: E402
     CalibrationFile,
     auto_height,
 )
-from openflight.camera.square_level import aim_report, level_report  # noqa: E402
+from openflight.camera.square_level import (  # noqa: E402
+    aim_report,
+    level_report,
+    slide_deg,
+)
 from openflight.camera.strike_check import StrikeCheck, check_strike_in_clip  # noqa: E402
 from openflight.clubs.physics import get_club_physics  # noqa: E402
 from openflight.durable import sync_soon, wait_for_sync  # noqa: E402
@@ -863,6 +867,9 @@ class CameraLaunchReader:
             else CameraAim.load(args.camera_aim, focal_px=args.camera_focal_px)
         )
         self._club_inputs: tuple | None = None
+        # the last swing's ball-line inputs, to teach the line once its fit
+        # is accepted: (swing key, scene reading, bearing, quiet mean, full swing)
+        self._ball_line_inputs: tuple | None = None
         geometry_path = getattr(args, "camera_geometry", None)
         self.calibration_file = (
             None
@@ -1052,14 +1059,21 @@ class CameraLaunchReader:
         With the ball line on, the ball is never read as a turn: the line is
         taken from it once per placement and the scene follows it after that
         (``CameraAim.ball_line_aim``; course 2026-12-23, the teed ball crept
-        2 deg left over the round with the monitor still)."""
+        2 deg left over the round with the monitor still).
+
+        The scene counts each swing once however often it is read (``swing``,
+        the clip), and the ball line learns nothing here: only a swing whose
+        fit is then accepted teaches it (``_ball_line_accepted``)."""
         prepared = self._prepared_clip(clip)
+        swing = str(clip.clip_path) if clip.clip_path is not None else clip.trigger_timestamp
         quiet_mean = prepared.quiet_mean
         if quiet_mean is None:  # a malformed clip; the fit says which way
             quiet_mean = prepared.frames[:QUIET_FRAMES].astype(np.float32).mean(axis=0)
         ball = prepared.ball if full_swing and not self.aim.ball_line else None
         # the resting ball's spot measures a turn of the monitor the scene missed
-        aim = self.aim.read(quiet_mean, ball=None if ball is None else (ball.u, ball.v))
+        aim = self.aim.read(
+            quiet_mean, ball=None if ball is None else (ball.u, ball.v), swing=swing
+        )
         geometry, record["camera_geometry"] = self.swing_geometry(
             rig, prepared.ball, quiet_mean.shape, case_pitch_deg, case_roll_deg
         )
@@ -1067,10 +1081,25 @@ class CameraLaunchReader:
         bearing = resting_ball_bearing(geometry, quiet_mean.shape, prepared.ball)
         if bearing is not None:
             record["ball_bearing_deg"] = round(bearing, 2)
-        aim = self.aim.ball_line_aim(aim, bearing, quiet_mean, full_swing=full_swing)
-        if self.aim.ball_line and full_swing and prepared.ball is not None:
-            self.aim.remember_ball_px((prepared.ball.u, prepared.ball.v))
+        self._ball_line_inputs = (swing, aim, bearing, quiet_mean, full_swing, prepared.ball)
+        aim = self.aim.ball_line_aim(aim, bearing, quiet_mean, full_swing=full_swing, learn=False)
         return prepared, aim, geometry
+
+    def _ball_line_accepted(self, aim: AimReading) -> AimReading:
+        """The aim of the swing just fitted and accepted, with its ball taught
+        to the ball line (taken, or joining the anchor); ``aim`` unchanged
+        with the ball line off. A rejected fit (a misfound ball, the club
+        taken for it) never moves the line: before, the line was taken from
+        the ball before the fit was judged."""
+        inputs, self._ball_line_inputs = self._ball_line_inputs, None
+        if inputs is None or not self.aim.ball_line:
+            return aim
+        swing, scene, bearing, quiet_mean, full_swing, ball = inputs
+        if full_swing and ball is not None:
+            self.aim.remember_ball_px((ball.u, ball.v))
+        return self.aim.ball_line_aim(
+            scene, bearing, quiet_mean, full_swing=full_swing, learn=True, swing=swing
+        )
 
     def apply(
         self,
@@ -1104,6 +1133,8 @@ class CameraLaunchReader:
                 full_swing=speed_mps / 0.44704 >= FULL_SWING_MIN_MPH,
             )
             camera = finish_launch(prepared, speed_mps, geometry)
+            if camera.accepted:
+                aim = self._ball_line_accepted(aim)
             if camera.accepted:  # for Setup's one-tap "Set straight"
                 self.aim.remember_swing(camera.hla_axis_deg, speed_mps / 0.44704, aim)
             if camera.accepted and prepared.ball is not None:
@@ -3190,6 +3221,19 @@ def resting_ball_bearing(
         return None
 
 
+class SquareReading(NamedTuple):
+    """What ``AimCheck`` read of the idle scene: the scene's own reading, the
+    reading shots would use (the ball line's when it is on), the teed ball's
+    bearing and distance, and the camera geometry and ball it was read with."""
+
+    scene: AimReading
+    reading: AimReading
+    bearing_deg: float | None
+    distance_m: float | None
+    geometry: CameraGeometry | None
+    teed: RestingBall | None
+
+
 class AimCheck:
     """How square and level the monitor stands now, and the one-tap set straight.
 
@@ -3222,6 +3266,9 @@ class AimCheck:
         self.busy_wait_s = busy_wait_s
         self._lock = threading.Lock()
         self._cached: tuple[float, dict] | None = None
+        # Setup showed "slide" (the monitor beside the ball) since it last
+        # showed it behind the ball
+        self._saw_slide = False
 
     def _busy(self) -> bool:
         return bool(getattr(self.runtime, "capture_busy", False))
@@ -3255,32 +3302,67 @@ class AimCheck:
                 if age < AIM_READING_MAX_AGE_S or self._busy():
                     return {**body, "age_s": round(age, 2), "stale": age >= AIM_READING_MAX_AGE_S}
             still = self._idle_scene() if self._wait_until_idle() else None
-            reading = None
-            bearing = None
-            distance = None
-            if still is not None:
-                resting = find_resting_ball(still[0])
-                ball = None if resting is None else (resting.u, resting.v)
-                reading = self.aim.peek(still[0], ball=None if self.aim.ball_line else ball)
-                if self.geometry is not None and self.aim.ball_line:
-                    geometry = self.geometry()
-                    distance = geometry.ball_distance_m
-                    teed = find_resting_ball(still[0], hint=self._teed_ball_hint(still[0].shape))
-                    bearing = resting_ball_bearing(geometry, still[0].shape, teed)
-                if reading is not None:
-                    reading = self.aim.ball_line_aim(
-                        reading, bearing, None, full_swing=True, learn=False
-                    )
-            body = aim_report(
-                self.aim,
-                reading,
-                None if still is None else still[1],
-                ball_bearing_deg=bearing,
-                ball_distance_m=distance,
-            )
+            square = None if still is None else self.square_reading(still[0])
+            body = self._square_body(square, still)
+            if self._slid_behind_ball(square, body):
+                # Setup asked to slide the monitor behind the ball and it was:
+                # the anchored line belongs to where it stood, so the next full
+                # swing's ball takes it again, and the picture shows that now
+                square = self.square_reading(still[0])
+                body = self._square_body(square, still)
             body["level"] = self._level()
             self._cached = (now, body)
             return {**body, "age_s": 0.0, "stale": False}
+
+    def square_reading(self, image: np.ndarray) -> "SquareReading":
+        """The idle scene's reading, as the next shot would be aimed (nothing
+        learned): the scene's (``peek``), then the ball line's. ``reading`` is
+        the line shots use now (``reading.target_yaw_deg``): with the ball line
+        anchored, the anchored line followed by the scene, not the line through
+        the ball now. Setup's picture should draw that line (``aimed_yaw_deg``
+        and ``lines`` in the report)."""
+        resting = find_resting_ball(image)
+        ball = None if resting is None else (resting.u, resting.v)
+        scene = self.aim.peek(image, ball=None if self.aim.ball_line else ball)
+        geometry = None if self.geometry is None else self.geometry()
+        teed = bearing = distance = None
+        if geometry is not None and self.aim.ball_line:
+            distance = geometry.ball_distance_m
+            teed = find_resting_ball(image, hint=self._teed_ball_hint(image.shape))
+            bearing = resting_ball_bearing(geometry, image.shape, teed)
+        reading = self.aim.ball_line_aim(scene, bearing, None, full_swing=True, learn=False)
+        return SquareReading(scene, reading, bearing, distance, geometry, teed)
+
+    def _square_body(self, square: "SquareReading | None", still) -> dict:
+        return aim_report(
+            self.aim,
+            None if square is None else square.reading,
+            None if still is None else still[1],
+            ball_bearing_deg=None if square is None else square.bearing_deg,
+            ball_distance_m=None if square is None else square.distance_m,
+        )
+
+    def _slid_behind_ball(self, square: "SquareReading | None", body: dict) -> bool:
+        """Whether Setup just saw the monitor slid from beside the ball to
+        behind it, off the anchored line, and the line was dropped to be taken
+        again (``CameraAim.retake_ball_line``). Before, Setup turned green
+        while every shot was measured against the line taken where the monitor
+        stood before (review: 2.9 deg left on every shot)."""
+        line = body.get("ball_line")
+        if square is None or not line or not line.get("ball_seen"):
+            return False
+        if body["verdict"] == "slide":
+            self._saw_slide = True
+            return False
+        if body["verdict"] != "behind_ball" or not self._saw_slide:
+            return False
+        self._saw_slide = False
+        reading, bearing = square.reading, square.bearing_deg
+        if not reading.usable or bearing is None or square.distance_m is None:
+            return False
+        if abs(reading.target_yaw_deg - bearing) <= slide_deg(square.distance_m):
+            return False  # the line in use already runs through the ball
+        return self.aim.retake_ball_line("setup_slide")
 
     def _teed_ball_hint(self, shape: tuple[int, ...]) -> tuple[float, float]:
         """Where to look for the teed ball: where the newest full swing's rested,

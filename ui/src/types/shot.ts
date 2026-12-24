@@ -95,8 +95,18 @@ export interface Shot {
   training_implement?: string;
   training_implement_label?: string;
   camera_replay?: CameraReplay | null;
-  /** The recorder's camera reading of this swing; `aim_status` "moved"/"unset": sideways not aimed. */
-  camera_launch?: { aim_status?: string | null } | null;
+  /**
+   * The recorder's camera reading of this swing; `aim_status` "moved"/"unset": sideways not aimed.
+   * `aim_confidence` "held": the sideways was measured against a line carried on (scene hidden,
+   * a ball line taken again blind, a chip's own ball): show it as doubtful. `aim_source` says
+   * what measured the line, `method` which search found the ball (e.g. "recovery_faded").
+   */
+  camera_launch?: {
+    aim_status?: string | null;
+    aim_confidence?: 'high' | 'held' | 'none' | null;
+    aim_source?: string | null;
+    method?: string | null;
+  } | null;
 }
 
 export interface SessionStats {
