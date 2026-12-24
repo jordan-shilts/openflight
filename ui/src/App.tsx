@@ -51,7 +51,7 @@ import {
   trainingImplementSections,
   type PanelView,
 } from './components/panel';
-import { filterShotsByProfile } from './types/shot';
+import { filterShotsByProfile, type Shot } from './types/shot';
 import type { Profile } from './types/profile';
 import { getClubName } from './data/clubs';
 import { getTrainingImplementLabel } from './data/trainingImplements';
@@ -230,10 +230,14 @@ function AppContent() {
     socketService.removeProfile(profileId);
   };
 
-  const handleDeleteShot = (timestamp: string) => {
+  const handleDeleteShot = ({ timestamp, profile_id }: Shot) => {
     useValidationStore.getState().removeEntry(timestamp);
     socketService.deleteShot(timestamp);
-    void forgetDeletedShot(activeProfileId, timestamp);
+    // Shots lists everybody's, and practice keeps one player's records at a time.
+    const owner = profile_id || activeProfileId;
+    void forgetDeletedShot(owner, timestamp).then(() =>
+      owner === activeProfileId ? undefined : usePracticeStore.getState().load(activeProfileId)
+    );
   };
 
   const openAddProfile = () => {
@@ -419,10 +423,7 @@ function AppContent() {
                 headerAction={liveHeaderActions}
                 statusBanner={
                   <>
-                    <LiveAlert
-                      profileName={activeProfileName}
-                      onAddPlayer={(name) => socketService.addProfile(name)}
-                    />
+                    <LiveAlert profileName={activeProfileName} onAddPlayer={(name) => socketService.addProfile(name)} />
                     <MeasuringBanner />
                   </>
                 }
@@ -495,14 +496,14 @@ function AppContent() {
         )}
         {currentView === 'shots' && (
           <ShotsPanel
+            // A new player starts on their own shots.
+            key={activeProfileId}
             shots={everyShot}
             profileId={activeProfileId}
             profileName={activeProfileName}
-            clubLabel={activeImplementLabel}
+            practiceRecords={practiceRecords}
             onDeleteShot={handleDeleteShot}
-            onReplayShot={(shot) => {
-              if (shot.camera_replay) openReplay(shot.camera_replay);
-            }}
+            onReplay={openReplay}
           />
         )}
         {currentView === 'bag' && (
@@ -526,6 +527,7 @@ function AppContent() {
             profileName={activeProfileName}
             practiceRecords={practiceRecords}
             onDeleteShot={handleDeleteShot}
+            onReplay={openReplay}
           />
         )}
         {currentView === 'camera' && (

@@ -100,14 +100,12 @@ const TAB_CHECKS: Record<string, (page: Page) => Promise<void>> = {
   },
   Shots: async (page) => {
     const row = page.locator('.shots-panel__row').first();
-    const remove = await row.locator('.shots-panel__delete').boundingBox();
-    expect(remove?.height).toBeGreaterThanOrEqual(44);
-    const values = row.locator('.shots-panel__value');
-    await expect(values).toHaveCount(5);
-    for (const value of await values.all()) {
-      expect(overlap(await value.boundingBox(), remove)).toBe(false);
+    await expect(row.locator('.shots-panel__value')).toHaveCount(6);
+    const boxes = await Promise.all((await row.getByRole('cell').all()).map((cell) => cell.boundingBox()));
+    boxes.forEach((box, index) => boxes.slice(index + 1).forEach((other) => expect(overlap(box, other)).toBe(false)));
+    for (const heading of await page.locator('.shots-panel__heading button').all()) {
+      expect((await heading.boundingBox())!.height).toBeGreaterThanOrEqual(44);
     }
-    expect(overlap(await row.locator('.shots-panel__profile-club').boundingBox(), remove)).toBe(false);
   },
   Bag: async (page) => {
     // Only simulated shots here, and those never count.

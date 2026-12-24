@@ -1,0 +1,35 @@
+/* One number of a shot in a list: Shots and Session. */
+.shot-cell {
+  display: block;
+}
+
+.shot-cell .page__number {
+  font-weight: 700;
+  font-size: 1.4rem;
+  white-space: nowrap;
+}
+
+.shot-cell--doubt .page__number {
+  color: var(--color-text-muted);
+  font-size: 1.15rem;
+}
+
+.shot-cell small,
+.shot-cell__why {
+  color: var(--color-text-muted);
+  font-weight: 500;
+  font-size: 0.625rem;
+  line-height: 1.1;
+}
+
+.shot-cell small {
+  display: block;
+}
+
+/* The words of the reason, never cut off by a longer one of the recorder's. */
+.shot-cell__why {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}

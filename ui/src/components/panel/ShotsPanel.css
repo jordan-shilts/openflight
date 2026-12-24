@@ -1,0 +1,375 @@
+/* The Shots screen: a table that sorts and filters, in pages. */
+
+/* ---- header: what is shown, then the three filters ---- */
+.panel-app .shots-panel__filter {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.4rem;
+  min-width: 6.6rem;
+  max-width: 9.5rem;
+  padding: 0 0.7rem;
+  text-align: left;
+}
+
+/* Set: a ring, so it differs from the ones that let everything through. */
+.panel-app .shots-panel__filter[data-filtering] {
+  box-shadow: inset 0 0 0 2px var(--color-text-muted);
+}
+
+.panel-app .shots-panel .shots-panel__filter.page__button[aria-expanded='true'] {
+  background: var(--color-text);
+  color: var(--color-bg);
+}
+
+.panel-app .shots-panel .shots-panel__clear {
+  padding: 0 0.6rem;
+  background: transparent;
+  color: var(--color-accent);
+  white-space: nowrap;
+}
+
+[data-theme='light'] .panel-app .shots-panel .shots-panel__clear {
+  color: var(--color-text);
+}
+
+.shots-panel__picker {
+  flex: 1;
+  display: flex;
+  min-height: 0;
+  padding: 0 var(--gap) var(--gap);
+}
+
+/* ---- table ---- */
+.shots-panel {
+  --shots-columns: 2.4rem 3.4rem repeat(6, minmax(0, 1fr)) 4rem;
+}
+
+.shots-panel--players {
+  --shots-columns: 2.2rem minmax(0, 1.75fr) 2.5rem repeat(6, minmax(0, 1fr)) 3.6rem;
+}
+
+.shots-panel__table {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  padding: 0 var(--gap);
+}
+
+.shots-panel__columns,
+.shots-panel__row {
+  display: grid;
+  grid-template-columns: var(--shots-columns);
+  align-items: center;
+  column-gap: 0.5rem;
+}
+
+.shots-panel__columns {
+  flex: none;
+  align-items: stretch;
+  border-bottom: 1px solid var(--color-border);
+}
+
+.shots-panel__heading {
+  display: flex;
+}
+
+.panel-app .shots-panel__heading button {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  justify-content: center;
+  /* The gaps between the columns belong to the headings, so every one is easy to hit. */
+  margin: 0 -0.25rem;
+  padding: 0 0.25rem;
+  min-width: 0;
+  min-height: max(44px, 2rem);
+  border: 0;
+  background: none;
+  color: var(--color-text-muted);
+  font-family: inherit;
+  font-weight: 600;
+  font-size: 0.6667rem;
+  line-height: 1.15;
+  text-align: inherit;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.panel-app .shots-panel__heading:not([aria-sort='none']) button {
+  color: var(--color-accent);
+}
+
+[data-theme='light'] .panel-app .shots-panel__heading:not([aria-sort='none']) button {
+  color: var(--color-text);
+  font-weight: 800;
+}
+
+.shots-panel__heading small {
+  font-weight: 500;
+  font-size: 0.625rem;
+}
+
+.shots-panel__arrow {
+  margin-left: 0.2rem;
+  font-size: 0.55rem;
+}
+
+.shots-panel__rows {
+  display: grid;
+  flex: 1;
+  grid-template-rows: repeat(var(--rows), minmax(0, 1fr));
+  min-height: 0;
+  overflow: hidden;
+}
+
+.shots-panel__row {
+  position: relative;
+  min-height: 0;
+  border-bottom: 1px solid var(--color-border-soft);
+}
+
+.shots-panel__cell--player {
+  font-weight: 600;
+  font-size: 0.7rem;
+  line-height: 1.05;
+}
+
+.shots-panel__cell--club {
+  font-weight: 700;
+  font-size: 0.8333rem;
+  line-height: 1.1;
+}
+
+.shots-panel__cell--when {
+  color: var(--color-text-muted);
+  font-weight: 500;
+  font-size: 0.6667rem;
+}
+
+.shots-panel__value,
+.shots-panel__cell--when,
+.shots-panel__heading:is(
+  .shots-panel__cell--ball_speed,
+  .shots-panel__cell--club_speed,
+  .shots-panel__cell--launch_v,
+  .shots-panel__cell--launch_h,
+  .shots-panel__cell--spin,
+  .shots-panel__cell--carry
+) {
+  text-align: right;
+}
+
+.shots-panel__heading .shots-panel__cell--when {
+  font-size: inherit;
+}
+
+.shots-panel__cell--carry .shot-cell:not(.shot-cell--doubt) .page__number {
+  color: var(--color-accent);
+}
+
+/* A remark that stands for several numbers. */
+.shots-panel__value[aria-colspan] {
+  text-align: center;
+}
+
+.panel-app .shots-panel__row-main {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--color-text-muted);
+  font-family: inherit;
+  font-weight: 600;
+  font-size: 0.75rem;
+  cursor: pointer;
+}
+
+.shots-panel__row-main::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+}
+
+.shots-panel__row:active {
+  background: var(--color-surface);
+}
+
+/* ---- pages, the cloud and the file ---- */
+.shots-panel__foot {
+  display: grid;
+  grid-template-columns: 14rem minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: var(--gap-in);
+  padding: var(--gap-in) var(--gap) var(--gap);
+}
+
+.shots-panel__foot .page__note {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+/* 800x400: four rows a finger can hit, not three. */
+@media (max-height: 440px) and (orientation: landscape) {
+  .shots-panel__foot {
+    padding-top: 0.25rem;
+    padding-bottom: 0.4rem;
+  }
+
+  .panel-app .shots-panel__heading button {
+    min-height: 44px;
+  }
+}
+
+/* ---- comparing with another monitor, in the shot's sheet ---- */
+.shots-panel__validation {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: var(--gap);
+  padding: var(--gap-in) 0;
+}
+
+.shots-panel__field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-weight: 600;
+  font-size: 0.6667rem;
+  color: var(--color-text-muted);
+}
+
+.shots-panel__field input,
+.shots-panel__field select {
+  height: 44px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: var(--tile-radius);
+  background: var(--color-nav);
+  color: var(--color-text);
+  font-family: inherit;
+  font-size: 0.8125rem;
+  letter-spacing: 0;
+  text-transform: none;
+  touch-action: manipulation;
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+.shots-panel__field--notes {
+  flex: 1;
+  min-width: 160px;
+}
+
+.shots-panel__field--notes input {
+  width: 100%;
+}
+
+.shots-panel__field--diff strong {
+  height: 44px;
+  display: flex;
+  align-items: center;
+  font-size: 1.0625rem;
+  color: var(--color-accent);
+  letter-spacing: 0;
+}
+
+/* On a sheet a quiet button needs the page's colour to look like one. */
+.panel-app .session-sheet__actions :is(.panel-action--secondary, .page__button) {
+  background: var(--color-bg);
+}
+
+.shot-sheet__remark {
+  margin-left: 0.6rem;
+  color: var(--color-text);
+}
+
+.panel-app .shot-sheet__delete {
+  margin-left: auto;
+}
+
+/* Upright phone: number, player, club and time on one line, the six numbers on the next. */
+@media (max-width: 640px) and (orientation: portrait) {
+  .shots-panel {
+    overflow-y: auto;
+  }
+
+  .shots-panel .panel-header {
+    flex-wrap: wrap;
+    row-gap: 8px;
+  }
+
+  .shots-panel :is(.panel-header__identity, .panel-header__actions) {
+    flex: 1 0 100%;
+  }
+
+  .panel-app .shots-panel__filter {
+    flex: 1;
+    min-width: 0;
+    padding: 0 0.5rem;
+  }
+
+  .shots-panel,
+  .shots-panel--players {
+    --shots-columns: repeat(6, minmax(0, 1fr));
+  }
+
+  .shots-panel__table,
+  .shots-panel__rows {
+    display: block;
+    flex: none;
+  }
+
+  .shots-panel__columns,
+  .shots-panel__row {
+    column-gap: 0.4rem;
+  }
+
+  .shots-panel__row {
+    padding: 0.3rem 0;
+  }
+
+  .shots-panel__cell--club {
+    grid-column: 2 / span 3;
+  }
+
+  .shots-panel__cell--player {
+    grid-column: 2 / span 2;
+  }
+
+  .shots-panel--players .shots-panel__cell--club {
+    grid-column: 4;
+  }
+
+  .shots-panel__cell--when {
+    grid-area: 1 / 5 / 2 / span 2;
+  }
+
+  .shot-cell .page__number {
+    font-size: 1.1rem;
+  }
+
+  .panel-app .shots-panel__heading button {
+    font-size: 0.6rem;
+    white-space: normal;
+  }
+
+  .shots-panel__foot {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .shots-panel__foot :is(.pager, .page__note) {
+    grid-column: 1 / -1;
+  }
+
+  .shots-panel__field input,
+  .shots-panel__field select {
+    height: 2.75rem;
+  }
+}

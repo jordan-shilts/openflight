@@ -192,7 +192,19 @@ const SCREENS: Record<string, (page: Page) => Promise<void>> = {
   'Compare a shot': async (page) => {
     await openView(page, 'Shots');
     await page.locator('.shots-panel__row-main').first().click();
+    await page.getByRole('button', { name: 'Compare' }).click();
     await expect(page.locator('.shots-panel__validation')).toBeVisible();
+  },
+  'Everybody’s shots': async (page) => {
+    await openView(page, 'Shots');
+    await page.getByRole('button', { name: /^Filter by player/ }).click();
+    await page.getByRole('button', { name: /^Everyone, / }).click();
+    await expect(page.locator('.shots-panel__cell--player').first()).toBeVisible();
+  },
+  'Shots, picking a club': async (page) => {
+    await openView(page, 'Shots');
+    await page.getByRole('button', { name: /^Filter by club/ }).click();
+    await expect(page.getByRole('group', { name: 'Filter by club' })).toBeVisible();
   },
   Stats: (page) => openView(page, 'Stats'),
   Leaderboard: async (page) => {
