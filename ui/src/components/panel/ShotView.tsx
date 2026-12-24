@@ -9,6 +9,7 @@ import { useI18n } from '../../i18n/useI18n';
 import type { UnitSystem } from '../../utils/units';
 import { formatDistance, formatSpeed } from '../../utils/units';
 import { DrillBanner } from './DrillBanner';
+import { FlightCard } from './FlightCard';
 import { RangeScene } from './RangeScene';
 import { finishSentence, heroStatId, isLoose, shotSentence, shotStats, usualValue, type ShotStat } from './shotReadout';
 import { partSwings } from './shotPool';
@@ -177,6 +178,14 @@ export function ShotView({
     <span className="shot-view__words">{words}</span>
   );
 
+  const replayButton = (
+    <button type="button" className="shot-view__replay" onClick={() => setReplays((count) => count + 1)}>
+      <svg className="shot-view__replay-icon" viewBox="0 0 24 24" aria-hidden="true">
+        <path d="M19 12a7 7 0 1 1-2.2-5.1M19 3.5V8h-4.5" />
+      </svg>
+      <span className="shot-view__replay-label">{t('shot.replayFlight')}</span>
+    </button>
+  );
   const banner = drill ? <DrillBanner drill={drill} /> : null;
   // Two shots can read the same; the number says that a new one came.
   const shotNumber = shot.shot_number == null ? null : t('shot.number', { number: shot.shot_number });
@@ -184,70 +193,73 @@ export function ShotView({
   const bannerRow = Boolean(drillStatus?.choices);
 
   return (
-    <div className={isOld ? 'shot-view shot-view--old' : 'shot-view'}>
+    <div className={`shot-view${isOld ? ' shot-view--old' : ''}`}>
       {bannerRow ? banner : null}
-      <div className="shot-view__scene">
-        <RangeScene
-          key={replays}
-          shot={shot}
-          earlierShots={sameClub}
-          showFlight={showFlight}
-          animate={animate || mountedWithoutTrajectory || replays > 0}
-          unitSystem={unitSystem}
-          targetYards={drill?.targetYards}
-          old={isOld}
-        />
-        {bannerRow ? null : banner}
-        <div className="shot-view__hero">
-          <button
-            type="button"
-            className="shot-view__big"
-            onClick={() => onBigNumberChange?.(true)}
-            title={t('shot.showBig', { metric: hero.label })}
-          >
-            {heroNumber}
-            {caption()}
-          </button>
-          <p className="shot-view__sentence">{drill?.sentence?.(shot) ?? shotSentence(shot, ranges, unitSystem)}</p>
+      <div className="shot-view__field">
+        <div className="shot-view__scene">
+          <RangeScene
+            key={replays}
+            shot={shot}
+            earlierShots={sameClub}
+            showFlight={showFlight}
+            animate={animate || mountedWithoutTrajectory || replays > 0}
+            unitSystem={unitSystem}
+            targetYards={drill?.targetYards}
+            old={isOld}
+          />
+          {bannerRow ? null : banner}
+          {canReplay ? <FlightCard shot={shot}>{replayButton}</FlightCard> : null}
         </div>
-        {canReplay ? (
-          <button type="button" className="shot-view__replay" onClick={() => setReplays((count) => count + 1)}>
-            {t('shot.replayFlight')}
-          </button>
-        ) : null}
-      </div>
-
-      <div className="shot-view__strip">
-        {strip.map((stat) => {
-          const id = stat.id as UsualMetricId;
-          const range = ranges[id];
-          const loose = stat.value === null || isLoose(stat.provenance);
-          const why = loose ? (whyMissing(stat.id, shot) ?? stat.note) : whyCareful(stat.id, shot);
-          const value = range && !unsure && !isLoose(stat.provenance) ? usualValue(id, shot) : null;
-          return (
+        <div className="shot-view__stack">
+          <div className="shot-view__hero">
             <button
-              key={stat.id}
               type="button"
-              className="shot-view__stat"
-              onClick={(event) => swapIn(stat.id, event.timeStamp)}
+              className="shot-view__big"
+              onClick={() => onBigNumberChange?.(true)}
+              title={t('shot.showBig', { metric: hero.label })}
             >
-              <span className="shot-view__label">
-                {stat.label}
-                {stat.value !== null && isLoose(stat.provenance) ? <em>{t(`shot.${stat.provenance}`)}</em> : null}
-              </span>
-              {stat.value === null ? null : (
-                <span className="shot-view__value">
-                  <span className={digitsClass(stat)}>{stat.value}</span>
-                  <span className="shot-view__unit">{stat.unit}</span>
-                </span>
-              )}
-              {why ? <span className="shot-view__why">{why}</span> : null}
-              {range && value !== null ? (
-                <UsualBar id={id} range={range} value={value} unitSystem={unitSystem} />
-              ) : null}
+              {heroNumber}
+              {caption()}
             </button>
-          );
-        })}
+            <p className="shot-view__sentence">{drill?.sentence?.(shot) ?? shotSentence(shot, ranges, unitSystem)}</p>
+          </div>
+          <div className="shot-view__strip">
+            {strip.map((stat) => {
+              const id = stat.id as UsualMetricId;
+              const range = ranges[id];
+              const loose = stat.value === null || isLoose(stat.provenance);
+              const why = loose ? (whyMissing(stat.id, shot) ?? stat.note) : whyCareful(stat.id, shot);
+              const value = range && !unsure && !isLoose(stat.provenance) ? usualValue(id, shot) : null;
+              return (
+                <button
+                  key={stat.id}
+                  type="button"
+                  className="shot-view__stat"
+                  onClick={(event) => swapIn(stat.id, event.timeStamp)}
+                >
+                  <span className="shot-view__label">
+                    {stat.label}
+                    {stat.value !== null && isLoose(stat.provenance) ? <em>{t(`shot.${stat.provenance}`)}</em> : null}
+                  </span>
+                  {stat.value === null ? (
+                    <span className="shot-view__none" aria-hidden="true">
+                      –
+                    </span>
+                  ) : (
+                    <span className="shot-view__value">
+                      <span className={digitsClass(stat)}>{stat.value}</span>
+                      <span className="shot-view__unit">{stat.unit}</span>
+                    </span>
+                  )}
+                  {why ? <span className="shot-view__why">{why}</span> : null}
+                  {range && value !== null ? (
+                    <UsualBar id={id} range={range} value={value} unitSystem={unitSystem} />
+                  ) : null}
+                </button>
+              );
+            })}
+          </div>
+        </div>
       </div>
 
       {bigNumber ? (

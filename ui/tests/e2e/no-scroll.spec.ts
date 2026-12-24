@@ -136,10 +136,6 @@ async function openPlayedGames(page: Page) {
 const SCREENS: Record<string, (page: Page) => Promise<void>> = {
   Shot: async () => {},
   Data: openDataView,
-  Flight: async (page) => {
-    await openDataView(page);
-    await page.locator('.panel-header').getByRole('button', { name: 'Flight', exact: true }).click();
-  },
   'Club picker': (page) => page.getByRole('button', { name: 'Change club' }).click(),
   Practice: (page) => openView(page, 'Practice'),
   'Wedge chart': async (page) => {

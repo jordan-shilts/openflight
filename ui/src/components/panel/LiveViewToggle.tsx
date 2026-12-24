@@ -11,7 +11,6 @@ interface LiveViewToggleProps {
 const LABELS: Record<LiveView, MessageKey> = {
   shot: 'live.showShot',
   metrics: 'live.showData',
-  flight: 'live.showFlight',
 };
 
 const ICONS: Record<LiveView, ReactNode> = {
@@ -29,17 +28,10 @@ const ICONS: Record<LiveView, ReactNode> = {
       <rect x="13.5" y="13.5" width="7" height="7" />
     </>
   ),
-  flight: (
-    <>
-      <path d="M3 19c3-11 12-13 17-3" />
-      <circle cx="20" cy="16" r="1.6" />
-      <path d="M2 21h20" />
-    </>
-  ),
 };
 
 /**
- * Live's three views side by side with the one on screen filled in. An upright
+ * Live's views side by side with the one on screen filled in. An upright
  * phone has room for one button, so it keeps only the next view's icon.
  */
 export function LiveViewToggle({ view, onChange }: LiveViewToggleProps) {

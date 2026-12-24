@@ -517,23 +517,6 @@
     background: #4ade80;
   }
 
-  .panel:has(> .live-panel__body--shot) :is(.panel-action--secondary, .live-view-toggle) {
-    background: rgba(17, 26, 21, 0.8);
-    color: inherit;
-  }
-
-  /* On the picture, so the same in both themes. */
-  .panel:has(> .live-panel__body--shot):not(:has(.drill-banner--choices)) .live-view-toggle .page__button {
-    color: inherit;
-  }
-
-  .panel:has(> .live-panel__body--shot):not(:has(.drill-banner--choices))
-    .live-view-toggle
-    .page__button[aria-pressed='true'] {
-    background: #fffdf4;
-    color: #14140f;
-  }
-
   /* Its row pushes the range down, so the header stands on the page and not on the sky. */
   .panel:has(> .live-panel__body--shot):has(.drill-banner--choices) {
     color: var(--color-text);
@@ -655,7 +638,7 @@
   }
 
   /* The game's name over the shot it missed, so the box stays two lines high. */
-  .panel:has(> .live-panel__body--shot) > .sim-problem {
+  .panel:has(> .live-panel__body) > .sim-problem {
     display: grid;
     grid-template-columns: auto minmax(0, 1fr) auto;
     grid-template-areas: 'dot label more' 'dot detail more';
@@ -678,7 +661,29 @@
     grid-area: more;
   }
 
-  /* On Data and Flight an alert takes the place of the names in the header: its own row would crush the picture. */
+  /* The same two lines for the aim: what is wrong over what to do. */
+  .panel:has(> .live-panel__body) > .aim-banner {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    align-content: center;
+    padding-inline: 0.8rem;
+    line-height: 1.15;
+  }
+
+  .aim-banner__dot {
+    grid-row: 1 / 3;
+  }
+
+  .panel:has(> .live-panel__body) > .sim-player {
+    padding-block: 0;
+  }
+
+  :is(.aim-banner__detail, .sim-player__text) {
+    font-size: 0.7rem;
+    line-height: 1.1;
+  }
+
+  /* On Data an alert takes the place of the names in the header: its own row would crush the tiles. */
   .panel:has(> .live-panel__body:not(.live-panel__body--shot)) {
     position: relative;
   }
@@ -689,11 +694,17 @@
     left: var(--gap);
     z-index: 2;
     width: auto;
-    max-width: calc(100% - 14rem);
+    /* Clear of the header's buttons. */
+    max-width: 43%;
     height: var(--tile);
     min-height: 0;
+    padding: 0 0.8rem;
     border: 0;
     border-radius: var(--tile-radius);
+  }
+
+  .panel:has(> .live-panel__body:not(.live-panel__body--shot)) > .aim-banner .aim-banner__label {
+    font-size: 0.8rem;
   }
 
   .panel:has(> .live-panel__body:not(.live-panel__body--shot)):has(> :is(.sim-problem, .aim-banner, .sim-player))
@@ -724,9 +735,24 @@
     visibility: hidden;
   }
 
+  /* Over the near grass, right of the ball: the sky is the flight's and the alerts'. */
   .shot-view .drill-banner:not(.drill-banner--choices) {
-    top: calc(var(--gap) + var(--tile) + var(--gap-in));
+    top: auto;
     right: var(--gap);
+    bottom: 2.8rem;
+  }
+
+  /* A target to read from the mat takes the corner; the facts stand beside it, clear of its flag. */
+  .shot-view .shot-view__scene > .drill-banner--large {
+    bottom: var(--gap-in);
+  }
+
+  .drill-banner--large + .flight-card {
+    right: calc(31cqw + 2 * var(--gap));
+  }
+
+  .drill-banner--large + .flight-card dl {
+    flex-direction: column;
   }
 
   /* Mock mode: the range runs under the header here, so below its buttons. */
@@ -744,52 +770,5 @@
   .panel-app .panel-app__main:has(.shot-view .drill-banner:not(.drill-banner--choices)) .simulate-bubble {
     top: calc(anchor(top) + 12px);
     right: 35vw;
-  }
-
-  .panel:has(> :is(.sim-problem, .aim-banner, .sim-player)) .shot-view .drill-banner:not(.drill-banner--choices) {
-    top: calc(var(--gap) + 2 * var(--tile) + 2 * var(--gap-in));
-  }
-
-  .shot-view__hero {
-    inset-block: calc(var(--gap) + var(--tile)) 0;
-    padding-left: var(--gap);
-  }
-
-  .shot-view:has(.drill-banner--choices) .shot-view__hero {
-    inset-block: 0;
-  }
-
-  /* The question's row can take two lines; the number gives up the room. */
-  .shot-view:has(.drill-banner--choices) .shot-view__big .shot-view__digits {
-    font-size: clamp(2.5rem, 50cqh, 16rem);
-  }
-
-  .shot-view__big .shot-view__digits {
-    font-size: clamp(4rem, min(58cqh, 27cqw), 16rem);
-  }
-
-  .shot-view .shot-view__sentence {
-    font-size: clamp(0.8rem, 7cqh, 0.9167rem);
-  }
-
-  .shot-view__replay {
-    right: var(--gap);
-    bottom: var(--gap-in);
-    border-radius: var(--tile-radius);
-  }
-
-  .shot-view .shot-view__stat {
-    min-height: 20vh;
-    padding: var(--gap-in) var(--gap-in) 0.5rem var(--gap);
-  }
-
-  .shot-view__label {
-    font-size: 0.75rem;
-  }
-
-  .shot-view__usual {
-    left: var(--gap);
-    right: var(--gap);
-    bottom: 0.5rem;
   }
 }

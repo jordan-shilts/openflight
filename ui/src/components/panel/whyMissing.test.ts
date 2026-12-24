@@ -55,6 +55,7 @@ describe('whyMissing', () => {
     const held = shot({
       estimated_carry_yards: 150,
       smash_factor: 1.3,
+      spin_rpm: 6900,
       doubtful: [{ field: 'direction', code: 'aim_held', text: 'x' }],
     });
     expect(whyCareful('launch_h', held)).toBe('Aim line carried over');

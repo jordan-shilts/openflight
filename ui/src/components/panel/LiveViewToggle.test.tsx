@@ -16,28 +16,22 @@ describe('LiveViewToggle', () => {
     for (const [view, label] of [
       ['shot', 'Picture'],
       ['metrics', 'Data'],
-      ['flight', 'Flight'],
     ] as const) {
       const html = render(view);
-      expect([...html.matchAll(/toggle__label">([^<]*)</g)].map((match) => match[1])).toEqual([
-        'Picture',
-        'Data',
-        'Flight',
-      ]);
+      expect([...html.matchAll(/toggle__label">([^<]*)</g)].map((match) => match[1])).toEqual(['Picture', 'Data']);
       expect(html.match(/aria-pressed="true"/g)).toHaveLength(1);
       expect(html).toContain(`aria-label="${label}" aria-pressed="true"`);
     }
   });
 
   it('marks the next view, the only one an upright phone has room for', () => {
-    expect(render('metrics')).toMatch(/live-view-toggle__next" aria-label="Flight"/);
+    expect(render('metrics')).toMatch(/live-view-toggle__next" aria-label="Picture"/);
     expect(render('metrics').match(/live-view-toggle__next/g)).toHaveLength(1);
   });
 
   it('comes back to the Picture after going through every view', () => {
     expect(nextLiveView('shot')).toBe('metrics');
-    expect(nextLiveView('metrics')).toBe('flight');
-    expect(nextLiveView('flight')).toBe('shot');
+    expect(nextLiveView('metrics')).toBe('shot');
   });
 
   it('shrinks to its icon on a phone held upright and shows only text on kiosks', () => {

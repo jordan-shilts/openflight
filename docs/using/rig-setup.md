@@ -86,7 +86,7 @@ the ball:
 | --- | --- |
 | Green, **Ready** | It can take a swing |
 | Amber, **Measuring**, filling left to right | The last swing is being read. Wait for Ready |
-| Green, **Ready** and **No ball seen** | The read finished and found no ball |
+| Green, **Ready** and **No ball seen** | The read finished and found no ball. A few words beside it say why, when the recorder knows |
 | Green, **Ready** and **Swing not read** | The radar read failed on that swing |
 | Green, **Ready** and **Swing missed** | A swing came while the radar was still reading the last one, and nothing could measure it |
 | Red, **Speed radar not ready** | The speed radar has not re-armed after the last swing: a swing now gets no club speed. Wait a moment for Ready |
