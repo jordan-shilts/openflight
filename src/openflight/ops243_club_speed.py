@@ -102,6 +102,7 @@ from __future__ import annotations
 import json
 import logging
 import queue
+import re
 import statistics
 import threading
 import time
@@ -148,6 +149,15 @@ RESULT_WAIT_S = 1.0
 MATCH_TOLERANCE_S = 0.5
 # This many empty or unreadable dumps in a row and the OPS is presumed gone.
 MAX_CONSECUTIVE_FAILURES = 3
+# Now and then the board answers S! with a line or two and no dump: 4 of some 385
+# saved triggers. A dump that has not got going after this long never does (at the
+# slowest setting seen, its first byte comes 0.2 s after S!), so it is asked for once more.
+BROKEN_REPLY_QUIET_S = 0.5
+BROKEN_REPLY_SHOWN = 200  # characters of it kept, to find out why
+# An answer to S! begins up to this long before the part after the trigger can have
+# filled: at most 14.9 ms on 374 saved dumps, 14.4 ms on the bench (2026-12-24).
+ANSWER_EARLY_MS = 18.0
+SAMPLE_TIME = re.compile(r'"sample_time"\s*:\s*"?([\d.]+)')
 # The board puts its trigger exactly S#n segments into the buffer (68.0 ms at
 # S#16, 30 ksps; every saved dump is 68.0, 26.0 or 205.0 ms). A dump is read at
 # the configured setting only when its trigger sits on that whole segment
@@ -774,10 +784,14 @@ def pick_ball(  # pylint: disable=too-many-return-statements
     return None
 
 
-# The board's own trigger (module docstring). The magnitude gate is the driver's
-# default; the bench test (test_ops243_self_trigger.py) shows what a club reads.
+# The board's own trigger (module docstring). The bench test
+# (test_ops243_self_trigger.py) shows what a club reads.
 SELF_TRIGGER_MPH = 25.0
-SELF_TRIGGER_MAGNITUDE = 25
+# How strong the echo must be (the board's SM). With nobody there it started on noise 3
+# times in 20 s at 25 and never at 50 to 400 (2026-12-24, 20 s each). Scaled from those
+# three noise dumps, 209 of 212 saved real strikes reach 50 and 207 reach 100. The five
+# that don't are chips with the ball under 24 mph; the weakest full shot is near 580.
+SELF_TRIGGER_MAGNITUDE = 100
 SELF_START_LEAD_S = 0.021
 # How often the port is looked at for a dump the board started itself.
 SELF_POLL_S = 0.004
@@ -1219,14 +1233,57 @@ class OPS243ClubSpeed(threading.Thread):
                 response = self._read_own_dump()
                 own = bool(response)  # else a stray reply to a command
             if not own:
-                response = self.radar.trigger_capture(timeout=DUMP_TIMEOUT_S)
+                response = self._ask_for_dump()
                 own = self._answered_too_soon()
-            result = self._process(timestamp, response, sent_by=before_send, self_started=own)
+            if len(response) < self.radar.BROKEN_REPLY_BYTES:
+                result = self._ask_again(timestamp, response, before_send)
+            else:
+                result = self._process(timestamp, response, sent_by=before_send, self_started=own)
         except Exception as error:  # pylint: disable=broad-exception-caught
             result = OPSCapture(timestamp, "no_dump", detail=f"{type(error).__name__}: {error}")
         # S! is written microseconds after this thread picks the trigger up.
         result.send_delay_ms = send_delay_ms
         self._finish_take(timestamp, result)
+
+    def _ask_for_dump(self) -> str:
+        return self.radar.trigger_capture(timeout=DUMP_TIMEOUT_S, quiet_s=BROKEN_REPLY_QUIET_S)
+
+    def _ask_again(self, timestamp: float, broken: str, before_send: float) -> OPSCapture:
+        """S! once more, after a reply that broke off before its dump.
+
+        The second dump is this swing's only when the board had stopped sampling and
+        kept its buffer (``_held_its_buffer``). Else it shows the moment after the ball
+        had gone, and "no ball" read off that would be false."""
+        text = f"{len(broken)} bytes back from S!: {broken[:BROKEN_REPLY_SHOWN]!r}"
+        waited_s = self.clock() - before_send
+        response = self._ask_for_dump()
+        whole = len(response) >= self.radar.BROKEN_REPLY_BYTES
+        if whole and self._held_its_buffer(broken, response):
+            result = self._process(timestamp, response, sent_by=before_send)
+            result.detail = "; ".join(filter(None, (result.detail, f"asked twice ({text})")))
+            result.ops_trigger_lag_ms = None  # timed from the second S!
+        else:
+            again = (
+                "asked again, it sent a later moment"
+                if whole
+                else f"asked again: {len(response)} bytes: {response[:BROKEN_REPLY_SHOWN]!r}"
+            )
+            result = OPSCapture(
+                timestamp,
+                "no_dump",
+                detail=f"{text}; {again}",
+                dump_s=self.clock() - before_send,
+                response_bytes=len(broken),
+            )
+        self.log(f"OPS243 broke off its answer after {waited_s:.2f} s ({result.detail})")
+        return result
+
+    @staticmethod
+    def _held_its_buffer(broken: str, response: str) -> bool:
+        """Whether a second S!'s dump is the buffer the first one had stopped at: only
+        the same sample time proves it. How soon the dump begins does not."""
+        first, second = (SAMPLE_TIME.search(text) for text in (broken, response))
+        return first is not None and second is not None and first[1] == second[1]
 
     def _read_own_dump(self, on_first_byte: Optional[Callable[[], None]] = None) -> str:
         """The dump the board started itself, whose first bytes are in the port."""
@@ -1237,15 +1294,15 @@ class OPS243ClubSpeed(threading.Thread):
         )
 
     def _answered_too_soon(self) -> bool:
-        """Whether S!'s dump started before the board can have filled the part after
-        S!: the board had triggered itself first, and this is its own dump."""
+        """Whether S!'s dump began sooner than any answer to S! does: the board had
+        triggered itself first, and this is its own dump."""
         if not self.self_trigger_on:
             return False
         sent = getattr(self.radar, "last_software_trigger_timestamp", None)
         first = getattr(self.radar, "last_software_trigger_first_byte_timestamp", None)
         if sent is None or first is None:
             return False
-        return (first - sent) * 1000.0 < self.post_ms - SEGMENT_SAMPLES / SAMPLE_RATE_KSPS
+        return (first - sent) * 1000.0 < self.post_ms - ANSWER_EARLY_MS
 
     def _take_self_started(self) -> None:
         """A dump the board started itself: tell the recorder, read it, keep it."""
@@ -1348,6 +1405,8 @@ class OPS243ClubSpeed(threading.Thread):
             "dump_s": None if result.dump_s is None else round(result.dump_s, 3),
             "armed_after_s": round(seconds, 3),
         }
+        if "bytes back from S!" in result.detail:
+            entry["detail"] = result.detail
         try:
             path = self.save_path.with_name(REARM_LOG_NAME)
             with path.open("a", encoding="utf-8") as handle:
@@ -1396,7 +1455,7 @@ class OPS243ClubSpeed(threading.Thread):
             sent = getattr(self.radar, "last_software_trigger_timestamp", None) or sent_by
             first_byte = getattr(self.radar, "last_software_trigger_first_byte_timestamp", None)
         dump_s = self.clock() - sent
-        if len(response) < 1000:
+        if len(response) < self.radar.BROKEN_REPLY_BYTES:
             return OPSCapture(
                 timestamp,
                 "no_dump",

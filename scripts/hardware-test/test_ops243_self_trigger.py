@@ -6,14 +6,19 @@ can show. Nobody has to hit a ball. Stop the recorder first: it owns the serial 
 
     sudo systemctl stop openflight-swing-recorder
     uv run python scripts/hardware-test/test_ops243_self_trigger.py
+    uv run python scripts/hardware-test/test_ops243_self_trigger.py --quiet
     uv run python scripts/hardware-test/test_ops243_self_trigger.py --wave 60
     sudo systemctl start openflight-swing-recorder
 
 1. ask:    ``S!`` (the camera's trigger) still gets a full dump in this mode, and ``PA``
-           alone makes the board ready for the next one.
+           alone makes the board ready for the next one. When only a line or two comes
+           back, it is asked once more, and "same_moment" says whether the board had
+           kept its buffer: only then can the recorder save such a swing.
 2. double: a second trigger while a dump is on its way. One dump must come, not two.
 3. still:  with nobody moving, the board starts nothing by itself. Asked at one level of
            echo after another (its SM setting), so the lowest quiet one is known.
+           --quiet [MINUTES] runs only this, at the recorder's own level, for 30 minutes:
+           20 seconds say little about an evening of play.
 4. wave:   (--wave SECONDS) swing a club through the ball's place, without a ball. Each
            start prints how late the Pi heard of it and the speeds in its dump. Try
            --magnitude lower when real swings start nothing, higher when hands do.
@@ -35,8 +40,11 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "src"))
 
 from openflight.ops243 import OPS243Radar  # noqa: E402  pylint: disable=wrong-import-position
 from openflight.ops243_club_speed import (  # noqa: E402  pylint: disable=wrong-import-position
+    BROKEN_REPLY_QUIET_S,
+    BROKEN_REPLY_SHOWN,
     DEFAULT_PORT,
     DEFAULT_PRE_TRIGGER_SEGMENTS,
+    SAMPLE_TIME,
     SELF_TRIGGER_MAGNITUDE,
     SELF_TRIGGER_MPH,
     OPS243ClubSpeed,
@@ -90,11 +98,22 @@ def ask(radar, note, times: int) -> bool:
     """Stage 1: ``S!`` and ``PA``, several times over."""
     good = 0
     for turn in range(1, times + 1):
-        response = radar.trigger_capture(timeout=6.0)
+        response = radar.trigger_capture(timeout=6.0, quiet_s=BROKEN_REPLY_QUIET_S)
         sent = radar.last_software_trigger_timestamp
         first = radar.last_software_trigger_first_byte_timestamp
         first_ms = None if first is None else round((first - sent) * 1000.0, 1)
         whole = len(response) >= DUMP_MIN_BYTES and '"Q"' in response
+        if len(response) < radar.BROKEN_REPLY_BYTES:
+            again = radar.trigger_capture(timeout=6.0, quiet_s=BROKEN_REPLY_QUIET_S)
+            moments = [SAMPLE_TIME.search(text) for text in (response, again)]
+            note(
+                "broken",
+                turn=turn,
+                text=response,
+                bytes_again=len(again),
+                same_moment=moments[0][1] == moments[1][1] if all(moments) else None,
+                start_again=again[:BROKEN_REPLY_SHOWN],
+            )
         rearmed = radar.rearm_internal_speed_trigger()
         good += whole and rearmed
         note("ask", turn=turn, bytes=len(response), first_byte_ms=first_ms, rearmed=rearmed)
@@ -205,6 +224,15 @@ def main() -> int:
         "--still", type=float, default=20.0, help="seconds of stage 3 at each level"
     )
     parser.add_argument("--wave", type=float, default=0.0, help="seconds of stage 4 (only that)")
+    parser.add_argument(
+        "--quiet",
+        type=float,
+        nargs="?",
+        const=30.0,
+        default=0.0,
+        metavar="MINUTES",
+        help="only stage 3, for this long (30), at --magnitude",
+    )
     args = parser.parse_args()
 
     log = Path.home() / f"ops243_self_trigger_{time.strftime('%Y%m%d_%H%M%S')}.jsonl"
@@ -226,6 +254,11 @@ def main() -> int:
         radar.connect(idle_first=True)
         note("board", firmware=radar.get_firmware_version(), baud=radar.baud)
         arm_self_trigger(radar, args.mph, args.magnitude)
+        if args.quiet:
+            good = still(radar, note, args.quiet * 60.0, args.magnitude)
+            print(f"{'PASS' if good else 'FAIL'}  still, level {args.magnitude}")
+            print(f"Saved to {log}")
+            return 0 if good else 1
         post_ms = split_ms(DEFAULT_PRE_TRIGGER_SEGMENTS)[1]
         print(f"A dump's first byte should come about {post_ms:.0f} ms after it is asked for.")
         passed = {
