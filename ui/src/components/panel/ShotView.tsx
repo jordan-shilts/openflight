@@ -9,6 +9,7 @@ import { useI18n } from '../../i18n/useI18n';
 import type { UnitSystem } from '../../utils/units';
 import { formatDistance, formatSpeed } from '../../utils/units';
 import { DrillBanner } from './DrillBanner';
+import { FlightCard } from './FlightCard';
 import { RangeScene } from './RangeScene';
 import { finishSentence, heroStatId, isLoose, shotSentence, shotStats, usualValue, type ShotStat } from './shotReadout';
 import { partSwings } from './shotPool';
@@ -74,6 +75,9 @@ function UsualBar({
     </span>
   );
 }
+
+/** Where the range's target line stands between the big number and the flight card. */
+const CARD_CENTER = 0.415;
 
 /** Spin's "6,100" needs smaller digits than "145" to fit the same spot. */
 const LONG_NUMBER_CHARS = 5;
@@ -151,6 +155,9 @@ export function ShotView({
   const showFlight = !unsure && !isPuttShot(shot);
   const canReplay = showFlight && (shot.trajectory?.points.length ?? 0) >= 2;
 
+  // A drill's own banner and target need that room.
+  const showCard = canReplay && !drill;
+
   if (!hero) {
     return null;
   }
@@ -177,6 +184,11 @@ export function ShotView({
     <span className="shot-view__words">{words}</span>
   );
 
+  const replayButton = canReplay ? (
+    <button type="button" className="shot-view__replay" onClick={() => setReplays((count) => count + 1)}>
+      {t('shot.replayFlight')}
+    </button>
+  ) : null;
   const banner = drill ? <DrillBanner drill={drill} /> : null;
   // Two shots can read the same; the number says that a new one came.
   const shotNumber = shot.shot_number == null ? null : t('shot.number', { number: shot.shot_number });
@@ -184,7 +196,7 @@ export function ShotView({
   const bannerRow = Boolean(drillStatus?.choices);
 
   return (
-    <div className={isOld ? 'shot-view shot-view--old' : 'shot-view'}>
+    <div className={`shot-view${isOld ? ' shot-view--old' : ''}${showCard ? ' shot-view--flight' : ''}`}>
       {bannerRow ? banner : null}
       <div className="shot-view__scene">
         <RangeScene
@@ -196,6 +208,7 @@ export function ShotView({
           unitSystem={unitSystem}
           targetYards={drill?.targetYards}
           old={isOld}
+          center={showCard ? CARD_CENTER : undefined}
         />
         {bannerRow ? null : banner}
         <div className="shot-view__hero">
@@ -210,11 +223,19 @@ export function ShotView({
           </button>
           <p className="shot-view__sentence">{drill?.sentence?.(shot) ?? shotSentence(shot, ranges, unitSystem)}</p>
         </div>
-        {canReplay ? (
-          <button type="button" className="shot-view__replay" onClick={() => setReplays((count) => count + 1)}>
-            {t('shot.replayFlight')}
-          </button>
-        ) : null}
+        {showCard ? (
+          <FlightCard
+            key={`card-${replays}`}
+            shot={shot}
+            earlierShots={sameClub}
+            animate={animate || mountedWithoutTrajectory || replays > 0}
+            unitSystem={unitSystem}
+          >
+            {replayButton}
+          </FlightCard>
+        ) : (
+          replayButton
+        )}
       </div>
 
       <div className="shot-view__strip">

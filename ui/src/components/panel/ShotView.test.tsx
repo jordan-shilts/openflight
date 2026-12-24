@@ -180,6 +180,35 @@ describe('ShotView', () => {
     expect(html).not.toContain('Replay flight');
   });
 
+  it('draws the flight from the side beside the big number, with its replay button', () => {
+    const html = render(makeShot());
+
+    expect(html).toContain('shot-view--flight');
+    expect(html).toMatch(/class="flight-card".*Replay flight/s);
+    expect(html.match(/Replay flight/g)).toHaveLength(1);
+  });
+
+  it('leaves the whole range to a shot with no flight to draw, and to a drill', () => {
+    const drill: Drill = {
+      kind: 'test',
+      profileId: 'morgan',
+      targetYards: 150,
+      describe: () => ({ caption: 'Ball 3 of 10', headline: '150 yds target', action: 'Stop' }),
+      onShot: () => {},
+      onAction: () => {},
+    };
+    for (const html of [
+      render(makeShot({ ball_speed_source: 'unsure' })),
+      render(makeShot({ club: 'putter', roll_distance_ft: 11.1, carry_spin_adjusted: 0, trajectory: null })),
+      render(makeShot({ trajectory: null })),
+      render(makeShot(), { drill }),
+    ]) {
+      expect(html).not.toContain('flight-card');
+      expect(html).not.toContain('shot-view--flight');
+    }
+    expect(render(makeShot(), { drill })).toContain('Replay flight');
+  });
+
   it('shows how far a putt rolled, with no flight to replay', () => {
     const html = render(makeShot({ club: 'putter', roll_distance_ft: 11.1, carry_spin_adjusted: 0, trajectory: null }));
 

@@ -294,7 +294,7 @@ describe('LivePanel', () => {
   describe('with the swing recorder reporting', () => {
     function renderWithBanner(
       shot: Shot | null,
-      view: 'metrics' | 'flight' = 'metrics',
+      view: 'metrics' | 'shot' = 'metrics',
       { state = 'ready', old = false }: { state?: MeasuringState; old?: boolean } = {}
     ) {
       return text(
@@ -321,27 +321,6 @@ describe('LivePanel', () => {
       expect(html.indexOf('test-banner')).toBeLessThan(html.indexOf('live-panel__grid'));
     });
 
-    it('keeps the line on the flight view', () => {
-      const html = renderWithBanner(
-        makeShot({
-          trajectory: {
-            points: [
-              [0, 0, 0, 0],
-              [107, 60, 0, 2.5],
-              [214, 0, 0, 5],
-            ],
-            carry_yards: 214,
-            apex_ft: 60,
-            landing_angle_deg: 40,
-            flight_time_s: 5,
-          },
-        }),
-        'flight'
-      );
-
-      expect(html).toContain('test-banner');
-    });
-
     it('says once, before the first swing, that it will show here', () => {
       const word = (html: string) => html.match(/live-panel__empty-title">([^<]*)</)?.[1];
       const html = renderWithBanner(null);
@@ -361,16 +340,14 @@ describe('LivePanel', () => {
 
       expect(renderWithBanner(shot)).toContain('<span>Shot 24</span>');
       expect(renderWithBanner(shot)).not.toContain('Last shot');
-      for (const view of ['metrics', 'flight'] as const) {
-        const html = renderWithBanner(shot, view, { old: true });
-        expect(html).toContain('<strong>Last shot</strong><span>Shot 24</span>');
-        expect(html).toContain('live-panel__body--old');
-      }
+      const old = renderWithBanner(shot, 'metrics', { old: true });
+      expect(old).toContain('<strong>Last shot</strong><span>Shot 24</span>');
+      expect(old).toContain('live-panel__body--old');
       expect(render(shot)).not.toContain('live-panel__shot-line');
     });
   });
 
-  describe('flight view', () => {
+  describe('the picture', () => {
     const trajectory = {
       points: [
         [0, 0, 0, 0],
@@ -383,7 +360,7 @@ describe('LivePanel', () => {
       flight_time_s: 6,
     };
 
-    function renderFlight(shots: Shot[], headerAction?: ReactNode) {
+    function renderPicture(shots: Shot[], headerAction?: ReactNode) {
       const latest = shots[shots.length - 1] ?? null;
       return text(
         renderToString(
@@ -395,21 +372,26 @@ describe('LivePanel', () => {
             clubLabel="DR"
             onSelectMetric={() => {}}
             headerAction={headerAction}
-            view="flight"
+            view="shot"
           />
         )
       );
     }
 
-    it('swaps the metric table for the side view under the same header', () => {
-      const html = renderFlight([makeShot({ trajectory })], <button type="button">Data</button>);
+    it('shows the flight from the side beside the range, not the tiles', () => {
+      const html = renderPicture([makeShot({ trajectory })], <button type="button">Data</button>);
 
-      expect(html).toContain('live-panel__body--flight');
+      expect(html).toContain('shot-view__range');
       expect(html).toContain('<svg class="flight-chart"');
       expect(html).not.toContain('live-panel__grid');
-      expect(html).toContain('panel-header__title">Live<');
-      expect(html).toContain('panel-header__club">DR<');
       expect(html).toMatch(/panel-header__actions[\s\S]*>Data</);
+    });
+
+    it('is behind the Data tiles too', () => {
+      const html = render(makeShot({ trajectory }));
+
+      expect(html).toContain('panel--on-range');
+      expect(html.indexOf('empty-range')).toBeLessThan(html.indexOf('live-panel__grid'));
     });
 
     it("lands the latest shot at the Carry tile's value and ghosts only this profile's earlier shots", () => {
@@ -417,20 +399,20 @@ describe('LivePanel', () => {
       const other = makeShot({ timestamp: '2026-08-19T09:59:00Z', trajectory, profile_id: 'alex' });
       const latest = makeShot({ trajectory });
 
-      const html = renderFlight([earlier, other, latest]);
+      const html = renderPicture([earlier, other, latest]);
 
       expect(html).toMatch(/flight-chart__landing"[^>]*>214 yds</);
       expect(html.match(/class="flight-chart__ghost"/g)).toHaveLength(1);
     });
 
     it('keeps the ready state before the first shot', () => {
-      const html = renderFlight([]);
+      const html = renderPicture([]);
 
       expect(html).toContain('Ready');
       expect(html).not.toContain('flight-chart');
     });
 
-    it('defaults to the metric table', () => {
+    it('defaults to the tiles', () => {
       const html = render(makeShot({ trajectory }));
 
       expect(html).toContain('live-panel__grid');

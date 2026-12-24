@@ -1,18 +1,10 @@
-import { useMemo, useRef, useState } from 'react';
+import { useMemo, useRef, type ReactNode } from 'react';
 import type { Shot, ShotTrajectory } from '../../types/shot';
-import { getDisplayCarryYards, hasMeasuredStartLine, isPuttShot } from '../../types/shot';
+import { getDisplayCarryYards, hasMeasuredStartLine } from '../../types/shot';
 import { useChartSize, useFlightTime, type ChartSize } from '../../hooks/useFlightPlayback';
 import { useI18n } from '../../i18n/useI18n';
 import type { UnitSystem } from '../../utils/units';
-import {
-  convertHeightFromFeet,
-  formatDistance,
-  formatRollDistance,
-  getDistanceUnit,
-  getHeightUnit,
-  getRollDistanceUnit,
-} from '../../utils/units';
-import { MetricCard } from '../ui/MetricCard';
+import { convertHeightFromFeet, formatDistance, getDistanceUnit, getHeightUnit } from '../../utils/units';
 import {
   apexPoint,
   areaPoints,
@@ -31,19 +23,21 @@ import {
 } from './flightChart';
 import { carryProvenance, isLoose } from './provenance';
 import { sideText } from './shotReadout';
-import './FlightView.css';
+import './FlightCard.css';
 
-interface FlightViewProps {
+interface FlightCardProps {
   shot: Shot;
   earlierShots: Shot[];
   /** Play the flight once on mount; otherwise draw it landed. */
   animate: boolean;
   unitSystem: UnitSystem;
+  /** Beside the facts, for a button. */
+  children?: ReactNode;
 }
 
 /** Used until the first measurement, and for server rendering in tests. */
 const DEFAULT_SIZE: ChartSize = { width: 800, height: 320, rem: 16 };
-/** Tick label size; keep in step with `.flight-chart__tick` in panel.css. */
+/** Tick label size; keep in step with `.flight-chart__tick` in FlightCard.css. */
 const TICK_REM = 0.5625;
 
 function chartFrame(size: ChartSize): ChartFrame {
@@ -110,7 +104,10 @@ function FlightChart({
   const plotLeft = frame.left;
   const plotRight = frame.width - frame.right;
   const distanceTicks = axisTicks(axes.maxDistance, axes.distanceStep);
-  const heightTicks = axisTicks(axes.maxHeight, axes.heightStep);
+  const allHeights = axisTicks(axes.maxHeight, axes.heightStep);
+  // On a low chart the numbers would run into each other: then the highest is enough.
+  const heightGap = (ground - frame.top) / Math.max(1, allHeights.length - 1);
+  const heightTicks = heightGap < tickPx * 1.3 ? [0, axes.maxHeight] : allHeights;
   const apexLabelX = apex
     ? Math.min(plotRight - tickPx * 4, Math.max(plotLeft + tickPx * 4, projectX(apex.distance, axes, frame)))
     : 0;
@@ -118,7 +115,7 @@ function FlightChart({
   const landingLabelAfter = landingX < plotLeft + (plotRight - plotLeft) * 0.2;
 
   return (
-    <div ref={chartRef} className="flight-view__chart">
+    <div ref={chartRef} className="flight-card__side">
       <svg className="flight-chart" viewBox={`0 0 ${size.width} ${size.height}`} role="img" aria-label={ariaLabel}>
         <g className="flight-chart__grid" aria-hidden="true">
           {distanceTicks.map((tick, index) => {
@@ -278,10 +275,12 @@ function FlightTopView({
   const fitsAbove = labelAbove - tickPx >= tickPx * 0.3;
   const labelY = ball.lateral >= 0 ? (fitsBelow ? labelBelow : labelAbove) : fitsAbove ? labelAbove : labelBelow;
   const offline = offlineLabel(trajectory, unitSystem);
+  // Too short for a scale: the landing label says the side on its own.
+  const showScale = size.height >= tickPx * 4.5;
   const extentLabel = `${formatTick(extent)} ${getDistanceUnit(unitSystem)}`;
 
   return (
-    <div ref={chartRef} className="flight-view__top">
+    <div ref={chartRef} className="flight-card__top">
       <svg
         className="flight-chart flight-chart--top"
         viewBox={`0 0 ${size.width} ${size.height}`}
@@ -290,31 +289,35 @@ function FlightTopView({
       >
         <g className="flight-chart__grid" aria-hidden="true">
           <line className="flight-chart__target" x1={plotLeft} x2={plotRight} y1={targetLine} y2={targetLine} />
-          <text
-            className="flight-chart__tick"
-            x={plotLeft - tickPx * 0.5}
-            y={projectLateral(-extent, extent, frame) + tickPx * 0.9}
-            textAnchor="end"
-          >
-            {t('flight.leftShort')}
-          </text>
-          <text
-            className="flight-chart__tick"
-            x={plotLeft - tickPx * 0.5}
-            y={projectLateral(extent, extent, frame)}
-            textAnchor="end"
-          >
-            {t('flight.rightShort')}
-          </text>
-          {/* Top-left stays clear: every flight starts on the target line. */}
-          <text
-            className="flight-chart__tick"
-            x={plotLeft + tickPx * 0.6}
-            y={projectLateral(-extent, extent, frame) + tickPx * 0.9}
-            textAnchor="start"
-          >
-            {`± ${extentLabel}`}
-          </text>
+          {showScale ? (
+            <>
+              <text
+                className="flight-chart__tick"
+                x={plotLeft - tickPx * 0.5}
+                y={projectLateral(-extent, extent, frame) + tickPx * 0.9}
+                textAnchor="end"
+              >
+                {t('flight.leftShort')}
+              </text>
+              <text
+                className="flight-chart__tick"
+                x={plotLeft - tickPx * 0.5}
+                y={projectLateral(extent, extent, frame)}
+                textAnchor="end"
+              >
+                {t('flight.rightShort')}
+              </text>
+              {/* Top-left stays clear: every flight starts on the target line. */}
+              <text
+                className="flight-chart__tick"
+                x={plotLeft + tickPx * 0.6}
+                y={projectLateral(-extent, extent, frame) + tickPx * 0.9}
+                textAnchor="start"
+              >
+                {`± ${extentLabel}`}
+              </text>
+            </>
+          ) : null}
         </g>
 
         <g className="flight-chart__ghosts" aria-hidden="true">
@@ -398,13 +401,12 @@ function hasMeasuredDirection(shot: Shot): boolean {
 }
 
 /**
- * Side view of the latest shot over the player's earlier flights; it lands at
- * the Carry tile's value. A top view joins it when the direction was measured.
+ * The flight from the side and, when the direction was measured, from above,
+ * over the earlier flights. It lands at the Carry tile's value. Nothing
+ * without a flight: an unsure read, a putt or a shot the server flew nowhere.
  */
-export function FlightView({ shot, earlierShots, animate, unitSystem }: FlightViewProps) {
+export function FlightCard({ shot, earlierShots, animate, unitSystem, children }: FlightCardProps) {
   const { t } = useI18n();
-  // An enriched shot can get its trajectory after mounting; play it when it lands.
-  const [mountedWithoutTrajectory] = useState(() => !shot.trajectory);
   const ghosts = useMemo(
     () =>
       earlierShots.flatMap((earlier) =>
@@ -413,77 +415,37 @@ export function FlightView({ shot, earlierShots, animate, unitSystem }: FlightVi
     [earlierShots]
   );
   const trajectory = shot.trajectory && shot.trajectory.points.length >= 2 ? shot.trajectory : null;
-
   const provenance = carryProvenance(shot);
-  if (provenance === 'unsure') {
-    return (
-      <div className="flight-view flight-view--empty">
-        <span className="panel__empty-title">{t('shot.unsureTitle')}</span>
-        <span className="panel__empty-detail">{t('shot.unsureDetail')}</span>
-      </div>
-    );
-  }
-
-  if (isPuttShot(shot)) {
-    return (
-      <div className="flight-view flight-view--empty">
-        <span className="panel__empty-title">{t('flight.putt')}</span>
-        <span className="panel__empty-detail">
-          {t('flight.puttDetail', {
-            distance: formatRollDistance(shot.roll_distance_ft, unitSystem),
-            unit: getRollDistanceUnit(unitSystem),
-          })}
-        </span>
-      </div>
-    );
-  }
-
-  if (!trajectory) {
-    return (
-      <div className="flight-view flight-view--empty">
-        <span className="panel__empty-title">{t('flight.unavailable')}</span>
-        <span className="panel__empty-detail">{t('flight.unavailableDetail')}</span>
-      </div>
-    );
-  }
-
+  if (!trajectory || provenance === 'unsure') return null;
   const distanceUnit = getDistanceUnit(unitSystem);
   const heightUnit = getHeightUnit(unitSystem);
   const carry = formatDistance(getDisplayCarryYards(shot), unitSystem, 0);
   const apex = convertHeightFromFeet(trajectory.apex_ft, unitSystem).toFixed(0);
-  // The whole flight is worked out from the same speed and angle as the carry.
-  const loose = isLoose(provenance) ? provenance : undefined;
-  const estimatedWord = loose ? t(`shot.${loose}`) : null;
-
+  const estimatedWord = isLoose(provenance) ? t(`shot.${provenance}`) : null;
   return (
-    <div className="flight-view">
+    <div className="flight-card">
       <FlightCharts
         trajectory={trajectory}
         ghosts={ghosts}
-        animate={animate || mountedWithoutTrajectory}
+        animate={animate}
         showTopView={hasMeasuredDirection(shot)}
         unitSystem={unitSystem}
         carryLabel={`${carry} ${distanceUnit}`}
         ariaLabel={withWord(t('flight.chartLabel', { carry, distanceUnit, apex, heightUnit }), estimatedWord)}
         estimatedWord={estimatedWord}
       />
-      <div className={`flight-view__readout${loose ? ' flight-view__readout--loose' : ''}`}>
-        <MetricCard label={t('metric.carry')} value={carry} unit={distanceUnit} labelPosition="above" loose={loose} />
-        <MetricCard label={t('flight.apex')} value={apex} unit={heightUnit} labelPosition="above" loose={loose} />
-        <MetricCard
-          label={t('flight.landingAngle')}
-          value={trajectory.landing_angle_deg.toFixed(1)}
-          unit="°"
-          labelPosition="above"
-          loose={loose}
-        />
-        <MetricCard
-          label={t('flight.hangTime')}
-          value={trajectory.flight_time_s.toFixed(1)}
-          unit="s"
-          labelPosition="above"
-          loose={loose}
-        />
+      <div className="flight-card__facts">
+        <dl>
+          <div>
+            <dt>{t('flight.landingAngle')}</dt>
+            <dd>{withWord(`${trajectory.landing_angle_deg.toFixed(1)}°`, estimatedWord)}</dd>
+          </div>
+          <div>
+            <dt>{t('flight.hangTime')}</dt>
+            <dd>{withWord(`${trajectory.flight_time_s.toFixed(1)} s`, estimatedWord)}</dd>
+          </div>
+        </dl>
+        {children}
       </div>
     </div>
   );

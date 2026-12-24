@@ -659,7 +659,7 @@
   }
 
   /* The game's name over the shot it missed, so the box stays two lines high. */
-  .panel:has(> .live-panel__body--shot) > .sim-problem {
+  .panel:has(> .live-panel__body) > .sim-problem {
     display: grid;
     grid-template-columns: auto minmax(0, 1fr) auto;
     grid-template-areas: 'dot label more' 'dot detail more';
@@ -682,7 +682,29 @@
     grid-area: more;
   }
 
-  /* On Data and Flight an alert takes the place of the names in the header: its own row would crush the picture. */
+  /* The same two lines for the aim: what is wrong over what to do. */
+  .panel:has(> .live-panel__body) > .aim-banner {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    align-content: center;
+    padding-inline: 0.8rem;
+    line-height: 1.15;
+  }
+
+  .aim-banner__dot {
+    grid-row: 1 / 3;
+  }
+
+  .panel:has(> .live-panel__body) > .sim-player {
+    padding-block: 0;
+  }
+
+  :is(.aim-banner__detail, .sim-player__text) {
+    font-size: 0.7rem;
+    line-height: 1.1;
+  }
+
+  /* On Data an alert takes the place of the names in the header: its own row would crush the tiles. */
   .panel:has(> .live-panel__body:not(.live-panel__body--shot)) {
     position: relative;
   }
@@ -693,11 +715,17 @@
     left: var(--gap);
     z-index: 2;
     width: auto;
-    max-width: calc(100% - 14rem);
+    /* Clear of the header's buttons. */
+    max-width: 43%;
     height: var(--tile);
     min-height: 0;
+    padding: 0 0.8rem;
     border: 0;
     border-radius: var(--tile-radius);
+  }
+
+  .panel:has(> .live-panel__body:not(.live-panel__body--shot)) > .aim-banner .aim-banner__label {
+    font-size: 0.8rem;
   }
 
   .panel:has(> .live-panel__body:not(.live-panel__body--shot)):has(> :is(.sim-problem, .aim-banner, .sim-player))

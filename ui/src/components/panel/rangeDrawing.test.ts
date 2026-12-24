@@ -54,6 +54,12 @@ describe('range scene', () => {
     }
   });
 
+  it('moves the target line over for the flight card, except on an upright phone', () => {
+    expect(sceneView(KIOSK, 150, [], 0.4).centerX).toBeCloseTo(KIOSK.width * 0.4);
+    const phone = { ...PHONE, height: 260 };
+    expect(sceneView(phone, 150, [], 0.4).centerX).toBe(sceneView(phone, 150).centerX);
+  });
+
   it('zooms in for a chip, and has a picture for a shot with no carry', () => {
     expect(sceneView(KIOSK, 10).scale).toBeLessThan(sceneView(KIOSK, 150).scale);
     expect(sceneView(KIOSK, 0).scale).toBe(1);

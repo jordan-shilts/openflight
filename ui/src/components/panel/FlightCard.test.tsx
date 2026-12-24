@@ -4,10 +4,10 @@ import { renderToString } from 'react-dom/server';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Shot, ShotTrajectory } from '../../types/shot';
 import type { UnitSystem } from '../../utils/units';
-import { FlightView } from './FlightView';
+import { FlightCard } from './FlightCard';
 import { buildLiveMetrics } from './liveMetrics';
 
-const css = readFileSync(fileURLToPath(new URL('./panel.css', import.meta.url)), 'utf8');
+const css = readFileSync(fileURLToPath(new URL('./FlightCard.css', import.meta.url)), 'utf8');
 
 function text(html: string): string {
   return html.replace(/<!-- -->/g, '');
@@ -60,7 +60,7 @@ function makeShot(overrides: Partial<Shot> = {}): Shot {
 
 function render(shot: Shot, earlierShots: Shot[] = [], animate = false, unitSystem: UnitSystem = 'imperial'): string {
   return text(
-    renderToString(<FlightView shot={shot} earlierShots={earlierShots} animate={animate} unitSystem={unitSystem} />)
+    renderToString(<FlightCard shot={shot} earlierShots={earlierShots} animate={animate} unitSystem={unitSystem} />)
   );
 }
 
@@ -70,21 +70,19 @@ function polylinePointCount(html: string, className: string): number[] {
   );
 }
 
-describe('FlightView', () => {
+describe('FlightCard', () => {
   afterEach(() => {
     vi.unstubAllGlobals();
   });
 
-  it('says a putt has no flight and how far it rolled', () => {
-    const putt = makeShot({ club: 'putter', carry_spin_adjusted: 0, trajectory: null, roll_distance_ft: 11.1 });
+  it('stays away when there is no flight to draw: a putt, an unsure read, or a shot flown nowhere', () => {
+    const { points } = flightOf(263.4, 92.6);
+    const onePoint = { ...flightOf(263.4, 92.6), points: points.slice(0, 1) };
 
-    const html = render(putt);
-
-    expect(html).toContain('flight-view--empty');
-    expect(html).toContain('No flight for a putt');
-    expect(html).toContain('It rolled 11 ft along the green');
-    expect(html).not.toContain('<svg');
-    expect(render(putt, [], false, 'metric')).toContain('It rolled 3.4 m along the green');
+    expect(render(makeShot({ club: 'putter', carry_spin_adjusted: 0, trajectory: null }))).toBe('');
+    expect(render(makeShot({ ball_speed_source: 'unsure' }))).toBe('');
+    expect(render(makeShot({ trajectory: null }))).toBe('');
+    expect(render(makeShot({ trajectory: onePoint }))).toBe('');
   });
 
   it('draws the landed flight with apex and landing labels', () => {
@@ -114,13 +112,18 @@ describe('FlightView', () => {
     }
   });
 
-  it('shows carry, apex, landing angle and hang time underneath', () => {
-    const html = render(makeShot());
-    const labels = [...html.matchAll(/metric-card__label[^>]*>([^<]+)/g)].map((match) => match[1]);
-    const values = [...html.matchAll(/metric-card__value">([^<]+)/g)].map((match) => match[1]);
+  it('gives the landing angle and hang time underneath, beside whatever it is handed', () => {
+    const html = text(
+      renderToString(
+        <FlightCard shot={makeShot()} earlierShots={[]} animate={false} unitSystem="imperial">
+          <button type="button">Replay flight</button>
+        </FlightCard>
+      )
+    );
 
-    expect(labels).toEqual(['Carry', 'Apex', 'Landing angle', 'Hang time']);
-    expect(values).toEqual(['263', '93', '38.4', '6.0']);
+    expect(html).toContain('<dt>Landing angle</dt><dd>38.4°</dd>');
+    expect(html).toContain('<dt>Hang time</dt><dd>6.0 s</dd>');
+    expect(html).toMatch(/<\/dl><button type="button">Replay flight/);
   });
 
   it('switches every label to meters for metric units', () => {
@@ -163,22 +166,6 @@ describe('FlightView', () => {
     expect(html).toContain('flight-chart__landing');
   });
 
-  it('explains a shot that has no simulated flight', () => {
-    const html = render(makeShot({ trajectory: null, carry_spin_adjusted: null }));
-
-    expect(html).not.toContain('<svg');
-    expect(html).toContain('No flight for this shot');
-    expect(html).toContain('The flight needs a launch angle and the ballistics model');
-  });
-
-  it('draws no flight for an unsure read', () => {
-    const html = render(makeShot({ ball_speed_source: 'unsure' }));
-
-    expect(html).toContain('Unsure read');
-    expect(html).not.toContain('<svg');
-    expect(html).not.toContain('263');
-  });
-
   it('keeps an unsure flight out of the earlier ones too', () => {
     const earlier = [makeShot({ timestamp: 'a', ball_speed_source: 'unsure' }), makeShot({ timestamp: 'b' })];
 
@@ -191,15 +178,9 @@ describe('FlightView', () => {
     expect(html).toContain('flight-chart__flight--estimated');
     expect(html).toContain('Apex 93 ft estimated');
     expect(html).toContain('263 yds estimated');
-    expect(html.match(/metric-card__value--outlined/g)).toHaveLength(4);
+    expect(html).toContain('38.4° estimated');
+    expect(html).toContain('6.0 s estimated');
     expect(render(makeShot())).not.toContain('estimated');
-  });
-
-  it('treats a trajectory without a launch and landing point as no flight', () => {
-    const html = render(makeShot({ trajectory: { ...flightOf(263.4, 92.6), points: [[0, 0, 0, 0]] } }));
-
-    expect(html).not.toContain('<svg');
-    expect(html).toContain('No flight for this shot');
   });
 
   describe('top view', () => {
@@ -219,7 +200,7 @@ describe('FlightView', () => {
     it('joins the side view when the start direction was measured', () => {
       const html = render(makeShot());
 
-      expect(html).toContain('class="flight-view__top"');
+      expect(html).toContain('class="flight-card__top"');
       expect(html).toContain('aria-label="Top view of the flight: 2 yds left"');
       expect(html).toMatch(/flight-chart__offline"[^>]*>2 yds left</);
       expect(polylinePointCount(html, 'flight-chart__flight flight-chart__flight--top')).toEqual([5]);
@@ -285,14 +266,14 @@ describe('FlightView', () => {
     it('is left out when the direction was only estimated', () => {
       const html = render(makeShot({ angle_source: 'estimated', launch_angle_horizontal_source: 'estimated' }));
 
-      expect(html).not.toContain('flight-view__top');
+      expect(html).not.toContain('flight-card__top');
       expect(html).toContain('<svg class="flight-chart"');
     });
 
     it('is left out when only the vertical launch was measured', () => {
       const html = render(makeShot({ angle_source: 'radar', launch_angle_horizontal_source: 'estimated' }));
 
-      expect(html).not.toContain('flight-view__top');
+      expect(html).not.toContain('flight-card__top');
     });
 
     it('shows a derived spin axis even when the start line was estimated', () => {
@@ -300,21 +281,14 @@ describe('FlightView', () => {
         makeShot({ angle_source: 'estimated', launch_angle_horizontal_source: 'estimated', spin_axis_deg: 6 })
       );
 
-      expect(html).toContain('flight-view__top');
+      expect(html).toContain('flight-card__top');
     });
 
     it('holds its landing label back until the animated ball lands', () => {
       const html = render(makeShot(), [], true);
 
-      expect(html).toContain('flight-view__top');
+      expect(html).toContain('flight-card__top');
       expect(html).not.toContain('flight-chart__offline');
-    });
-
-    it('is a short strip sized in rem that the side view gives way to', () => {
-      expect(css).toMatch(
-        /\.flight-view__top \{[^}]*flex: 0 0 auto;[^}]*height: clamp\([\d.]+rem, [\d.]+vh, [\d.]+rem\)/
-      );
-      expect(css).toMatch(/\.flight-chart__target \{[^}]*stroke-dasharray/);
     });
   });
 
@@ -324,12 +298,5 @@ describe('FlightView', () => {
     expect(css).toMatch(/\.flight-chart__ghost \{[^}]*stroke: color-mix\(in srgb, var\(--color-text\)/);
     expect(css).toMatch(/\.flight-chart__tick \{[^}]*font-size: 0\.5625rem/);
     expect(css).toMatch(/\.flight-chart__label \{[^}]*font-size: [\d.]+rem/);
-  });
-
-  it('keeps the chart in a 4:3 box with a 2x2 readout on a phone held upright', () => {
-    const portrait = css.match(/@media \(max-width: 640px\) and \(orientation: portrait\) \{([\s\S]*?)\n\}/)?.[1] ?? '';
-
-    expect(portrait).toMatch(/\.flight-view__chart \{[^}]*aspect-ratio: 4 \/ 3/);
-    expect(portrait).toMatch(/\.flight-view__readout \{[^}]*grid-template-columns: repeat\(2, minmax\(0, 1fr\)\)/);
   });
 });

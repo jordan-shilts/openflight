@@ -21,6 +21,8 @@ interface RangeSceneProps {
   targetYards?: number;
   /** A later swing gave no shot (yet): the flight steps back, the range stays. */
   old?: boolean;
+  /** Where the target line stands, as a share of the width. */
+  center?: number;
 }
 
 /** Used until the first measurement. */
@@ -37,6 +39,7 @@ export function RangeScene({
   unitSystem,
   targetYards,
   old = false,
+  center,
 }: RangeSceneProps) {
   const holderRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -46,8 +49,8 @@ export function RangeScene({
 
   const points = useMemo(() => (trajectory ? toRangePoints(trajectory) : []), [trajectory]);
   const view = useMemo(
-    () => sceneView(size, Math.max(showFlight ? getDisplayCarryYards(shot) : 0, targetYards ?? 0), points),
-    [size, shot, showFlight, points, targetYards]
+    () => sceneView(size, Math.max(showFlight ? getDisplayCarryYards(shot) : 0, targetYards ?? 0), points, center),
+    [size, shot, showFlight, points, targetYards, center]
   );
   const earlier = useMemo(
     () =>
@@ -71,7 +74,7 @@ export function RangeScene({
     if (!canvas || !ctx) {
       return;
     }
-    paintBackdrop(canvas, ctx, view, unitSystem);
+    paintBackdrop(canvas, ctx, view, unitSystem, center === undefined || view.portrait);
     drawFlight(ctx, view, {
       flown: points.length > 0 ? flownBy(points, time) : [],
       landed: trajectory !== null && time >= trajectory.flight_time_s,
@@ -81,7 +84,7 @@ export function RangeScene({
       targetYards,
       opacity: old ? OLD_SHOT_OPACITY : 1,
     });
-  }, [old, targetYards, view, points, time, trajectory, directionKnown, earlier, landingLabel, unitSystem]);
+  }, [old, targetYards, view, points, time, trajectory, directionKnown, earlier, landingLabel, unitSystem, center]);
 
   return (
     <div ref={holderRef} className="shot-view__range" aria-hidden="true">

@@ -7,8 +7,8 @@ import './EmptyRange.css';
 
 const DEFAULT_SIZE = { width: 1024, height: 528, rem: 24 };
 
-/** The empty range, behind a screen's tiles. */
-export function EmptyRange() {
+/** The empty range, behind a screen's tiles; its distances show only where nothing lies over them. */
+export function EmptyRange({ labels = false }: { labels?: boolean }) {
   const holderRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const { unitSystem } = useUnitPreference();
@@ -17,8 +17,8 @@ export function EmptyRange() {
   useEffect(() => {
     const canvas = canvasRef.current;
     const ctx = canvas?.getContext('2d');
-    if (canvas && ctx) paintBackdrop(canvas, ctx, view, unitSystem);
-  }, [view, unitSystem]);
+    if (canvas && ctx) paintBackdrop(canvas, ctx, view, unitSystem, labels);
+  }, [view, unitSystem, labels]);
   return (
     <div ref={holderRef} className="empty-range" aria-hidden="true">
       <canvas ref={canvasRef} />

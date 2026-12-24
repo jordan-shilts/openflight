@@ -49,8 +49,9 @@ export function project(view: SceneView, distance: number, height: number, later
   };
 }
 
-function viewAt(size: { width: number; height: number; rem: number }, scale: number): SceneView {
-  const portrait = size.width < size.height * 1.4;
+function viewAt(size: { width: number; height: number; rem: number }, scale: number, center?: number): SceneView {
+  // A phone stays one when its range is cut short: nothing else is this narrow in its own type size.
+  const portrait = size.width < size.height * 1.4 || size.width < size.rem * 28;
   const horizon = size.height * (portrait ? 0.64 : 0.6);
   const ball = size.height * 0.94;
   return {
@@ -58,7 +59,7 @@ function viewAt(size: { width: number; height: number; rem: number }, scale: num
     scale,
     horizon,
     // The big number sits on the left, so the range opens up to its right.
-    centerX: size.width * (portrait ? 0.74 : 0.645),
+    centerX: size.width * (portrait ? 0.74 : (center ?? 0.645)),
     focal: ((ball - horizon) * CAMERA_BACK) / CAMERA_UP,
     portrait,
   };
@@ -68,7 +69,9 @@ function viewAt(size: { width: number; height: number; rem: number }, scale: num
 export function sceneView(
   size: { width: number; height: number; rem: number },
   carryYards: number,
-  points: FlightPoint[] = []
+  points: FlightPoint[] = [],
+  /** Where the target line stands, as a share of the width; upright phones keep their own. */
+  center?: number
 ): SceneView {
   const wanted = Math.min(MAX_CARRY_SCALE, Math.max(MIN_SCALE, (carryYards || REFERENCE_CARRY) / REFERENCE_CARRY));
   let steps = Math.round(wanted / SCALE_STEP);
@@ -76,10 +79,10 @@ export function sceneView(
   const top = size.height * TOP_MARGIN;
   const fits = (view: SceneView) =>
     points.every((point) => project(view, point.distance, point.height, point.lateral).y >= top);
-  let view = viewAt(size, steps * SCALE_STEP);
+  let view = viewAt(size, steps * SCALE_STEP, center);
   while (steps < maxSteps && !fits(view)) {
     steps += 1;
-    view = viewAt(size, steps * SCALE_STEP);
+    view = viewAt(size, steps * SCALE_STEP, center);
   }
   return view;
 }
@@ -233,7 +236,7 @@ function drawPines(ctx: CanvasRenderingContext2D, view: SceneView): void {
   }
 }
 
-function drawYardages(ctx: CanvasRenderingContext2D, view: SceneView, yardsPerUnit: number): void {
+function drawYardages(ctx: CanvasRenderingContext2D, view: SceneView, yardsPerUnit: number, labels: boolean): void {
   const text = view.rem * 0.62;
   const step = yardageStep(view.scale);
   ctx.font = `600 ${text}px Outfit, sans-serif`;
@@ -254,6 +257,7 @@ function drawYardages(ctx: CanvasRenderingContext2D, view: SceneView, yardsPerUn
     ctx.lineWidth = 1.2;
     trace(ctx, [left, right]);
     ctx.stroke();
+    if (!labels) continue;
     ctx.fillStyle = '#fff8e6';
     ctx.textAlign = offscreen ? 'right' : 'left';
     ctx.fillText(
@@ -266,11 +270,16 @@ function drawYardages(ctx: CanvasRenderingContext2D, view: SceneView, yardsPerUn
 }
 
 /** Everything that stays put during a flight. */
-export function drawBackdrop(ctx: CanvasRenderingContext2D, view: SceneView, yardsPerUnit: number): void {
+export function drawBackdrop(
+  ctx: CanvasRenderingContext2D,
+  view: SceneView,
+  yardsPerUnit: number,
+  labels = true
+): void {
   drawSky(ctx, view);
   drawTurf(ctx, view);
   drawPines(ctx, view);
-  drawYardages(ctx, view, yardsPerUnit);
+  drawYardages(ctx, view, yardsPerUnit, labels);
   // Darkens the side the big number stands on.
   const shade = ctx.createLinearGradient(0, 0, view.width * (view.portrait ? 0.85 : 0.55), 0);
   shade.addColorStop(0, 'rgba(11,32,39,0.72)');

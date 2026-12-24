@@ -10,10 +10,13 @@ over the range the ball flew down.
   from shot to shot; tap again to go back.
   The full screen number also names the shot ("Shot 24") and says which side it
   finished.
+- **The card on the right** draws the flight from the side and, when the direction
+  was read, from above, over your earlier shots with that club. Under it are the
+  landing angle and hang time. It steps aside for a putt, an unsure read or a drill.
 - **Replay flight** plays the ball flight again.
-- The switch at the top shows which view you are on: **Picture** (this one),
-  **Data** (every number at once) or **Flight** (the side and top views). Tap
-  another to go straight to it. An upright phone has one button, which opens the next.
+- The switch at the top shows which view you are on: **Picture** (this one) or
+  **Data** (every number at once, over the same range). An upright phone has one
+  button, which opens the other.
 
 ## The last shot
 
@@ -22,8 +25,8 @@ screen is dimmed and its caption starts with **Last shot**. It stays that way
 after a swing with no ball seen or one that was not read, so a dimmed number is
 never the swing you just made. A ball raked into place can set the camera off
 too; that is why the number stays instead of being cleared. A new shot comes up
-at full strength, even when it reads the same as the one before. Data and
-Flight do the same, and name the shot above the numbers.
+at full strength, even when it reads the same as the one before. Data does
+the same, and names the shot above the numbers.
 
 ![After a swing with no ball seen: the row says Ready and No ball seen, and the dimmed 148 is marked Last shot](images/shot-screen-last.png)
 
@@ -51,17 +54,17 @@ named who is not here.
 
 ## How far to trust a number
 
-The Shot, Data and Flight views follow the same rules.
+Picture and Data follow the same rules.
 
 | It looks like | It means |
 | --- | --- |
 | Solid digits | A sensor read it, or it was worked out from numbers sensors read. Carry says **calculated**, never measured. |
 | Outlined digits | **Estimated**: no sensor read it, or carry rests on an estimated launch angle. |
 | A few words in place of a number, such as **Club not seen** | Nothing measured it, and that is why. |
-| **Unsure read** | Something was hit, but its speed is not certain. It is saved and was not sent to the game. Flight draws no line for it. |
+| **Unsure read** | Something was hit, but its speed is not certain. It is saved and was not sent to the game. No flight is drawn for it. |
 | **Not aimed** on the start direction | The camera had no target line, so left or right is not known. It never joins your usual. |
 | A dotted flight line | Nobody read the direction, so the line goes straight ahead. |
-| A dashed line in the Flight view | The flight rests on an estimate, and so do its apex, landing angle and hang time. |
+| A dashed line on the flight card | The flight rests on an estimate, and so do its apex, landing angle and hang time. |
 
 ## Your usual
 
