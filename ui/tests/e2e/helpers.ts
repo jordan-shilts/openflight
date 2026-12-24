@@ -275,4 +275,37 @@ export async function overflowingLiveMetricMetadata(page: Page): Promise<string[
   });
 }
 
+/** A stand-in for the recorder's camera picture, with the ball at `ballX`. */
+export const aimPicture = (ballX: number) =>
+  `<svg xmlns="http://www.w3.org/2000/svg" width="640" height="400"><rect width="640" height="400" fill="#444"/>` +
+  `<rect y="190" width="640" height="210" fill="#5c5c5c"/><circle cx="${ballX}" cy="230" r="7" fill="#fff"/></svg>`;
+
+/** The aim reading that goes with it: lined up when the ball is at 320. */
+export const aimReading = (ballX: number) => ({
+  status: 'set',
+  verdict: ballX === 320 ? 'behind_ball' : 'slide',
+  usable: true,
+  bump_deg: 0,
+  turn_deg: 0,
+  turn_direction: 'left',
+  scene_match: null,
+  target_yaw_deg: null,
+  ball_line: { ball_seen: true, used: true, slide_in: 2.6, slide_direction: 'right' },
+  swings: { count: 0, needed: 3, median_hla_axis_deg: null, kept: 0 },
+  level: { pitch_deg: 0, roll_deg: 0, pitch_change_deg: 0.1, roll_change_deg: 0, calibrated: true },
+  view: {
+    width: 640,
+    height: 400,
+    guide: [
+      [320, 5],
+      [320, 395],
+    ],
+    line: [
+      [ballX, 5],
+      [ballX, 395],
+    ],
+    ball: { x: ballX, y: 230, diameter: 14 },
+  },
+});
+
 export { expect };

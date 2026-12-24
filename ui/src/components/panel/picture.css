@@ -468,6 +468,11 @@
     right: var(--gap);
   }
 
+  /* Mock mode: the range runs under the header here, so below its buttons. */
+  .panel-app .panel-app__main:has(.shot-view):not(:has(.drill-banner)) .simulate-bubble {
+    top: calc(anchor(top) + var(--gap) + var(--tile) + var(--gap-in));
+  }
+
   /* Mock mode: beside the drill's card, never on its Stop button. */
   .panel-app .panel-app__main:has(.shot-view .drill-banner:not(.drill-banner--choices)) .simulate-bubble {
     top: calc(anchor(top) + 12px);
@@ -485,6 +490,11 @@
 
   .shot-view:has(.drill-banner--choices) .shot-view__hero {
     inset-block: 0;
+  }
+
+  /* The question's row can take two lines; the number gives up the room. */
+  .shot-view:has(.drill-banner--choices) .shot-view__big .shot-view__digits {
+    font-size: clamp(2.5rem, 50cqh, 16rem);
   }
 
   .shot-view__big .shot-view__digits {
