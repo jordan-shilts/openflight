@@ -1,4 +1,5 @@
 import { test, type Page } from '@playwright/test';
+import { BAG_CLUB_IDS, getClubLabel } from '../../src/data/clubs';
 import {
   expect,
   gotoApp,
@@ -8,6 +9,7 @@ import {
   simulateShot,
   withControlSocket,
   openView,
+  textOnEveryPage,
 } from './helpers';
 
 const PHONE_PORTRAIT = { width: 390, height: 844 };
@@ -46,9 +48,10 @@ async function open(page: Page, tab: string, shots: unknown[] = STORED_SHOTS) {
 
 const fitsSideways = (page: Page) =>
   page.evaluate(() =>
-    [document.documentElement, ...document.querySelectorAll('.page, .session-sheet__body')].every(
-      (element) => element.scrollWidth <= element.clientWidth + 1
-    )
+    [
+      document.documentElement,
+      ...document.querySelectorAll('.picture-page, .picture-page__side, .session-sheet__body'),
+    ].every((element) => element.scrollWidth <= element.clientWidth + 1)
   );
 
 for (const viewport of [...KIOSK_VIEWPORTS, PHONE_PORTRAIT]) {
@@ -63,41 +66,77 @@ for (const viewport of [...KIOSK_VIEWPORTS, PHONE_PORTRAIT]) {
       });
     });
 
-    test('bag shows the gap, drags without picking, and opens a tapped club', async ({ page }) => {
+    test('bag shows the gap and every club, opens a tapped club and says what counted', async ({ page }) => {
       await open(page, 'Bag');
       await expect(page.getByText('Widest gap: 26 yds between 7 Iron and 8 Iron.')).toBeVisible();
-      await expect(page.locator('.bag__club')).toHaveCount(11);
+      const tiles = page.locator('.club-tile');
+      await expect(tiles).toHaveCount(11);
+      for (const tile of await tiles.all()) {
+        await expect(tile).toBeInViewport({ ratio: 0.99 });
+        expect((await tile.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+      }
       expect(await fitsSideways(page)).toBe(true);
 
-      const row = await page.locator('.bag__club').nth(2).boundingBox();
-      expect(row!.height).toBeGreaterThanOrEqual(44);
-      await page.mouse.move(row!.x + 40, row!.y + 20);
-      await page.mouse.down();
-      await page.mouse.move(row!.x + 40, row!.y - 80, { steps: 6 });
-      await page.mouse.up();
-      expect(await page.locator('.page').evaluate((element) => element.scrollTop)).toBeGreaterThan(20);
-      await expect(page.locator('.bag__club').nth(2)).toHaveAttribute('aria-pressed', 'false');
-
       await page.getByRole('button', { name: 'Pitching Wedge', exact: false }).tap();
-      await expect(page.getByRole('region', { name: 'Pitching Wedge' })).toContainText('Shots counted: 8.');
+      await expect(page.getByRole('region', { name: 'Pitching Wedge' })).toContainText('8 of 10 land');
+      await page.getByRole('button', { name: '82 shots saved, all counted.' }).tap();
+      const counted = page.getByRole('dialog', { name: '82 shots saved, all counted.' });
+      await expect(counted).toBeInViewport({ ratio: 1 });
+      await expect(counted).toContainText('Shots counted: 8.');
+      await counted.getByRole('button', { name: 'Close' }).tap();
+      await expect(counted).toBeHidden();
+
       await page.getByRole('button', { name: 'Lob Wedge', exact: false }).tap();
       await expect(page.getByRole('region', { name: 'Lob Wedge' })).toContainText('5 shots are needed');
     });
 
+    test('bag reaches every club of a full bag with the page buttons, without picking one', async ({ page }) => {
+      await open(
+        page,
+        'Bag',
+        BAG_CLUB_IDS.flatMap((club, place) =>
+          STORED_SHOTS.slice(0, 5).map((shot, index) => ({
+            ...shot,
+            shot_number: 9500 + place * 10 + index,
+            club,
+            carry_yards: 250 - place * 9 + index,
+          }))
+        )
+      );
+      const tiles = page.getByRole('group', { name: 'Bag', exact: true });
+      const names = await textOnEveryPage(tiles, tiles.locator('.club-tile__name'));
+      expect(names).toEqual(BAG_CLUB_IDS.map(getClubLabel));
+      await expect(page.getByRole('region', { name: 'Driver' })).toBeVisible();
+
+      await tiles.getByRole('button', { name: 'Lob Wedge', exact: false }).tap();
+      await expect(page.getByRole('region', { name: 'Lob Wedge' })).toBeVisible();
+    });
+
     test('session, shots and stats all show every saved shot', async ({ page }) => {
+      const total = STORED_SHOTS.length;
       await open(page, 'Session');
       // Simulated balls step aside once real ones are stored.
-      await expect(page.getByRole('heading', { name: `Balls saved: ${STORED_SHOTS.length}` })).toBeVisible();
+      await expect(page.getByRole('button', { name: `All shots ${total}` })).toHaveAttribute('aria-pressed', 'true');
       expect(await fitsSideways(page)).toBe(true);
-      await page.getByRole('button', { name: 'Today' }).tap();
+      const side = page.locator('.picture-page__side');
+      const balls = await side.locator('.session__shot').first().getAttribute('aria-label');
+      expect(balls).toContain(`Ball ${total}, `);
+      expect(await textOnEveryPage(side, side.locator('.session__shot'))).toHaveLength(total);
+      await expect(side.locator('.session__shot').last()).toHaveAttribute('aria-label', /^Ball 1, /);
+
+      await page.getByRole('button', { name: 'Today 0' }).tap();
       await expect(page.getByText('No balls yet')).toBeVisible();
-      await page.getByRole('button', { name: 'All shots' }).tap();
-      await expect(page.locator('.session__shot')).toHaveCount(8);
+      await page.getByRole('button', { name: `All shots ${total}` }).tap();
+      await expect(page.locator('.session__shot').first()).toHaveAttribute(
+        'aria-label',
+        new RegExp(`^Ball ${total}, `)
+      );
 
       await openView(page, 'Shots');
-      await expect(page.locator('.shots-panel__row')).toHaveCount(STORED_SHOTS.length);
+      const numbers = await textOnEveryPage(page.locator('.shots-panel'), page.locator('.shots-panel__index'));
+      expect(numbers).toEqual(Array.from({ length: total }, (_, index) => String(total - index)));
       await openView(page, 'Stats');
-      await expect(page.getByRole('button', { name: `All (${STORED_SHOTS.length})` })).toBeVisible();
+      await expect(page.getByRole('button', { name: `All (${total})` })).toBeVisible();
     });
 
     test('session opens a ball, deletes it only after a second tap, and recaps without clearing', async ({ page }) => {

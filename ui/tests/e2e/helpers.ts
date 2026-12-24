@@ -1,4 +1,4 @@
-import { expect, type Page } from '@playwright/test';
+import { expect, type Locator, type Page } from '@playwright/test';
 import { io, type Socket } from 'socket.io-client';
 
 const UI_URL = 'http://127.0.0.1:5173';
@@ -123,6 +123,21 @@ export async function openView(page: Page, name: string) {
     await card('Troubleshooting').click();
   }
   await card(name).click();
+}
+
+/** Turns every page with the page buttons, as a finger would, and returns the text of each item in order. */
+export async function textOnEveryPage(scope: Locator, items: Locator): Promise<string[]> {
+  const next = scope.getByRole('button', { name: 'Next page' });
+  const previous = scope.getByRole('button', { name: 'Previous page' });
+  await expect(previous).toBeDisabled();
+  const found: string[] = [];
+  for (let page = 1; ; page += 1) {
+    await expect(scope.locator('.pager__place')).toHaveText(new RegExp(`^Page ${page} of `));
+    for (const item of await items.all()) await expect(item).toBeInViewport({ ratio: 0.99 });
+    found.push(...(await items.allTextContents()));
+    if (await next.isDisabled()) return found;
+    await next.click();
+  }
 }
 
 /** Live opens on the Shot screen; the ten-tile table is one tap away. */

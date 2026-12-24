@@ -145,6 +145,7 @@ test('keeps a shot that came before the last one was marked', async ({ page }) =
   await expect(page.locator('.shot-view')).toContainText('143');
 
   await openView(page, 'Practice');
+  await page.getByRole('button', { name: 'Still to mark 2' }).click();
   const waiting = page.locator('.proving__item', { hasText: 'mph' });
   await expect(waiting.first()).toContainText('140 mph');
   await waiting.first().getByRole('button', { name: 'Right' }).click();

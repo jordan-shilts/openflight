@@ -468,6 +468,12 @@
     right: var(--gap);
   }
 
+  /* Mock mode: beside the drill's card, never on its Stop button. */
+  .panel-app .panel-app__main:has(.shot-view .drill-banner:not(.drill-banner--choices)) .simulate-bubble {
+    top: calc(anchor(top) + 12px);
+    right: 35vw;
+  }
+
   .panel:has(> :is(.sim-problem, .aim-banner, .sim-player)) .shot-view .drill-banner:not(.drill-banner--choices) {
     top: calc(var(--gap) + 2 * var(--tile) + 2 * var(--gap-in));
   }
