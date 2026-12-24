@@ -10,6 +10,8 @@ the monitor, and only looks back: nothing on it can change a shot, a club or a
 player, or shut anything down. Live shots still need
 [the monitor's own page](phone.md) on its Wi-Fi.
 
+![Session, Bag, Shots and More on the website, on a phone](images/shots-website.png)
+
 It is off until you set it up. It runs in your own [Vercel](https://vercel.com)
 account.
 
