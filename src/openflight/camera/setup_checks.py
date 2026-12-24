@@ -12,11 +12,19 @@ ball line's anchor now each need three things:
 * still: the tilt does not change within a burst of readings or between two
   readings (``STEADY_TILT_DEG``), and the scene and the ball do not move while
   a still is taken or between two stills. Else "Hold still".
+* light: the ball's part of the picture is not too dark to see a ball in
+  (dim, ``DARK_MEDIAN``, and nothing in it as bright over it as a ball,
+  ``REST_MIN_BALL_CONTRAST``). Else "Too dark".
 * a ball: a spot the size of a ball at the ball's distance (``SIZE_RANGE`` of
   ``ball_px``), round (``MAX_ELONGATION``), bright against the mat
   (``flight_fit.REST_MIN_BALL_CONTRAST``) and, with the camera calibrated,
   lying on the mat plane: the lens height it gives (``auto_height``) within
   ``PLANE_TOLERANCE_M`` of the rig's. Else "No ball seen".
+
+Second false green, 2026-12-23: level (0.9 deg nose down, 0.3 deg roll) on
+a wood floor by a wall, the picture nearly black and no ball in it, and Setup
+said "Behind the ball". Level and still are not enough: no verdict that says
+how the monitor stands is shown without a ball that passes the checks.
 
 Nothing here changes a measurement: it only says whether the screen may say
 the monitor is set up, and whether a swing may teach the ball line.
@@ -30,7 +38,13 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from .flight_fit import REST_DISC_RADIUS_PX, REST_MIN_BALL_CONTRAST, CameraGeometry, RestingBall
+from .flight_fit import (
+    REST_DISC_RADIUS_PX,
+    REST_MIN_BALL_CONTRAST,
+    REST_SEARCH,
+    CameraGeometry,
+    RestingBall,
+)
 from .self_geometry import CameraCalibration, auto_height
 
 GOLF_BALL_M = 0.04267
@@ -59,10 +73,34 @@ MAX_ELONGATION = 2.5
 # or a sloped mat moves it a few cm.
 PLANE_TOLERANCE_M = 0.15
 
+# Too dark: the ball search region's median under this many counts, and
+# nothing in it standing REST_MIN_BALL_CONTRAST over that. Saved Setup stills
+# (Dec 6-23): dim garages read medians 6-27 with the ball at 84-241; the
+# stills with nothing over ~35 had no lit ball to find.
+DARK_MEDIAN = 20.0
+
 # Setup's verdicts when the gate refuses, in the order they are told
 LEVEL = "level"  # "Level the monitor"
 HOLD_STILL = "hold_still"  # "Hold still"
+TOO_DARK = "too_dark"  # "Too dark"
 NO_BALL = "no_ball"  # "No ball seen"
+
+
+def too_dark(image: np.ndarray) -> bool:
+    """Whether the part of the picture where the ball rests is too dark for the
+    strike check to see one in."""
+    image = np.asarray(image, dtype=np.float32)
+    if image.ndim != 2 or not image.size:
+        return True
+    height, width = image.shape
+    region = image[
+        int(REST_SEARCH[0] * height) : int(REST_SEARCH[1] * height),
+        int(REST_SEARCH[2] * width) : int(REST_SEARCH[3] * width),
+    ]
+    if not region.size:
+        return True
+    median = float(np.median(region))
+    return median < DARK_MEDIAN and float(region.max()) - median < REST_MIN_BALL_CONTRAST
 
 
 def _finite(value) -> float | None:
@@ -243,14 +281,19 @@ class Steadiness:
         return moving
 
 
-def gate(level: str | None, moving: bool, ball: list[str] | None) -> tuple[str | None, dict]:
-    """The verdict that replaces a green one (None: it stands) and why.
-    ``ball`` None when no ball is needed (the scene's line, not the ball's)."""
-    why = {"level": level, "moving": moving, "ball": ball or []}
+def gate(
+    level: str | None, moving: bool, ball: list[str] | None, *, dark: bool = False
+) -> tuple[str | None, dict]:
+    """The verdict that replaces a green one (None: it stands) and why, in the
+    order they are told: level, still, light, ball. ``ball`` is the failed ball
+    checks (``ball_problems``)."""
+    why = {"level": level, "moving": moving, "dark": dark, "ball": ball or []}
     if level is not None:
         return LEVEL, why
     if moving:
         return HOLD_STILL, why
+    if dark:
+        return TOO_DARK, why
     if ball:
         return NO_BALL, why
     return None, why

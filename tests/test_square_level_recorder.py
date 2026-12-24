@@ -141,7 +141,8 @@ def post_json(url):
 # --- GET /aim ---------------------------------------------------------------------------------
 
 
-def test_aim_reports_the_turn_and_the_level_live(tmp_path, scene, geometry):
+def test_aim_reports_the_turn_and_the_level_live(tmp_path, scene, geometry, monkeypatch):
+    real_ball(monkeypatch)
     camera = Camera(scene, shift=-22)  # the monitor turned ~2.4 deg right since the line was set
     aim, check = make_check(tmp_path, camera, tilt=Tilt(), geometry=geometry)
     aim.set_straight(frame_from(scene, 0), 1.66, "clubs")
@@ -194,7 +195,8 @@ def test_a_reading_is_reused_for_a_second(tmp_path, scene):
     assert first["age_s"] == 0.0
 
 
-def test_no_frames_are_read_while_a_swing_is_being_captured(tmp_path, scene):
+def test_no_frames_are_read_while_a_swing_is_being_captured(tmp_path, scene, monkeypatch):
+    real_ball(monkeypatch)
     camera = Camera(scene)
     clock = Clock()
     aim, check = make_check(tmp_path, camera, clock=clock, tilt=Level())
@@ -252,7 +254,8 @@ def test_set_straight_needs_three_full_swings(tmp_path, scene):
     assert CameraAim.load(tmp_path / "aim.json").target_yaw_deg is None
 
 
-def test_set_straight_uses_the_swings_and_the_scene_now(tmp_path, scene):
+def test_set_straight_uses_the_swings_and_the_scene_now(tmp_path, scene, monkeypatch):
+    real_ball(monkeypatch)
     camera = Camera(scene, shift=-50)
     aim, check = make_check(tmp_path, camera, tilt=Level())
     for hla in (2.4, 2.5, 2.7):

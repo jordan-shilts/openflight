@@ -70,6 +70,7 @@ export const en = {
   'square.levelIt': 'Level the monitor',
   'square.holdStill': 'Hold still',
   'square.noBall': 'No ball seen',
+  'square.tooDark': 'Too dark',
   'square.slide': 'Behind the ball, {inches} in off — slide it {direction}',
   'square.notBehind': 'Not behind the ball — slide the monitor {inches} in {direction}',
   'square.ballLineOn': 'Aim: line through the ball (on)',

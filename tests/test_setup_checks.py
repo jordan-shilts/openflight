@@ -155,7 +155,7 @@ def test_the_same_blob_with_the_monitor_level_and_still_is_behind_the_ball(
     _, check = setup(tmp_path, Camera(scene), Tilt(), calibration)
     body = check.report()
     assert body["verdict"] == "behind_ball"
-    assert body["setup_check"] == {"level": None, "moving": False, "ball": []}
+    assert body["setup_check"] == {"level": None, "moving": False, "dark": False, "ball": []}
 
 
 def test_only_the_tilt_held_off_level_turns_it_back(tmp_path, scene, calibration):
@@ -189,14 +189,18 @@ def test_without_a_saved_level_level_ground_is_the_reference(tmp_path, scene):
 
 
 def test_square_on_the_scenes_line_needs_the_monitor_level_too(tmp_path, scene, calibration):
-    aim, check = setup(
-        tmp_path, Camera(scene, ball=None), Tilt(*HELD_IN_THE_AIR), calibration, ball_line=False
-    )
+    aim, check = setup(tmp_path, Camera(scene), Tilt(*HELD_IN_THE_AIR), calibration, ball_line=False)
     aim.set_straight(frame_from(scene, 0), 0.0, "clubs")
     assert check.report()["verdict"] == "level"
+    _, check = setup(tmp_path, Camera(scene), Tilt(), calibration, ball_line=False)
+    check.aim.set_straight(frame_from(scene, 0), 0.0, "clubs")
+    assert check.report()["verdict"] == "square"
+
+
+def test_square_on_the_scenes_line_needs_a_ball_too(tmp_path, scene, calibration):
     _, check = setup(tmp_path, Camera(scene, ball=None), Tilt(), calibration, ball_line=False)
     check.aim.set_straight(frame_from(scene, 0), 0.0, "clubs")
-    assert check.report()["verdict"] == "square"  # no ball needed for the scene's line
+    assert check.report()["verdict"] == "no_ball"
 
 
 # --- moving -------------------------------------------------------------------------------------
@@ -313,7 +317,78 @@ def test_gate_order_and_reasons():
     assert setup_checks.gate("tilted", True, ["none"])[0] == "level"
     assert setup_checks.gate(None, True, ["none"])[0] == "hold_still"
     assert setup_checks.gate(None, False, ["size"])[0] == "no_ball"
+    assert setup_checks.gate(None, False, ["none"], dark=True)[0] == "too_dark"
+    assert setup_checks.gate(None, True, ["none"], dark=True)[0] == "hold_still"
     assert setup_checks.gate(None, False, None) == (
-        None, {"level": None, "moving": False, "ball": []},
+        None, {"level": None, "moving": False, "dark": False, "ball": []},
     )
     assert WIDTH == 640
+
+
+# --- the second false green: level, still, and nothing to see ----------------------------------
+
+# 0.9 deg nose down and 0.3 deg roll from level ground (no calibration on that rig)
+NEARLY_LEVEL = (-0.9, 0.3)
+
+
+class Picture:
+    """A fixed picture with a little sensor noise per frame."""
+
+    def __init__(self, image):
+        self.image, self.count, self.capture_busy = image, 0, False
+
+    def latest_frame(self):
+        self.count += 1
+        rng = np.random.default_rng(700 + self.count)
+        frame = self.image + rng.normal(0, 1.0, self.image.shape)
+        return SimpleNamespace(image=np.clip(frame, 0, 255).astype(np.float32),
+                               sensor_timestamp_ns=self.count)
+
+
+def floor_by_a_wall(seed: int = 5) -> np.ndarray:
+    """Wood floor boards below a textured wall: bright enough, grain and seams, no ball."""
+    from scipy import ndimage  # noqa: PLC0415
+
+    rng = np.random.default_rng(seed)
+    height, width = 400, WIDTH
+    wall = ndimage.gaussian_filter(rng.normal(0, 1, (height, width)), 2) * 25 + 120
+    yy, xx = np.mgrid[:height, :width]
+    grain = 12 * np.sin(xx / 3.0 + 4 * np.sin(yy / 40.0)) + rng.normal(0, 3, (height, width))
+    floor = 85 + grain
+    floor[:, ::45] -= 30  # the seams between boards
+    image = np.where(yy < 170, wall, floor)
+    return np.clip(image, 0, 255)
+
+
+@pytest.mark.parametrize("ball_line", [True, False], ids=["ball line", "scene line"])
+def test_a_near_black_picture_with_no_ball_is_too_dark(tmp_path, ball_line):
+    black = np.full((400, WIDTH), 3.0)
+    black[60:90, 500:540] = 9.0  # a faint reflection off the wall: nothing a ball could be
+    aim, check = setup(tmp_path, Picture(black), Tilt(*NEARLY_LEVEL), None, ball_line=ball_line)
+    if not ball_line:
+        aim.set_straight(frame_from(garage(), 0), 0.0, "clubs")  # set in the light earlier
+    body = check.report()
+    assert body["verdict"] == "too_dark"
+    assert body["setup_check"]["dark"] is True
+    assert body["setup_check"]["level"] is None and body["setup_check"]["moving"] is False
+    assert setup_checks.too_dark(black)
+
+
+@pytest.mark.parametrize("ball_line", [True, False], ids=["ball line", "scene line"])
+def test_a_level_monitor_seeing_floor_and_wall_but_no_ball_says_no_ball_seen(tmp_path, ball_line):
+    scene = floor_by_a_wall()
+    aim, check = setup(tmp_path, Picture(scene), Tilt(*NEARLY_LEVEL), None, ball_line=ball_line)
+    if not ball_line:
+        aim.set_straight(scene, 0.0, "clubs")  # the scene's line: square, but no ball
+    body = check.report()
+    assert body["verdict"] == "no_ball"
+    assert body["setup_check"]["dark"] is False
+    assert body["setup_check"]["ball"]
+    assert not setup_checks.too_dark(scene)
+    assert not aim.ball_line_anchored
+
+
+def test_a_dim_garage_with_a_lit_ball_is_not_too_dark(scene):
+    # the saved garage stills: medians 6-27 counts, the ball 84-241
+    dim = blob(frame_from(scene, 0) * 0.3, *BALL_UV, peak=150.0)
+    assert not setup_checks.too_dark(dim)

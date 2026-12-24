@@ -3532,8 +3532,9 @@ class AimCheck:
         calibration: CameraCalibration | None,
     ) -> tuple[str | None, dict] | None:
         """Whether Setup may say the monitor is square or behind the ball
-        (``setup_checks``): level, still and, with the ball line on, a real
-        ball in view. None without a picture (the verdict says so already)."""
+        (``setup_checks``): level, still, light enough and a real ball in view
+        (the teed ball with the ball line on, else the resting ball). None
+        without a picture (the verdict says so already)."""
         if square is None or still is None:
             return None
         level = setup_checks.level_problem(tilt.pitch_deg, tilt.roll_deg, calibration)
@@ -3545,17 +3546,15 @@ class AimCheck:
             square.teed,
             still[1].get("moving"),
         )
-        ball = None
-        if self.aim.ball_line:
-            ball = setup_checks.ball_problems(
-                still[0],
-                square.teed,
-                square.geometry,
-                calibration=calibration,
-                pitch_deg=tilt.pitch_deg,
-                roll_deg=tilt.roll_deg,
-            )
-        return setup_checks.gate(level, moving, ball)
+        ball = setup_checks.ball_problems(
+            still[0],
+            square.teed,
+            square.geometry,
+            calibration=calibration,
+            pitch_deg=tilt.pitch_deg,
+            roll_deg=tilt.roll_deg,
+        )
+        return setup_checks.gate(level, moving, ball, dark=setup_checks.too_dark(still[0]))
 
     def report(self) -> dict:
         """The body of ``GET /aim``."""
@@ -3599,6 +3598,8 @@ class AimCheck:
             teed = find_resting_ball(image, hint=self._teed_ball_hint(image.shape))
             bearing = resting_ball_bearing(geometry, image.shape, teed)
         reading = self.aim.ball_line_aim(scene, bearing, None, full_swing=True, learn=False)
+        if teed is None:
+            teed = resting  # the ball Setup's checks judge, with the ball line off
         return SquareReading(scene, reading, bearing, distance, geometry, teed)
 
     def _square_body(self, square: "SquareReading | None", still, check=None) -> dict:

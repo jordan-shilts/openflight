@@ -72,6 +72,7 @@ export const pt: Messages = {
   'square.levelIt': 'Nivele o monitor',
   'square.holdStill': 'Mantenha parado',
   'square.noBall': 'Nenhuma bola vista',
+  'square.tooDark': 'Escuro demais',
   'square.slide': 'Atrás da bola, {inches} in fora: deslize-o para a {direction}',
   'square.notBehind': 'Não está atrás da bola: deslize o monitor {inches} in para a {direction}',
   'square.ballLineOn': 'Mira: linha pela bola (ligada)',

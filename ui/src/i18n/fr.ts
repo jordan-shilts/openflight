@@ -74,6 +74,7 @@ export const fr: Messages = {
   'square.levelIt': 'Mettez le moniteur à niveau',
   'square.holdStill': 'Ne bougez plus',
   'square.noBall': 'Aucune balle visible',
+  'square.tooDark': 'Trop sombre',
   'square.slide': 'Derrière la balle, décalé de {inches} in : glissez-le à {direction}',
   'square.notBehind': 'Pas derrière la balle : glissez le moniteur de {inches} in à {direction}',
   'square.ballLineOn': 'Visée : ligne par la balle (activée)',

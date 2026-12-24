@@ -66,6 +66,8 @@ export function squareLine(state: CameraAimState, t: Translate): SquareLine | nu
       return { tone: 'bad', text: t('square.levelIt') };
     case 'hold_still':
       return { tone: 'warn', text: t('square.holdStill') };
+    case 'too_dark':
+      return { tone: 'bad', text: t('square.tooDark') };
     case 'no_ball':
       return { tone: 'bad', text: t('square.noBall') };
     case 'hidden':

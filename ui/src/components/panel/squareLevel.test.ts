@@ -50,6 +50,8 @@ describe('squareLine', () => {
     expect(tilted).toEqual({ tone: 'bad', text: 'Level the monitor' });
     expect(squareLine(report({ verdict: 'hold_still' }), t)).toEqual({ tone: 'warn', text: 'Hold still' });
     expect(squareLine(report({ verdict: 'no_ball' }), t)).toEqual({ tone: 'bad', text: 'No ball seen' });
+    // level on a dark floor, nothing in view
+    expect(squareLine(report({ verdict: 'too_dark' }), t)).toEqual({ tone: 'bad', text: 'Too dark' });
   });
 
   it('says how far to slide the monitor to stand behind the ball', () => {

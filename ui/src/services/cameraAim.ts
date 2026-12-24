@@ -20,6 +20,7 @@ export type AimVerdict =
   // or (ball line on) no real ball is in view
   | 'level'
   | 'hold_still'
+  | 'too_dark'
   | 'no_ball';
 
 /**
@@ -60,7 +61,12 @@ export interface CameraAimReport {
   target_yaw_deg: number | null;
   ball_line?: CameraAimBallLine | null;
   /** Why Setup is not green: the level, whether it moved, the ball checks failed. */
-  setup_check?: { level: 'tilted' | 'unreadable' | null; moving: boolean; ball: string[] } | null;
+  setup_check?: {
+    level: 'tilted' | 'unreadable' | null;
+    moving: boolean;
+    dark?: boolean;
+    ball: string[];
+  } | null;
   swings: { count: number; needed: number; median_hla_axis_deg: number | null; kept: number };
   level: CameraAimLevel | null;
   stale?: boolean;
