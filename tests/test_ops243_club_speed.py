@@ -664,6 +664,21 @@ def test_without_a_sample_time_the_second_dumps_first_byte_tells(
     assert (worker.verdict_for(swing, 120.0).club_speed_mph is not None) is kept
 
 
+def test_an_early_dump_proves_nothing_when_the_board_also_starts_itself():
+    """Review of PR 100: between the two S! the board can have started on the follow-through."""
+    worker = OPS243ClubSpeed("/dev/fake-ops", radar_factory=lambda port: FakeRadar())
+    later = synthetic_dump(85.0, 120.0).replace('"10.000"', '"10.600"')
+    radar = worker.radar = FakeRadar([later])
+    radar.trigger_capture()
+    radar.last_software_trigger_first_byte_timestamp = radar.last_software_trigger_timestamp + 0.005
+    held = worker._held_its_buffer  # pylint: disable=protected-access
+
+    assert held("", later)
+    worker.self_trigger_on = True
+    assert not held("", later)
+    assert held(later[:30], later)  # the same sample time still does
+
+
 def test_a_serial_error_mid_session_turns_club_speed_off_once(stop_workers):
     radar = FakeRadar([serial.SerialException("device reports readiness but returned no data")])
     worker, logs = started(radar)

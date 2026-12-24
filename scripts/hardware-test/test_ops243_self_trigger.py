@@ -105,13 +105,13 @@ def ask(radar, note, times: int) -> bool:
         whole = len(response) >= DUMP_MIN_BYTES and '"Q"' in response
         if len(response) < radar.BROKEN_REPLY_BYTES:
             again = radar.trigger_capture(timeout=6.0, quiet_s=BROKEN_REPLY_QUIET_S)
-            times = [SAMPLE_TIME.search(text) for text in (response, again)]
+            moments = [SAMPLE_TIME.search(text) for text in (response, again)]
             note(
                 "broken",
                 turn=turn,
                 text=response,
                 bytes_again=len(again),
-                same_moment=times[0][1] == times[1][1] if all(times) else None,
+                same_moment=moments[0][1] == moments[1][1] if all(moments) else None,
                 start_again=again[:BROKEN_REPLY_SHOWN],
             )
         rearmed = radar.rearm_internal_speed_trigger()

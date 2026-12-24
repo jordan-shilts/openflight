@@ -1278,10 +1278,13 @@ class OPS243ClubSpeed(threading.Thread):
     def _held_its_buffer(self, broken: str, response: str) -> bool:
         """Whether a second S!'s dump is the buffer the first one had stopped at: the
         same sample time, or, with none in the first reply, a dump that began before
-        the board can have filled the part after a trigger."""
+        the board can have filled the part after a trigger. A board that also starts
+        itself can be early with a later movement, so there only the time counts."""
         first, second = (SAMPLE_TIME.search(text) for text in (broken, response))
         if first is not None:
             return second is not None and first[1] == second[1]
+        if self.self_trigger_on:
+            return False
         return response.lstrip().startswith('{"sample_time"') and self._sooner_than_a_fill()
 
     def _read_own_dump(self, on_first_byte: Optional[Callable[[], None]] = None) -> str:
