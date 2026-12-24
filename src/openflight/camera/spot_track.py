@@ -467,8 +467,11 @@ def follow_spots(  # pylint: disable=too-many-arguments,too-many-locals
             ratio, sigma = _own_speed(camera, spots, index, params[row], speed_mps)
             track = replace(track, speed_ratio=ratio, speed_sigma=sigma)
             if sigma > limits.max_speed_sigma:
-                # not passed over for a worse flight that happens to have one
-                return best or replace(track, status="speed_unknown")
+                # It may be the ball: neither passed over for a worse flight that
+                # happens to have a speed, nor ignored beside one as good.
+                if best is not None:
+                    return replace(best, status="two_flights", accepted=False)
+                return replace(track, status="speed_unknown")
             elif abs(ratio - 1.0) > max(limits.speed_tolerance, 2.0 * sigma):
                 status = "other_speed"
         track = replace(track, status=status, accepted=status == "ok")

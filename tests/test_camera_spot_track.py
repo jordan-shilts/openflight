@@ -7,7 +7,7 @@ import math
 import numpy as np
 import pytest
 
-from openflight.camera import flight_fit as ff
+from openflight.camera import flight_fit as ff, spot_track
 from openflight.camera.flight_fit import CameraGeometry, CameraModel, RestingBall
 from openflight.camera.spot_track import (
     VLA_MAX_DEG,
@@ -132,6 +132,22 @@ def test_a_speed_not_known_or_spots_too_wide_are_refused(limits, status):
     track = follow_spots(drive(), STAMPS, TRIGGER, BALL, CAMERA, DRIVE_MPS, limits=limits)
     assert not track.accepted
     assert track.status == status
+
+
+@pytest.mark.parametrize("second_sigma", [0.1, 5.0], ids=["speed known", "speed unknown"])
+def test_two_flights_as_good_are_refused_whatever_the_seconds_speed(monkeypatch, second_sigma):
+    frames = np.maximum(drive(-4.0, 9.0, seed=3), drive(5.0, 9.0, seed=4))
+    asked = []
+
+    def own_speed(*_args):
+        asked.append(True)
+        return 1.0, 0.1 if len(asked) == 1 else second_sigma
+
+    monkeypatch.setattr(spot_track, "_own_speed", own_speed)
+    track = follow(frames)
+    assert len(asked) == 2
+    assert not track.accepted
+    assert track.status == "two_flights"
 
 
 def test_the_wrong_resting_ball_gives_no_flight():
