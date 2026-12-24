@@ -536,6 +536,8 @@ export const fr: Messages = {
   'session.count': 'Balles aujourd’hui : {count}',
   'session.today': 'Aujourd’hui',
   'session.allShots': 'Tous les coups',
+  'session.clubs': 'Clubs',
+  'session.view': 'Clubs ou coups',
   'session.finish': 'Finir la séance',
   'session.empty': 'Aucune balle',
   'session.emptyDetail': 'Chaque balle frappée aujourd’hui s’affiche ici.',
@@ -560,7 +562,6 @@ export const fr: Messages = {
   'session.recapRules': 'Seuls les coups pleins et sûrs du jour comptent ici.',
   'session.nothingCleared': 'Rien n’a été effacé. Vos balles restent dans la liste.',
   'session.noSide': 'sans côté',
-  'session.distanceOnly': 'Distance seule : {count}',
   'session.hollowBalls':
     'Balles creuses : le moniteur n’a pas vu de quel côté elles sont parties. Pour les plus pâles, la distance aussi est estimée.',
   'session.middleCarry': 'portée habituelle',

@@ -12,6 +12,7 @@ import {
   resetSession,
   setClub,
   textOnEveryPage,
+  wholeList,
   waitForEvent,
   withControlSocket,
 } from './helpers';
@@ -35,6 +36,8 @@ const SLACK_PX = 1;
 /** Everything that would need scrolling, is cut off, or lies under something else. */
 function overflowing(page: Page): Promise<string[]> {
   return page.evaluate((slack) => {
+    // The one list that scrolls, by finger: nothing in it is lost, wholeList() gets to its end.
+    const LIST = '.session__list';
     const name = (element: Element) => `${element.tagName.toLowerCase()}.${element.getAttribute('class') ?? ''}`;
     const found = new Set<string>();
     /** The box that cuts this off, if any. */
@@ -70,7 +73,12 @@ function overflowing(page: Page): Promise<string[]> {
       const style = getComputedStyle(element);
       if (!element.checkVisibility() || element instanceof SVGElement || element.tagName === 'SELECT') continue;
       const scrolls = /auto|scroll/;
-      if (scrolls.test(style.overflowY) && element.scrollHeight > element.clientHeight + slack) {
+      if (element.closest(LIST) && !element.matches(LIST)) continue;
+      if (
+        !element.matches(LIST) &&
+        scrolls.test(style.overflowY) &&
+        element.scrollHeight > element.clientHeight + slack
+      ) {
         found.add(`${name(element)} scrolls down by ${element.scrollHeight - element.clientHeight}`);
       }
       if (scrolls.test(style.overflowX) && element.scrollWidth > element.clientWidth + slack) {
@@ -90,7 +98,12 @@ function overflowing(page: Page): Promise<string[]> {
     while (texts.nextNode()) {
       const parent = texts.currentNode.parentElement;
       const words = texts.currentNode.textContent?.trim();
-      if (!parent || !words || parent.closest('svg, select, [aria-hidden="true"]') || !parent.checkVisibility())
+      if (
+        !parent ||
+        !words ||
+        parent.closest(`svg, select, [aria-hidden="true"], ${LIST}`) ||
+        !parent.checkVisibility()
+      )
         continue;
       // Shortened with dots on purpose, or for screen readers only.
       if (getComputedStyle(parent).textOverflow === 'ellipsis' || parent.clientWidth === 1) continue;
@@ -187,12 +200,12 @@ const SCREENS: Record<string, (page: Page) => Promise<void>> = {
   },
   'Session clubs': async (page) => {
     await openView(page, 'Session');
-    await page.getByRole('button', { name: 'All clubs' }).click();
+    await page.getByRole('button', { name: 'Clubs', exact: true }).click();
     await expect(page.getByRole('group', { name: 'Filter by club' })).toBeVisible();
   },
   'Session, one club': async (page) => {
     await openView(page, 'Session');
-    await page.getByRole('button', { name: 'All clubs' }).click();
+    await page.getByRole('button', { name: 'Clubs', exact: true }).click();
     await page
       .getByRole('group', { name: 'Filter by club' })
       .getByRole('button', { name: /^Driver/ })
@@ -370,13 +383,13 @@ for (const viewport of KIOSK_VIEWPORTS) {
       });
     }
 
-    test('the page buttons reach the last shot in Session and in Shots, and every player', async ({ page }) => {
+    test('the Session list and the page buttons in Shots reach the last shot, and every player', async ({ page }) => {
       const everyNumber = Array.from({ length: SHOT_COUNT }, (_, index) => String(SHOT_COUNT - index));
       await gotoApp(page);
 
       await openView(page, 'Session');
       const side = page.locator('.picture-page__side');
-      expect(await textOnEveryPage(side, side.locator('.session__shot'))).toHaveLength(SHOT_COUNT);
+      expect(await wholeList(page)).toBe(SHOT_COUNT);
       await expect(side.locator('.session__shot').last()).toHaveAttribute('aria-label', /^Ball 1, Driver/);
 
       await openView(page, 'Shots');

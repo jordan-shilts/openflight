@@ -536,6 +536,8 @@ export const pt: Messages = {
   'session.count': 'Bolas hoje: {count}',
   'session.today': 'Hoje',
   'session.allShots': 'Todas as tacadas',
+  'session.clubs': 'Tacos',
+  'session.view': 'Tacos ou tacadas',
   'session.finish': 'Encerrar sessão',
   'session.empty': 'Ainda não há bolas',
   'session.emptyDetail': 'Cada bola que você bater hoje aparece aqui.',
@@ -560,7 +562,6 @@ export const pt: Messages = {
   'session.recapRules': 'Só contam as tacadas completas e certas de hoje.',
   'session.nothingCleared': 'Nada foi apagado. Suas bolas continuam na lista.',
   'session.noSide': 'sem lado',
-  'session.distanceOnly': 'Só distância: {count}',
   'session.hollowBalls':
     'Bolas vazadas: o monitor não viu para que lado foram. Nas mais claras, a distância também é estimada.',
   'session.middleCarry': 'carry habitual',

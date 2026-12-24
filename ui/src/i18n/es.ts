@@ -536,6 +536,8 @@ export const es: Messages = {
   'session.count': 'Bolas hoy: {count}',
   'session.today': 'Hoy',
   'session.allShots': 'Todos los golpes',
+  'session.clubs': 'Palos',
+  'session.view': 'Palos o golpes',
   'session.finish': 'Terminar sesión',
   'session.empty': 'Aún no hay bolas',
   'session.emptyDetail': 'Aquí verás cada bola que pegues hoy.',
@@ -560,7 +562,6 @@ export const es: Messages = {
   'session.recapRules': 'Aquí solo cuentan los golpes completos y seguros de hoy.',
   'session.nothingCleared': 'No se borró nada. Tus bolas siguen en la lista.',
   'session.noSide': 'sin lado',
-  'session.distanceOnly': 'Solo distancia: {count}',
   'session.hollowBalls':
     'Bolas huecas: el monitor no vio hacia qué lado fueron. En las más tenues, la distancia también es estimada.',
   'session.middleCarry': 'vuelo habitual',

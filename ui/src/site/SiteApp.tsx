@@ -87,6 +87,7 @@ function Screens({ data, offline }: { data: SiteShots; offline: boolean }) {
             shots={everyShot}
             profileId={profileId}
             profileName={profileName}
+            bag={bagOf(player)}
             practiceRecords={practiceRecords}
             onDeleteShot={nothing}
             onReplay={nothing}

@@ -10,6 +10,7 @@ import {
   withControlSocket,
   openView,
   textOnEveryPage,
+  wholeList,
   waitForEvent,
 } from './helpers';
 
@@ -156,7 +157,8 @@ for (const viewport of KIOSK_VIEWPORTS) {
       const side = page.locator('.picture-page__side');
       const balls = await side.locator('.session__shot').first().getAttribute('aria-label');
       expect(balls).toContain(`Ball ${total}, `);
-      expect(await textOnEveryPage(side, side.locator('.session__shot'))).toHaveLength(total);
+      expect(await wholeList(page)).toBe(total);
+      await expect(side.getByRole('button', { name: 'Next page' })).toHaveCount(0);
       await expect(side.locator('.session__shot').last()).toHaveAttribute('aria-label', /^Ball 1, /);
 
       await page.getByRole('button', { name: 'Today 0' }).tap();
@@ -176,7 +178,7 @@ for (const viewport of KIOSK_VIEWPORTS) {
 
     test('session goes back from one club’s balls to all clubs with one tap', async ({ page }) => {
       await open(page, 'Session');
-      await page.getByRole('button', { name: 'All clubs', exact: true }).tap();
+      await page.getByRole('button', { name: 'Clubs', exact: true }).tap();
       await page
         .getByRole('group', { name: 'Filter by club' })
         .getByRole('button', { name: /^6 Iron/ })
@@ -190,6 +192,30 @@ for (const viewport of KIOSK_VIEWPORTS) {
       await back.tap();
       await expect(page.getByRole('region', { name: 'All clubs' })).toBeVisible();
       await expect(back).toBeHidden();
+      await expect(page.getByRole('group', { name: 'Filter by club' })).toBeVisible();
+
+      // The switch is there all along, and goes back just as well.
+      await page.getByRole('button', { name: /^6 Iron/ }).tap();
+      await expect(page.locator('.session__shot')).toHaveCount(8);
+      await page.getByRole('button', { name: 'Shots', exact: true }).tap();
+      await expect(page.getByRole('region', { name: 'All clubs' })).toBeVisible();
+      expect(await page.locator('.session__shot').count()).toBeGreaterThan(8);
+    });
+
+    test('a finger drags the session’s list, also when the screen calls it a mouse', async ({ page }) => {
+      await open(page, 'Session');
+      // The stored shots have arrived, so the list stays put.
+      await expect(page.getByRole('button', { name: /^All shots/ })).toHaveAttribute('aria-pressed', 'true');
+      const list = page.locator('.session__list');
+      const box = (await list.boundingBox())!;
+      const x = box.x + box.width / 2;
+      await page.mouse.move(x, box.y + box.height - 20);
+      await page.mouse.down();
+      await page.mouse.move(x, box.y + 20, { steps: 8 });
+      await page.mouse.up();
+      expect(await list.evaluate((element) => element.scrollTop)).toBeGreaterThan(box.height - 60);
+      // Letting go on a ball after a drag is no tap.
+      await expect(page.getByRole('dialog')).toHaveCount(0);
     });
 
     test('session opens a ball, deletes it only after a second tap, and recaps without clearing', async ({ page }) => {

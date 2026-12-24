@@ -10,7 +10,16 @@ import { usePhone } from '../../utils/phone';
 import type { UnitSystem } from '../../utils/units';
 import { formatDistance, formatSpeed, getDistanceUnit, getSpeedUnit } from '../../utils/units';
 import { BagEditor } from './BagEditor';
-import { bagGaps, bagScale, talliedRows, withoutChips, type BagRow, type ClubPair, type TalliedRow } from './bag';
+import {
+  bagGaps,
+  ESTIMATED,
+  bagScale,
+  talliedRows,
+  withoutChips,
+  type BagRow,
+  type ClubPair,
+  type TalliedRow,
+} from './bag';
 import { leftOutText, otherPlayers, tallyShots, type Tally } from './bagTally';
 import { ClubTiles, type ClubTile } from './ClubTiles';
 import { EmptyState } from './EmptyState';
@@ -25,8 +34,6 @@ import { MIN_USUAL_SHOTS } from './usualRange';
 import './BagPanel.css';
 
 const PUTTER = 'putter';
-/** Goes before a carry worked out from guessed launches, so it never passes for a measured one. */
-const ESTIMATED = '~';
 
 interface BagPanelProps {
   shots: Shot[];

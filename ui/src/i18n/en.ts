@@ -534,6 +534,8 @@ export const en = {
   'session.count': 'Balls today: {count}',
   'session.today': 'Today',
   'session.allShots': 'All shots',
+  'session.clubs': 'Clubs',
+  'session.view': 'Clubs or shots',
   'session.finish': 'Finish session',
   'session.empty': 'No balls yet',
   'session.emptyDetail': 'Every ball you hit today shows up here.',
@@ -558,7 +560,6 @@ export const en = {
   'session.recapRules': 'Only today’s sure, full shots count here.',
   'session.nothingCleared': 'Nothing was cleared. Your balls stay in the list.',
   'session.noSide': 'no side',
-  'session.distanceOnly': 'Distance only: {count}',
   'session.hollowBalls':
     'Hollow balls: the monitor did not see which side they went. Fainter ones also have an estimated distance.',
   'session.middleCarry': 'usual carry',

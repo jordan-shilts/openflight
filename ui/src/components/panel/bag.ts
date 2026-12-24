@@ -3,6 +3,9 @@ import { tallyShots, type Tally } from './bagTally';
 import { summarize, type PooledShot, type PoolSummary, type SortedShot } from './shotPool';
 import { isFullSwing, usualRange, type UsualRange } from './usualRange';
 
+/** Goes before a carry worked out from guessed launches, so it never passes for a measured one. */
+export const ESTIMATED = '~';
+
 /** One full swing club this player has hit. */
 export interface BagRow extends PoolSummary {
   club: string;

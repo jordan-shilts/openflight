@@ -646,6 +646,7 @@ function AppContent() {
               shots={everyShot}
               profileId={activeProfileId}
               profileName={activeProfileName}
+              bag={activeBag}
               practiceRecords={practiceRecords}
               onDeleteShot={handleDeleteShot}
               onReplay={openReplay}
