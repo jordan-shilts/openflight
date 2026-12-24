@@ -971,6 +971,39 @@ def test_a_clip_the_camera_could_not_watch_still_keeps_one_radars_ball(tmp_path,
     assert posted == [{"ball_speed_mph": 104.0, "ball_speed_source": "unsure"}]
 
 
+@pytest.mark.parametrize(
+    ("heard", "result"),
+    [("no_ball", "no_ball"), ("ok", "shot"), ("wrong_rate", "shot"), (None, "shot")],
+)
+def test_a_ti_ball_the_speed_radar_listened_to_and_did_not_hear_shows_nothing(
+    tmp_path, monkeypatch, heard, result
+):
+    """In a picture too dark for the camera to say. Of the 192 real strikes only the
+    TI read 8, and in none of those did the speed radar answer at all."""
+    shot = measurement(corrected=85.0)
+    ops = FakeSwingOps(NO_SWING)
+    ops.near = lambda _t: (
+        None if heard is None else SimpleNamespace(status=heard, ball_speed_mph=None)
+    )
+    worker, posted = worker_for(tmp_path, monkeypatch, ops, shot=shot)
+    worker.ball_sizes = sizes_with("unknown")
+    worker.ball_sizes.clip_near(0.0).check["watched"] = False
+
+    assert measure(worker, monkeypatch, shot=shot) == result
+    assert [p["ball_speed_source"] for p in posted] == (["unsure"] if result == "shot" else [])
+
+
+def test_a_chip_only_the_speed_radar_read_in_the_dark_still_shows(tmp_path, monkeypatch):
+    """26 of the 192 real strikes, chips most of all, were read by the speed radar alone."""
+    shot = measurement(found=False)
+    worker, posted = worker_for(tmp_path, monkeypatch, FakeSwingOps(SOFT_CHIP), shot=shot)
+    worker.ball_sizes = sizes_with("unknown")
+    worker.ball_sizes.clip_near(0.0).check["watched"] = False
+
+    assert measure(worker, monkeypatch, shot=shot) == "shot"
+    assert posted == [{"ball_speed_mph": 21.0, "ball_speed_source": "unsure"}]
+
+
 def test_a_ball_seen_leaving_that_one_radar_read_still_shows_unsure(tmp_path, monkeypatch):
     """2026-12-19 18:06 #8, a real 5-wood: only a weak TI line, but the camera saw
     the ball leave."""

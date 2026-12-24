@@ -3325,15 +3325,18 @@ class RadarWorker(threading.Thread):
         kept only on one of:
 
         * a clip the camera could not watch (damaged, too short or too dark to show a
-          ball): it has no word;
+          ball): it has no word. But not a TI line the speed radar, listening, heard
+          no ball for (``only_the_ti_heard_it``);
         * both radars on the same ball;
         * a ball-shaped change on the spot that went dark (``ball_left_a_doubted_spot``);
         * a ball at rest whose spot went dark, and the camera following the ball from
           it. Following proves nothing when no ball was at rest, or a foot covered
           it: the fit follows a hand or a shoe as well.
         """
-        if not check.get("watched") or check.get("left") or ball_left_a_doubted_spot(check):
+        if check.get("left") or ball_left_a_doubted_spot(check):
             return False
+        if not check.get("watched"):
+            return self.only_the_ti_heard_it(capture, measurement)
         found = measurement is not None and getattr(measurement, "ball_found", False)
         ti_ball = ball_speed(measurement) if found and measurement.track is not None else None
         ops_ball = self.ops_ball_heard(capture, ti_ball)
@@ -3353,6 +3356,17 @@ class RadarWorker(threading.Thread):
         launch = record.get("camera_launch") or {}
         followed = launch.get("accepted") and (launch.get("hits") or 0) >= FOLLOWED_MIN_HITS
         return not followed
+
+    def only_the_ti_heard_it(self, capture, measurement) -> bool:
+        """Whether the TI read a ball in a swing the speed radar recorded and heard no
+        ball in. 2026-12-24 09:26: the monitor was being carried, the TI read 84.5 mph.
+        In the nine saved sessions that was 22 triggers with no strike and none of the
+        192 real strikes; the 8 of those only the TI read had no speed radar dump."""
+        if measurement is None or not getattr(measurement, "ball_found", False):
+            return False
+        near = getattr(getattr(self, "ops_club_speed", None), "near", None)
+        heard = None if near is None else near(capture.trigger_timestamp)
+        return getattr(heard, "status", None) == "no_ball"
 
     def drop_unwitnessed(self, capture, measurement, payload: dict | None, record: dict) -> None:
         """No shot, with what the radars read kept in the record
@@ -3769,8 +3783,9 @@ class RadarWorker(threading.Thread):
 
         The camera and the OPS243 measure it as any swing the TI did not read
         (``measure_without_ti``). When they post nothing, the swing is called a
-        miss unless the camera saw the resting ball stay put, and the screen
-        says so: a real strike is never dropped without a word.
+        miss, and the screen says so: a real strike is never dropped without a word.
+        Not when the camera watched and saw no ball leave (the resting ball stayed,
+        or none was there): somebody moving by the monitor, or moving it.
         """
         print(
             f"RADAR #{capture.sequence}: the TI radar was still reading the last swing;"
@@ -3787,6 +3802,15 @@ class RadarWorker(threading.Thread):
         left = None if sizes is None else sizes.left_near(capture.trigger_timestamp)
         if left is False:
             print(f"RADAR #{capture.sequence}: no strike in it, the camera saw the ball stay")
+            return "no_ball"
+        clip_near = getattr(sizes, "clip_near", None)
+        check = getattr(clip_near(capture.trigger_timestamp) if clip_near else None, "check", None)
+        if (
+            clip_verdict(check) == "unknown"
+            and check.get("watched")
+            and not ball_left_a_doubted_spot(check)
+        ):
+            print(f"RADAR #{capture.sequence}: no strike in it, the camera saw no ball leave")
             return "no_ball"
         reason = self.missed_reason(capture)
         print(f"RADAR #{capture.sequence}: SWING MISSED: {reason}")

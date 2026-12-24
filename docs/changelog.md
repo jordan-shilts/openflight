@@ -8,6 +8,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Fixed
+- **Carrying the monitor no longer shows as a shot, nor as a missed swing.** On
+  2026-12-24 the monitor was being moved past a plain wall and an unsure 84.5 mph
+  shot came up: the wall has as little contrast as a dark room, where the camera's
+  word doesn't count. A view that is moving as a whole is no dark room now. In a
+  dark room, a ball only the angle radar read shows only if the speed radar gave
+  no answer: when it listened and heard no ball, there was none (0 of 192 real
+  strikes, 22 false readings). And movement while the angle radar is still sending
+  is called a missed swing only when the camera could not tell it was no strike.
 - **Somebody moving by the monitor no longer shows as a shot.** On 2026-12-24 a
   person walking past came up as an "unsure" 33.7 mph shot, and a hand over the
   mat as 99.0 mph. One radar had read each, and any single reading was shown when
