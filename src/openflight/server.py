@@ -2391,6 +2391,7 @@ def post_measured_shot():
     )
     if swing.club_delivery is not None:
         _apply_recorder_club_delivery(shot, swing.club_delivery)
+    _airborne_putt_as_chip(shot)
     _log_measured_shot_sources(shot)
     monitor.record_measured_shot(shot)
     rig_changed = False
@@ -2406,6 +2407,41 @@ def post_measured_shot():
     if rig_changed:
         _publish_rig_setup()
     return jsonify({"shot_number": shot.shot_number, "ball_speed_mph": shot.ball_speed_mph}), 201
+
+
+# A "putt" the camera or radar measured leaving this steeply, this fast, was a
+# chip with the putter still selected (round of 2026-12-23, hole 1: 18.7 mph at
+# 20.3 deg and 24.1 mph at 29.7 deg; GSPro rolled the first as a putt).
+AIRBORNE_PUTT_MIN_VLA_DEG = 8.0
+AIRBORNE_PUTT_MIN_MPH = 10.0
+AIRBORNE_PUTT_CLUB = ClubType.SW
+
+
+def _airborne_putt_as_chip(shot: Shot) -> bool:
+    """Relabel a measured airborne "putt" as a wedge chip, and say so in the log.
+
+    Only the club label changes (and with it the club-typical estimates, such as
+    spin, that the kiosk derives from it); the measured speed and angles stay
+    exactly as measured. An estimated vertical never counts as airborne.
+    """
+    if shot.club is not ClubType.PUTTER:
+        return False
+    if shot.launch_angle_vertical_source not in ("camera", "radar"):
+        return False
+    vla = shot.launch_angle_vertical
+    if vla is None or vla <= AIRBORNE_PUTT_MIN_VLA_DEG:
+        return False
+    if shot.ball_speed_mph is None or shot.ball_speed_mph <= AIRBORNE_PUTT_MIN_MPH:
+        return False
+    shot.club = AIRBORNE_PUTT_CLUB
+    logger.warning(
+        "[SERVER] Putter selected but the ball left at %.1f deg (%.1f mph): sent as a %s chip."
+        " Pick the club you hit on the kiosk and in the simulator.",
+        vla,
+        shot.ball_speed_mph,
+        AIRBORNE_PUTT_CLUB.value,
+    )
+    return True
 
 
 def _log_measured_shot_sources(shot: Shot) -> None:
