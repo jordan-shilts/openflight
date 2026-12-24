@@ -3018,15 +3018,16 @@ class RadarWorker(threading.Thread):
         With a resting ball whose spot went dark some other way (a slow chip, a
         club over it), the rescues keep their word. And a swing nothing kept,
         when a radar had a ball, goes up unsure rather than vanishing. A ball that
-        "stayed" holds back all but ``unsure_ball_in_place``.
+        "stayed" holds back all but ``unsure_ball_in_place``. A ball seen leaving
+        ("left") that nothing kept goes up the same way.
         """
         verdict = self.clip_check_verdict(capture)
         if verdict == "stayed" and payload is None:
             return self.unsure_ball_in_place(capture, club, record)
-        if verdict != "unknown":
+        if verdict != "unknown" and not (verdict == "left" and payload is None):
             return payload
         check = getattr(self.ball_sizes.clip_near(capture.trigger_timestamp), "check", None) or {}
-        no_ball = not check.get("unclear")
+        no_ball = verdict == "unknown" and not check.get("unclear")
         if payload is not None:
             if not no_ball or payload.get("ball_speed_source") == "unsure":
                 return payload
@@ -3054,7 +3055,8 @@ class RadarWorker(threading.Thread):
             (ti_ball, "TI radar"),
         ):
             if candidate is not None and candidate >= UNSURE_MIN_MPH:
-                speed, basis = candidate, f"the {name}'s; the clip check could not tell"
+                seen = "saw the ball leave" if verdict == "left" else "could not tell"
+                speed, basis = candidate, f"the {name}'s; the clip check {seen}"
                 break
         if speed is None:
             return None
@@ -3062,7 +3064,9 @@ class RadarWorker(threading.Thread):
         record["unsure_hit"] = {
             "ball_speed_mph": speed,
             "basis": basis,
-            "code": "unsure_strike_unclear",
+            "code": (
+                "unsure_speed_unconfirmed" if verdict == "left" else "unsure_strike_unclear"
+            ),
         }
         print(f"RADAR #{capture.sequence}: hit kept, speed unsure: {speed:.1f} mph ({basis})")
         out = {"ball_speed_mph": speed, "ball_speed_source": "unsure"}
@@ -3753,11 +3757,10 @@ class RadarWorker(threading.Thread):
                     case_pitch_deg=case_pitch,
                     case_roll_deg=case_roll,
                 )
-                result = (
-                    "no_ball"
-                    if payload is None
-                    else self.post(capture, payload, club, record, stages.total())
-                )
+                if payload is not None:
+                    result = self.post(capture, payload, club, record, stages.total())
+                elif self.clip_check_verdict(capture) != "left":
+                    result = "no_ball"  # else "failed": a strike seen, its speed not measured
                 if camera_launch is not None:
                     camera_launch.log_club(capture, record)
             # From the end of the readout to the measured result, and where it

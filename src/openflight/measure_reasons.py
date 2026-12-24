@@ -451,6 +451,8 @@ def explain_no_shot(record: dict, result: str, *, clip_verdict: str | None = Non
     """
     if result == "failed":
         error = str(record.get("error") or "")
+        if not error and clip_verdict == "left":
+            return "no_ball_not_timed"  # a strike seen, its speed not measured
         return "failed_analysis" if error.startswith("analysis") else "failed_capture"
     if result == "missed":
         return MISSED_CODE

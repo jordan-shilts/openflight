@@ -201,3 +201,38 @@ def test_a_practice_swing_past_a_ball_that_stayed_is_still_no_shot(tmp_path, mon
     assert measure(worker, monkeypatch, shot=shot) == "no_ball"
     assert posted == []
     assert logged(tmp_path)["status_reason_code"] == "no_ball_stayed"
+
+
+# --- 4. a ball seen leaving never vanishes --------------------------------------
+
+
+def test_a_weak_ti_ball_the_clip_saw_leave_is_kept_as_unsure(tmp_path, monkeypatch):
+    """The TI read 120 mph at low confidence and the OPS dump was refused: a clip that
+    could not tell kept it as unsure, one that saw the ball leave dropped it."""
+    refused = ClubSpeedVerdict(None, "OPS capture refused")
+    shot = measurement(corrected=120.0, low=True, quality="reject")
+    shot.track.rms_bins = 0.31
+    ops = PickingOps(None, verdict=refused)
+    worker, posted = worker_for(tmp_path, monkeypatch, ops, shot=shot, camera=BallNotSeen())
+    worker.ball_sizes = sizes_with("left", left=True)
+
+    assert measure(worker, monkeypatch, shot=shot) == "shot"
+
+    assert posted == [{"ball_speed_mph": 120.0, "ball_speed_source": "unsure"}]
+    record = logged(tmp_path)
+    assert "saw the ball leave" in record["unsure_hit"]["basis"]
+    assert record["status_reason_code"] == "unsure_speed_unconfirmed"
+
+
+def test_a_ball_seen_leaving_with_no_speed_at_all_is_failed_not_no_ball(tmp_path, monkeypatch):
+    """No speed is made up; the kiosk is told a strike was seen but not timed."""
+    ops = PickingOps(None, verdict=ClubSpeedVerdict(None, "OPS capture no_dump"))
+    shot = measurement(found=False)
+    worker, posted = worker_for(tmp_path, monkeypatch, ops, shot=shot, camera=BallNotSeen())
+    worker.ball_sizes = sizes_with("left", left=True)
+
+    assert measure(worker, monkeypatch, shot=shot) == "failed"
+
+    assert posted == []
+    assert worker.last_reason == "no_ball_not_timed"
+    assert logged(tmp_path)["status_reason_code"] == "no_ball_not_timed"
