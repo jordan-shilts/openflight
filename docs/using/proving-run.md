@@ -48,6 +48,7 @@ The list is one file, `ui/src/data/provingRun.json`. Each step has:
 | `club` | Optional. A club id from `ui/src/data/clubs.ts`, saved with the run to compare with the club on each shot |
 | `do` | What to hit or do, up to 42 characters |
 | `check` | What has to be right on screen, up to 42 characters |
+| `note` | Optional. A warning shown with the step, such as a fix that is not installed yet |
 
 Texts need `en`; `es`, `fr` and `pt` are optional. Change `version` with every
 edit: the next run then uses the new list, and earlier runs stay as they were.

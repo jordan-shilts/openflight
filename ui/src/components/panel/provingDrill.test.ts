@@ -186,6 +186,14 @@ describe('a step without a swing', () => {
     expect(status().headline).toBe('Reload the screen');
   });
 
+  it('shows the warning a step comes with', () => {
+    const [first, ...others] = CHECK_LIST.steps;
+    begin({ ...CHECK_LIST, version: 'c2', steps: [{ ...first, note: { en: 'Not fixed yet' } }, ...others] });
+    expect(status().caption).toBe('1 of 4. Not fixed yet. It is all there');
+    press('Right');
+    expect(status().caption).toBe('2 of 4');
+  });
+
   it('leaves a shot out of the run and says so', () => {
     hit(1);
     expect(results()).toEqual([]);

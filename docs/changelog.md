@@ -8,11 +8,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **Hear the result.** Turn on "Speak shots here" under More, on the phone, the
+  Mac or any screen with a voice, and it says each shot ("152, 4 left"), why a
+  swing gave none, and sounds a tone when the next one can go. "Test sound"
+  tells whether a screen has a speaker. See [Shot screen](using/shot-screen.md).
+- **Calmer Live and More screens.** One alert at a time over the state row, with
+  a count of what waits behind it; numbers that were not read share one small
+  box, so the others are larger; More starts with Setup and Profiles, and keeps
+  Camera and Debug under Troubleshooting.
 - **A missed swing no longer passes for the last number.** While a swing is measured, and after one that gave no shot, the shown shot is dimmed and marked "Last shot"; the state row is large and colored, keeps the result until the next swing, and says when the recorder stopped. Data and Flight now outline estimated and unsure numbers like the Shot screen.
 - **Easier to use with a glove and from the mat.** Larger buttons and tabs that
   touch each other; stopping a game, deleting a ball and starting a new run
   ignore a double tap; the target distance and the miss are large numbers, with
   the last shot dimmed; and a ball that does not count says to hit it again.
+- **Live says which shots the simulator didn't get**, and which it never
+  confirmed. The session log keeps the simulator's reply to each shot and how
+  long it took (`sim_reply`), and every shot that did not get through
+  (`sim_problem`). See docs/using/simulator/index.md.
 - **A deleted shot stays out of the usual numbers.** Its stored copy is kept
   unchanged and marked as deleted, where it used to count again after a reload.
 - **Five tabs instead of ten: Live, Practice, Bag, Session and More.** Shots,
@@ -24,10 +36,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   square of the chart; ten balls at new distances make a scored game. See
   [Practice](using/practice.md).
 - **Bag and Session tabs.** Carry band and gaps per club, landing patterns, today's balls with where each value came from, and a recap that clears nothing.
-- **Live says which shots the simulator didn't get**, and which it never
-  confirmed. The session log keeps the simulator's reply to each shot and how
-  long it took (`sim_reply`), and every shot that did not get through
-  (`sim_problem`). See docs/using/simulator/index.md.
 - **Live opens on a Shot screen.** One big number (carry until another is
   tapped) over a drawn driving range with the flight, a plain line about the
   shot, and a band under each number showing the player's usual with that club.
