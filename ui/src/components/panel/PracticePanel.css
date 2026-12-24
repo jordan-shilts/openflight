@@ -286,6 +286,7 @@
   align-items: center;
   gap: var(--gap-in);
   min-height: 2.5rem;
+  margin-top: -0.5rem;
   font-size: 0.8333rem;
   line-height: 1.25;
 }
@@ -316,9 +317,11 @@
   justify-content: space-between;
   gap: 0.1rem var(--gap-in);
   margin-top: auto;
-  padding-top: var(--gap-in);
+  /* Room for the two ends on a line of their own: "56° tres cuartos 73 a …". */
+  padding-top: 0.3rem;
   border-top: 1px solid var(--color-border-soft);
   font-size: 0.875rem;
+  line-height: 1.15;
 }
 
 .wedge__line {

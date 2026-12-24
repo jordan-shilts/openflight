@@ -350,7 +350,7 @@ export const fr: Messages = {
   'wedge.keep': 'Garder',
   'wedge.gapLater': 'Remplissez deux cases pour le voir',
   'wedge.gapEnds': '{from} à {to}',
-  'wedge.widest': 'Plus grand écart',
+  'wedge.widest': 'Écart max',
   'wedge.saved': 'Case remplie',
   'wedge.openChart': 'Voir le tableau',
   'wedge.counted': 'Comptée. {square} : {carry}.',
