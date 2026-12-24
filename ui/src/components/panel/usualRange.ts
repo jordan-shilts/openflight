@@ -21,6 +21,7 @@ export interface UsualRange {
   low: number;
   high: number;
   median: number;
+  average: number;
 }
 
 export type UsualRanges = Partial<Record<UsualMetricId, UsualRange>>;
@@ -44,7 +45,12 @@ export function quantile(values: number[], fraction: number): number {
 /** Where eight of ten values fall, or null for too few of them. */
 export function usualRange(values: number[]): UsualRange | null {
   return values.length >= MIN_USUAL_SHOTS
-    ? { low: quantile(values, 0.1), high: quantile(values, 0.9), median: quantile(values, 0.5) }
+    ? {
+        low: quantile(values, 0.1),
+        high: quantile(values, 0.9),
+        median: quantile(values, 0.5),
+        average: values.reduce((sum, value) => sum + value, 0) / values.length,
+      }
     : null;
 }
 
@@ -190,4 +196,15 @@ export function rangeBar(range: UsualRange, value: number): { left: number; widt
   const span = range.high - range.low + pad * 2;
   const at = (position: number) => Math.min(99, Math.max(1, ((position - start) / span) * 100));
   return { left: at(range.low), width: at(range.high) - at(range.low), mark: at(value) };
+}
+
+/** The same with the average always in the middle, so that sliders under each other line up; no dot without a value. */
+export function averageBar(
+  range: UsualRange,
+  value: number | null
+): { left: number; width: number; mark: number | null } {
+  const { low, high, average } = range;
+  const span = Math.max(average - low, high - average) * 4 || 1;
+  const at = (position: number) => Math.min(94, Math.max(6, 50 + ((position - average) / span) * 100));
+  return { left: at(low), width: at(high) - at(low), mark: value === null ? null : at(value) };
 }

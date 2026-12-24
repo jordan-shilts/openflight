@@ -7,6 +7,7 @@ import {
   project,
   rangeView,
   smoothFlight,
+  straightFlight,
   toRangePoints,
   type FlightDrawing,
 } from './rangeDrawing';
@@ -80,6 +81,16 @@ describe('range scene', () => {
     }
   });
 
+  it('stops the highest and longest under the header’s buttons', () => {
+    const view = rangeView(KIOSK, 262);
+    const top = Math.min(
+      ...liftToScale(toRangePoints(flight(262, 125, 30)), view, 125).map(
+        ({ distance, height, lateral }) => project(view, distance, height, lateral).y
+      )
+    );
+    expect(top).toBeGreaterThanOrEqual(KIOSK.rem * 5.1 - 0.001);
+  });
+
   /** How far a flight's top stands over the ground under it, in pixels. */
   const climb = (size: (typeof SCREENS)[number], carry: number, apexFt: number) => {
     const view = rangeView(size, carry);
@@ -94,8 +105,8 @@ describe('range scene', () => {
 
   it('draws twice the height twice as high, however far the shot went', () => {
     for (const size of SCREENS) {
-      expect(climb(size, 130, 120)).toBeCloseTo(2 * climb(size, 130, 60), 3);
-      expect(climb(size, 250, 90)).toBeCloseTo(climb(size, 90, 90), 3);
+      expect(climb(size, 130, 96)).toBeCloseTo(2 * climb(size, 130, 48), 3);
+      expect(climb(size, 200, 80)).toBeCloseTo(climb(size, 90, 80), 3);
     }
   });
 
@@ -207,14 +218,29 @@ describe('the flight on the range', () => {
   const strengths = (stops: string[]) =>
     stops.filter((color) => color.startsWith('rgba(255,115,82')).map((color) => Number(/([\d.]+)\)$/.exec(color)![1]));
 
-  it('fades the line from the ball back to the tee, and quiets it once it lands without losing it', () => {
+  it('fades the line from the ball back to the tee, and rests as one solid line once it lands', () => {
     const [tail, middle, head] = strengths(draw().stops);
-    const [restTail, , restHead] = strengths(draw({ settled: 1 }).stops);
     expect(tail).toBeLessThan(middle);
     expect(middle).toBeLessThan(head);
-    expect(restHead).toBeLessThan(head);
-    expect(restTail).toBeGreaterThan(tail);
-    expect(restTail).toBeGreaterThan(0.2);
+    expect(strengths(draw({ settled: 1 }).stops)).toEqual([1, 1, 1]);
+  });
+
+  it('shows the straight line and the curve away from it, for a curve that is known', () => {
+    const flown = smoothFlight(toRangePoints(flight(145, 84, -14)));
+    const straight = straightFlight(flown, 2);
+    expect(straight?.at(-1)?.lateral).toBeCloseTo(145 * Math.tan((2 * Math.PI) / 180), 6);
+    const strokes = (names: string[]) => names.filter((name) => name === 'stroke').length;
+    expect(strokes(draw({ flown, straight }).names)).toBe(2);
+    expect(strokes(draw({ flown }).names)).toBe(0);
+    // A guess is one broken line and its shadow, never a curve.
+    expect(strokes(draw({ flown, straight, broken: true }).names)).toBe(strokes(draw({ flown, broken: true }).names));
+  });
+
+  it('claims no curve for a ball that went straight', () => {
+    const straight = flight(145, 84, 145 * Math.tan((3 * Math.PI) / 180));
+    straight.points[1][2] = straight.points[1][0] * Math.tan((3 * Math.PI) / 180);
+    expect(straightFlight(toRangePoints(straight), 3)).toBeUndefined();
+    expect(straightFlight([], 3)).toBeUndefined();
   });
 
   it('leaves only dots of the earlier shots from behind the ball, and draws their latest lines from above', () => {

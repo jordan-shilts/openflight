@@ -5,6 +5,8 @@ over the range the ball flew down.
 
 ![The Shot screen after a 7 iron: 145 yards of carry on top of one stack of numbers, and the ball's flight over a driving range beside it](images/shot-screen.png)
 
+- **The top bar** says how the monitor is doing, then who is playing and with which club.
+  Tap the name or the club to change it. A game is only mentioned when none is connected.
 - **Tap a small number** to make it the big one. The two change places. The monitor remembers it.
 - **Tap the big number** to fill the whole screen with it. It stays that way
   from shot to shot; tap again to go back.
@@ -12,9 +14,13 @@ over the range the ball flew down.
   finished.
 - **The flight** crosses the range from the ball: how high it went, how far, and to
   which side it finished. The ball flies when the shot arrives, and the numbers
-  never wait for it. The camera stays put, so two shots compare honestly; only for
+  never wait for it. In the air the line fades behind the ball; at rest it is solid. The camera stays put, so two shots compare honestly; only for
   a chip under 40 yards does it step in, and the yardage lines say so. Small dots
   are your earlier shots with that club.
+- **The curve** lies on the grass: the dashed line is where the ball would have gone had it
+  kept its first direction, the white line is where it went, and the yellow between them is the curve.
+  It is worked out from the club path, so a shot whose path was not read has only its shadow there.
+  So do drivers, woods and hybrids, unless the monitor is started with `--wood-spin-axis`.
 - **Tap the flight** to see it from straight above, and again to go back. There the
   dashed line is the target line, the faint lines are your last 20 shots with that
   club, and the words at the ball say how far left or right it came down. Sideways is
@@ -64,26 +70,32 @@ named who is not here.
 
 ## How far to trust a number
 
-Picture and Data follow the same rules.
+Picture and Data follow the same rules. On the monitor's own Picture a number to doubt is
+faint instead of outlined, and a small **i** means a tap says why.
 
 | It looks like | It means |
 | --- | --- |
-| Solid digits | A sensor read it, or it was worked out from numbers sensors read. Carry says **calculated**, never measured. |
-| Outlined digits | **Estimated**: no sensor read it, or carry rests on an estimated launch angle. |
-| A few words in place of a number, such as **Club not seen** | Nothing measured it, and that is why. |
+| Solid digits | A sensor read it, or it was worked out from numbers sensors read. Carry is always worked out; a phone and Data say **calculated**. |
+| Outlined or faint digits | **Estimated**: no sensor read it, or carry rests on an estimated launch angle. |
+| **Estimated** beside Spin | The monitor cannot read spin and works it out. On the monitor's Picture its digits are solid all the same. |
+| A dash, or a few words such as **Club not seen** | Nothing measured it, and that is why. On Picture, tap the dash for the words. |
 | Solid digits with a few words, such as **Aim line carried over** | It was measured, but the monitor has a doubt about it: read it with care. |
-| **Unsure read** | Something was hit, but its speed is not certain. It is saved and was not sent to the game. No flight is drawn for it. |
+| **Unsure** beside the big number | Something was hit, but its speed is not certain. It is saved and was not sent to the game. No flight is drawn for it, and every number is faint. Tap the big number for the reason. A phone, and the full screen number, say **Unsure read** instead. |
 | **Not aimed** on the start direction | The camera had no target line, so left or right is not known. It never joins your usual. |
 | A dotted flight line | Nobody read the direction, so the line goes straight ahead; or the flight rests on an estimate, and its height, landing angle and hang time say so. |
 
 ## Your usual
 
-The light band under a number is where eight of ten of your shots with that club
-fall, and the orange mark is this shot. The line under the big number compares
-the carry with the middle of your shots.
+On the monitor's own screen a small slider stands beside carry, ball speed, club speed
+and launch. Its middle is your average with that club, the light part is where eight of
+ten of your shots fall, and the orange dot is this shot. A number that was not read, or is
+only an estimate, leaves the slider without a dot.
+
+On a phone the same band is under each number, direction too, with an orange mark for this
+shot, and the line under the big number compares the carry with the middle of your shots.
 
 It needs five shots with the club, by the player who is up, from the stored
 [shot history](cloud-sync.md) and today's session together. Unsure hits,
-estimated numbers, simulated shots and putts never count. Spin has no band.
-The stored shots are read when the screen connects; without them the
-band is built from today's shots alone.
+estimated numbers, simulated shots and putts never count. Spin has neither.
+The stored shots are read when the screen connects; without them it
+is built from today's shots alone.

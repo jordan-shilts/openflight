@@ -362,11 +362,8 @@ function AppContent() {
     );
   }
 
-  const changeClubAction = (
-    <PanelAction onClick={() => setPickerOpen(true)}>
-      {isSwingSpeedMode ? t('app.changeImplement') : t('app.changeClub')}
-    </PanelAction>
-  );
+  const changeClubLabel = isSwingSpeedMode ? t('app.changeImplement') : t('app.changeClub');
+  const changeClubAction = <PanelAction onClick={() => setPickerOpen(true)}>{changeClubLabel}</PanelAction>;
   const latestReplay = profileLatestShot?.camera_replay;
   const shownLiveView: LiveView = isSwingSpeedMode ? 'metrics' : liveView;
 
@@ -386,7 +383,7 @@ function AppContent() {
       <button
         type="button"
         className="phone-pill phone-pill--club"
-        aria-label={`${isSwingSpeedMode ? t('app.changeImplement') : t('app.changeClub')}: ${activeImplementLabel}`}
+        aria-label={`${changeClubLabel}: ${activeImplementLabel}`}
         onClick={() => setPickerOpen(true)}
       >
         <span>{activeImplementLabel}</span>
@@ -412,13 +409,16 @@ function AppContent() {
         <PanelAction
           variant="secondary"
           className="switch-player"
-          aria-label={t('live.switchProfile')}
+          aria-label={`${t('live.switchProfile')}: ${activeProfileName}`}
           onClick={() => setPlayerPickerOpen(true)}
         >
           <span className="switch-player__icon">
             <PanelIcon name="profiles" />
           </span>
-          <span className="switch-player__label">{t('live.switchProfile')}</span>
+          <span className="switch-player__label live-pick">
+            <span>{activeProfileName}</span>
+            <Chevron />
+          </span>
         </PanelAction>
       ) : null}
       {isSwingSpeedMode ? null : switchView}
@@ -427,7 +427,12 @@ function AppContent() {
           {t('replay.open')}
         </PanelAction>
       ) : null}
-      {changeClubAction}
+      <PanelAction aria-label={`${changeClubLabel}: ${activeImplementLabel}`} onClick={() => setPickerOpen(true)}>
+        <span className="live-pick">
+          <span>{activeImplementLabel}</span>
+          <Chevron />
+        </span>
+      </PanelAction>
     </>
   );
 
@@ -522,7 +527,6 @@ function AppContent() {
                   shots={shots}
                   profileId={activeProfileId}
                   profileName={activeProfileName}
-                  clubLabel={activeImplementLabel}
                   activeTrainingImplement={isSwingSpeedMode ? selectedTrainingImplement : undefined}
                   selectedMetricId={heroMetricId}
                   onSelectMetric={setHeroMetricId}

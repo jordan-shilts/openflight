@@ -1,11 +1,14 @@
 import { renderToString } from 'react-dom/server';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { setActiveLocale } from '../../i18n';
 import type { HistoryRow } from '../../services/shotHistory';
 import type { Drill } from '../../stores/useDrillStore';
 import type { Shot } from '../../types/shot';
 import type { UnitSystem } from '../../utils/units';
 import { ShotView } from './ShotView';
+
+const held = vi.hoisted(() => ({ phone: null as 'upright' | null }));
+vi.mock('../../utils/phone', () => ({ usePhone: () => held.phone }));
 
 function makeShot(overrides: Partial<Shot> = {}): Shot {
   return {
@@ -72,6 +75,7 @@ interface Options {
   status?: string;
   old?: boolean;
   above?: boolean;
+  phone?: boolean;
 }
 
 function render(
@@ -86,8 +90,10 @@ function render(
     old,
     animate = false,
     above = false,
+    phone = false,
   }: Options = {}
 ) {
+  held.phone = phone ? 'upright' : null;
   return renderToString(
     <ShotView
       shot={shot}
@@ -118,10 +124,12 @@ afterEach(() => {
 });
 
 describe('ShotView', () => {
-  it('leads with carry, and never calls it measured', () => {
+  it('leads with carry and the average it is held against, and no other words', () => {
     const html = render(makeShot());
 
-    expect(plain(hero(html))).toContain('145 yds carry calculated');
+    expect(plain(hero(html)).trim()).toMatch(/145 yds carry Average 138$/);
+    expect(html).not.toContain('shot-view__sentence');
+    expect(plain(hero(render(makeShot(), { phone: true })))).toContain('145 yds carry calculated');
     expect(hero(html)).not.toContain('outlined');
     expect(html.match(/class="shot-view__stat"/g)).toHaveLength(5);
   });
@@ -129,8 +137,8 @@ describe('ShotView', () => {
   it('puts the pinned number up instead, and carry back in the row', () => {
     const html = render(makeShot(), { pinned: 'ball_speed' });
 
-    expect(plain(hero(html))).toContain('107.4 mph ball speed measured');
-    expect(stat(html, 'Carry')).toContain('145');
+    expect(plain(hero(html))).toContain('107.4 mph ball speed Average 104.0');
+    expect(plain(stat(html, 'Carry'))).toMatch(/145 yds Average 138/);
   });
 
   it('puts carry where the pinned number was, and moves no other', () => {
@@ -138,48 +146,89 @@ describe('ShotView', () => {
     expect(labels.map(([, label]) => label)).toEqual(['Ball speed', 'Club speed', 'Carry', 'Direction', 'Spin']);
   });
 
-  it('compares with the player’s usual and says where it finished', () => {
-    expect(sentence(render(makeShot()))).toBe('7 yds longer than your usual. Finished 7 yds right.');
-    expect(sentence(render(makeShot({ carry_spin_adjusted: 130 })))).toMatch(/^8 yds shorter than your usual\./);
-    expect(sentence(render(makeShot({ carry_spin_adjusted: 139 })))).toMatch(/^Right on your usual carry\./);
-    expect(sentence(render(makeShot(), { units: 'metric' }))).toMatch(
+  it('sets this shot on a slider around each average, and none for direction or spin', () => {
+    const html = render(makeShot());
+
+    expect(plain(stat(html, 'Ball speed'))).toContain('107.4 mph Average 104.0');
+    expect(plain(stat(html, 'Launch'))).toContain('Average 19.0°');
+    for (const label of ['Direction', 'Spin']) expect(stat(html, label)).not.toContain('shot-view__average');
+    expect(hero(render(makeShot(), { pinned: 'launch_h' }))).not.toContain('shot-view__average');
+    expect(plain(stat(render(makeShot(), { units: 'metric' }), 'Ball speed'))).toContain('Average 167.4');
+    expect(stat(html, 'Ball speed')).toContain('shot-view__average-dot');
+    // A missing number and a guess leave the average, without a dot on it.
+    const partly = render(makeShot({ club_speed_mph: null, angle_source: 'estimated' }));
+    for (const label of ['Club speed', 'Launch']) {
+      expect(plain(stat(partly, label))).toMatch(/Average (78|19)\.0/);
+      expect(stat(partly, label)).not.toContain('shot-view__average-dot');
+    }
+    expect(render(makeShot({ ball_speed_source: 'unsure' }))).not.toContain('shot-view__average');
+  });
+
+  it('compares with the player’s usual and says where it finished, on a phone', () => {
+    const phone = true;
+    expect(sentence(render(makeShot(), { phone }))).toBe('7 yds longer than your usual. Finished 7 yds right.');
+    expect(sentence(render(makeShot({ carry_spin_adjusted: 130 }), { phone }))).toMatch(
+      /^8 yds shorter than your usual\./
+    );
+    expect(sentence(render(makeShot({ carry_spin_adjusted: 139 }), { phone }))).toMatch(/^Right on your usual carry\./);
+    expect(sentence(render(makeShot(), { phone, units: 'metric' }))).toMatch(
       /^7 m longer than your usual\. Finished 6 m right/
     );
   });
 
   it('claims nothing usual until there are enough shots', () => {
-    const html = render(makeShot(), { history: HISTORY.slice(0, 4) });
+    const history = HISTORY.slice(0, 4);
+    const html = render(makeShot(), { history, phone: true });
 
     expect(sentence(html)).toBe('Finished 7 yds right.');
     expect(html).not.toContain('shot-view__usual');
+    expect(render(makeShot(), { history })).not.toContain('shot-view__average');
   });
 
-  it('draws the usual band under measured numbers and says it in words', () => {
-    const html = render(makeShot());
+  it('draws the usual band under measured numbers on a phone and says it in words', () => {
+    const html = render(makeShot(), { phone: true });
 
     expect(plain(stat(html, 'Ball speed'))).toContain('Your usual: 101 to 107');
     expect(plain(stat(html, 'Direction'))).toContain('Your usual: 3.2° left to 3.2° right');
     expect(stat(html, 'Spin')).not.toContain('shot-view__usual');
+    expect(html).not.toContain('shot-view__average');
+    expect(render(makeShot())).not.toContain('shot-view__usual');
   });
 
-  it('outlines an estimated number and names it', () => {
-    expect(stat(render(makeShot()), 'Spin')).toMatch(/estimated.*shot-view__digits--outlined/s);
-    const html = render(makeShot({ angle_source: 'estimated', launch_angle_horizontal: null }));
+  it('outlines an estimated number on a phone, steps it back on the big screen, and names it', () => {
+    expect(stat(render(makeShot(), { phone: true }), 'Spin')).toMatch(/estimated.*shot-view__digits--outlined/s);
+    const guess = makeShot({ angle_source: 'estimated', launch_angle_horizontal: null });
+    const html = render(guess);
 
-    expect(hero(html)).toContain('shot-view__digits--outlined');
+    expect(hero(html)).toContain('shot-view__digits--faint');
     expect(plain(hero(html))).toContain('yds carry estimated');
+    expect(stat(html, 'Launch')).toMatch(/estimated.*shot-view__digits--faint/s);
     // An estimated carry is not compared with real ones.
-    expect(sentence(html)).toBe('Direction was not read.');
+    expect(sentence(render(guess, { phone: true }))).toBe('Direction was not read.');
+  });
+
+  it('keeps the big screen’s spin solid, called estimated and never measured', () => {
+    const spin = stat(render(makeShot()), 'Spin');
+    expect(plain(spin)).toContain('Spin estimated 6,100 rpm');
+    expect(spin).not.toMatch(/outlined|faint/);
+    expect(plain(hero(render(makeShot(), { pinned: 'spin' })))).toContain('estimated · Spin not measured');
+    expect(plain(stat(render(makeShot({ spin_rpm: null })), 'Spin'))).toContain('Spin not measured');
+  });
+
+  it('says why under the big number when that one is missing', () => {
+    const html = render(makeShot({ club_speed_mph: null }), { pinned: 'club_speed' });
+    expect(plain(hero(html))).toContain('Club not seen');
   });
 
   it('says what was not read instead of showing a zero', () => {
-    const html = render(makeShot({ launch_angle_horizontal: null, club_speed_mph: null }));
+    const shot = makeShot({ launch_angle_horizontal: null, club_speed_mph: null });
+    const html = render(shot, { history: [] });
 
     expect(plain(stat(html, 'Club speed'))).toContain('Club not seen');
     expect(plain(stat(html, 'Direction'))).toContain('Direction not seen');
     expect(plain(stat(html, 'Direction'))).not.toMatch(/\d/);
     expect(render(makeShot())).not.toContain('Club not seen');
-    expect(sentence(html)).toContain('Direction was not read.');
+    expect(sentence(render(shot, { phone: true }))).toContain('Direction was not read.');
   });
 
   it('keeps a direction the recorder has doubts about, with the reason under its name', () => {
@@ -190,8 +239,8 @@ describe('ShotView', () => {
     expect(direction).toContain('Aim line carried over');
   });
 
-  it('shows an unsure hit as unsure: kept, no carry headline, no comparison, no flight', () => {
-    const html = render(makeShot({ ball_speed_source: 'unsure' }));
+  it('shows an unsure hit on a phone as unsure: kept, no carry headline, no comparison, no flight', () => {
+    const html = render(makeShot({ ball_speed_source: 'unsure' }), { phone: true });
 
     expect(hero(html)).toContain('Unsure read');
     expect(hero(html)).not.toContain('145');
@@ -199,6 +248,33 @@ describe('ShotView', () => {
     expect(plain(stat(html, 'Ball speed'))).toContain('unsure 107.4');
     expect(html).not.toContain('shot-view__usual');
     expect(html).not.toContain('Replay flight');
+  });
+
+  it('lays an unsure hit out like any other on the big screen: every number faint, one tag, no text', () => {
+    const html = render(makeShot({ ball_speed_source: 'unsure' }));
+
+    expect(plain(hero(html))).toMatch(/145 yds carry unsure/);
+    expect(html.match(/shot-view__unsure/g)).toHaveLength(1);
+    expect(html.match(/shot-view__digits--faint/g)).toHaveLength(html.match(/shot-view__digits[ "]/g)!.length);
+    expect(html).not.toMatch(/shot-view__(sentence|why|reason|usual|average)"/);
+    expect(html).not.toContain('Replay flight');
+    // From across the room it stays a word: a number there would pass for a sure one.
+    expect(render(makeShot({ ball_speed_source: 'unsure' }), { big: true })).toContain('Unsure read');
+  });
+
+  it('leads an unsure hit without a carry with the ball speed', () => {
+    const html = render(
+      makeShot({ ball_speed_source: 'unsure', carry_spin_adjusted: NaN, estimated_carry_yards: NaN })
+    );
+    expect(plain(hero(html))).toContain('107.4 mph ball speed');
+  });
+
+  it('keeps the reason behind a dash for the tap that asks, on the big screen', () => {
+    const missing = stat(render(makeShot({ club_speed_mph: null })), 'Club speed');
+    expect(missing).toContain('aria-expanded="false"');
+    expect(missing).toContain('shot-view__info');
+    expect(missing).toContain('shot-view__sr">Club not seen');
+    expect(stat(render(makeShot()), 'Club speed')).not.toContain('shot-view__info');
   });
 
   it('flies the shot over the range with its height, its facts and one replay button', () => {
@@ -272,9 +348,7 @@ describe('ShotView', () => {
     expect(render(makeShot())).not.toContain('shot-view__room');
     const html = render(makeShot(), { big: true });
 
-    expect(plain(html.slice(html.indexOf('shot-view__room')))).toContain(
-      '145 Shot 50 yds carry calculated Finished 7 yds right.'
-    );
+    expect(plain(html.slice(html.indexOf('shot-view__room')))).toContain('145 Shot 50 yds carry Finished 7 yds right.');
     const unsure = render(makeShot({ ball_speed_source: 'unsure' }), { big: true });
     expect(unsure).not.toContain('shot-view__finish');
   });
@@ -302,8 +376,10 @@ describe('ShotView', () => {
 
     expect(plain(html)).toContain('Ball 3 of 10 120 yds target Stop');
     expect(sentence(html)).toBe('25 yds long.');
-    // A shot from before the drill keeps its own line.
-    expect(sentence(render(makeShot({ timestamp: 'earlier' }), { drill }))).toContain('longer than your usual');
+    // A shot from before the drill keeps its own line, or none.
+    const earlier = makeShot({ timestamp: 'earlier' });
+    expect(sentence(render(earlier, { drill, phone: true }))).toContain('longer than your usual');
+    expect(sentence(render(earlier, { drill }))).toBeUndefined();
   });
 
   it('steps back while a drill has a number out to play', () => {
@@ -345,18 +421,24 @@ describe('ShotView', () => {
   });
 
   it('trusts a camera direction whose height had to be estimated', () => {
-    const html = render(makeShot({ angle_source: 'estimated', launch_angle_vertical_source: 'estimated' }));
+    const html = render(makeShot({ angle_source: 'estimated', launch_angle_vertical_source: 'estimated' }), {
+      phone: true,
+    });
     expect(sentence(html)).toContain('Finished 7 yds right.');
     expect(stat(html, 'Direction')).not.toContain('estimated');
     expect(stat(html, 'Launch')).toContain('estimated');
   });
 
   it('never passes off a direction read before the monitor was aimed', () => {
-    const html = render(makeShot({ camera_launch: { aim_status: 'unset' } }));
+    const unaimed = makeShot({ camera_launch: { aim_status: 'unset' } });
+    expect(stat(render(unaimed), 'Direction')).toMatch(/not aimed.*shot-view__digits--faint/s);
+    const html = render(unaimed, { phone: true });
     expect(sentence(html)).toContain('Left or right not known: camera not aimed.');
     expect(sentence(html)).not.toContain('Finished');
     expect(stat(html, 'Direction')).toMatch(/not aimed.*shot-view__digits--outlined/s);
-    const turned = render(makeShot({ camera_launch: { aim_status: 'moved' }, launch_angle_horizontal: null }));
+    const turned = render(makeShot({ camera_launch: { aim_status: 'moved' }, launch_angle_horizontal: null }), {
+      phone: true,
+    });
     expect(sentence(turned)).toContain('camera not aimed');
   });
 
@@ -380,6 +462,7 @@ describe('ShotView', () => {
 
   it('speaks every language it is offered in', () => {
     setActiveLocale('fr');
-    expect(sentence(render(makeShot()))).toBe('7 yds de plus que d’habitude. Arrivée 7 yds à droite.');
+    expect(plain(hero(render(makeShot())))).toContain('Moyenne 138');
+    expect(sentence(render(makeShot(), { phone: true }))).toBe('7 yds de plus que d’habitude. Arrivée 7 yds à droite.');
   });
 });

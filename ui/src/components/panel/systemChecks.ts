@@ -1,5 +1,5 @@
 import type { MessageKey } from '../../i18n';
-import type { MeasuringState } from '../../stores/useMeasuringStore';
+import type { MeasuringState, TiRadarState } from '../../stores/useMeasuringStore';
 import type { StorageStatus } from '../../types/storage';
 import type { SimStatus } from '../../types/socket';
 import { simDisplayNames } from '../../utils/simTarget';
@@ -23,6 +23,7 @@ export interface CheckInputs {
   recorder: MeasuringState;
   speedRadarOff: boolean;
   speedRadarArming: boolean;
+  tiRadar: TiRadarState;
   aim: string | null;
   storage: StorageStatus | null;
   sims: SimStatus[];
@@ -49,6 +50,15 @@ function speedRadarCheck({ speedRadarOff, speedRadarArming }: CheckInputs): Syst
   return ok('checks.speedRadar');
 }
 
+/** The recorder runs on without the TI radar, so it says apart whether that one is up. */
+function tiRadarCheck({ recorder, tiRadar }: CheckInputs): SystemCheck {
+  if (recorder === 'no_radar' || tiRadar === 'needs_reset') {
+    return { name: 'checks.radar', tone: 'fault', words: 'checks.pressReset' };
+  }
+  if (tiRadar !== 'ok') return { name: 'checks.radar', tone: 'waiting', words: 'checks.gettingReady' };
+  return ok('checks.radar');
+}
+
 /** Everything a swing depends on, in the order it goes wrong: a part that cannot be asked is not called working. */
 export function systemChecks(inputs: CheckInputs): SystemCheck[] {
   const { connected, recorder, recorderSeen, storage, sims } = inputs;
@@ -62,14 +72,7 @@ export function systemChecks(inputs: CheckInputs): SystemCheck[] {
       : recorderSeen
         ? { name: 'checks.recorder', tone: 'fault', words: 'checks.stopped' }
         : { name: 'checks.recorder', tone: 'off', words: 'checks.notSeen' },
-    ...(running
-      ? [
-          recorder === 'no_radar'
-            ? ({ name: 'checks.radar', tone: 'fault', words: 'checks.pressReset' } as const)
-            : ok('checks.radar'),
-          speedRadarCheck(inputs),
-        ]
-      : []),
+    ...(running ? [tiRadarCheck(inputs), speedRadarCheck(inputs)] : []),
     lineCheck(inputs.aim),
     ...(storage?.low
       ? [{ name: 'checks.storage', tone: 'fault', words: 'checks.swingsLeft', count: storage.swings_left } as const]

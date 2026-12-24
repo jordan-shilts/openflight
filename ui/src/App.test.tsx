@@ -74,7 +74,10 @@ describe('App shell', () => {
     expect(html).toContain('Change club');
     expect(html).not.toContain('panel-footer__action');
     expect(html).not.toContain('panel-action__value');
-    expect(html).toContain('panel-header__club">Driver<');
+    // The button itself says which club is on, in every state of the row.
+    expect(html).toContain('aria-label="Change club: Driver"');
+    expect(html).toMatch(/live-pick"><span>Driver</);
+    expect(html).not.toContain('panel-header__club');
   });
 
   it('does not ask to clear a session until the stats action is used', () => {

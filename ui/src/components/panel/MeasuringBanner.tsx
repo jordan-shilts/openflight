@@ -8,7 +8,6 @@ import {
   type TiRadarState,
 } from '../../stores/useMeasuringStore';
 import { useSystemStore } from '../../stores/useSystemStore';
-import { simsReceiving } from '../../utils/simTarget';
 import { recorderWords } from './whyMissing';
 import './MeasuringBanner.css';
 
@@ -27,8 +26,8 @@ export interface MeasuringBannerViewProps {
   notice: MeasuringNotice | null;
   /** The recorder's reason for that miss. */
   noticeReason?: NoticeReason | null;
-  /** Where shots are going ("Mac", "Mac + Pi"); '' with a simulator set up but none connected; null with none set up. */
-  game?: string | null;
+  /** A simulator is set up but none is connected, so shots go nowhere. */
+  noGame?: boolean;
   /** The OPS243 speed radar does not answer. */
   speedRadarOff?: boolean;
   /** A setup problem the recorder found (e.g. Setup's Net cuts the TI ball line). */
@@ -91,7 +90,7 @@ export function MeasuringBannerView({
   waitId,
   notice,
   noticeReason = null,
-  game,
+  noGame = false,
   speedRadarOff = false,
   radarNotice = null,
   tiRadar = 'ok',
@@ -106,13 +105,7 @@ export function MeasuringBannerView({
       />
     ) : null;
   }
-  // Which game is getting the shots (the Mac's, the Pi's own): the same from the mat otherwise.
-  const gameTag =
-    game == null ? null : (
-      <span className={`measuring-banner__game${game ? '' : ' measuring-banner__game--none'}`}>
-        {game ? `${t('measuring.game')} ${game}` : t('measuring.noGame')}
-      </span>
-    );
+  const gameTag = noGame ? <span className="measuring-banner__game">{t('measuring.noGame')}</span> : null;
 
   if (state === 'no_radar') {
     return <FaultRow word={t('measuring.noRadar')} detail={t('measuring.noRadarDetail')} />;
@@ -214,7 +207,7 @@ export function MeasuringBanner() {
   const connected = useSystemStore((store) => store.connected);
   const simStatuses = useSystemStore((store) => store.simStatuses);
   const sims = Object.values(simStatuses);
-  const game = sims.length ? simsReceiving(sims) : null;
+  const noGame = sims.length > 0 && !sims.some((sim) => sim.state === 'connected');
   return (
     <MeasuringBannerView
       state={state}
@@ -225,7 +218,7 @@ export function MeasuringBanner() {
       waitId={waitId}
       notice={notice}
       noticeReason={noticeReason}
-      game={game}
+      noGame={noGame}
       speedRadarOff={speedRadarOff}
       radarNotice={radarNotice}
       tiRadar={tiRadar}
