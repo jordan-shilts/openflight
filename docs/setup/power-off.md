@@ -15,6 +15,16 @@ from any other web page (its `Origin` or `Host` is not this monitor).
 
 ## One-time setup on the Pi
 
+Many Pis need nothing here: Raspberry Pi OS often lets its first user run
+`sudo` without a password. As the user the kiosk service runs as, check it
+without powering anything off:
+
+```bash
+sudo -n -l /usr/bin/systemctl poweroff && echo "power-off allowed"
+```
+
+If it says "power-off allowed", skip the rest of this section.
+
 The OpenFlight service runs outside any login session, so the Pi does not let
 it power off on its own. Allow the three commands it needs (stop the recorder, start it
 again if a power-off is refused, power off):
@@ -27,11 +37,6 @@ sudo visudo -cf /etc/sudoers.d/085_openflight-poweroff
 ```
 
 Run it as the user the kiosk service runs as: the file names that user.
-Check it without powering anything off:
-
-```bash
-sudo -n -l /usr/bin/systemctl poweroff && echo "power-off allowed"
-```
 
 Without it the dialog says the monitor is not set up to turn itself off and
 offers **Close app** instead.
