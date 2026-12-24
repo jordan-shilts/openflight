@@ -45,6 +45,14 @@ INCH_M = 0.0254
 #   unknown: a line set with clubs, waiting for its first swing's scene
 #   no_camera: no picture to read
 #   behind_ball (green) / slide (amber): the ball line, see above
+#   level / hold_still / no_ball (red): in place of any of square, turned,
+#     off, behind_ball and slide when the monitor is not level, not still, or
+#     (ball line on) no real ball is in view (``setup_checks``)
+
+
+# The verdicts that say how to stand the monitor: none is shown while it is
+# not level, not still or (ball line on) no ball is in view.
+GATED_VERDICTS = ("square", "turned", "off", "behind_ball", "slide")
 
 
 def verdict(reading: AimReading | None) -> str:
@@ -123,19 +131,27 @@ def aim_report(  # pylint: disable=too-many-arguments
     *,
     ball_bearing_deg: float | None = None,
     ball_distance_m: float | None = None,
+    setup_check: tuple[str | None, dict] | None = None,
 ) -> dict:
     """The square half of ``GET /aim``: the reading of the idle scene now (None
-    without a picture) and the swings "Set straight" would use."""
+    without a picture) and the swings "Set straight" would use.
+
+    ``setup_check`` is ``setup_checks.gate``'s answer: a verdict that replaces
+    a green or a turn (the monitor not level, not still, or no ball), and why."""
     swings = aim.placement_swings()
     bump = None if reading is None else reading.bump_deg
     ball_line = ball_line_report(aim, ball_bearing_deg, ball_distance_m)
     said = verdict(reading)
     if ball_line is not None and ball_line["ball_seen"]:
         said = "behind_ball" if ball_line["slide_in"] < SLIDE_IN else "slide"
+    refused, why = setup_check if setup_check is not None else (None, None)
+    if refused is not None and said in GATED_VERDICTS:
+        said = refused
     return {
         "status": None if reading is None else reading.status,
         "verdict": said,
         "ball_line": ball_line,
+        "setup_check": why,
         "usable": reading is not None and reading.usable,
         "bump_deg": _rounded(bump),
         "turn_deg": None if bump is None else round(abs(bump), 2),

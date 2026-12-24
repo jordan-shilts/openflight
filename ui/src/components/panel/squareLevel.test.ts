@@ -36,6 +36,22 @@ describe('squareLine', () => {
     expect(line).toEqual({ tone: 'good', text: 'Behind the ball ✓' });
   });
 
+  it('is never green held in the air, moving, or with no ball in view', () => {
+    // 24.7 deg nose up, 5.1 deg left side down, a bright spot taken for the ball
+    const tilted = squareLine(
+      report({
+        verdict: 'level',
+        ball_line: { ball_seen: true, used: true, slide_in: 0.2, slide_direction: 'left' },
+        setup_check: { level: 'tilted', moving: false, ball: [] },
+        level: { ...LEVEL, pitch_deg: 24.7, roll_deg: 5.1 },
+      }),
+      t
+    );
+    expect(tilted).toEqual({ tone: 'bad', text: 'Level the monitor' });
+    expect(squareLine(report({ verdict: 'hold_still' }), t)).toEqual({ tone: 'warn', text: 'Hold still' });
+    expect(squareLine(report({ verdict: 'no_ball' }), t)).toEqual({ tone: 'bad', text: 'No ball seen' });
+  });
+
   it('says how far to slide the monitor to stand behind the ball', () => {
     const near = squareLine(
       report({

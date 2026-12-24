@@ -91,8 +91,10 @@ from openflight.camera.motion_trigger import (  # noqa: E402
     MotionTrigger,
     MotionTriggerSettings,
 )
+from openflight.camera import setup_checks  # noqa: E402
 from openflight.camera.self_geometry import (  # noqa: E402
     CalibrationFile,
+    CameraCalibration,
     auto_height,
 )
 from openflight.camera.square_level import (  # noqa: E402
@@ -1081,7 +1083,14 @@ class CameraLaunchReader:
         bearing = resting_ball_bearing(geometry, quiet_mean.shape, prepared.ball)
         if bearing is not None:
             record["ball_bearing_deg"] = round(bearing, 2)
-        self._ball_line_inputs = (swing, aim, bearing, quiet_mean, full_swing, prepared.ball)
+        refused = self._ball_line_refusal(
+            rig, quiet_mean, prepared.ball, case_pitch_deg, case_roll_deg
+        )
+        if refused is not None and self.aim.ball_line:
+            record["ball_line_refused"] = refused
+        self._ball_line_inputs = (
+            swing, aim, bearing, quiet_mean, full_swing, prepared.ball, refused
+        )
         aim = self.aim.ball_line_aim(aim, bearing, quiet_mean, full_swing=full_swing, learn=False)
         return prepared, aim, geometry
 
@@ -1094,12 +1103,43 @@ class CameraLaunchReader:
         inputs, self._ball_line_inputs = self._ball_line_inputs, None
         if inputs is None or not self.aim.ball_line:
             return aim
-        swing, scene, bearing, quiet_mean, full_swing, ball = inputs
+        swing, scene, bearing, quiet_mean, full_swing, ball, refused = inputs
+        if refused is not None:  # not level, or not a ball: it teaches nothing
+            return self.aim.ball_line_aim(
+                scene, bearing, quiet_mean, full_swing=full_swing, learn=False
+            )
         if full_swing and ball is not None:
             self.aim.remember_ball_px((ball.u, ball.v))
         return self.aim.ball_line_aim(
             scene, bearing, quiet_mean, full_swing=full_swing, learn=True, swing=swing
         )
+
+    def _ball_line_refusal(  # pylint: disable=too-many-arguments
+        self,
+        rig: dict | None,
+        quiet_mean: np.ndarray,
+        ball: RestingBall | None,
+        case_pitch_deg: float | None,
+        case_roll_deg: float | None,
+    ) -> dict | None:
+        """Why this swing's ball may not anchor the ball line, or None: the
+        case not level or not read, or the spot not a ball (size, shape,
+        brightness, on the mat plane; ``setup_checks``). The same checks as
+        Setup's green, so a monitor held in the air or a lamp taken for the
+        ball never sets the line. The shot itself is measured as before."""
+        calibration = None if self.calibration_file is None else self.calibration_file.get()
+        level = setup_checks.level_problem(case_pitch_deg, case_roll_deg, calibration)
+        problems = setup_checks.ball_problems(
+            quiet_mean,
+            ball,
+            self.geometry(rig),
+            calibration=calibration,
+            pitch_deg=case_pitch_deg,
+            roll_deg=case_roll_deg,
+        )
+        if level is None and not problems:
+            return None
+        return {"level": level, "ball": problems}
 
     def apply(
         self,
@@ -3269,6 +3309,8 @@ class AimCheck:
         # Setup showed "slide" (the monitor beside the ball) since it last
         # showed it behind the ball
         self._saw_slide = False
+        # the last reading's tilt, scene and ball, to see the monitor move
+        self._steadiness = setup_checks.Steadiness()
 
     def _busy(self) -> bool:
         return bool(getattr(self.runtime, "capture_busy", False))
@@ -3287,10 +3329,42 @@ class AimCheck:
             return None
         return average_still(latest, AIM_STILL_FRAMES, timeout_s=self.still_timeout_s)
 
-    def _level(self) -> dict | None:
-        pitch, roll = (None, None) if self.case_pitch is None else self.case_pitch.read_tilt()
-        calibration = None if self.calibration_file is None else self.calibration_file.get()
-        return level_report(pitch, roll, calibration)
+    def _calibration(self) -> CameraCalibration | None:
+        return None if self.calibration_file is None else self.calibration_file.get()
+
+    def _setup_check(  # pylint: disable=too-many-arguments
+        self,
+        now: float,
+        square: "SquareReading | None",
+        still,
+        tilt: setup_checks.TiltReading,
+        calibration: CameraCalibration | None,
+    ) -> tuple[str | None, dict] | None:
+        """Whether Setup may say the monitor is square or behind the ball
+        (``setup_checks``): level, still and, with the ball line on, a real
+        ball in view. None without a picture (the verdict says so already)."""
+        if square is None or still is None:
+            return None
+        level = setup_checks.level_problem(tilt.pitch_deg, tilt.roll_deg, calibration)
+        shift = square.scene.shift
+        moving = self._steadiness.moved(
+            now,
+            tilt,
+            None if shift is None else shift.dx_px,
+            square.teed,
+            still[1].get("moving"),
+        )
+        ball = None
+        if self.aim.ball_line:
+            ball = setup_checks.ball_problems(
+                still[0],
+                square.teed,
+                square.geometry,
+                calibration=calibration,
+                pitch_deg=tilt.pitch_deg,
+                roll_deg=tilt.roll_deg,
+            )
+        return setup_checks.gate(level, moving, ball)
 
     def report(self) -> dict:
         """The body of ``GET /aim``."""
@@ -3303,14 +3377,17 @@ class AimCheck:
                     return {**body, "age_s": round(age, 2), "stale": age >= AIM_READING_MAX_AGE_S}
             still = self._idle_scene() if self._wait_until_idle() else None
             square = None if still is None else self.square_reading(still[0])
-            body = self._square_body(square, still)
+            tilt = setup_checks.read_tilt(self.case_pitch)
+            calibration = self._calibration()
+            check = self._setup_check(now, square, still, tilt, calibration)
+            body = self._square_body(square, still, check)
             if self._slid_behind_ball(square, body):
                 # Setup asked to slide the monitor behind the ball and it was:
                 # the anchored line belongs to where it stood, so the next full
                 # swing's ball takes it again, and the picture shows that now
                 square = self.square_reading(still[0])
-                body = self._square_body(square, still)
-            body["level"] = self._level()
+                body = self._square_body(square, still, check)
+            body["level"] = level_report(tilt.pitch_deg, tilt.roll_deg, calibration)
             self._cached = (now, body)
             return {**body, "age_s": 0.0, "stale": False}
 
@@ -3333,13 +3410,14 @@ class AimCheck:
         reading = self.aim.ball_line_aim(scene, bearing, None, full_swing=True, learn=False)
         return SquareReading(scene, reading, bearing, distance, geometry, teed)
 
-    def _square_body(self, square: "SquareReading | None", still) -> dict:
+    def _square_body(self, square: "SquareReading | None", still, check=None) -> dict:
         return aim_report(
             self.aim,
             None if square is None else square.reading,
             None if still is None else still[1],
             ball_bearing_deg=None if square is None else square.bearing_deg,
             ball_distance_m=None if square is None else square.distance_m,
+            setup_check=check,
         )
 
     def _slid_behind_ball(self, square: "SquareReading | None", body: dict) -> bool:

@@ -514,6 +514,8 @@ def _ball_line_shot(tmp_path):
         dict(RADAR_PAYLOAD),
         {"tee_range_m": 1.549, "horizontal_phase_reference_rad": -0.8},
         record,
+        case_pitch_deg=0.0,  # standing level (setup_checks)
+        case_roll_deg=0.0,
     )
     return out, record
 

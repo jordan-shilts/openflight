@@ -62,6 +62,12 @@ export function squareLine(state: CameraAimState, t: Translate): SquareLine | nu
         ? { tone: 'warn', text: t('square.slide', slide) }
         : { tone: 'bad', text: t('square.notBehind', slide) };
     }
+    case 'level':
+      return { tone: 'bad', text: t('square.levelIt') };
+    case 'hold_still':
+      return { tone: 'warn', text: t('square.holdStill') };
+    case 'no_ball':
+      return { tone: 'bad', text: t('square.noBall') };
     case 'hidden':
       return { tone: 'muted', text: t('square.hidden') };
     case 'unknown':

@@ -15,7 +15,12 @@ export type AimVerdict =
   | 'unknown'
   | 'no_camera'
   | 'behind_ball'
-  | 'slide';
+  | 'slide'
+  // in place of any of the above while the monitor is not level, not still,
+  // or (ball line on) no real ball is in view
+  | 'level'
+  | 'hold_still'
+  | 'no_ball';
 
 /**
  * The ball line: with the monitor directly behind the ball, the line from the
@@ -54,6 +59,8 @@ export interface CameraAimReport {
   scene_match: number | null;
   target_yaw_deg: number | null;
   ball_line?: CameraAimBallLine | null;
+  /** Why Setup is not green: the level, whether it moved, the ball checks failed. */
+  setup_check?: { level: 'tilted' | 'unreadable' | null; moving: boolean; ball: string[] } | null;
   swings: { count: number; needed: number; median_hla_axis_deg: number | null; kept: number };
   level: CameraAimLevel | null;
   stale?: boolean;

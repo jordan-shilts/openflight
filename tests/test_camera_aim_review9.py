@@ -58,6 +58,7 @@ def setup_check(aim, scene, monkeypatch):
     check = recorder.AimCheck(
         aim,
         Camera(scene),
+        case_pitch=SimpleNamespace(read_tilt=lambda: (0.0, 0.0)),  # level and still
         clock=lambda: 0.0,
         still_timeout_s=1.0,
         geometry=lambda: CameraGeometry(focal_px=FOCAL, ball_distance_m=DISTANCE_M),
@@ -66,6 +67,8 @@ def setup_check(aim, scene, monkeypatch):
         recorder, "find_resting_ball", lambda image, hint=None: RestingBall(320.0, 230.0, 8.0, 1.0)
     )
     monkeypatch.setattr(recorder, "resting_ball_bearing", lambda *_a: where["bearing"])
+    # the stubbed spot passes the ball checks (tested in test_setup_checks)
+    monkeypatch.setattr(recorder.setup_checks, "ball_problems", lambda *_a, **_k: [])
 
     def look(bearing):
         where["bearing"] = bearing
@@ -170,7 +173,9 @@ def test_three_hidden_swings_still_mean_the_monitor_moved(tmp_path, scene):
     assert statuses[-1] in ("moved", "unverified")
 
 
-def recorder_reader(tmp_path, monkeypatch, accepted: bool, bearing: float):
+def recorder_reader(  # pylint: disable=too-many-arguments
+    tmp_path, monkeypatch, accepted: bool, bearing: float, *, pitch=0.0, roll=0.0
+):
     from tests.test_camera_motion_capture_camera_launch import (  # noqa: PLC0415
         _write_clip,
         reader_args,
@@ -199,6 +204,8 @@ def recorder_reader(tmp_path, monkeypatch, accepted: bool, bearing: float):
         {"ball_speed_mph": 100.0},
         {"tee_range_m": DISTANCE_M},
         record,
+        case_pitch_deg=pitch,  # level unless the test says (setup_checks)
+        case_roll_deg=roll,
     )
     return aim, record
 
