@@ -7,7 +7,7 @@ import { useUnitPreference } from '../../state/useUnitPreference';
 import type { CameraReplay, Shot } from '../../types/shot';
 import { comparatorDifference } from '../../utils/validationCsv';
 import { PanelAction } from './PanelAction';
-import { shotDetail, whenText } from './sessionShots';
+import { shotDetail, whenText } from './shotWords';
 import { Sheet } from './Sheet';
 import { clubFullText } from './shotTable';
 import { isSimulatedShot } from './usualRange';

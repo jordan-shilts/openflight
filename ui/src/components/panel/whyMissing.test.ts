@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Shot, SwingSpeedStats } from '../../types/shot';
 import { buildLiveMetrics } from './liveMetrics';
-import { shotDetail } from './sessionShots';
+import { shotDetail } from './shotWords';
 import { shotCell } from './shotTable';
 import { whyCareful, whyDoubtful, whyMissing } from './whyMissing';
 

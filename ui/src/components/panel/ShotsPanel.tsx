@@ -15,7 +15,7 @@ import { PhoneShots } from '../phone/PhoneShots';
 import { ClubTiles } from './ClubTiles';
 import { Pager } from './Pager';
 import { PanelHeader } from './PanelHeader';
-import { whenText } from './sessionShots';
+import { whenText } from './shotWords';
 import { ShotCellText } from './ShotCellText';
 import { ShotSheet } from './ShotSheet';
 import {

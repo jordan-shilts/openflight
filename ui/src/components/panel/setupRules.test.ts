@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { t } from '../../i18n';
 import type { AimVerdict, CameraAimReport, CameraAimState } from '../../services/cameraAim';
 import type { RigSetupSnapshot } from '../../stores/useRigSetupStore';
-import { firstStepNeeding, overviewKey, setIsNext, setupSteps, type SetupStepId } from './setupSteps';
+import { firstStepNeeding, overviewKey, setIsNext, setupSteps, type SetupStepId } from './setupRules';
 
 const HOME = { auto_distance: false, net_enabled: true, net_distance_m: 4.6, ball_height_m: 0.04 };
 

@@ -8,7 +8,7 @@ import { InfoButton } from './InfoButton';
 import { RigLength } from './RigLength';
 import { DEFAULT_BALL_DISTANCE_M, netTooClose, RANGES, type RoomPart } from './roomLayout';
 import { RoomPicture } from './RoomPicture';
-import { DISTANCE_SOURCE_KEYS, roomOf, waitingForSwing } from './setupSteps';
+import { DISTANCE_SOURCE_KEYS, roomOf, waitingForSwing } from './setupRules';
 import type { StepProps } from './SetupSteps';
 import { Stepper } from './Stepper';
 

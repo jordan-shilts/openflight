@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Shot } from '../../types/shot';
-import { clubCounts, finishText, leftOutReasons, shotDetail } from './sessionShots';
+import { clubCounts, finishText, leftOutReasons, shotDetail } from './shotWords';
 
 const shot = (overrides: Partial<Shot> = {}) =>
   ({
