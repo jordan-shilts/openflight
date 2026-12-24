@@ -8,6 +8,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Fixed
+- **The speed radar is asked again when its answer breaks off.** On 4 of some 385 saved
+  triggers it sent a line or two and no dump, and the recorder waited four seconds for
+  the rest. It now asks once more after half a second, uses that dump only when it holds
+  the same moment, and saves the broken text (`ops243_rearm.jsonl`).
+- **The speed radar's own start needs a stronger echo** (100, was 25; still off). At 25 it
+  started on noise three times in 20 seconds with nobody there; from 50 up, never.
 - **Clean hits no longer go missing because the picture is grainy.** The camera starts
   a recording only when the hitting area was still just before. On 2026-12-24 the
   picture's own grain came to 0.12-0.24% of that area, and 0.24% was the limit, so some

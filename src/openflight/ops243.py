@@ -188,6 +188,8 @@ class OPS243Radar:
     # Measured size of one rolling-buffer dump: 40,556 bytes of JSON for
     # 4096 I + 4096 Q samples, plus margin for whitespace and timing lines.
     DUMP_BYTES = 45000
+    # Fewer than this back from a trigger is no dump: a line or two, or a command reply.
+    BROKEN_REPLY_BYTES = 1000
 
     # USB CDC can pause for more than one half-second while a rolling-buffer
     # dump is still in flight. Wait through that gap, but cap startup drain so
@@ -679,8 +681,7 @@ class OPS243Radar:
                 # mid-dump). Abandon the sync; the caller falls back to
                 # first-byte timing. Retrying writes would only re-block.
                 logger.warning(
-                    "[OPS] Clock sync C? write timed out — port jammed, "
-                    "abandoning clock sync"
+                    "[OPS] Clock sync C? write timed out — port jammed, abandoning clock sync"
                 )
                 return False
             buf = ""
@@ -1464,7 +1465,9 @@ class OPS243Radar:
             sample_rate_ksps,
         )
 
-    def trigger_capture(self, timeout: Optional[float] = None) -> str:
+    def trigger_capture(
+        self, timeout: Optional[float] = None, *, quiet_s: Optional[float] = None
+    ) -> str:
         """
         Trigger buffer capture and return raw I/Q data.
 
@@ -1482,6 +1485,10 @@ class OPS243Radar:
         Args:
             timeout: Minimum time to wait for the response (default 10s).
                 Scaled up when the current baud needs longer.
+            quiet_s: Give up on a dump that never got going: under
+                ``BROKEN_REPLY_BYTES`` and nothing more for this long. It must be
+                longer than the part of the buffer after the trigger. None waits
+                for the whole timeout.
 
         Returns:
             Raw response string containing JSON lines
@@ -1530,6 +1537,12 @@ class OPS243Radar:
                 time.sleep(0.01)  # Short sleep to accumulate data
             else:
                 # No data available
+                if (
+                    quiet_s is not None
+                    and bytes_received < self.BROKEN_REPLY_BYTES
+                    and time.time() - last_data_time > quiet_s
+                ):
+                    break
                 # If we've received some data and haven't gotten more in 0.5s, consider done
                 if bytes_received > 100 and (time.time() - last_data_time) > 0.5:
                     full_response = "".join(response_lines)
@@ -1549,7 +1562,7 @@ class OPS243Radar:
             logger.info(
                 "[OPS] S! trigger: %d bytes in %.1fs", len(full_response), time.time() - start_time
             )
-            if len(full_response) < 1000:
+            if len(full_response) < self.BROKEN_REPLY_BYTES:
                 # Short response usually means mode not configured correctly
                 logger.info(
                     "[OPS] S! response too short (%s bytes): %s",

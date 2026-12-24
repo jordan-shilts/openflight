@@ -394,6 +394,7 @@ class FakeRadar:
     """What the worker uses of OPS243Radar, without a serial port."""
 
     DUMP_BYTES = 45000
+    BROKEN_REPLY_BYTES = 1000
 
     def __init__(self, dumps=(), *, baud=230400, connect_error=None):
         self.baud = baud
@@ -415,7 +416,7 @@ class FakeRadar:
     def configure_for_rolling_buffer(self, **kwargs):
         self.calls.append(("configure", kwargs))
 
-    def trigger_capture(self, timeout=None):
+    def trigger_capture(self, timeout=None, quiet_s=None):
         self.calls.append("S!")
         self.last_software_trigger_timestamp = time.time()
         if self.hold is not None:
@@ -578,7 +579,7 @@ def test_three_empty_dumps_in_a_row_turn_club_speed_off_with_one_warning(stop_wo
     assert worker.trigger(time.time()) is False
     assert [line for line in logs if line.startswith("WARNING")] == [
         "WARNING: OPS243 club speed off: 3 triggers in a row got no readable dump "
-        "(0 bytes back from S!). Swings go on without club speed."
+        "(0 bytes back from S!: ''; asked again: 0 bytes: ''). Swings go on without club speed."
     ]
     later = time.time() + 10.0  # a later swing; the failed ones keep their own reasons
     assert worker.verdict_for(later, 120.0).reason.startswith("OPS243 off: 3 triggers")
@@ -586,7 +587,9 @@ def test_three_empty_dumps_in_a_row_turn_club_speed_off_with_one_warning(stop_wo
 
 def test_one_good_dump_resets_the_failure_count(stop_workers):
     good = synthetic_dump(85.0, 120.0)
-    worker, _logs = started(FakeRadar(["", "", good, "", ""]))
+    worker, _logs = started(
+        FakeRadar(["", "", "", "", good, "", "", "", ""])
+    )  # each is asked twice
     stop_workers(worker)
     for _ in range(5):
         assert wait_until(lambda: worker.armed)
@@ -596,6 +599,69 @@ def test_one_good_dump_resets_the_failure_count(stop_workers):
 
     assert wait_until(lambda: worker.armed)
     assert worker.enabled
+
+
+# A reply that broke off: the board's first line and nothing after it, as on
+# 2026-12-11 and 23 (28 bytes) and once in the round of 2026-12-24.
+BROKEN = '{"sample_time":"10.000"}\r\n'
+
+
+def test_a_dump_that_broke_off_is_asked_for_again_when_the_board_kept_it(stop_workers, tmp_path):
+    radar = FakeRadar([BROKEN, synthetic_dump(85.0, 120.0)])  # the same sample time
+    worker, logs = started(radar, save_path=tmp_path / "ops243.jsonl")
+    stop_workers(worker)
+    swing = time.time()
+    worker.trigger(swing)
+
+    verdict = worker.verdict_for(swing, 120.0)
+
+    assert verdict.club_speed_mph == pytest.approx(85.0, abs=0.2)
+    assert "asked twice" in verdict.capture["detail"]
+    assert radar.calls.count("S!") == 2
+    assert wait_until(lambda: (tmp_path / "ops243_rearm.jsonl").exists())
+    assert wait_until(lambda: "sample_time" in (tmp_path / "ops243_rearm.jsonl").read_text())
+    assert any("broke off" in line for line in logs)
+
+
+def test_a_later_moment_is_never_taken_for_the_swing(stop_workers):
+    """The second dump holds what came after the ball had gone: its "no ball", or
+    somebody's next waggle, says nothing about this swing."""
+    later = synthetic_dump(85.0, 120.0).replace('"10.000"', '"10.600"')
+    worker, _logs = started(FakeRadar([BROKEN, later]))
+    stop_workers(worker)
+    swing = time.time()
+    worker.trigger(swing)
+
+    verdict = worker.verdict_for(swing, 120.0)
+
+    assert verdict.club_speed_mph is None
+    assert verdict.reason.startswith("OPS capture no_dump: ")
+    assert "a later moment" in verdict.reason
+    assert wait_until(lambda: worker.armed)
+
+
+@pytest.mark.parametrize(("first_byte_ms", "kept"), [(5.0, True), (70.0, False)])
+def test_without_a_sample_time_the_second_dumps_first_byte_tells(
+    stop_workers, monkeypatch, first_byte_ms, kept
+):
+    """A dump that starts at once was in the buffer already; a new one takes 68 ms."""
+    radar = FakeRadar(["", synthetic_dump(85.0, 120.0)])
+    ask = radar.trigger_capture
+
+    def timed(**kwargs):
+        response = ask(**kwargs)
+        radar.last_software_trigger_first_byte_timestamp = (
+            radar.last_software_trigger_timestamp + first_byte_ms / 1000.0
+        )
+        return response
+
+    monkeypatch.setattr(radar, "trigger_capture", timed)
+    worker, _logs = started(radar)
+    stop_workers(worker)
+    swing = time.time()
+    worker.trigger(swing)
+
+    assert (worker.verdict_for(swing, 120.0).club_speed_mph is not None) is kept
 
 
 def test_a_serial_error_mid_session_turns_club_speed_off_once(stop_workers):
@@ -955,6 +1021,44 @@ def test_trigger_capture_records_when_s_went_out_and_the_dump_began():
     assert '"Q"' in response
     assert before <= radar.last_software_trigger_timestamp
     assert radar.last_software_trigger_timestamp <= radar.last_software_trigger_first_byte_timestamp
+
+
+def test_a_reply_that_broke_off_is_given_up_on_soon_only_when_asked_to():
+    _opened, factory = fake_uart(dump=BROKEN)
+    radar = OPS243Radar(port="/dev/ttyAMA0", negotiate_baud=False)
+    with patch("openflight.ops243.serial.Serial", side_effect=factory):
+        radar._open_serial(230400)  # pylint: disable=protected-access
+        began = time.monotonic()
+        assert radar.trigger_capture(timeout=30.0, quiet_s=0.1) == BROKEN
+        assert time.monotonic() - began < 1.0
+
+
+def test_a_pause_inside_a_dump_that_got_going_is_waited_out():
+    """USB can hold a dump up for longer than the quiet that ends a broken reply."""
+    dump = synthetic_dump(85.0, 120.0).encode()
+    began = time.monotonic()
+
+    class Pausing:
+        is_open = True
+        parts = [(0.0, dump[:5000]), (0.4, dump[5000:])]
+
+        @property
+        def in_waiting(self):
+            due = self.parts and time.monotonic() - began >= self.parts[0][0]
+            return len(self.parts[0][1]) if due else 0
+
+        def read(self, _size):
+            return self.parts.pop(0)[1]
+
+        def write(self, _data):
+            pass
+
+        flush = reset_input_buffer = lambda self: None
+
+    radar = OPS243Radar(port="/dev/ttyAMA0", negotiate_baud=False)
+    radar.serial = Pausing()
+
+    assert len(radar.trigger_capture(timeout=5.0, quiet_s=0.1)) == len(dump)
 
 
 def test_the_rolling_buffer_setup_takes_a_transmit_power():
