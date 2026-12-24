@@ -20,7 +20,12 @@ stale date. This module:
 
 The system clock is set through ``sudo -n /usr/local/sbin/openflight-set-clock``
 (see ``scripts/clock/``), a root-owned wrapper that only takes an epoch and
-refuses when NTP is synced or the time is before the saved clock.
+refuses when NTP is synced or the time is before the saved clock. It also
+refuses, with exit ``EXIT_BUSY`` (75), while a swing is being measured or
+within ``IDLE_AFTER_S`` of one, whoever calls it (the kiosk, or the Mac's ssh
+fallback): the kiosk keeps ``BUSY_FILE`` saying until when (boot id and
+uptime), so a clock step never lands mid-swing, where the shot's stamps
+(and the club it is filed under) would straddle the jump.
 
 CLI (for files written before this existed; prints what it would do unless
 ``--write``)::
@@ -67,6 +72,9 @@ SET_CLOCK = "/usr/local/sbin/openflight-set-clock"
 TIMESYNC_CLOCK = Path("/var/lib/systemd/timesync/clock")
 TIMESYNC_SYNCED = Path("/run/systemd/timesync/synchronized")
 SOURCE_HINT = Path.home() / ".local" / "state" / "openflight" / "clock-source.json"
+# "BOOT_ID UPTIME_S": no clock step before that uptime this boot (the wrapper reads it)
+BUSY_FILE = Path.home() / ".local" / "state" / "openflight" / "clock-busy"
+EXIT_BUSY = 75  # EX_TEMPFAIL: the wrapper's "a swing is being measured, try again"
 BACKUP_SUFFIX = ".before-clock-fix"
 # ISO text fields and epoch-number fields of a log entry that carry a wall time.
 TEXT_TIME_KEYS = ("ts", "timestamp", "start_time", "end_time")
@@ -186,8 +194,33 @@ def boot_id() -> str:
         return ""
 
 
+class ClockBusy(RuntimeError):
+    """The wrapper refused because a swing is being measured: try again once idle."""
+
+
+def write_busy_until(
+    until_mono: float,
+    path: Optional[Path] = None,
+    *,
+    boot: Optional[str] = None,
+) -> None:
+    """Tell the set-clock wrapper not to step the clock before ``until_mono``
+    (``time.monotonic``, the same clock as ``/proc/uptime`` on the Pi) this
+    boot. Best effort: without the file the kiosk's own check still holds."""
+    boot = boot_id() if boot is None else boot
+    path = BUSY_FILE if path is None else Path(path)
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = path.with_name(path.name + ".tmp")
+        tmp.write_text(f"{boot or '-'} {until_mono:.1f}\n", encoding="utf-8")
+        os.replace(tmp, path)
+    except OSError as error:
+        logger.debug("[CLOCK] Could not write %s: %s", path, error)
+
+
 def set_system_time(epoch_s: float) -> None:
-    """Set the clock through the narrow sudo wrapper; raises RuntimeError on failure."""
+    """Set the clock through the narrow sudo wrapper; raises ClockBusy when it
+    refuses during a swing, RuntimeError on any other failure."""
     try:
         out = subprocess.run(
             ["sudo", "-n", SET_CLOCK, f"{epoch_s:.3f}"],
@@ -198,6 +231,8 @@ def set_system_time(epoch_s: float) -> None:
         )
     except (OSError, subprocess.SubprocessError) as error:
         raise RuntimeError(str(error)) from error
+    if out.returncode == EXIT_BUSY:
+        raise ClockBusy((out.stderr or out.stdout).strip() or "a swing is being measured")
     if out.returncode != 0:
         raise RuntimeError((out.stderr or out.stdout).strip() or f"exit {out.returncode}")
 
@@ -337,6 +372,12 @@ class ClockService:
         self._expect = (source, self._mono())
         try:
             self._set_time(epoch_s)
+        except ClockBusy as error:
+            # the wrapper saw a swing the kiosk had not: wait for idle, as for ours
+            self._expect = None
+            self._pending = (epoch_s, self._mono(), source)
+            logger.info("[CLOCK] Waiting to set the clock from %s: %s", source, error)
+            return Decision("defer", "a swing is being measured", decision.offset_s)
         except RuntimeError as error:
             self._expect = None
             logger.warning("[CLOCK] Could not set the clock from %s: %s", source, error)
@@ -392,6 +433,8 @@ class ClockService:
             "ntp_synced": self._synced(),
             "boot_id": boot_id(),
             "pending": pending,
+            # a swing in flight or within IDLE_AFTER_S: the wrapper refuses now
+            "busy": bool(self._is_busy()),
         }
 
     def start(self, poll_s: float = POLL_S) -> None:

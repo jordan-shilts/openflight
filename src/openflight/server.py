@@ -2337,9 +2337,14 @@ _swing_activity_mono = -1e9
 
 
 def _mark_swing_activity() -> None:
-    """A swing is being captured, measured or posted: no clock changes for a while."""
+    """A swing is being captured, measured or posted: no clock changes for a while.
+
+    The set-clock wrapper is told too (``clock_sync.BUSY_FILE``), so it refuses
+    a step meanwhile from anyone, the Mac's ssh fallback included."""
     global _swing_activity_mono  # pylint: disable=global-statement
     _swing_activity_mono = time.monotonic()
+    if clock_service is not None:
+        pi_clock.write_busy_until(_swing_activity_mono + pi_clock.IDLE_AFTER_S)
 
 
 def _clock_busy() -> bool:
@@ -2391,7 +2396,10 @@ def _client_time_reply(payload) -> tuple[dict, int]:
 
 @app.route("/api/clock", methods=["GET", "POST"])
 def api_clock():
-    """GET: the Pi's clock (``?text=1``: "epoch ntp_synced boot_id"). POST: a client's time.
+    """GET: the Pi's clock (``?text=1``: "epoch ntp_synced boot_id"), with ``busy``
+    while a swing is measured or within ``IDLE_AFTER_S`` of one (the set-clock
+    wrapper refuses then; the text form keeps its three fields for the Mac's
+    watcher, which hears the refusal as exit 75). POST: a client's time.
 
     POST {"epoch_ms": Date.now(), "device": "iPhone"}; the answer says whether it
     was applied, will be once no swing is being measured, or why not.
@@ -2405,7 +2413,12 @@ def api_clock():
     status = (
         clock_service.status()
         if clock_service is not None
-        else {"epoch": time.time(), "ntp_synced": pi_clock.ntp_synced(), "boot_id": pi_clock.boot_id()}
+        else {
+            "epoch": time.time(),
+            "ntp_synced": pi_clock.ntp_synced(),
+            "boot_id": pi_clock.boot_id(),
+            "busy": _clock_busy(),
+        }
     )
     if request.args.get("text"):
         return (
