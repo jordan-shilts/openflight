@@ -16,6 +16,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   sending. On 27 recorded swings every fit is identical to the last bit.
 
 ### Added
+- **Drives and woods keep their direction when the clubhead hides them.** On
+  2026-12-23, 23 of 54 shots at 60 mph or more had no measured direction. The
+  ball is plain to see in those clips, but the search followed the far brighter
+  clubhead. When neither the search nor the radar gives a full shot its launch or
+  direction, the ball is now found frame by frame as a lone ball-sized spot,
+  bright or dark, and joined into one flight at the radar's speed
+  (`camera/spot_track.py`). It only fills in what is missing: it never proves a
+  strike, and never changes a speed or an angle already read.
 - **A ball covered or pushed by a foot is never taken for a ball struck.** On
   2026-12-19 people walked at the mat and a shoe slid over the resting ball; its
   spot went dark in two frames, the clip check said the ball left, and the TI's
