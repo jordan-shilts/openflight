@@ -367,6 +367,7 @@ def test_the_recorder_puts_the_readout_queue_in_front_of_the_supervised_ti(tmp_p
     class NoCamera:
         def __init__(self, **kwargs):
             self.settings = kwargs["settings"]
+            self.full_frame_reason = None
             self.capture_busy = False
 
         def start(self):
