@@ -1,5 +1,14 @@
 import { test } from '@playwright/test';
-import { expect, gotoApp, KIOSK_VIEWPORTS, resetSession, setClub, simulateShot, withControlSocket } from './helpers';
+import {
+  expect,
+  gotoApp,
+  KIOSK_VIEWPORTS,
+  openDataView,
+  resetSession,
+  setClub,
+  simulateShot,
+  withControlSocket,
+} from './helpers';
 
 const PHONE_PORTRAIT = { width: 390, height: 844 };
 
@@ -51,7 +60,7 @@ for (const viewport of [...KIOSK_VIEWPORTS, PHONE_PORTRAIT]) {
     test('runs the picture to the bottom of the screen, under the tabs', async ({ page }) => {
       await gotoApp(page);
       const reach = (canvas: string) =>
-        page.evaluate((name) => document.querySelector(name)!.getBoundingClientRect().bottom - innerHeight, canvas);
+        page.locator(canvas).evaluate((element) => element.getBoundingClientRect().bottom - innerHeight);
 
       await expect.poll(() => reach('.shot-view__range canvas')).toBeGreaterThanOrEqual(-1);
       await openDataView(page);

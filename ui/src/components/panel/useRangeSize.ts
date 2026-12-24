@@ -2,7 +2,7 @@ import { useLayoutEffect, useState, type RefObject } from 'react';
 import type { ChartSize } from '../../hooks/useFlightPlayback';
 
 export interface RangeSize extends ChartSize {
-  /** From the bottom of the scene to the bottom of the screen: the range runs on under all of it. */
+  /** From the bottom of the scene to the bottom of the screen on Live, where the range runs on under all of it. */
   foot: number;
 }
 
@@ -20,7 +20,10 @@ export function useRangeSize(ref: RefObject<HTMLDivElement | null>, initial: Cha
       if (element.clientWidth === 0 || element.clientHeight === 0) {
         return;
       }
-      const foot = screen.getBoundingClientRect().bottom - element.getBoundingClientRect().bottom;
+      // Only Live has see-through tabs; on More the range stays above them.
+      const foot = screen.querySelector('.live-panel__body')
+        ? screen.getBoundingClientRect().bottom - element.getBoundingClientRect().bottom
+        : 0;
       setSize({
         width: element.clientWidth,
         height: element.clientHeight,
