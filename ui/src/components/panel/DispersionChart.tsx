@@ -19,6 +19,8 @@ export interface DispersionChartProps {
   height?: number;
   /** Too small for words: no distances. */
   bare?: boolean;
+  /** Balls of several clubs make no pattern. */
+  mixed?: boolean;
 }
 
 export const CHART_WIDTH = 330;
@@ -52,12 +54,13 @@ export function DispersionChart({
   ariaLabel,
   height = CHART_HEIGHT,
   bare = false,
+  mixed = false,
 }: DispersionChartProps) {
   const carries = landings.map((landing) => landing.carry);
   const sides = landings.map((landing) => landing.side);
   const middleCarry = median(carries) ?? 0;
   const middleSide = median(sides) ?? 0;
-  const hasPattern = landings.length >= MIN_PATTERN_SHOTS;
+  const hasPattern = !mixed && landings.length >= MIN_PATTERN_SHOTS;
   const patternCarry = hasPattern ? spread(carries, middleCarry) * PATTERN_SPREAD : 0;
   const patternSide = hasPattern ? spread(sides, middleSide) * PATTERN_SPREAD : 0;
   // The pattern can reach past every shot, so the chart makes room for both.

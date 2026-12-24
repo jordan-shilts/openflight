@@ -14,15 +14,7 @@ import { LandingPicture } from './LandingPicture';
 import { Pager } from './Pager';
 import { PanelAction } from './PanelAction';
 import { PanelHeader } from './PanelHeader';
-import {
-  clubCounts,
-  finishText,
-  finishYards,
-  leftOutReasons,
-  mostHitClub,
-  whenText,
-  whyNoFinish,
-} from './sessionShots';
+import { clubCounts, finishText, finishYards, leftOutReasons, whenText, whyNoFinish } from './sessionShots';
 import { Sheet } from './Sheet';
 import { ShotCellText } from './ShotCellText';
 import { ShotSheet } from './ShotSheet';
@@ -240,9 +232,7 @@ export function SessionPanel({
       </div>
     ) : null;
 
-  const selectedClub = everyBall.find((shot) => shot.timestamp === selected)?.club;
-  const club = listClub ?? selectedClub ?? mostHitClub(everyBall);
-  if (club === null) {
+  if (everyBall.length === 0) {
     return (
       <div className="panel">
         <PanelHeader title={t('nav.session')} subtitle={profileName} />
@@ -255,13 +245,16 @@ export function SessionPanel({
     );
   }
 
+  // The picture and its numbers are always of the balls in the list beside them.
+  const club = listClub ?? (counts.size === 1 ? everyBall[0].club : null);
+  const title = club === null ? t('session.allClubs') : clubName(club);
   const everyShown = shotPool(player, everyBall, []);
-  const pool = everyShown.filter((shot) => shot.club === club);
+  const pool = everyShown.filter((shot) => club === null || shot.club === club);
   const spots = landings(pool);
-  const clubTotal = counts.get(club) ?? 0;
-  const carry = middleCarry(pool);
+  const total = balls.length;
+  const carry = club === null ? null : middleCarry(pool);
   const speeds = pool.flatMap((shot) => shot.ball_speed ?? []);
-  const leftOut = leftOutReasons(everyBall.filter((shot) => shot.club === club));
+  const leftOut = leftOutReasons(balls.map(({ shot }) => shot));
   const open = everyBall.findIndex((shot) => shot.timestamp === sheet);
   const fullSwings = sheet === RECAP ? fullSwingPool(player, today, [], practiceRecords) : null;
   const close = () => setSheet(null);
@@ -284,12 +277,12 @@ export function SessionPanel({
   return (
     <div className="panel">
       <div className="picture-page">
-        <section className="picture-page__picture" aria-label={clubName(club)}>
+        <section className="picture-page__picture" aria-label={title}>
           <div className="session__facts">
             <div className="session__fact">
-              <h2 className="page__title">{clubName(club)}</h2>
-              <strong className="page__number">{clubTotal}</strong>{' '}
-              <span>{t(clubTotal === 1 ? 'session.ball' : 'session.balls')}</span>
+              <h2 className="page__title">{title}</h2>
+              <strong className="page__number">{total}</strong>{' '}
+              <span>{t(total === 1 ? 'session.ball' : 'session.balls')}</span>
             </div>
             {carry === null ? null : (
               <div className="session__fact">
@@ -312,7 +305,12 @@ export function SessionPanel({
                 landings={spots}
                 selectedKey={selected}
                 unitSystem={unitSystem}
-                ariaLabel={t('bag.patternLabel', { club: clubName(club), count: spots.length })}
+                ariaLabel={
+                  club === null
+                    ? `${title}, ${t('session.patternShown', { count: spots.length, total })}`
+                    : t('bag.patternLabel', { club: title, count: spots.length })
+                }
+                mixed={club === null}
               />
             ) : (
               <div className="page__no-pattern">
@@ -320,9 +318,9 @@ export function SessionPanel({
                 <Reasons reasons={leftOut} />
               </div>
             )}
-            {spots.length > 0 && spots.length < clubTotal ? (
+            {spots.length > 0 && spots.length < total ? (
               <div className="session__shown">
-                {t('session.patternShown', { count: spots.length, total: clubTotal })}
+                {t('session.patternShown', { count: spots.length, total })}
                 <InfoButton title={t('session.leftOutTitle')}>
                   <Reasons reasons={leftOut} />
                 </InfoButton>
