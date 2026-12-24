@@ -1028,7 +1028,7 @@ html[data-phone] .more__checks dl {
 }
 
 /* ---- Players ---- */
-html[data-phone='upright'] .panel .profiles-panel__grid {
+html[data-phone] .panel .profiles-panel__grid {
   display: flex;
   flex-direction: column;
   gap: var(--gap-in);
@@ -1036,45 +1036,45 @@ html[data-phone='upright'] .panel .profiles-panel__grid {
   overflow-y: auto;
 }
 
-html[data-phone='upright'] .profiles-panel__card-wrap {
+html[data-phone] .profiles-panel__card-wrap {
   flex: none;
   flex-direction: row;
   align-items: center;
 }
 
-html[data-phone='upright'] .profiles-panel__card {
+html[data-phone] .profiles-panel__card {
   gap: 0.35rem;
   padding: 0.8rem var(--gap);
 }
 
-html[data-phone='upright'] .profiles-panel__name {
+html[data-phone] .profiles-panel__name {
   font-size: 1.2222rem;
 }
 
-html[data-phone='upright'] .profiles-panel__fact:first-child {
+html[data-phone] .profiles-panel__fact:first-child {
   flex-basis: auto;
   font-size: 0.75rem;
 }
 
-html[data-phone='upright'] .profiles-panel__fact .page__number,
-html[data-phone='upright'] .profiles-panel__fact:first-child .page__number {
+html[data-phone] .profiles-panel__fact .page__number,
+html[data-phone] .profiles-panel__fact:first-child .page__number {
   font-size: 1.4rem;
 }
 
-html[data-phone='upright'] .profiles-panel__actions {
+html[data-phone] .profiles-panel__actions {
   flex: none;
   flex-direction: column;
   padding: 0.6rem var(--gap) 0.6rem 0;
 }
 
-html[data-phone='upright'] .profiles-panel__add {
+html[data-phone] .profiles-panel__add {
   flex: none;
   flex-direction: row;
   gap: 0.5rem;
   min-height: 3.6rem;
 }
 
-html[data-phone='upright'] .profiles-panel__add > span {
+html[data-phone] .profiles-panel__add > span {
   font-size: 1.6rem;
 }
 
@@ -1239,16 +1239,16 @@ html[data-phone='upright'] .practice .practice__title {
 }
 
 /* ---- Setup ---- */
-html[data-phone='upright'] .setup--steps {
+html[data-phone] .setup--steps {
   gap: var(--gap-in);
   padding: 0 var(--gap) var(--gap);
 }
 
-html[data-phone='upright'] .setup--steps > .panel-header {
+html[data-phone] .setup--steps > .panel-header {
   margin: 0 calc(-1 * var(--gap)) calc(-1 * var(--gap-in));
 }
 
-html[data-phone='upright'] .panel-app .setup-step__foot .page__button {
+html[data-phone] .panel-app .setup-step__foot .page__button {
   height: 2.8rem;
   border-radius: 999px;
   font-size: 0.8889rem;
@@ -1331,4 +1331,255 @@ html[data-phone] .app-alert__text strong {
 html[data-phone] .app-alert__button {
   height: 2.4444rem;
   border-radius: 999px;
+}
+
+/* ==== held sideways ==== */
+/* Height is what is short: the tabs stand along the side, and a page puts its picture beside its list. */
+html[data-phone='sideways'] .panel-app {
+  flex-direction: row-reverse;
+}
+
+html[data-phone='sideways'] .panel-app__main {
+  min-width: 0;
+}
+
+html[data-phone='sideways'] .panel-footer {
+  flex: none;
+  width: 4.6rem;
+  height: auto;
+  padding: 0;
+}
+
+html[data-phone='sideways'] .panel-footer__tabs {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
+}
+
+html[data-phone='sideways'] .panel-footer__tabs .nav__button {
+  flex: 1 1 0;
+  width: 100%;
+  min-height: 0;
+  height: auto;
+}
+
+/* ---- Live: who, what to look at and the club in one row ---- */
+html[data-phone='sideways'] .panel:has(> .live-view-toggle) {
+  display: grid;
+  grid-template: auto auto minmax(0, 1fr) / minmax(0, 1fr);
+}
+
+html[data-phone='sideways'] .panel:has(> .live-view-toggle) > .panel-header {
+  grid-area: 1 / 1;
+  z-index: 3;
+  background: none;
+}
+
+html[data-phone='sideways'] .panel:has(> .live-view-toggle) > .live-view-toggle {
+  grid-area: 1 / 1;
+  z-index: 4;
+  align-self: center;
+  justify-self: center;
+  margin: 0;
+}
+
+html[data-phone='sideways'] .panel-app .live-view-toggle .page__button {
+  padding: 0 0.7rem;
+}
+
+html[data-phone='sideways'] .panel > .live-panel__body {
+  grid-area: 3 / 1;
+}
+
+html[data-phone='sideways'] .panel > .live-panel__body--shot {
+  grid-area: 1 / 1 / 4 / 1;
+}
+
+html[data-phone='sideways'] .shot-view .shot-view__hero {
+  padding: 2.6rem 0 0 var(--gap);
+}
+
+html[data-phone='sideways'] .shot-view__big .shot-view__digits {
+  font-size: clamp(4rem, 44cqh, 9rem);
+}
+
+html[data-phone='sideways'] .shot-view .shot-view__sentence {
+  margin-top: 0.25rem;
+  font-size: 0.8889rem;
+}
+
+html[data-phone='sideways'] .shot-view .shot-view__stat {
+  min-height: 3.6rem;
+  padding: 0.35rem 0.7rem 0.7rem;
+}
+
+html[data-phone='sideways'] .shot-view__value .shot-view__digits {
+  font-size: 1.7rem;
+}
+
+/* ---- Session and Bag: the picture stays, the list moves ---- */
+html[data-phone='sideways'] .phone-session__body {
+  display: grid;
+  grid-template: auto minmax(0, 1fr) / repeat(2, minmax(0, 1fr));
+  gap: var(--gap-in) var(--gap);
+  overflow: hidden;
+}
+
+html[data-phone='sideways'] .phone-session__top {
+  display: contents;
+}
+
+html[data-phone='sideways'] .phone-session .phone-shots {
+  min-height: 0;
+  overflow-y: auto;
+}
+
+html[data-phone='sideways'] .phone-session .picture-page__picture {
+  min-height: 0;
+}
+
+html[data-phone='sideways'] .phone-session .session__picture {
+  flex: 1;
+  min-height: 0;
+}
+
+html[data-phone='sideways'] .phone-session .session__facts {
+  padding: 0.5rem var(--gap);
+}
+
+html[data-phone='sideways'] .phone-session .session__fact .page__number {
+  font-size: 1.6rem;
+}
+
+html[data-phone='sideways'] .phone-session .landing-picture {
+  flex: 1;
+  height: auto;
+  min-height: 0;
+}
+
+html[data-phone='sideways'] .picture-page {
+  gap: var(--gap);
+  padding: 0 var(--gap) var(--gap);
+}
+
+html[data-phone='sideways'] .picture-page__picture {
+  overflow: hidden;
+  border-radius: var(--tile-radius);
+  background: var(--color-surface);
+}
+
+html[data-phone='sideways'] .picture-page__side {
+  padding: 0;
+  overflow-y: auto;
+}
+
+html[data-phone='sideways'] .picture-page__side > * {
+  flex: none;
+}
+
+/* ---- pages that hold more than this height: they scroll ---- */
+html[data-phone='sideways'] .stats-panel {
+  display: block;
+  overflow-y: auto;
+}
+
+html[data-phone='sideways'] .stats-panel__grid {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-auto-rows: minmax(5.4rem, 1fr);
+}
+
+html[data-phone='sideways'] .setup__tiles .step-tile__value {
+  display: none;
+}
+
+html[data-phone='sideways'] .setup-step__side {
+  overflow-y: auto;
+}
+
+html[data-phone='sideways'] .setup-step__controls {
+  flex: 1 0 auto;
+}
+
+html[data-phone='sideways'] .setup-step__foot {
+  position: sticky;
+  bottom: 0;
+  background: var(--color-bg);
+}
+
+html[data-phone='sideways'] .setup-step__text {
+  font-size: 1rem;
+}
+
+html[data-phone='sideways'] .targets__limit .stepper {
+  gap: 0;
+}
+
+html[data-phone='sideways'] .targets__limit .stepper__value {
+  font-size: 1rem;
+}
+
+html[data-phone='sideways'] .live-panel__grid .metric-card .metric-card__value-row {
+  font-size: min(1.9rem, 27cqi, 46cqb);
+}
+
+html[data-phone='sideways'] .live-panel__grid .metric-card__unit {
+  font-size: 0.7222rem;
+}
+
+html[data-phone='sideways'] .setup-step--distances {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.35fr);
+}
+
+/* A small phone: the switch keeps its pictures, and a name goes under its number. */
+@media (max-width: 700px) {
+  html[data-phone='sideways'] .panel-footer {
+    width: 3.9rem;
+  }
+
+  html[data-phone='sideways'] .live-view-toggle__label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  html[data-phone='sideways'] .panel-app .live-view-toggle .page__button {
+    width: 3.2rem;
+  }
+
+  html[data-phone='sideways'] .shot-view__value .shot-view__digits {
+    font-size: 1.4rem;
+  }
+
+  html[data-phone='sideways'] .setup__tiles .step-tile {
+    flex-direction: column;
+    justify-content: center;
+    gap: 0.2rem;
+    padding: 0.3rem 0.1rem;
+  }
+
+  html[data-phone='sideways'] .setup__tiles .step-tile__words {
+    flex: none;
+    max-width: 100%;
+    font-size: 0.6rem;
+    text-align: center;
+  }
+
+  html[data-phone='sideways'] .setup-step--distances {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.9fr);
+  }
+
+  html[data-phone='sideways'] .targets__limit .stepper {
+    grid-template-columns: 2.4444rem minmax(0, 1fr) 2.4444rem;
+  }
+
+  html[data-phone='sideways'] .targets__limit .stepper__value {
+    font-size: 0.8333rem;
+  }
+
+  html[data-phone='sideways'] .page__columns:has(.targets__limit) {
+    grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr);
+  }
 }
