@@ -301,6 +301,25 @@
   line-height: 1.1;
 }
 
+/* One choice of a few, as one control: the current one is filled in. */
+.segments {
+  display: grid;
+  grid-auto-columns: minmax(0, auto);
+  grid-auto-flow: column;
+  border-radius: var(--tile-radius);
+  background: var(--color-surface);
+}
+
+.panel-app .segments .page__button {
+  padding: 0 0.7rem;
+  background: transparent;
+}
+
+.panel-app .segments .page__button[aria-pressed='true'] {
+  background: var(--color-text);
+  color: var(--color-bg);
+}
+
 /* A club's distance on one scale for the whole bag. */
 .club-tile__track {
   position: absolute;
@@ -487,7 +506,6 @@
   .panel:has(> .live-panel__body--shot) > .panel-header {
     grid-area: 1 / 2;
     z-index: 2;
-    padding: var(--gap) var(--gap) 0;
   }
 
   .panel:has(> .live-panel__body--shot) .panel-header__title,
@@ -503,9 +521,21 @@
     background: #4ade80;
   }
 
-  .panel:has(> .live-panel__body--shot) .panel-action--secondary {
+  .panel:has(> .live-panel__body--shot) :is(.panel-action--secondary, .live-view-toggle) {
     background: rgba(17, 26, 21, 0.8);
     color: inherit;
+  }
+
+  /* On the picture, so the same in both themes. */
+  .panel:has(> .live-panel__body--shot):not(:has(.drill-banner--choices)) .live-view-toggle .page__button {
+    color: inherit;
+  }
+
+  .panel:has(> .live-panel__body--shot):not(:has(.drill-banner--choices))
+    .live-view-toggle
+    .page__button[aria-pressed='true'] {
+    background: #fffdf4;
+    color: #14140f;
   }
 
   /* Its row pushes the range down, so the header stands on the page and not on the sky. */
@@ -513,7 +543,7 @@
     color: var(--color-text);
   }
 
-  .panel:has(> .live-panel__body--shot):has(.drill-banner--choices) .panel-action--secondary {
+  .panel:has(> .live-panel__body--shot):has(.drill-banner--choices) :is(.panel-action--secondary, .live-view-toggle) {
     background: var(--color-surface);
   }
 

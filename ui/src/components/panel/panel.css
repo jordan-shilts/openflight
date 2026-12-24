@@ -1659,8 +1659,14 @@
     flex-shrink: 0;
   }
 
+  .panel-app .panel-header__actions .live-view-toggle .page__button:not(.live-view-toggle__next) {
+    display: none;
+  }
+
   .panel-app .panel-header__actions .switch-player,
-  .panel-app .panel-header__actions .live-view-toggle {
+  .panel-app .panel-header__actions .live-view-toggle .page__button {
+    display: flex;
+    align-items: center;
     justify-content: center;
     width: var(--tile);
     padding: 0;

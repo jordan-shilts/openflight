@@ -1,8 +1,7 @@
 import type { ReactNode } from 'react';
 import type { MessageKey } from '../../i18n';
 import { useI18n } from '../../i18n/useI18n';
-import { nextLiveView, type LiveView } from './liveView';
-import { PanelAction } from './PanelAction';
+import { LIVE_VIEWS, nextLiveView, type LiveView } from './liveView';
 
 interface LiveViewToggleProps {
   view: LiveView;
@@ -39,18 +38,31 @@ const ICONS: Record<LiveView, ReactNode> = {
   ),
 };
 
-/** Steps Live through its views and names the next one; upright phones show only the icon. */
+/**
+ * Live's three views side by side with the one on screen filled in. An upright
+ * phone has room for one button, so it keeps only the next view's icon.
+ */
 export function LiveViewToggle({ view, onChange }: LiveViewToggleProps) {
   const { t } = useI18n();
   const next = nextLiveView(view);
-  const label = t(LABELS[next]);
 
   return (
-    <PanelAction variant="secondary" className="live-view-toggle" aria-label={label} onClick={() => onChange(next)}>
-      <svg className="live-view-toggle__icon" viewBox="0 0 24 24" aria-hidden="true">
-        {ICONS[next]}
-      </svg>
-      <span className="live-view-toggle__label">{label}</span>
-    </PanelAction>
+    <div className="segments live-view-toggle" role="group" aria-label={t('live.view')}>
+      {LIVE_VIEWS.map((option) => (
+        <button
+          key={option}
+          type="button"
+          className={`page__button${option === next ? ' live-view-toggle__next' : ''}`}
+          aria-label={t(LABELS[option])}
+          aria-pressed={option === view}
+          onClick={() => onChange(option)}
+        >
+          <svg className="live-view-toggle__icon" viewBox="0 0 24 24" aria-hidden="true">
+            {ICONS[option]}
+          </svg>
+          <span className="live-view-toggle__label">{t(LABELS[option])}</span>
+        </button>
+      ))}
+    </div>
   );
 }
