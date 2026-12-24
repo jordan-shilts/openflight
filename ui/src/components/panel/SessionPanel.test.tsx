@@ -276,7 +276,7 @@ describe('SessionPanel', () => {
     expect(html).toContain('Today <small>0</small>');
     expect(html).toContain('>2 R<');
     expect(html).toContain('role="dialog"');
-    expect(html).not.toContain('>Delete</button>');
+    expect(html).toContain('>Delete</button>');
   });
 
   it('has an empty state, and one for no player', () => {

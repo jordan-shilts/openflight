@@ -7,7 +7,7 @@ import { useUnitPreference } from '../../state/useUnitPreference';
 import type { CameraReplay, Shot } from '../../types/shot';
 import { comparatorDifference } from '../../utils/validationCsv';
 import { PanelAction } from './PanelAction';
-import { shotDetail, whenText } from './shotWords';
+import { shotDetail, shotTime, whenText } from './shotWords';
 import { Sheet } from './Sheet';
 import { clubFullText } from './shotTable';
 import { isSimulatedShot } from './usualRange';
@@ -18,7 +18,6 @@ interface ShotSheetProps {
   number: number;
   /** A half or three-quarter ball of the wedge chart. */
   partSwing: boolean;
-  /** None for a ball from an earlier session: only what is on screen can be deleted. */
   onDelete?: () => void;
   onReplay: (replay: CameraReplay) => void;
   onClose: () => void;
@@ -80,7 +79,9 @@ function CompareFields({ shot }: { shot: Shot }) {
 /** One ball: every number with how it was obtained or why it is missing, and what can be done with it. */
 export function ShotSheet({ shot, number, partSwing, onDelete: remove, onReplay, onClose }: ShotSheetProps) {
   const { t } = useI18n();
-  const onDelete = useOwner() ? remove : undefined;
+  // The moment it was hit is what a deletion is remembered by.
+  const deletable = !shot.stored || shotTime(shot) !== null;
+  const onDelete = useOwner() && deletable ? remove : undefined;
   const { unitSystem } = useUnitPreference();
   const [comparing, setComparing] = useState(false);
   const deleting = useArmed();

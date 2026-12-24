@@ -69,7 +69,8 @@ how many there are, but they can no longer be opened.
   the distance they went. Fainter ones are estimates.
 - **Tap a ball** for all its values and how each was obtained: measured,
   calculated or estimated.
-- **Delete** asks once more, then takes the ball off today's list. The stored
+- **Delete** asks once more, then takes the ball off every screen and the
+  [shots website](shots-website.md), whichever day it was hit. The stored
   [shot history](cloud-sync.md) keeps it, marked as deleted, and it no longer
   counts in Bag or the usual ranges. Balls deleted before this was added were
   not remembered and still count.

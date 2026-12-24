@@ -178,6 +178,13 @@ describe('hitting a wedge square', () => {
     expect(drill().describe().caption).toBe('Ball 2 of 3');
   });
 
+  it('takes a deleted stored shot off the chart, whose time is written with a zone', async () => {
+    start();
+    await hit(landed('2026-12-20T10:00:00.250', 60, 0));
+    await forgetDeletedShot('morgan', new Date('2026-12-20T10:00:00.250').toISOString().replace('Z', '+00:00'));
+    expect(squareBalls(records(), HALF)).toEqual([]);
+  });
+
   it('waits while another player is up, and never credits their shots', async () => {
     start();
     player('taylor');

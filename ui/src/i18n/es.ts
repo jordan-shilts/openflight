@@ -743,6 +743,8 @@ export const es: Messages = {
   'clearSession.confirm': '¿Borrar la sesión de {name}?',
   'clearSession.detail': 'Los golpes guardados siguen en Bolsa.',
   'clearSession.close': 'Cerrar borrar sesión',
+  'app.deletionFailed': 'No se borró',
+  'app.deletionFailedDetail': 'Esta bola sigue guardada. Inténtalo de nuevo.',
   'app.deletionNotSaved': 'Fuera de la lista, pero sin guardar',
   'app.deletionNotSavedDetail': 'Esta bola puede seguir contando en Bolsa y en tus números habituales.',
   'app.sleepFailed': 'La pantalla no se apagó',

@@ -743,6 +743,8 @@ export const pt: Messages = {
   'clearSession.confirm': 'Limpar a sessão de {name}?',
   'clearSession.detail': 'As tacadas salvas continuam na Bolsa.',
   'clearSession.close': 'Fechar limpar sessão',
+  'app.deletionFailed': 'Não excluída',
+  'app.deletionFailedDetail': 'Esta bola continua salva. Tente de novo.',
   'app.deletionNotSaved': 'Fora da lista, mas não foi salvo',
   'app.deletionNotSavedDetail': 'Esta bola ainda pode contar em Bolsa e nos seus números habituais.',
   'app.sleepFailed': 'A tela não apagou',
