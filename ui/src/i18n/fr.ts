@@ -246,7 +246,8 @@ export const fr: Messages = {
   'simPlayer.unknown': '{sim}, de {game}, est inconnu ici. Les coups sont enregistrés pour {name}.',
   'simPlayer.add': 'Ajouter {sim}',
   'simPlayer.noName': 'pas de nom de joueur',
-  'live.showShot': 'Coup',
+  'live.view': 'Vue',
+  'live.showShot': 'Image',
   'live.showFlight': 'Vol',
   'live.showData': 'Données',
 

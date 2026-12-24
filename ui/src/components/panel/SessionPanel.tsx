@@ -235,7 +235,7 @@ export function SessionPanel({
   };
   const scopes =
     saved.length > 0 ? (
-      <div className="session__scope" role="group" aria-label={t('session.scope')}>
+      <div className="segments session__scope" role="group" aria-label={t('session.scope')}>
         <button type="button" className="page__button" aria-pressed={!showAll} onClick={() => showScope(false)}>
           {t('session.today')} <small>{today.length}</small>
         </button>

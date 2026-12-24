@@ -246,7 +246,8 @@ export const pt: Messages = {
   'simPlayer.unknown': '{sim}, do {game}, não é um jogador aqui. As tacadas são salvas como {name}.',
   'simPlayer.add': 'Adicionar {sim}',
   'simPlayer.noName': 'sem nome de jogador',
-  'live.showShot': 'Tacada',
+  'live.view': 'Vista',
+  'live.showShot': 'Imagem',
   'live.showFlight': 'Voo',
   'live.showData': 'Dados',
 
