@@ -85,6 +85,10 @@ Each swing prints one `CAMERA #n:` line in
 - **aim set**: the scene right of the ball matched; a bump of the monitor is
   corrected automatically (2026-11-19: both mid-session turns, 2.9 and 4.3 deg).
 - **aim scene_lost**: the golfer hid that scene for this clip; the last bump stands.
+- **aim unverified** after a restart: the scene the line was set with is not there, so
+  the line set by hand is a guess. The first five full swings' balls stand in for it
+  (the monitor is taken to stand behind the ball, within 3 deg), marked as carried
+  over. Set the line again, or turn the ball line on, to end it.
 - **monitor moved**: three clips in a row without a match, or a turn over 6 deg.
   No sideways is sent until the line is set again (step 2).
 - **launch not read (reason)**: the radar's angles are kept. Reasons:

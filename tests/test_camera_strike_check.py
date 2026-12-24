@@ -650,3 +650,82 @@ def test_a_golfer_moving_in_a_dark_still_view_is_not_the_monitor_moving():
         dark[i, 40:360, 10 + 2 * i : 110 + 2 * i] = 45
 
     assert check_strike(dark, TRIGGER).watched is False
+
+
+# A club digging in under a soft mat bunches it up around the ball (2026-12-24: seven
+# strikes of one golfer, four shown as unsure and three not at all).
+
+
+def _mat_lifting(index, empty):
+    """The scene with the mat thrown up around the spot by the strike, then down again."""
+    if index <= TRIGGER or index > TRIGGER + 14:
+        return empty
+    y, x = int(BALL[1]), int(BALL[0])
+    lifted = _box(y - 20, y + 18, x - 60, x + 60)
+    return empty * (1.0 - lifted) + 85.0 * lifted
+
+
+def _with_ball_at(frame, place, level=235.0, diameter=12.5):
+    ball = disc(diameter, *place)
+    return frame * (1.0 - ball) + level * ball
+
+
+def _strike_through_a_lifting_mat(ball_at):
+    """``ball_at(k)``: where the ball is k frames after it was hit, or None."""
+    empty = np.full((HEIGHT, WIDTH), 40.0, dtype=np.float32)
+
+    def frame_at(index):
+        frame = _mat_lifting(index, empty)
+        place = BALL if index <= TRIGGER else ball_at(index - TRIGGER)
+        return frame if place is None else _with_ball_at(frame, place)
+
+    return _clip(frame_at)
+
+
+def test_a_ball_seen_flying_off_a_mat_that_lifted_is_a_strike():
+    frames = _strike_through_a_lifting_mat(
+        lambda k: (BALL[0] + 3.0 * k, BALL[1] - 16.0 * k) if k <= 7 else None
+    )
+
+    check = check_strike(frames, TRIGGER)
+
+    assert check.verdict == "left" and check.left and not check.covered
+    assert (check.ball.x, check.ball.y) == pytest.approx(BALL, abs=2.0)
+    assert "seen flying" in check.note
+
+
+def test_a_mat_that_lifted_with_no_ball_seen_is_still_doubted():
+    check = check_strike(_strike_through_a_lifting_mat(lambda k: None), TRIGGER)
+
+    assert check.verdict == "unknown" and check.covered and not check.popped
+    assert "popped" not in check.to_record()
+
+
+def test_a_ball_thrown_up_by_the_mat_is_seen_but_no_sure_strike():
+    """The mat folded over the ball, which came up out of it well after, beside its
+    spot and slow: something was hit, but its speed is nobody's word."""
+    frames = _strike_through_a_lifting_mat(
+        lambda k: (BALL[0] + 25.0 + 1.5 * k, BALL[1] - 1.8 * k) if k >= 9 else None
+    )
+
+    check = check_strike(frames, TRIGGER)
+
+    assert check.verdict == "unknown" and check.covered and check.popped
+    assert check.to_record()["popped"] is True
+
+
+def test_a_foot_with_a_shining_buckle_over_the_ball_is_no_strike():
+    """A bright spot riding on a shoe moves across the spot, not off it."""
+    empty, with_ball = _mat_with_ball()
+
+    def frame_at(index):
+        if index <= TRIGGER:
+            return with_ball
+        k = index - TRIGGER
+        shoe = _box(170, 262, 180, int(BALL[0]) + 10 + 6 * k)
+        frame = empty * (1.0 - shoe) + 12.0 * shoe
+        return _with_ball_at(frame, (BALL[0] - 60.0 + 6.0 * k, BALL[1] - 45.0))
+
+    check = check_strike(_clip(frame_at), TRIGGER)
+
+    assert check.verdict == "unknown" and check.covered

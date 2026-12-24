@@ -743,6 +743,8 @@ export const fr: Messages = {
   'clearSession.confirm': 'Effacer la session de {name} ?',
   'clearSession.detail': 'Les coups enregistrés restent dans le Sac.',
   'clearSession.close': 'Fermer l’effacement de session',
+  'app.deletionFailed': 'Pas supprimée',
+  'app.deletionFailedDetail': 'Cette balle est toujours enregistrée. Réessayez.',
   'app.deletionNotSaved': 'Retirée de la liste, mais non enregistré',
   'app.deletionNotSavedDetail': 'Cette balle peut encore compter dans Sac et dans vos chiffres habituels.',
   'app.sleepFailed': 'L’écran ne s’est pas éteint',

@@ -227,6 +227,20 @@ for (const viewport of KIOSK_VIEWPORTS) {
       await expect(page.getByRole('dialog')).toHaveCount(0);
     });
 
+    test('an older ball can be deleted, and says so when the monitor could not', async ({ page }) => {
+      // The test's monitor has never heard of this ball, so it refuses.
+      await open(page, 'Session', [{ ...STORED_SHOTS[0], shot_at: '2026-01-02T12:00:00+00:00' }]);
+      await page.getByRole('button', { name: /^All shots/ }).tap();
+      await page.locator('.session__shot').last().tap();
+      const ball = page.getByRole('dialog');
+      await ball.getByRole('button', { name: 'Delete' }).tap();
+      const confirm = ball.getByRole('button', { name: 'Delete this ball' });
+      await expect(confirm).toBeInViewport({ ratio: 1 });
+      await confirm.tap();
+      await expect(page.getByText('This ball is still saved. Try again.')).toBeInViewport({ ratio: 1 });
+      await expect(page.locator('.session__shot')).toHaveCount(1);
+    });
+
     test('session opens a ball, deletes it only after a second tap, and recaps without clearing', async ({ page }) => {
       await open(page, 'Session', []);
       const balls = page.locator('.session__shot');

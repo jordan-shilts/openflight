@@ -97,7 +97,6 @@ function Screens({ data, offline }: { data: SiteShots; offline: boolean }) {
             profileName={profileName}
             bag={bagOf(player)}
             practiceRecords={practiceRecords}
-            onDeleteShot={nothing}
             onReplay={nothing}
           />
         ) : null}
@@ -121,7 +120,6 @@ function Screens({ data, offline }: { data: SiteShots; offline: boolean }) {
             profileId={profileId}
             profileName={profileName}
             practiceRecords={practiceRecords}
-            onDeleteShot={nothing}
             onReplay={nothing}
           />
         ) : null}

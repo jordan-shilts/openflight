@@ -101,10 +101,14 @@ export function widestHole(chart: SquareSummary[]): Hole | null {
 
 /** What to save as `wedge_reset` so a deleted shot leaves the chart. Empty when it is not in it. */
 export function removalsForShot(records: PracticeRecord[], shotTimestamp: string): Array<Square & { removes: string }> {
+  // A stored shot writes the same moment another way: with a time zone.
+  const moment = new Date(shotTimestamp).getTime();
+  const isShot = (timestamp: string | null) =>
+    timestamp !== null && (timestamp === shotTimestamp || new Date(timestamp).getTime() === moment);
   return WEDGES.flatMap((club) =>
     SWINGS.flatMap((swing) =>
       squareBalls(records, { club, swing })
-        .filter((ball) => ball.shotTimestamp === shotTimestamp)
+        .filter((ball) => isShot(ball.shotTimestamp))
         .map((ball) => ({ club, swing, removes: ball.id }))
     )
   );

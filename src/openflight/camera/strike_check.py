@@ -74,6 +74,7 @@ from pathlib import Path
 import numpy as np
 from scipy import ndimage
 
+from openflight.camera.ball_away import FLEW, BallAway, ball_away
 from openflight.camera.ball_size import (
     EDGE_MARGIN_BOTTOM,
     EDGE_MARGIN_TOP,
@@ -270,6 +271,7 @@ class StrikeCheck:
     stayed_at: tuple[int, int] | None = None  # the resting ball still there
     unclear: tuple[tuple[int, int, str], ...] = ()
     covered: bool = False  # the spot emptied, but covered or pushed, not struck
+    popped: bool = False  # ...and a ball was then seen in the air (``ball_away.POPPED``)
 
     @property
     def left(self) -> bool:
@@ -298,6 +300,8 @@ class StrikeCheck:
             record["unclear"] = [list(item) for item in self.unclear]
         if self.covered:
             record["covered"] = True
+        if self.popped:
+            record["popped"] = True
         if self.rest is not None:
             record["spot"] = {
                 "level": round(self.rest.level, 1),
@@ -645,6 +649,16 @@ def covered_by(  # pylint: disable=too-many-locals
     return None
 
 
+def _ball_away(frames: np.ndarray, spot: SpotDeparture) -> BallAway | None:
+    """The ball seen in the air after ``spot`` emptied (``ball_away``), every frame
+    under the light before the swing."""
+    stack = frames.astype(np.float32)
+    before = np.median(stack[:BEFORE_FRAMES], axis=0)
+    steady = stack / _light(stack, before)[:, None, None]
+    diameter = spot.diameter_px or _diameter(before, spot.x, spot.y)
+    return ball_away(steady, before, (spot.x, spot.y), spot.gone_at, diameter)
+
+
 def _departure_searched(x: int, y: int, height: int, width: int) -> bool:
     """Whether the departure search looks at a ball on this spot at all: it
     leaves out the frame's edges (``ball_size.EDGE_MARGIN_*``), so near them its
@@ -706,7 +720,8 @@ def check_strike(
     if spot is None:
         return _not_left(frames, trigger_index, watch, found)
     why = covered_by(frames, trigger_index, spot, found)
-    if why is not None:
+    away = None if why is None else _ball_away(frames, spot)
+    if why is not None and (away is None or away.how != FLEW):
         change = (
             ""
             if found is None
@@ -722,8 +737,11 @@ def check_strike(
             verdict=UNKNOWN,
             unclear=((spot.x, spot.y, why),),
             covered=True,
+            popped=away is not None,
         )
-    if found is not None:
+    if away is not None:
+        note = f"the resting ball left, seen flying in {len(away.frames)} frames; {why}"
+    elif found is not None:
         apart = math.hypot(found.x - spot.x, found.y - spot.y)
         if apart <= SAME_BALL_PX and found.found_by != "loose":
             return StrikeCheck(found, found, spot, True, "the resting ball left", verdict=LEFT)

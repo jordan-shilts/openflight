@@ -1131,6 +1131,60 @@ def test_a_covered_ball_with_no_radar_ball_posts_nothing(tmp_path, monkeypatch):
     assert posted == []
 
 
+@pytest.mark.parametrize(
+    ("popped", "club", "ops_ball", "ti_ball", "result"),
+    [
+        (True, 27.0, 29.7, 62.8, "shot"),
+        (True, None, 29.7, 62.8, "shot"),
+        (False, 49.0, 78.3, None, "shot"),
+        (False, 31.0, 78.3, None, "no_ball"),
+        (False, None, 78.3, None, "no_ball"),
+        (False, None, 29.7, 62.8, "no_ball"),
+        # a soft chip the club hid until it rose (2026-12-19 #80)
+        (True, 20.0, 23.3, None, "shot"),
+        # a hand by the camera, the lamp shining through the fingers (2026-12-19 #35)
+        (True, None, None, 65.5, "no_ball"),
+    ],
+)
+def test_a_ball_the_mat_folded_over_shows_as_unsure_and_a_foot_shows_nothing(
+    tmp_path, monkeypatch, popped, club, ops_ball, ti_ball, result
+):
+    """2026-12-24 11:16 and 11:44: the club dug in and the mat folded over the ball. A
+    club too fast to be a foot, or the ball seen coming up with a ball on the speed
+    radar, keeps the hit; its speed stays unsure, so no simulator gets it."""
+    shot = (
+        measurement(found=False)
+        if ti_ball is None
+        else measurement(low=True, corrected=ti_ball, quality="reject")
+    )
+    if shot.track is not None:
+        shot.track.rms_bins = 9.0  # too ragged to post by itself
+    heard = SwingEvidence(fast_readings=0, fastest_clear_mph=None, ball_mph=ops_ball)
+    ops = FakeSwingOps(heard)
+    monkeypatch.setattr(
+        ops,
+        "near",
+        lambda *_a, **_k: SimpleNamespace(
+            status="no_ball" if ops_ball is None else "ok",
+            club_speed_mph=club,
+            ball_speed_mph=ops_ball,
+            folds_above_mph=None,
+        ),
+        raising=False,
+    )
+    worker, posted = worker_for(tmp_path, monkeypatch, ops, shot=shot)
+    worker.ball_sizes = covered_sizes()
+    if popped:
+        worker.ball_sizes.clip_near(0.0).check["popped"] = True
+
+    assert measure(worker, monkeypatch, shot=shot) == result
+    assert [one["ball_speed_source"] for one in posted] == ["unsure"] * (result == "shot")
+    if result == "shot":
+        assert logged(tmp_path)["unsure_hit"]["code"] == "unsure_ball_covered"
+    else:
+        assert "unconfirmed_reading" in logged(tmp_path)
+
+
 def test_the_posted_shot_carries_what_the_spots_filled(tmp_path, monkeypatch):
     camera = RecordingCameraLaunch()
     asked = []

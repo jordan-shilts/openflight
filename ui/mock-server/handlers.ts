@@ -117,6 +117,7 @@ export function registerHandlers(io: Server, session: MockSession): void {
         return;
       }
       io.emit('session_state', session.sessionStatePayload(true));
+      io.emit('shot_deleted', { timestamp: data?.timestamp, remembered: true });
     });
 
     socket.on('upload_cloud', () => {
