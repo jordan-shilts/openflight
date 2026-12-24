@@ -27,6 +27,7 @@ export const pt: Messages = {
   'more.phoneTitle': 'Celular',
   'more.phone': 'Abra estas telas no seu celular.',
   'more.backDetail': 'Para as outras telas.',
+  'info.about': 'Sobre: {name}',
   'pager.previous': 'Página anterior',
   'pager.next': 'Próxima página',
   'pager.place': 'Página {page} de {count}',

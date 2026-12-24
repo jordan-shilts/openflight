@@ -27,6 +27,7 @@ export const es: Messages = {
   'more.phoneTitle': 'Móvil',
   'more.phone': 'Abre estas pantallas en tu móvil.',
   'more.backDetail': 'A las demás pantallas.',
+  'info.about': 'Acerca de: {name}',
   'pager.previous': 'Página anterior',
   'pager.next': 'Página siguiente',
   'pager.place': 'Página {page} de {count}',

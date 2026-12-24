@@ -25,6 +25,7 @@ export const en = {
   'more.phoneTitle': 'Phone',
   'more.phone': 'Open these screens on your phone.',
   'more.backDetail': 'To all the other screens.',
+  'info.about': 'About {name}',
   'pager.previous': 'Previous page',
   'pager.next': 'Next page',
   'pager.place': 'Page {page} of {count}',
