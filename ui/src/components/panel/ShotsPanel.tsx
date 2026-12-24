@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react';
+import { useMemo, useRef, useState, type CSSProperties } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import type { Shot } from '../../types/shot';
 import {
@@ -9,17 +9,20 @@ import {
   isPuttShot,
   isSwingSpeedShot,
 } from '../../types/shot';
-import { useDragScroll } from '../../hooks/useDragScroll';
 import { useUnitPreference } from '../../state/useUnitPreference';
 import { useSystemStore } from '../../stores/useSystemStore';
 import { getEmptyValidationEntry, useValidationStore, type ValidationEntry } from '../../stores/useValidationStore';
 import { socketService } from '../../services/socketService';
+import { getClubName } from '../../data/clubs';
 import type { UnitSystem } from '../../utils/units';
 import { formatDistance, formatRollDistance, formatSpeed, getRollDistanceUnit } from '../../utils/units';
 import { buildValidationCsv, comparatorDifference, downloadCsv } from '../../utils/validationCsv';
 import type { BagReason } from './bagTally';
+import { Pager } from './Pager';
 import { PanelHeader } from './PanelHeader';
 import { PanelAction } from './PanelAction';
+import { Sheet } from './Sheet';
+import { usePages, useRowsThatFit } from './usePages';
 import { getHtmlLang } from '../../i18n';
 import { useI18n } from '../../i18n/useI18n';
 
@@ -32,6 +35,10 @@ interface ShotsPanelProps {
   onDeleteShot: (timestamp: string) => void;
   onReplayShot?: (shot: Shot) => void;
 }
+
+/** Room for a finger, and the rows on a screen nobody measured. */
+const SHOT_ROW_REM = 2.2;
+const SHOT_ROWS = 6;
 
 const COMPARATOR_DEVICES = ['Stack Radar', 'PRGR', 'TrackMan', 'Full Swing', 'Other'];
 
@@ -133,12 +140,8 @@ function ValidationEditor({
 }
 
 /**
- * Design doc 7b: session log as a hairline table with Upload / Export in the
- * header.
- *
- * 7b has no room for the per-shot validation fields the old ShotList showed
- * inline, so a row expands on tap to reveal them — the mockup's own "make the
- * shot rows tappable to open shot detail" follow-up.
+ * Every shot as a table, in pages, with Upload / Export in the header. A tap on
+ * a row opens the fields that compare it with another launch monitor.
  */
 export function ShotsPanel({ shots, profileId, profileName, clubLabel, onDeleteShot, onReplayShot }: ShotsPanelProps) {
   const { t } = useI18n();
@@ -146,7 +149,6 @@ export function ShotsPanel({ shots, profileId, profileName, clubLabel, onDeleteS
   const { entries, updateEntry } = useValidationStore();
   const [expanded, setExpanded] = useState<string | null>(null);
   const listRef = useRef<HTMLDivElement>(null);
-  const dragScroll = useDragScroll(listRef);
   const { cloudUploadState, cloudUploadMessage } = useSystemStore(
     useShallow((state) => ({
       cloudUploadState: state.cloudUploadState,
@@ -156,6 +158,13 @@ export function ShotsPanel({ shots, profileId, profileName, clubLabel, onDeleteS
 
   const profileShots = useMemo(() => filterShotsByProfile(shots, profileId), [shots, profileId]);
   const visibleShots = useMemo(() => [...profileShots].reverse(), [profileShots]);
+  const rows = useMemo(
+    () => visibleShots.map((shot, index) => ({ shot, shotNumber: visibleShots.length - index })),
+    [visibleShots]
+  );
+  const rowsThatFit = useRowsThatFit(listRef, SHOT_ROW_REM, SHOT_ROWS);
+  const pages = usePages(rows, rowsThatFit);
+  const open = rows.find(({ shot }) => shot.timestamp === expanded);
   const validatedCount = useMemo(
     () => profileShots.filter((shot) => entries[shot.timestamp]?.comparatorSpeed).length,
     [entries, profileShots]
@@ -224,19 +233,12 @@ export function ShotsPanel({ shots, profileId, profileName, clubLabel, onDeleteS
       </div>
       <div
         className="panel__body shots-panel__rows"
+        style={{ '--rows': rowsThatFit } as CSSProperties}
         role="region"
         aria-label={t('shots.recordedAria')}
         ref={listRef}
-        onPointerDown={dragScroll.onPointerDown}
-        onPointerMove={dragScroll.onPointerMove}
-        onPointerUp={dragScroll.onPointerUp}
-        onPointerCancel={dragScroll.onPointerCancel}
-        onClickCapture={dragScroll.onClickCapture}
       >
-        {visibleShots.map((shot, index) => {
-          const shotNumber = profileShots.length - index;
-          const entry = entries[shot.timestamp] ?? getEmptyValidationEntry();
-          const isOpen = expanded === shot.timestamp;
+        {pages.shown.map(({ shot, shotNumber }) => {
           const why = doubt(shot);
           const [ball, club, launch, spin, carry] = rowValues(shot, unitSystem);
 
@@ -246,8 +248,8 @@ export function ShotsPanel({ shots, profileId, profileName, clubLabel, onDeleteS
                 <button
                   type="button"
                   className="shots-panel__row-main"
-                  aria-expanded={isOpen}
-                  onClick={() => setExpanded(isOpen ? null : shot.timestamp)}
+                  aria-haspopup="dialog"
+                  onClick={() => setExpanded(shot.timestamp)}
                 >
                   <span className="shots-panel__index">{shotNumber}</span>
                   <span className="shots-panel__profile">
@@ -286,11 +288,27 @@ export function ShotsPanel({ shots, profileId, profileName, clubLabel, onDeleteS
                   )}
                 </div>
               </div>
-              {isOpen ? <ValidationEditor shot={shot} entry={entry} onUpdate={updateEntry} /> : null}
             </div>
           );
         })}
       </div>
+      <Pager pages={pages} />
+      {open ? (
+        <Sheet
+          title={t('session.shotTitle', { number: open.shotNumber, club: getClubName(open.shot.club) })}
+          onClose={() => setExpanded(null)}
+        >
+          <p className="page__note">{t('shots.compare')}</p>
+          <ValidationEditor
+            shot={open.shot}
+            entry={entries[open.shot.timestamp] ?? getEmptyValidationEntry()}
+            onUpdate={updateEntry}
+          />
+          <div className="session-sheet__actions">
+            <PanelAction onClick={() => setExpanded(null)}>{t('session.close')}</PanelAction>
+          </div>
+        </Sheet>
+      ) : null}
     </div>
   );
 }

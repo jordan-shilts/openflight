@@ -1,18 +1,4 @@
-.setup-panel__body {
-  display: flex;
-  flex-direction: column;
-  /* safe: when the rows do not fit (800x400), start at the top and scroll. */
-  justify-content: safe center;
-  gap: var(--space-sm);
-  padding: var(--space-sm) var(--space-md);
-  overflow-x: hidden;
-  overflow-y: auto;
-  touch-action: none;
-}
-
-.setup-panel__body button {
-  touch-action: none;
-}
+/* The Setup page's own parts; its two halves and rows are in picture.css. */
 
 /* Square & level: one big line, read from the mat. */
 .square-level {
@@ -82,14 +68,6 @@
   line-height: 1.25;
 }
 
-.square-level__title {
-  color: var(--color-text-muted);
-  font-size: 0.65rem;
-  font-weight: 600;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-}
-
 .square-level__line {
   font-size: 1.2rem;
   font-weight: 700;
@@ -117,74 +95,10 @@
   font-weight: 600;
 }
 
-.setup-panel .segmented-control__button {
-  font-size: 0.75rem;
-}
-
-.setup-panel__row {
-  flex-shrink: 0;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 15rem) 6.5rem;
-  align-items: center;
-  gap: var(--space-md);
-  min-height: 3rem;
-}
-
-.setup-panel__label {
-  display: flex;
-  min-width: 0;
-  flex-direction: column;
-  font-size: 0.9rem;
-  font-weight: 600;
-  line-height: 1.15;
-}
-
 .setup-panel__label small {
   color: var(--color-text-muted);
   font-size: 0.65rem;
   font-weight: 500;
-}
-
-.setup-panel__trailing {
-  min-width: 0;
-}
-
-.setup-panel__auto,
-.setup-panel__button {
-  width: 100%;
-  min-height: 44px;
-  border: 1px solid var(--color-border);
-  border-radius: 8px;
-  background: transparent;
-  color: var(--color-text-muted);
-  font: inherit;
-  font-size: 0.75rem;
-  font-weight: 600;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-  cursor: pointer;
-}
-
-.setup-panel__button:disabled {
-  opacity: 0.4;
-  cursor: default;
-}
-
-.setup-panel__actions {
-  display: flex;
-  gap: 0.5rem;
-}
-
-.setup-panel__auto--on {
-  border-color: var(--color-accent);
-  color: var(--color-accent);
-}
-
-.setup-panel__hint {
-  margin: 0;
-  color: var(--color-text-muted);
-  font-size: 0.7rem;
-  text-align: center;
 }
 
 .setup-panel__hint--error {
@@ -193,17 +107,17 @@
 
 .stepper {
   display: grid;
-  grid-template-columns: 3rem minmax(0, 1fr) 3rem;
+  grid-template-columns: var(--tile) minmax(0, 1fr) var(--tile);
   align-items: center;
   gap: var(--space-xs);
 }
 
 .stepper__button {
   min-height: 44px;
-  height: 2.75rem;
-  border: 1px solid var(--color-border);
-  border-radius: 8px;
-  background: var(--color-bg);
+  height: var(--tile);
+  border: 0;
+  border-radius: var(--tile-radius);
+  background: var(--color-surface);
   color: var(--color-text);
   font: inherit;
   font-size: 1.25rem;
@@ -230,39 +144,139 @@
     flex-direction: column;
     align-items: stretch;
   }
-
-  .setup-panel__body {
-    gap: var(--space-md);
-    padding-inline: 16px;
-  }
-
-  .setup-panel__row {
-    grid-template-columns: minmax(0, 1fr) auto;
-    gap: var(--space-xs) 0;
-  }
-
-  .setup-panel__label {
-    grid-column: 1 / -1;
-  }
-
-  .setup-panel__trailing:not(:empty) {
-    margin-left: var(--space-md);
-  }
 }
 
 /* 800x400: four rows plus the hint have to fit above the footer. */
-@media (max-height: 440px) {
-  .setup-panel__body {
-    gap: 0.3rem;
-    padding-block: 0.3rem;
-  }
-
-  .setup-panel__row {
-    min-height: 2.75rem;
-  }
-}
-
 .square-level__ball-line {
   align-self: flex-start;
   margin-top: 0.2rem;
+}
+
+/* The room from above: drawn, not to scale. */
+.room-picture {
+  flex: 1;
+  width: 100%;
+  min-height: 0;
+  fill: var(--color-text);
+  font-weight: 600;
+  font-size: 13px;
+  text-anchor: middle;
+}
+
+.room-picture__distance {
+  font-weight: 700;
+  font-size: 15px;
+}
+
+.room-picture__mat {
+  fill: var(--page-grass);
+}
+
+.room-picture__line {
+  fill: none;
+  stroke: var(--color-accent);
+  stroke-width: 2;
+  stroke-dasharray: 2.6 6.4;
+  stroke-linecap: round;
+}
+
+.room-picture__monitor {
+  fill: var(--color-bg);
+  stroke: var(--color-text);
+  stroke-width: 1.4;
+}
+
+.room-picture__lens {
+  fill: var(--color-accent);
+}
+
+.room-picture__ball {
+  fill: var(--page-ball);
+}
+
+.room-picture__net {
+  stroke: var(--color-text);
+  stroke-width: 4;
+  stroke-linecap: round;
+}
+
+/* The camera's own picture shows the room better than a drawing. */
+.setup-panel :has(> .square-level .aim-picture) > .room-picture {
+  display: none;
+}
+
+.setting-row.setup-panel__row {
+  grid-template-columns: var(--setting-label) minmax(0, 1fr) 3.4rem;
+}
+
+.setup-panel__row:not(:has(.setup-panel__trailing)) > :last-child,
+.setup-panel__row:has(.setup-panel__trailing:empty) > .stepper {
+  grid-column: 2 / -1;
+}
+
+.setup-panel__trailing:empty {
+  display: none;
+}
+
+.setup-panel__label {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  font-weight: 600;
+  font-size: 0.75rem;
+  line-height: 1.2;
+}
+
+.setup-panel__label small {
+  color: var(--color-text-muted);
+  font-weight: 500;
+  font-size: 0.6rem;
+}
+
+.panel-app :is(.setup-panel__auto, .setup-panel__button) {
+  width: 100%;
+  min-height: var(--tile);
+  padding: 0 0.3rem;
+  border: 0;
+  border-radius: var(--tile-radius);
+  background: var(--color-surface);
+  color: var(--color-text);
+  font: inherit;
+  font-weight: 600;
+  font-size: 0.75rem;
+  cursor: pointer;
+}
+
+.panel-app .setup-panel__button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.panel-app :is(.setup-panel__auto--on, .setup-panel__button[aria-pressed='true']) {
+  background: var(--color-accent-block);
+  color: var(--color-accent-fg);
+}
+
+.setup-panel__actions {
+  display: flex;
+  gap: var(--gap-in);
+}
+
+.setup-panel__hint {
+  margin: 0;
+  color: var(--color-text-muted);
+  font-size: 0.65rem;
+  line-height: 1.3;
+}
+
+.setup-panel__hint--error {
+  color: var(--color-danger, #ef4444);
+}
+
+.square-level__title {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
 }

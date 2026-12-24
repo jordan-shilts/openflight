@@ -1,5 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
-import { useDragScroll } from '../../hooks/useDragScroll';
+import { useEffect, useState } from 'react';
 import { useI18n } from '../../i18n/useI18n';
 import type { MessageKey } from '../../i18n/en';
 import { useCameraAim, type CameraAimState } from '../../services/cameraAim';
@@ -14,6 +13,7 @@ import {
 } from '../../stores/useRigSetupStore';
 import { formatRigDistance, rigDistanceStepMeters, type UnitSystem } from '../../utils/units';
 import { SegmentedControl } from '../ui/SegmentedControl';
+import { RoomPicture } from './RoomPicture';
 import { cameraSetFailure } from './squareLevel';
 import { LiveSquareLevelCard } from './SquareLevelCard';
 import { Stepper } from './Stepper';
@@ -80,8 +80,6 @@ export function SetupPanelView({
   onSetStraight = () => void changeRigSetup({ straight_line: 'set' }),
 }: SetupPanelViewProps) {
   const { t } = useI18n();
-  const bodyRef = useRef<HTMLDivElement>(null);
-  const dragScroll = useDragScroll(bodyRef);
 
   if (snapshot === null) {
     return (
@@ -132,130 +130,131 @@ export function SetupPanelView({
 
   return (
     <div className="panel setup-panel">
-      <div
-        ref={bodyRef}
-        className="panel__body setup-panel__body"
-        onPointerDown={dragScroll.onPointerDown}
-        onPointerMove={dragScroll.onPointerMove}
-        onPointerUp={dragScroll.onPointerUp}
-        onPointerCancel={dragScroll.onPointerCancel}
-        onClickCapture={dragScroll.onClickCapture}
-      >
-        <LiveSquareLevelCard aim={aim} />
-
-        <SegmentedControl<RigSetupId>
-          ariaLabel={t('setup.location')}
-          value={active}
-          options={[
-            { id: 'simulator', label: t('setup.simulator') },
-            { id: 'course', label: t('setup.course') },
-          ]}
-          onChange={(id) => void changeRigSetup({ active: id })}
-        />
-
-        <div className="setup-panel__row">
-          <div className="setup-panel__label">
-            <span>{t('setup.ballDistance')}</span>
-            <small>{waitingForSwing ? t('setup.sourceWaiting') : t(SOURCE_LABELS[source])}</small>
-          </div>
-          <Stepper
-            {...labels(t('setup.ballDistance'))}
-            {...BALL_DISTANCE_RANGE}
-            step={step}
-            start={DEFAULT_BALL_DISTANCE_M}
-            value={distance}
-            format={format}
-            onCommit={(value) => changeRigSetup({ ball_distance_m: value })}
+      <div className="picture-page">
+        <section className="picture-page__picture picture-page__picture--drawing" aria-label={t('setup.location')}>
+          <h1 className="picture-page__title">{t('nav.setup')}</h1>
+          <RoomPicture
+            ballDistance={distance === null ? null : format(distance)}
+            netDistance={setup.net_enabled ? format(setup.net_distance_m) : null}
           />
-          <div className="setup-panel__trailing">
-            {isCourse ? (
-              <button
-                type="button"
-                className={`setup-panel__auto${setup.auto_distance ? ' setup-panel__auto--on' : ''}`}
-                aria-pressed={setup.auto_distance}
-                onClick={() => void changeRigSetup({ auto_distance: true })}
-              >
-                {t('setup.auto')}
-              </button>
-            ) : null}
-          </div>
-        </div>
-
-        <div className="setup-panel__row">
-          <div className="setup-panel__label">
-            <span>{t('setup.net')}</span>
-          </div>
-          {setup.net_enabled ? (
-            <Stepper
-              {...labels(t('setup.net'))}
-              {...NET_DISTANCE_RANGE}
-              step={step}
-              start={setup.net_distance_m}
-              value={setup.net_distance_m}
-              format={format}
-              onCommit={(value) => changeRigSetup({ net_distance_m: value })}
-            />
-          ) : (
-            <div />
-          )}
-          <div className="setup-panel__trailing">
-            <SegmentedControl<'off' | 'on'>
-              ariaLabel={t('setup.net')}
-              value={setup.net_enabled ? 'on' : 'off'}
+          <LiveSquareLevelCard aim={aim} />
+        </section>
+        <section className="picture-page__side picture-page__side--rows">
+          <div className="setting-row">
+            <span className="setting-row__title">{t('setup.place')}</span>
+            <SegmentedControl<RigSetupId>
+              ariaLabel={t('setup.location')}
+              value={active}
               options={[
-                { id: 'off', label: t('setup.off') },
-                { id: 'on', label: t('setup.on') },
+                { id: 'simulator', label: t('setup.simulator') },
+                { id: 'course', label: t('setup.course') },
               ]}
-              onChange={(id) => void changeRigSetup({ net_enabled: id === 'on' })}
+              onChange={(id) => void changeRigSetup({ active: id })}
             />
           </div>
-        </div>
 
-        <div className="setup-panel__row">
-          <div className="setup-panel__label">
-            <span>{t('setup.radarHeight')}</span>
+          <div className="setting-row setup-panel__row">
+            <div className="setup-panel__label">
+              <span>{t('setup.ballDistance')}</span>
+              <small>{waitingForSwing ? t('setup.sourceWaiting') : t(SOURCE_LABELS[source])}</small>
+            </div>
+            <Stepper
+              {...labels(t('setup.ballDistance'))}
+              {...BALL_DISTANCE_RANGE}
+              step={step}
+              start={DEFAULT_BALL_DISTANCE_M}
+              value={distance}
+              format={format}
+              onCommit={(value) => changeRigSetup({ ball_distance_m: value })}
+            />
+            <div className="setup-panel__trailing">
+              {isCourse ? (
+                <button
+                  type="button"
+                  className={`setup-panel__auto${setup.auto_distance ? ' setup-panel__auto--on' : ''}`}
+                  aria-pressed={setup.auto_distance}
+                  onClick={() => void changeRigSetup({ auto_distance: true })}
+                >
+                  {t('setup.auto')}
+                </button>
+              ) : null}
+            </div>
           </div>
-          <Stepper
-            {...labels(t('setup.radarHeight'))}
-            {...RADAR_HEIGHT_RANGE}
-            step={step}
-            start={snapshot.radar_height_m}
-            value={snapshot.radar_height_m}
-            format={format}
-            onCommit={(value) => changeRigSetup({ radar_height_m: value })}
-          />
-          <div className="setup-panel__trailing" />
-        </div>
 
-        <div className="setup-panel__row">
-          <div className="setup-panel__label">
-            <span>{t('setup.straightLine')}</span>
-            <small>{straightStatus}</small>
-          </div>
-          <div className="setup-panel__actions">
-            <button type="button" className="setup-panel__button" disabled={!straightReady} onClick={onSetStraight}>
-              {t('setup.straightSetAction')}
-            </button>
-            {straight.set ? (
+          <div className="setting-row setup-panel__row">
+            <div className="setup-panel__label">
+              <span>{t('setup.net')}</span>
+            </div>
+            {setup.net_enabled ? (
+              <Stepper
+                {...labels(t('setup.net'))}
+                {...NET_DISTANCE_RANGE}
+                step={step}
+                start={setup.net_distance_m}
+                value={setup.net_distance_m}
+                format={format}
+                onCommit={(value) => changeRigSetup({ net_distance_m: value })}
+              />
+            ) : (
+              <div />
+            )}
+            <div className="setup-panel__trailing">
               <button
                 type="button"
-                className="setup-panel__button"
-                onClick={() => void changeRigSetup({ straight_line: 'clear' })}
+                className={`setup-panel__auto${setup.net_enabled ? ' setup-panel__auto--on' : ''}`}
+                aria-label={t('setup.net')}
+                aria-pressed={setup.net_enabled}
+                onClick={() => void changeRigSetup({ net_enabled: !setup.net_enabled })}
               >
-                {t('setup.straightClear')}
+                {t(setup.net_enabled ? 'setup.on' : 'setup.off')}
               </button>
-            ) : null}
+            </div>
           </div>
-          <div className="setup-panel__trailing" />
-        </div>
 
-        {saveFailed ? (
-          <p className="setup-panel__hint setup-panel__hint--error">{t('setup.saveFailed')}</p>
-        ) : cameraNotSet ? (
-          <p className="setup-panel__hint setup-panel__hint--error">{cameraNotSet}</p>
-        ) : hint ? (
-          <p className="setup-panel__hint">{hint}</p>
-        ) : null}
+          <div className="setting-row setup-panel__row">
+            <div className="setup-panel__label">
+              <span>{t('setup.radarHeight')}</span>
+            </div>
+            <Stepper
+              {...labels(t('setup.radarHeight'))}
+              {...RADAR_HEIGHT_RANGE}
+              step={step}
+              start={snapshot.radar_height_m}
+              value={snapshot.radar_height_m}
+              format={format}
+              onCommit={(value) => changeRigSetup({ radar_height_m: value })}
+            />
+          </div>
+
+          <div className="setting-row setup-panel__row">
+            <div className="setup-panel__label">
+              <span>{t('setup.straightLine')}</span>
+              <small>{straightStatus}</small>
+            </div>
+            <div className="setup-panel__actions">
+              <button type="button" className="setup-panel__button" disabled={!straightReady} onClick={onSetStraight}>
+                {t('setup.straightSetAction')}
+              </button>
+              {straight.set ? (
+                <button
+                  type="button"
+                  className="setup-panel__button"
+                  onClick={() => void changeRigSetup({ straight_line: 'clear' })}
+                >
+                  {t('setup.straightClear')}
+                </button>
+              ) : null}
+            </div>
+          </div>
+
+          {saveFailed ? (
+            <p className="setup-panel__hint setup-panel__hint--error">{t('setup.saveFailed')}</p>
+          ) : cameraNotSet ? (
+            <p className="setup-panel__hint setup-panel__hint--error">{cameraNotSet}</p>
+          ) : hint ? (
+            <p className="setup-panel__hint">{hint}</p>
+          ) : null}
+        </section>
       </div>
     </div>
   );

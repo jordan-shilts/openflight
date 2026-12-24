@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { ShotTrajectory } from '../../types/shot';
-import { project, sceneView, toRangePoints, yardageStep } from './rangeScene';
+import { project, sceneView, toRangePoints, yardageStep } from './rangeDrawing';
 
 const KIOSK = { width: 1024, height: 380, rem: 24 };
 const PHONE = { width: 390, height: 500, rem: 18 };

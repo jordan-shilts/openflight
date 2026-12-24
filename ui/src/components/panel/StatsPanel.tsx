@@ -9,7 +9,7 @@ import {
   isPuttShot,
   isSwingSpeedShot,
 } from '../../types/shot';
-import { useDragScroll } from '../../hooks/useDragScroll';
+import { getClubLabel, getClubName } from '../../data/clubs';
 import { useUnitPreference } from '../../state/useUnitPreference';
 import { useI18n, type MessageKey } from '../../i18n/useI18n';
 import {
@@ -21,10 +21,13 @@ import {
   getSpeedUnit,
 } from '../../utils/units';
 import { MetricCard } from '../ui/MetricCard';
+import { ClubTiles, type ClubTile } from './ClubTiles';
 import { buildLeaderboard, LEADERBOARD_COLUMNS, leaderboardShots, type LeaderboardColumn } from './leaderboard';
 import { NO_VALUE } from './liveMetrics';
+import { Pager } from './Pager';
 import { PanelAction } from './PanelAction';
 import { PanelHeader } from './PanelHeader';
+import { usePages, useRowsThatFit } from './usePages';
 
 export type StatsView = 'me' | 'leaderboard';
 
@@ -54,10 +57,12 @@ interface StatTile {
   unit?: string;
 }
 
+const PLAYER_ROW_REM = 2.2;
+const PLAYER_ROWS = 6;
+
 /**
- * Design doc 7a: session summary as a hairline tile grid, with the per-club
- * filter chips above the tiles. Six tiles for a ball-strike session (3x2 as
- * drawn), four for a swing-speed one.
+ * Averages and bests on the left, the clubs to pick from on the right. Six
+ * numbers for balls, four for swing speed.
  */
 export function StatsPanel({
   shots,
@@ -80,10 +85,7 @@ export function StatsPanel({
   const [prevActiveClub, setPrevActiveClub] = useState(activeClub);
   const [prevProfileId, setPrevProfileId] = useState(profileId);
   const [prevShowLeaderboard, setPrevShowLeaderboard] = useState(showLeaderboard);
-  const chipRef = useRef<HTMLDivElement>(null);
-  const chipScroll = useDragScroll(chipRef, 'x');
   const tableRef = useRef<HTMLDivElement>(null);
-  const tableScroll = useDragScroll(tableRef);
 
   // Update state during render when the prop changes, rather than in an effect.
   if (activeClub !== prevActiveClub || profileId !== prevProfileId) {
@@ -119,6 +121,9 @@ export function StatsPanel({
     () => (showLeaderboard ? buildLeaderboard(profiles, filteredShots, unitSystem) : []),
     [showLeaderboard, profiles, filteredShots, unitSystem]
   );
+
+  // The heading takes one row's room.
+  const players = usePages(leaderboard, Math.max(1, useRowsThatFit(tableRef, PLAYER_ROW_REM, PLAYER_ROWS + 1) - 1));
 
   const stats = useMemo(() => computeStats(filteredShots), [filteredShots]);
   const swingStats = useMemo(() => computeSwingSpeedStats(filteredShots), [filteredShots]);
@@ -191,39 +196,20 @@ export function StatsPanel({
     ];
   }, [isSwingSpeedSession, isPuttingOnly, stats, swingStats, unitSystem, speedUnit, distanceUnit, t]);
 
-  const clubFilters = (
-    <div className="stats-panel__chips" role="group" aria-label={t('stats.filterByClub')}>
-      <button
-        type="button"
-        className={`panel-chip${selectedClub === null ? ' panel-chip--active' : ''}`}
-        aria-pressed={selectedClub === null}
-        onClick={() => setSelectedClub(null)}
-      >
-        {t('stats.all', { count: scopeShots.length })}
-      </button>
-      <div
-        className="panel-chips stats-panel__chip-scroll"
-        ref={chipRef}
-        onPointerDown={chipScroll.onPointerDown}
-        onPointerMove={chipScroll.onPointerMove}
-        onPointerUp={chipScroll.onPointerUp}
-        onPointerCancel={chipScroll.onPointerCancel}
-        onClickCapture={chipScroll.onClickCapture}
-      >
-        {availableClubs.map((club) => (
-          <button
-            key={club}
-            type="button"
-            className={`panel-chip${selectedClub === club ? ' panel-chip--active' : ''}`}
-            aria-pressed={selectedClub === club}
-            onClick={() => setSelectedClub(club)}
-          >
-            {club.toUpperCase()} ({clubCounts[club] ?? 0})
-          </button>
-        ))}
-      </div>
-    </div>
-  );
+  const clubTiles: ClubTile[] = [
+    {
+      id: null,
+      name: t('session.everyClub'),
+      label: t('stats.all', { count: scopeShots.length }),
+      value: scopeShots.length,
+    },
+    ...availableClubs.map((club) => ({
+      id: club,
+      name: getClubLabel(club),
+      label: `${getClubName(club)}, ${clubCounts[club] ?? 0}`,
+      value: clubCounts[club] ?? 0,
+    })),
+  ];
 
   const viewToggle = canCompare ? (
     <PanelAction variant="secondary" onClick={() => onChangeView(showLeaderboard ? 'me' : 'leaderboard')}>
@@ -232,15 +218,7 @@ export function StatsPanel({
   ) : null;
 
   const leaderboardTable = (
-    <div
-      className="stats-leaderboard"
-      ref={tableRef}
-      onPointerDown={tableScroll.onPointerDown}
-      onPointerMove={tableScroll.onPointerMove}
-      onPointerUp={tableScroll.onPointerUp}
-      onPointerCancel={tableScroll.onPointerCancel}
-      onClickCapture={tableScroll.onClickCapture}
-    >
+    <div className="stats-leaderboard" ref={tableRef}>
       <table className="stats-leaderboard__table">
         <thead>
           <tr>
@@ -256,7 +234,7 @@ export function StatsPanel({
           </tr>
         </thead>
         <tbody>
-          {leaderboard.map((row) => {
+          {players.shown.map((row) => {
             const classes = ['stats-leaderboard__row'];
             if (row.profileId === profileId) classes.push('stats-leaderboard__row--active');
             if (row.shotCount === 0) classes.push('stats-leaderboard__row--empty');
@@ -302,20 +280,40 @@ export function StatsPanel({
         }
       />
       <div className="panel__body stats-panel">
-        {scopeShots.length > 0 ? clubFilters : null}
         {scopeShots.length === 0 ? (
           <div className="panel__body--empty">
             <span className="panel__empty-title">{t('stats.noShots')}</span>
             <span className="panel__empty-detail">{t('stats.noShotsDetail')}</span>
           </div>
-        ) : showLeaderboard ? (
-          leaderboardTable
         ) : (
-          <div className={`stats-panel__grid stats-panel__grid--of-${tiles.length}`}>
-            {tiles.map((tile) => (
-              <MetricCard key={tile.id} label={tile.label} value={tile.value} unit={tile.unit} labelPosition="above" />
-            ))}
-          </div>
+          <>
+            {showLeaderboard ? (
+              <div className="stats-panel__players">
+                {leaderboardTable}
+                {players.count > 1 ? <Pager pages={players} /> : null}
+              </div>
+            ) : (
+              <div className={`stats-panel__grid stats-panel__grid--of-${tiles.length}`}>
+                {tiles.map((tile) => (
+                  <MetricCard
+                    key={tile.id}
+                    label={tile.label}
+                    value={tile.value}
+                    unit={tile.unit}
+                    labelPosition="above"
+                  />
+                ))}
+              </div>
+            )}
+            <ClubTiles
+              tiles={clubTiles}
+              selected={selectedClub}
+              onSelect={setSelectedClub}
+              ariaLabel={t('stats.filterByClub')}
+              columns={4}
+              maxRows={4}
+            />
+          </>
         )}
       </div>
     </div>

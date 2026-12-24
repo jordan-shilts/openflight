@@ -1,6 +1,6 @@
 import type { Shot } from '../../types/shot';
 import { hasMeasuredStartLine, isPuttShot, isSwingSpeedShot, startLineStatus } from '../../types/shot';
-import { t } from '../../i18n';
+import { getHtmlLang, t } from '../../i18n';
 import type { UnitSystem } from '../../utils/units';
 import { convertHeightFromFeet, getHeightUnit } from '../../utils/units';
 import { shotStats, sideText, type ShotStat } from './shotReadout';
@@ -48,6 +48,19 @@ export function finishText(shot: Shot, unitSystem: UnitSystem): string {
     return sideText(side, unitSystem);
   }
   return t(startLineStatus(shot) === 'notAimed' ? 'shot.notAimed' : 'shot.notRead');
+}
+
+/** The time of a ball hit today, the day of an older one; empty when neither was kept. */
+export function whenText(shot: Shot, now = new Date()): string {
+  const at = new Date(shot.timestamp);
+  if (Number.isNaN(at.getTime())) {
+    return '';
+  }
+  const options: Intl.DateTimeFormatOptions =
+    at.toDateString() === now.toDateString()
+      ? { hour: 'numeric', minute: '2-digit' }
+      : { day: 'numeric', month: 'short' };
+  return new Intl.DateTimeFormat(getHtmlLang(), options).format(at);
 }
 
 const SWING_IDS: readonly string[] = ['swing_last', 'swing_implement'];

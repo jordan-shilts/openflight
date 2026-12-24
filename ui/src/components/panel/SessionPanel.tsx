@@ -1,6 +1,5 @@
-import { useMemo, useRef, useState, type ReactNode } from 'react';
+import { useMemo, useRef, useState, type CSSProperties } from 'react';
 import { getClubLabel, getClubName } from '../../data/clubs';
-import { useDragScroll } from '../../hooks/useDragScroll';
 import { useArmed } from '../../hooks/useArmed';
 import { useI18n } from '../../i18n/useI18n';
 import type { PracticeRecord } from '../../services/practiceRecords';
@@ -8,16 +7,20 @@ import { useUnitPreference } from '../../state/useUnitPreference';
 import type { Shot } from '../../types/shot';
 import { filterShotsByProfile, isSwingSpeedShot } from '../../types/shot';
 import type { UnitSystem } from '../../utils/units';
-import { formatDistance, getDistanceUnit } from '../../utils/units';
+import { formatDistance, formatSpeed, getDistanceUnit, getSpeedUnit } from '../../utils/units';
 import { hitToday } from './allShots';
 import { sessionRecap } from './bag';
-import { DispersionChart } from './DispersionChart';
+import { ClubTiles, type ClubTile } from './ClubTiles';
+import { LandingPicture } from './LandingPicture';
+import { Pager } from './Pager';
 import { PanelAction } from './PanelAction';
 import { PanelHeader } from './PanelHeader';
-import { clubCounts, finishText, mostHitClub, shotDetail } from './sessionShots';
-import { fullSwingPool, landings, partSwings, shotPool } from './shotPool';
+import { clubCounts, finishText, mostHitClub, shotDetail, whenText } from './sessionShots';
+import { Sheet } from './Sheet';
+import { fullSwingPool, landings, median, partSwings, shotPool } from './shotPool';
 import { shotStats, sideText } from './shotReadout';
 import { isSimulatedShot, MIN_USUAL_SHOTS } from './usualRange';
+import { usePages, useRowsThatFit } from './usePages';
 import './SessionPanel.css';
 
 interface SessionPanelProps {
@@ -31,26 +34,12 @@ interface SessionPanelProps {
   initialSheet?: string | null;
 }
 
+/** Room for a finger, and the rows on a screen nobody measured. */
+const SHOT_ROW_REM = 2.2;
+const SHOT_ROWS = 6;
+
 /** Any other sheet is the shot with this timestamp. */
 const RECAP = 'recap';
-
-/** Over the whole screen, footer included. */
-function Sheet({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
-  const { t } = useI18n();
-  const bodyRef = useRef<HTMLDivElement>(null);
-  const dragScroll = useDragScroll(bodyRef);
-  return (
-    <div className="session-sheet">
-      <button type="button" className="session-sheet__scrim" aria-label={t('session.close')} onClick={onClose} />
-      <div className="session-sheet__box" role="dialog" aria-modal="true" aria-label={title}>
-        <h2 className="page__title">{title}</h2>
-        <div className="session-sheet__body" ref={bodyRef} {...dragScroll}>
-          {children}
-        </div>
-      </div>
-    </div>
-  );
-}
 
 function ShotSheet({
   shot,
@@ -195,15 +184,14 @@ export function SessionPanel({
 }: SessionPanelProps) {
   const { t } = useI18n();
   const { unitSystem } = useUnitPreference();
+  /** Null shows every club. */
   const [pickedClub, setPickedClub] = useState<string | null>(null);
+  const [pickingClub, setPickingClub] = useState(false);
   /** Null until picked: today's balls, or all of them when there are none today. */
   const [pickedAll, setPickedAll] = useState<boolean | null>(null);
   const [sheet, setSheet] = useState<string | null>(initialSheet);
   const [selected, setSelected] = useState<string | null>(initialSheet);
-  const pageRef = useRef<HTMLDivElement>(null);
-  const dragScroll = useDragScroll(pageRef);
-  const chipsRef = useRef<HTMLDivElement>(null);
-  const chipScroll = useDragScroll(chipsRef, 'x');
+  const listRef = useRef<HTMLUListElement>(null);
 
   const player = { id: profileId, name: profileName };
   const saved = useMemo(() => filterShotsByProfile(shots, profileId), [shots, profileId]);
@@ -211,20 +199,33 @@ export function SessionPanel({
   const showAll = pickedAll ?? today.length === 0;
   const everyBall = showAll ? saved : today;
   const counts = clubCounts(everyBall);
-  const club = pickedClub !== null && counts.has(pickedClub) ? pickedClub : mostHitClub(everyBall);
+  const listClub = pickedClub !== null && counts.has(pickedClub) ? pickedClub : null;
+  // Numbered over everything shown, newest first.
+  const balls = everyBall
+    .map((shot, index) => ({ shot, number: index + 1 }))
+    .filter(({ shot }) => listClub === null || shot.club === listClub)
+    .reverse();
+  const rowsThatFit = useRowsThatFit(listRef, SHOT_ROW_REM, SHOT_ROWS);
+  const pages = usePages(balls, rowsThatFit);
 
+  const showScope = (all: boolean) => {
+    setPickedAll(all);
+    pages.go(0);
+  };
   const scopes =
     saved.length > 0 ? (
-      <div className="page__row" role="group" aria-label={t('session.which')}>
-        <button type="button" className="page__button" aria-pressed={!showAll} onClick={() => setPickedAll(false)}>
+      <>
+        <button type="button" className="page__button" aria-pressed={!showAll} onClick={() => showScope(false)}>
           {t('session.today')} <small>{today.length}</small>
         </button>
-        <button type="button" className="page__button" aria-pressed={showAll} onClick={() => setPickedAll(true)}>
+        <button type="button" className="page__button" aria-pressed={showAll} onClick={() => showScope(true)}>
           {t('session.allShots')} <small>{saved.length}</small>
         </button>
-      </div>
+      </>
     ) : null;
 
+  const selectedClub = everyBall.find((shot) => shot.timestamp === selected)?.club;
+  const club = listClub ?? selectedClub ?? mostHitClub(everyBall);
   if (club === null) {
     return (
       <div className="panel">
@@ -232,108 +233,161 @@ export function SessionPanel({
         <div className="panel__body panel__body--empty">
           <span className="panel__empty-title">{t(profileId ? 'session.empty' : 'bag.noPlayer')}</span>
           <span className="panel__empty-detail">{t(profileId ? 'session.emptyDetail' : 'bag.noPlayerDetail')}</span>
-          {scopes}
+          <div className="page__row" role="group" aria-label={t('session.which')}>
+            {scopes}
+          </div>
         </div>
       </div>
     );
   }
 
-  // Numbered over everything shown, as on the Shots screen.
-  const clubShots = everyBall
-    .map((shot, index) => ({ shot, number: index + 1 }))
-    .filter(({ shot }) => shot.club === club);
-  const spots = landings(shotPool(player, everyBall, []).filter((shot) => shot.club === club));
-  const clubTotal = clubShots.length;
+  const pool = shotPool(player, everyBall, []).filter((shot) => shot.club === club);
+  const spots = landings(pool);
+  const clubTotal = counts.get(club) ?? 0;
+  const enough = pool.length >= MIN_USUAL_SHOTS;
+  const carry = enough ? median(pool.flatMap((shot) => shot.carry ?? [])) : null;
+  const speeds = pool.flatMap((shot) => shot.ball_speed ?? []);
   const open = everyBall.findIndex((shot) => shot.timestamp === sheet);
   const fullSwings = sheet === RECAP ? fullSwingPool(player, today, [], practiceRecords) : null;
   const close = () => setSheet(null);
+  const clubTiles: ClubTile[] = [
+    { id: null, name: t('session.everyClub'), label: t('session.allClubs'), value: everyBall.length },
+    ...[...counts].map(([id, count]) => ({
+      id,
+      name: getClubLabel(id),
+      label: `${getClubName(id)}, ${count}`,
+      value: count,
+    })),
+  ];
 
   return (
     <div className="panel">
-      <PanelHeader
-        title={t('nav.session')}
-        subtitle={profileName}
-        actions={<PanelAction onClick={() => setSheet(RECAP)}>{t('session.finish')}</PanelAction>}
-      />
-      <div className="panel__body page" ref={pageRef} {...dragScroll}>
-        <div className="session__top">
-          <h2 className="page__title">{t(showAll ? 'session.saved' : 'session.count', { count: everyBall.length })}</h2>
-          {scopes}
-          <div
-            className="session__chips"
-            role="group"
-            aria-label={t('stats.filterByClub')}
-            ref={chipsRef}
-            {...chipScroll}
-          >
-            {[...counts].map(([id, count]) => (
-              <button
-                key={id}
-                type="button"
-                className="page__button"
-                aria-pressed={id === club}
-                aria-label={`${getClubName(id)}, ${count}`}
-                onClick={() => setPickedClub(id)}
-              >
-                {getClubLabel(id)} <small>{count}</small>
-              </button>
-            ))}
+      <div className="picture-page">
+        <section className="picture-page__picture" aria-label={getClubName(club)}>
+          <div className="picture-facts">
+            <div>
+              <h2 className="page__title">{getClubName(club)}</h2>
+              <span className="picture-facts__main">
+                <strong className="page__number">{clubTotal}</strong>{' '}
+                {t(clubTotal === 1 ? 'session.ball' : 'session.balls')}
+              </span>
+            </div>
+            <dl>
+              {carry === null ? null : (
+                <div>
+                  <dt>{t('session.medianCarry')}</dt>
+                  <dd>
+                    {formatDistance(carry, unitSystem)} {getDistanceUnit(unitSystem)}
+                  </dd>
+                </div>
+              )}
+              {speeds.length === 0 ? null : (
+                <div>
+                  <dt>{t('session.bestSpeed')}</dt>
+                  <dd>
+                    {formatSpeed(Math.max(...speeds), unitSystem, 1)} {getSpeedUnit(unitSystem)}
+                  </dd>
+                </div>
+              )}
+            </dl>
           </div>
-        </div>
-        <div className="page__columns session__columns">
-          <section className="session__pattern">
-            {spots.length > 0 ? (
-              <DispersionChart
-                landings={spots}
-                selectedKey={selected}
-                unitSystem={unitSystem}
-                ariaLabel={t('bag.patternLabel', { club: getClubName(club), count: spots.length })}
-              />
-            ) : (
-              <p className="page__no-pattern">{t('session.noPattern')}</p>
-            )}
-            {spots.length < clubTotal ? (
+          {spots.length > 0 ? (
+            <LandingPicture
+              landings={spots}
+              selectedKey={selected}
+              unitSystem={unitSystem}
+              ariaLabel={t('bag.patternLabel', { club: getClubName(club), count: spots.length })}
+            />
+          ) : (
+            <p className="page__no-pattern">{t('session.noPattern')}</p>
+          )}
+          {spots.length < clubTotal ? (
+            <div className="picture-page__foot">
               <p className="page__note">{t('session.leftOut', { count: spots.length, total: clubTotal })}</p>
-            ) : null}
-          </section>
-          <ul className="session__list" aria-label={t('session.listLabel')}>
-            {clubShots.reverse().map(({ shot, number }) => {
-              const stats = shotStats(shot, unitSystem);
-              const unsure = shot.ball_speed_source === 'unsure';
-              const ball = stats.get(isSwingSpeedShot(shot) ? 'swing_last' : 'ball_speed');
-              const carry = stats.get('carry');
-              const estimated = !unsure && carry?.provenance === 'estimated' && !isSimulatedShot(shot);
-              return (
-                <li key={shot.timestamp}>
-                  <button
-                    type="button"
-                    className="session__shot"
-                    aria-pressed={shot.timestamp === selected}
-                    onClick={() => {
-                      setSelected(shot.timestamp);
-                      setSheet(shot.timestamp);
-                    }}
-                  >
-                    <span className="session__number">{number}</span>
-                    <span className="session__speed">
-                      {ball?.value} {ball?.unit}
-                      <small>{ball?.label}</small>
-                    </span>
-                    <span className="session__carry">
-                      {carry && !unsure ? (
-                        <>
-                          <strong className="page__number">{carry.value}</strong> {carry.unit}
-                          {estimated ? <small>{t('shot.estimated')}</small> : null}
-                        </>
-                      ) : null}
-                    </span>
-                    <span className="session__finish">{finishText(shot, unitSystem)}</span>
-                  </button>
-                </li>
-              );
-            })}
-          </ul>
-        </div>
+            </div>
+          ) : null}
+        </section>
+        <section className="picture-page__side">
+          <div className="switch-row" role="group" aria-label={t('session.which')}>
+            {scopes}
+            <button type="button" className="page__button" onClick={() => setSheet(RECAP)}>
+              {t('session.finish')}
+            </button>
+          </div>
+          {pickingClub ? (
+            <ClubTiles
+              tiles={clubTiles}
+              selected={listClub}
+              onSelect={(id) => {
+                setPickedClub(id);
+                setPickingClub(false);
+                pages.go(0);
+              }}
+              ariaLabel={t('stats.filterByClub')}
+              columns={4}
+              maxRows={4}
+            />
+          ) : (
+            <>
+              <ul
+                className="session__list"
+                style={{ '--rows': rowsThatFit } as CSSProperties}
+                aria-label={t('session.listLabel')}
+                ref={listRef}
+              >
+                {pages.shown.map(({ shot, number }) => {
+                  const stats = shotStats(shot, unitSystem);
+                  const unsure = shot.ball_speed_source === 'unsure';
+                  const ball = stats.get(isSwingSpeedShot(shot) ? 'swing_last' : 'ball_speed');
+                  const flown = unsure ? undefined : stats.get('carry');
+                  const estimated = flown?.provenance === 'estimated' && !isSimulatedShot(shot);
+                  return (
+                    <li key={shot.timestamp}>
+                      <button
+                        type="button"
+                        className="session__shot"
+                        aria-pressed={shot.timestamp === selected}
+                        aria-label={[
+                          t('session.shotTitle', { number, club: getClubName(shot.club) }),
+                          flown?.value ? `${flown.value} ${flown.unit}` : null,
+                          estimated ? t('shot.estimated') : null,
+                          finishText(shot, unitSystem),
+                          whenText(shot),
+                        ]
+                          .filter(Boolean)
+                          .join(', ')}
+                        onClick={() => {
+                          setSelected(shot.timestamp);
+                          setSheet(shot.timestamp);
+                        }}
+                      >
+                        <span className="session__club">{getClubLabel(shot.club)}</span>
+                        <span className="session__carry">
+                          {flown?.value ? (
+                            <>
+                              <strong className="page__number">{flown.value}</strong>
+                              {estimated ? <small>{t('shot.estimated')}</small> : null}
+                            </>
+                          ) : null}
+                        </span>
+                        <span className="session__speed">
+                          {ball?.value} {ball?.unit}
+                        </span>
+                        <span className="session__finish">{finishText(shot, unitSystem)}</span>
+                        <span className="session__when">{whenText(shot)}</span>
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+              <Pager pages={pages}>
+                <button type="button" className="page__button" onClick={() => setPickingClub(true)}>
+                  {listClub === null ? t('session.allClubs') : getClubName(listClub)}
+                </button>
+              </Pager>
+            </>
+          )}
+        </section>
       </div>
 
       {open >= 0 ? (

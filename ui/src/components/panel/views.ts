@@ -10,13 +10,22 @@ export type PanelView =
   | 'camera'
   | 'setup'
   | 'profiles'
-  | 'debug';
+  | 'debug'
+  | 'settings'
+  | 'trouble';
 
 /** Footer tabs, in order: what a player uses between shots. */
 export const MAIN_VIEWS = ['live', 'practice', 'bag', 'session', 'more'] as const satisfies readonly PanelView[];
 
 /** The other screens, one tap further, on the More page. */
-export const MORE_VIEWS = ['setup', 'profiles', 'shots', 'stats', 'club'] as const satisfies readonly PanelView[];
+export const MORE_VIEWS = [
+  'setup',
+  'settings',
+  'profiles',
+  'shots',
+  'stats',
+  'club',
+] as const satisfies readonly PanelView[];
 
 /** For finding a problem, behind one card on the More page. */
 export const TROUBLE_VIEWS = ['camera', 'debug'] as const satisfies readonly PanelView[];

@@ -23,6 +23,7 @@ import {
   BagPanel,
   CameraPanel,
   SessionPanel,
+  SettingsPanel,
   SetupPanel,
   LivePanel,
   LiveViewToggle,
@@ -33,7 +34,6 @@ import {
   LiveAlert,
   MeasuringBanner,
   MorePanel,
-  MenuSheet,
   PanelFooter,
   PanelHeader,
   PanelAction,
@@ -133,7 +133,6 @@ function AppContent() {
   const [currentView, setCurrentView] = useState<PanelView>('live');
   const [selectedClub, setSelectedClub] = useState('driver');
   const [selectedTrainingImplement, setSelectedTrainingImplement] = useState('driver');
-  const [menuOpen, setMenuOpen] = useState(false);
   const [phoneLinkOpen, setPhoneLinkOpen] = useState(false);
   const [showShutdown, setShowShutdown] = useState(false);
   const [shutdownState, setShutdownState] = useState<ShutdownState>('confirm');
@@ -457,13 +456,13 @@ function AppContent() {
             onSelectClub={selectClub}
           />
         )}
-        {currentView === 'more' && (
+        {(currentView === 'more' || currentView === 'trouble') && (
           <MorePanel
-            profileName={activeProfileName}
+            troubleOpen={currentView === 'trouble'}
             shotCount={filterShotsByProfile(everyShot, activeProfileId).length}
             debugRecording={debugMode}
             onOpen={setCurrentView}
-            onOpenMenu={() => setMenuOpen(true)}
+            onOpenPhoneLink={() => setPhoneLinkOpen(true)}
           />
         )}
         {currentView === 'club' && (
@@ -542,6 +541,16 @@ function AppContent() {
           />
         )}
         {currentView === 'setup' && <SetupPanel />}
+        {currentView === 'settings' && (
+          <SettingsPanel
+            shotCount={everyShot.length}
+            onShutdown={() => {
+              setShutdownState('confirm');
+              setShowShutdown(true);
+            }}
+            onOpenPhoneLink={() => setPhoneLinkOpen(true)}
+          />
+        )}
         {currentView === 'debug' && (
           <div className="panel">
             <PanelHeader
@@ -578,21 +587,6 @@ function AppContent() {
        * Overlays sit outside <main> so they cover the footer too, matching how
        * 6a draws them over the whole card.
        */}
-      {menuOpen ? (
-        <MenuSheet
-          onClose={() => setMenuOpen(false)}
-          onShutdown={() => {
-            setMenuOpen(false);
-            setShutdownState('confirm');
-            setShowShutdown(true);
-          }}
-          onOpenPhoneLink={() => {
-            setMenuOpen(false);
-            setPhoneLinkOpen(true);
-          }}
-        />
-      ) : null}
-
       {phoneLinkOpen ? <PhoneLinkOverlay onClose={() => setPhoneLinkOpen(false)} /> : null}
 
       {profileDialog ? (
@@ -627,15 +621,9 @@ function AppContent() {
       <PanelFooter
         currentView={currentView}
         onChangeView={setCurrentView}
-        onOpenMenu={() => setMenuOpen((open) => !open)}
-        menuOpen={menuOpen}
         shotCount={filterShotsByProfile(everyShot, activeProfileId).length}
         debugRecording={debugMode}
         brand={isLaunchDaddyMode ? <LaunchDaddyBrand /> : undefined}
-        onShutdown={() => {
-          setShutdownState('confirm');
-          setShowShutdown(true);
-        }}
       />
     </div>
   );

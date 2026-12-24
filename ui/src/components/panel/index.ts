@@ -1,7 +1,7 @@
 export { PanelAction } from './PanelAction';
 export { PanelFooter } from './PanelFooter';
 export { PanelHeader } from './PanelHeader';
-export { MenuSheet } from './MenuSheet';
+export { SettingsPanel } from './SettingsPanel';
 export { PickerOverlay } from './PickerOverlay';
 export { PhoneLinkOverlay } from './PhoneLinkOverlay';
 export { clubSections, trainingImplementSections, type PickerOption, type PickerSection } from './pickerSections';

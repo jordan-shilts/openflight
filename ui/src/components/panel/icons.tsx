@@ -1,6 +1,6 @@
 import type { PanelView } from './views';
 
-const PATHS: Partial<Record<PanelView | 'settings' | 'phone' | 'trouble', string>> = {
+const PATHS: Record<PanelView | 'phone', string> = {
   live: 'M12 21V4l7 3.2-7 3.3M7 21h10',
   practice: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8',
   bag: 'M7 9h10l-1.2 12H8.2zM9 9V4M12 9V3M15 9V5',

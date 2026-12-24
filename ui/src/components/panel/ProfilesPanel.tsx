@@ -1,10 +1,11 @@
-import { useMemo, useRef, type ReactNode } from 'react';
+import { useMemo, type ReactNode } from 'react';
 import type { Profile } from '../../types/profile';
 import type { Shot } from '../../types/shot';
 import { countShotsByProfile } from '../../types/shot';
-import { useDragScroll } from '../../hooks/useDragScroll';
 import { useI18n } from '../../i18n/useI18n';
+import { Pager } from './Pager';
 import { PanelHeader } from './PanelHeader';
+import { usePages } from './usePages';
 
 interface ProfilesPanelProps {
   profiles: Profile[];
@@ -19,6 +20,8 @@ interface ProfilesPanelProps {
   headerAction?: ReactNode;
 }
 
+const PLAYERS_PER_PAGE = 6;
+
 export function ProfilesPanel({
   profiles,
   activeProfileId,
@@ -30,8 +33,7 @@ export function ProfilesPanel({
   headerAction,
 }: ProfilesPanelProps) {
   const { t } = useI18n();
-  const rosterRef = useRef<HTMLDivElement>(null);
-  const dragScroll = useDragScroll(rosterRef);
+  const pages = usePages(profiles, PLAYERS_PER_PAGE);
   // Active profiles cannot be removed, nor can an inactive one that still
   // has session rows — the server refuses both, which would otherwise
   // orphan shots under an id that can never be selected again.
@@ -47,17 +49,11 @@ export function ProfilesPanel({
         role="region"
         aria-label={t('profiles.rosterAria')}
         aria-busy={!loaded}
-        ref={rosterRef}
-        onPointerDown={dragScroll.onPointerDown}
-        onPointerMove={dragScroll.onPointerMove}
-        onPointerUp={dragScroll.onPointerUp}
-        onPointerCancel={dragScroll.onPointerCancel}
-        onClickCapture={dragScroll.onClickCapture}
       >
         {!loaded ? (
           <div className="profiles-panel__skeleton" aria-hidden="true" />
         ) : (
-          profiles.map((profile) => {
+          pages.shown.map((profile) => {
             const selected = profile.id === activeProfileId;
             const count = shotCounts[profile.id] ?? 0;
             const shotLabel = t(count === 1 ? 'profiles.shot' : 'profiles.shots', { count });
@@ -98,6 +94,7 @@ export function ProfilesPanel({
           })
         )}
       </div>
+      {pages.count > 1 ? <Pager pages={pages} /> : null}
     </div>
   );
 }

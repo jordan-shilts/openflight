@@ -10,6 +10,7 @@
   --gap-in: 0.6667rem;
   --tile: 2.6667rem;
   --tile-radius: 0.5rem;
+  --setting-label: 5.5rem;
 }
 
 .panel-icon {
@@ -23,80 +24,338 @@
   stroke-linejoin: round;
 }
 
+.panel-app .panel-action,
+.panel-app .page__button {
+  height: var(--tile);
+  min-height: var(--tile);
+  padding: 0 var(--gap);
+  border: 0;
+  border-radius: var(--tile-radius);
+  font-size: 0.75rem;
+  letter-spacing: 0;
+  line-height: 1.15;
+  text-transform: none;
+}
+
+.panel-app .panel-action--secondary,
+.panel-app .page__button:not([aria-pressed='true'], .page__button--primary) {
+  background: var(--color-surface);
+}
+
+.panel-app .page__button[aria-pressed='true'] {
+  background: var(--color-accent-block);
+  color: var(--color-accent-fg);
+}
+
+.panel-app .panel-action--danger,
+.panel-app .page__button--danger:not([aria-pressed='true']) {
+  background: #8c2a24;
+  color: #ffffff;
+}
+
+.panel-app .page__button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.panel-app .segmented-control {
+  gap: 0;
+  height: var(--tile);
+  padding: 0;
+  border-radius: var(--tile-radius);
+  background: var(--color-surface);
+}
+
+.panel-app .segmented-control__button {
+  min-height: 0;
+  padding: 0 0.3rem;
+  border-radius: var(--tile-radius);
+  color: var(--color-text);
+  font-size: 0.75rem;
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+.panel-app .segmented-control__button--active {
+  color: var(--color-accent-fg);
+}
+
+/* ---- half picture, half tiles ---- */
+.picture-page {
+  flex: 1;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  min-height: 0;
+}
+
+.picture-page__picture,
+.picture-page__side {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+
+.picture-page__picture--drawing {
+  gap: var(--gap-in);
+  padding: var(--gap);
+  background: var(--color-picture);
+}
+
+.picture-page__title {
+  margin: 0;
+  font-weight: 700;
+  font-size: 1.3333rem;
+  line-height: 1;
+}
+
+.picture-page__side {
+  gap: var(--gap-in);
+  padding: var(--gap);
+}
+
+.picture-page__side--rows {
+  justify-content: space-between;
+}
+
+.picture-page__foot {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  min-height: var(--tile);
+  padding: 0.4rem var(--gap);
+}
+
+/* The numbers over a picture: a big one, then two in words. */
+.picture-facts {
+  display: grid;
+  grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr);
+  align-items: center;
+  gap: var(--gap);
+  min-height: 5.6667rem;
+  padding: var(--gap-in) var(--gap);
+}
+
+.picture-facts .page__title {
+  font-size: 0.9167rem;
+}
+
+.picture-facts__main {
+  font-weight: 600;
+  font-size: 0.75rem;
+}
+
+.picture-facts__main .page__number {
+  font-size: 3rem;
+}
+
+.picture-facts dl {
+  display: grid;
+  gap: 0.35rem;
+  margin: 0;
+}
+
+.picture-facts dt {
+  color: var(--color-text-muted);
+  font-size: 0.6667rem;
+  line-height: 1.2;
+}
+
+.picture-facts dd {
+  margin: 0;
+  font-weight: 700;
+  font-size: 0.875rem;
+  line-height: 1.2;
+}
+
+.landing-picture {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+}
+
+.landing-picture .dispersion {
+  position: absolute;
+  inset: 0;
+  height: 100%;
+}
+
+.picture-page__picture > .page__no-pattern {
+  flex: 1;
+  display: grid;
+  place-items: center;
+  padding: var(--gap);
+  border: 0;
+  border-radius: 0;
+  background: var(--page-grass);
+  color: var(--page-ball);
+  text-align: center;
+}
+
+.dispersion__turf {
+  fill: var(--page-grass);
+}
+
+/* ---- tiles and rows ---- */
+.switch-row {
+  display: grid;
+  grid-auto-columns: minmax(0, 1fr);
+  grid-auto-flow: column;
+  gap: var(--gap-in);
+}
+
+.panel-app .switch-row .page__button {
+  padding: 0 0.3rem;
+}
+
+.setting-row {
+  display: grid;
+  grid-template-columns: var(--setting-label) minmax(0, 1fr);
+  align-items: center;
+  gap: var(--gap-in);
+  min-height: var(--tile);
+}
+
+.setting-row__title {
+  font-weight: 600;
+  font-size: 0.75rem;
+  line-height: 1.2;
+}
+
+.club-tiles {
+  flex: 1;
+  display: grid;
+  grid-template-columns: repeat(var(--club-columns), minmax(0, 1fr));
+  grid-template-rows: repeat(var(--club-rows), minmax(0, 1fr));
+  gap: var(--gap-in);
+  min-height: 0;
+}
+
+.club-tiles > .pager {
+  grid-column: 1 / -1;
+}
+
+.club-tile {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.2rem;
+  min-width: 0;
+  min-height: 0;
+  padding: 0 var(--gap-in);
+  border: 0;
+  border-radius: var(--tile-radius);
+  background: var(--color-surface);
+  color: var(--color-text);
+  font-family: inherit;
+  cursor: pointer;
+}
+
+.club-tile[aria-pressed='true'] {
+  background: var(--color-accent-block);
+  color: var(--color-accent-fg);
+}
+
+.club-tile__name {
+  font-weight: 700;
+  font-size: 0.75rem;
+}
+
+.club-tile__value {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+}
+
+.club-tile__value .page__number {
+  font-size: 1.4167rem;
+}
+
+.club-tile small {
+  font-weight: 500;
+  font-size: 0.6rem;
+  line-height: 1.1;
+}
+
+.pager {
+  display: grid;
+  grid-template-columns: var(--tile) minmax(0, 1fr) var(--tile);
+  align-items: center;
+  gap: var(--gap-in);
+}
+
+.pager:has(> :nth-child(4)) {
+  grid-template-columns: var(--tile) minmax(0, 1fr) var(--tile) minmax(0, 1fr);
+}
+
+.pager__place {
+  font-weight: 600;
+  font-size: 0.75rem;
+  line-height: 1.2;
+  text-align: center;
+}
+
+.panel-app .pager__step {
+  padding: 0;
+  font-size: 1.3333rem;
+}
+
+.panel-app .pager .page__button:last-child:not(.pager__step) {
+  padding: 0 0.3rem;
+}
+
+@media (max-height: 520px) and (orientation: landscape) {
+  :root {
+    --gap: 0.8rem;
+    --gap-in: 0.5rem;
+  }
+
+  .picture-facts {
+    min-height: 4.4rem;
+  }
+
+  .picture-facts__main .page__number {
+    font-size: 2.2rem;
+  }
+}
+
+/* 800x400: a finger needs 44px of what little height there is. */
+@media (max-height: 440px) and (orientation: landscape) {
+  :root {
+    --tile: 2.5rem;
+    --gap: 0.6rem;
+    --gap-in: 0.4rem;
+  }
+}
+
+/* An upright phone puts the halves below each other and may scroll. */
 @media (orientation: portrait) {
-  .panel-footer .panel-icon {
-    display: none;
+  .picture-page {
+    display: block;
+    overflow-y: auto;
+  }
+
+  .landing-picture {
+    flex: none;
+    height: 16rem;
+  }
+
+  .room-picture {
+    flex: none;
+  }
+
+  .picture-page__side--rows {
+    gap: var(--gap);
+  }
+
+  .club-tiles {
+    grid-auto-rows: 3.2rem;
+    grid-template-rows: none;
   }
 }
 
 @media (orientation: landscape) {
-  /* ---- tabs ---- */
-  .panel-footer {
-    gap: 0;
-    height: 3rem;
-    padding: 0;
-    border-top: 0;
-    border-bottom-color: var(--color-nav);
-    box-sizing: content-box;
-    background: var(--color-nav);
-  }
-
-  /* Units, sound and shutting down are on the Settings page. */
-  .panel-footer__menu:has(> svg),
-  .panel-footer__menu:has(.logo),
-  .panel-footer__units,
-  .panel-footer__power,
-  .panel-footer__tabs .panel-header__divider {
-    display: none;
-  }
-
-  .panel-footer__nav,
-  .panel-footer__tabs {
-    align-self: stretch;
-    flex: 1;
-    max-width: none;
-    margin: 0;
-  }
-
-  .panel-footer__tabs {
-    display: grid;
-    grid-template-columns: repeat(5, minmax(0, 1fr));
-    align-items: stretch;
-    mask-image: none;
-    overflow: hidden;
-  }
-
-  .panel-footer__tabs .nav__button {
-    justify-content: center;
-    gap: 0.5rem;
-    padding: 0 0.25rem;
-    color: var(--color-text-muted);
-    font-size: 0.8333rem;
-    letter-spacing: 0;
-    text-transform: none;
-    white-space: nowrap;
-  }
-
-  .panel-app .panel-footer__tabs .nav__button--active {
-    background: var(--color-accent-block);
-    box-shadow: none;
-    color: var(--color-accent-fg);
-  }
-
-  .panel-footer__tabs .nav__button--active .nav__badge {
-    background: var(--color-accent-fg);
-    color: var(--color-accent-block);
-  }
-
-  .panel-footer__meta {
-    margin: 0;
-  }
-
-  .panel-footer__meta > .power-status--chrome {
-    padding: 0 var(--gap-in);
-    border: 0;
-  }
-
   /* ---- a screen's name and its buttons ---- */
   .panel-app {
     --panel-control-height: var(--tile);
@@ -123,33 +382,6 @@
 
   .panel-header__actions {
     gap: var(--gap-in);
-  }
-
-  .panel-app .panel-action,
-  .panel-app .page__button {
-    height: var(--tile);
-    min-height: var(--tile);
-    padding: 0 var(--gap);
-    border: 0;
-    border-radius: var(--tile-radius);
-    font-size: 0.75rem;
-    letter-spacing: 0;
-    text-transform: none;
-  }
-
-  .panel-app .panel-action--secondary,
-  .panel-app .page__button:not([aria-pressed='true'], .page__button--primary) {
-    background: var(--color-surface);
-  }
-
-  .panel-app .page__button[aria-pressed='true'] {
-    background: var(--color-accent-block);
-    color: var(--color-accent-fg);
-  }
-
-  .panel-app .panel-action--danger {
-    background: #5a2320;
-    color: #ffffff;
   }
 
   .panel__body {
@@ -251,6 +483,10 @@
 
   .shot-view__big .shot-view__digits {
     font-size: clamp(4rem, min(58cqh, 27cqw), 16rem);
+  }
+
+  .shot-view .shot-view__sentence {
+    font-size: clamp(0.8rem, 7cqh, 0.9167rem);
   }
 
   .shot-view__replay {

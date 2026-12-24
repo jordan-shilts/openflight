@@ -276,174 +276,66 @@
 
 .panel-footer {
   display: flex;
-  align-items: center;
-  gap: 1.6vw;
-  padding: 0 2.5vw;
-  border-top: 1px solid var(--color-border);
+  align-items: stretch;
+  height: 3rem;
   /* Lifts the tabs above a phone's home indicator; zero on the kiosk. */
-  border-bottom: env(safe-area-inset-bottom, 0px) solid var(--color-surface);
+  border-bottom: env(safe-area-inset-bottom, 0px) solid var(--color-nav);
+  box-sizing: content-box;
   flex-shrink: 0;
-  background: var(--color-surface);
+  background: var(--color-nav);
 }
 
-.panel-footer__menu {
-  width: 2.75rem;
-  height: 2.75rem;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  background: transparent;
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius);
-  color: var(--color-accent);
-  cursor: pointer;
-  flex-shrink: 0;
-  padding: 0;
-}
-
-.panel-footer__menu svg {
-  width: 26px;
-  height: 26px;
-  display: block;
-}
-
-/* Footer tabs: same hairline dividers as the header identity row.
- * Spacing is vw-based so the cluster does not resize when footer meta appears. */
-.panel-footer__nav {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  align-items: center;
+.panel-footer__brand,
+.panel-footer > .power-status--chrome {
+  flex: none;
+  align-self: center;
+  padding: 0 0.6667rem;
 }
 
 .panel-footer__tabs {
-  flex: 0 0 auto;
-  width: auto;
-  /* The outer tabs reach past the row's old edges; their words stay where they were. */
-  max-width: 66.4vw;
-  margin-inline: -1.2vw;
-  min-width: 0;
-  align-items: center;
+  display: grid;
+  flex: 1;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
   gap: 0;
+  width: auto;
+  min-width: 0;
   padding: 0;
   background: transparent;
-  overflow-x: auto;
-  scrollbar-width: none;
-}
-
-.panel-footer__tabs::-webkit-scrollbar {
-  display: none;
-}
-
-/* Drawn on the seam between two tabs, taking no room and no taps. */
-.panel-footer__tabs .panel-header__divider {
-  margin-inline: -0.5px;
-  z-index: 1;
-  pointer-events: none;
-}
-
-/* Dragged with useDragScroll, so the browser must not claim the gesture. */
-.panel-footer__tabs,
-.panel-footer__tabs .nav__button {
-  touch-action: none;
-}
-
-.panel-footer__tabs--more-right {
-  mask-image: linear-gradient(to right, #000 calc(100% - 2.5rem), transparent);
-}
-
-.panel-footer__tabs--more-left {
-  mask-image: linear-gradient(to left, #000 calc(100% - 2.5rem), transparent);
-}
-
-.panel-footer__tabs--more-left.panel-footer__tabs--more-right {
-  mask-image: linear-gradient(to right, transparent, #000 2.5rem, #000 calc(100% - 2.5rem), transparent);
 }
 
 .panel-footer__tabs .nav__button {
-  flex: 0 0 auto;
-  min-width: 0;
-  border: none;
-  border-radius: 0;
-  background: transparent;
-  /* The room between two words is all button, half to each. */
-  padding: 0 calc(1.6vw + 0.5px);
-  min-height: 2.75rem;
-  gap: 0.6vw;
-  font-weight: 600;
-  font-size: 0.875rem;
-  letter-spacing: 0.08em;
-  color: var(--color-text);
-}
-
-.panel-footer__tabs .nav__button--active {
-  background: transparent;
-  color: var(--color-accent);
-  font-weight: 700;
-}
-
-/* Yellow words are hard to read on the light theme, so a yellow bar marks it. */
-[data-theme='light'] .panel-footer__tabs .nav__button--active {
-  color: var(--color-text);
-  box-shadow: inset 0 -3px 0 var(--color-accent);
-}
-
-.panel-footer__meta {
   display: flex;
   align-items: center;
-  justify-content: flex-end;
-  gap: 0.9vw;
-  flex-shrink: 0;
-  margin-left: auto;
-}
-
-.panel-footer__units {
-  font-weight: 600;
-  font-size: 0.625rem;
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
+  justify-content: center;
+  gap: 0.5rem;
+  min-width: 0;
+  min-height: 0;
+  padding: 0 0.25rem;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
   color: var(--color-text-muted);
+  font-weight: 600;
+  font-size: 0.8333rem;
+  letter-spacing: 0;
+  text-transform: none;
   white-space: nowrap;
 }
 
-.panel-footer__units:not(:last-child) {
-  padding-right: 0.9vw;
-  border-right: 1px solid var(--color-border);
+.panel-footer__tabs .nav__button--active {
+  background: var(--color-accent-block);
+  color: var(--color-accent-fg);
+  font-weight: 700;
 }
 
-.panel-footer__meta > .power-status--chrome {
-  padding-right: 0.9vw;
-  border-right: 1px solid var(--color-border);
+.panel-footer__tabs .nav__button--active .nav__badge {
+  background: var(--color-accent-fg);
+  color: var(--color-accent-block);
 }
 
-.panel-footer__power {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  flex: 0 0 2.75rem;
-  width: 2.75rem;
-  height: 2.75rem;
-  padding: 0;
-  /* As tall as the footer, so a box around it would touch the screen's edge. */
-  border: 1px solid transparent;
-  border-radius: var(--radius);
-  background: transparent;
-  color: var(--color-text-muted);
-  cursor: pointer;
-}
-
-.panel-footer__power:hover,
-.panel-footer__power:focus-visible {
-  border-color: var(--color-danger);
-  color: var(--color-danger);
-}
-
-.panel-footer__power svg {
-  width: 1.05rem;
-  height: 1.05rem;
-  stroke-width: 2;
-  stroke-linecap: round;
-  stroke-linejoin: round;
+/* The keyboard's ring would fall outside the bar. */
+.panel-footer__tabs .nav__button:focus-visible {
+  outline-offset: -4px;
 }
 
 /* Shutdown confirmation is app chrome, so it lives with the panel shell. */
@@ -955,80 +847,57 @@
 /* ----------------------------------------------------------- stats panel -- */
 
 .stats-panel {
-  display: flex;
-  flex-direction: column;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--gap);
   min-height: 0;
-  background: var(--color-surface);
-}
-
-.stats-panel__chips {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  flex: 0 0 auto;
-  min-width: 0;
-  width: 100%;
-  box-sizing: border-box;
-  padding: 12px 26px;
-  overflow: hidden;
-  user-select: none;
-  -webkit-user-select: none;
-}
-
-.stats-panel__chip-scroll {
-  flex: 1;
-  min-width: 0;
-  max-width: none;
-  overscroll-behavior: contain;
-  /* Own the gesture: global * { touch-action: manipulation } plus chip
-     buttons otherwise steal the drag. Taps still fire as clicks. */
-  touch-action: none;
-}
-
-.stats-panel__chips .panel-chip {
-  touch-action: none;
+  padding: 0 var(--gap) var(--gap);
 }
 
 .stats-panel > .panel__body--empty {
-  flex: 1;
+  grid-column: 1 / -1;
 }
 
 .stats-panel__grid {
   display: grid;
-  flex: 1;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-auto-rows: minmax(0, 1fr);
+  gap: var(--gap-in);
   min-height: 0;
-  grid-template-columns: repeat(3, 1fr);
-  grid-template-rows: 1fr 1fr;
-  background: var(--color-border);
-  gap: 1px;
-  border-top: 1px solid var(--color-border);
-}
-
-.stats-panel__grid--of-4 {
-  grid-template-columns: repeat(2, 1fr);
 }
 
 .stats-panel__grid .metric-card {
-  padding: 22px;
-  justify-content: stretch;
-  border-radius: 0;
+  justify-content: center;
+  padding: 0 var(--gap);
+  border-radius: var(--tile-radius);
+  background: var(--color-surface);
+}
+
+.stats-panel__grid .metric-card__label {
+  font-size: 0.75rem;
+  letter-spacing: 0;
+  text-transform: none;
 }
 
 .stats-panel__grid .metric-card__value {
-  font-size: clamp(2.45rem, 11vh, 3.9rem);
-  font-weight: 700;
-  letter-spacing: -0.03em;
+  font-family: var(--font-number);
+  font-size: min(2.6rem, 11vh);
+  font-weight: 800;
+  letter-spacing: 0;
+}
+
+.stats-panel__players {
+  display: flex;
+  flex-direction: column;
+  gap: var(--gap-in);
+  min-width: 0;
+  min-height: 0;
 }
 
 .stats-leaderboard {
   flex: 1;
   min-height: 0;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  border-top: 1px solid var(--color-border);
-  touch-action: none;
-  user-select: none;
-  -webkit-user-select: none;
+  overflow: hidden;
 }
 
 .stats-leaderboard__table {
@@ -1039,30 +908,20 @@
 
 .stats-leaderboard__table th,
 .stats-leaderboard__table td {
-  padding: 0.45rem 0.75rem;
+  height: max(44px, 2.2rem);
+  padding: 0 0.35rem;
   text-align: left;
   white-space: nowrap;
 }
 
 .stats-leaderboard__table thead th {
-  position: sticky;
-  top: 0;
-  padding-block: 0.4rem;
-  background: var(--color-surface);
+  height: 2.2rem;
+  padding-block: 0;
   font-weight: 600;
-  font-size: 0.5625rem;
-  letter-spacing: 0.16em;
-  text-transform: uppercase;
+  font-size: 0.6rem;
+  line-height: 1.15;
+  white-space: normal;
   color: var(--color-text-muted);
-}
-
-.stats-leaderboard__table th:first-child {
-  padding-left: 26px;
-}
-
-.stats-leaderboard__table th:last-child,
-.stats-leaderboard__table td:last-child {
-  padding-right: 26px;
 }
 
 .stats-leaderboard__row {
@@ -1070,7 +929,7 @@
 }
 
 .stats-leaderboard__name {
-  max-width: 12rem;
+  max-width: 5.5rem;
   overflow: hidden;
   text-overflow: ellipsis;
   font-weight: 700;
@@ -1083,9 +942,9 @@
 }
 
 .stats-leaderboard__row .stats-leaderboard__num {
+  font-family: var(--font-number);
   font-weight: 700;
-  font-size: 1.125rem;
-  letter-spacing: -0.02em;
+  font-size: 1.25rem;
   color: var(--color-text);
 }
 
@@ -1098,7 +957,7 @@
 }
 
 .stats-leaderboard__row--active .stats-leaderboard__name {
-  box-shadow: inset 5px 0 0 var(--color-accent-block);
+  color: var(--color-accent);
 }
 
 .stats-leaderboard__row--empty .stats-leaderboard__name,
@@ -1110,46 +969,52 @@
 
 .profiles-panel__grid {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  align-content: start;
-  gap: 12px;
-  padding: 16px 26px 20px;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  -webkit-overflow-scrolling: touch;
-  touch-action: none;
-  user-select: none;
-  -webkit-user-select: none;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-rows: repeat(2, minmax(0, 1fr));
+  gap: var(--gap);
+  min-height: 0;
+  padding: 0 var(--gap) var(--gap);
+}
+
+.profiles-panel__grid + .pager {
+  padding: 0 var(--gap) var(--gap);
 }
 
 .profiles-panel__card-wrap {
   position: relative;
-  content-visibility: auto;
-  contain-intrinsic-size: 0 132px;
+  min-height: 0;
 }
 
 .profiles-panel__card {
   width: 100%;
-  min-height: 132px;
-  padding: 22px 96px 18px 20px;
+  height: 100%;
+  min-height: 0;
+  padding: var(--gap);
   display: flex;
   flex-direction: column;
-  justify-content: space-between;
+  justify-content: flex-end;
   align-items: flex-start;
-  gap: 12px;
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius);
+  gap: 0.3rem;
+  border: 0;
+  border-radius: var(--tile-radius);
   background: var(--color-surface);
   color: inherit;
   font: inherit;
   text-align: left;
   cursor: pointer;
-  touch-action: none;
 }
 
 .profiles-panel__card--selected {
-  border-color: var(--color-accent);
-  box-shadow: inset 0 0 0 1px var(--color-accent);
+  background: var(--color-accent-block);
+  color: var(--color-accent-fg);
+}
+
+.profiles-panel__card--selected + .profiles-panel__actions button {
+  color: inherit;
+}
+
+.profiles-panel__card-wrap:has(> .profiles-panel__card--selected) {
+  color: var(--color-accent-fg);
 }
 
 .profiles-panel__name {
@@ -1164,10 +1029,7 @@
 
 .profiles-panel__count {
   font-weight: 600;
-  font-size: 0.6875rem;
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
-  color: var(--color-text);
+  font-size: 0.75rem;
 }
 
 .profiles-panel__actions {
@@ -1188,10 +1050,9 @@
   justify-content: center;
   border: none;
   background: transparent;
-  color: var(--color-text-faint);
-  font-size: 0.875rem;
+  color: var(--color-text);
+  font-size: 0.9rem;
   cursor: pointer;
-  touch-action: none;
 }
 
 .profiles-panel__rename:hover,
@@ -1214,10 +1075,6 @@
 
 /* ----------------------------------------------------------- shots panel -- */
 
-.panel.shots-panel {
-  background: var(--color-surface);
-}
-
 .shots-panel__columns,
 .shots-panel__row-main {
   display: grid;
@@ -1228,13 +1085,10 @@
 
 .shots-panel__columns {
   grid-template-columns: 52px 92px repeat(5, 1fr) 126px;
-  padding: 9px 26px 7px;
-  border-top: 1px solid var(--color-border);
+  padding: 0 var(--gap) 0.3rem;
   flex-shrink: 0;
   font-weight: 600;
-  font-size: 0.5625rem;
-  letter-spacing: 0.16em;
-  text-transform: uppercase;
+  font-size: 0.6667rem;
   color: var(--color-text-muted);
 }
 
@@ -1243,29 +1097,29 @@
 }
 
 .shots-panel__rows {
-  border-top: none;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  -webkit-overflow-scrolling: touch;
-  /* Own the gesture: global * { touch-action: manipulation } plus row
-     buttons otherwise swallow finger-drags on the kiosk touchscreen. */
-  touch-action: none;
-  user-select: none;
-  -webkit-user-select: none;
+  display: grid;
+  grid-template-rows: repeat(var(--rows), minmax(0, 1fr));
+  overflow: hidden;
+}
+
+.shots-panel > .pager {
+  padding: var(--gap-in) var(--gap) var(--gap);
 }
 
 .shots-panel__row {
   display: flex;
   align-items: center;
   gap: 10px;
-  padding: 0 26px;
+  height: 100%;
+  margin: 0 var(--gap);
   border-top: 1px solid var(--color-border-soft);
 }
 
 .shots-panel__row-main {
   flex: 1;
   min-width: 0;
-  height: 3.25rem;
+  height: 100%;
+  min-height: 44px;
   padding: 0;
   background: transparent;
   border: none;
@@ -1300,16 +1154,14 @@
 
 .shots-panel__profile-club {
   font-weight: 500;
-  font-size: 0.5625rem;
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
-  color: var(--color-text-faint);
+  font-size: 0.6rem;
+  color: var(--color-text-muted);
 }
 
 .shots-panel__value {
+  font-family: var(--font-number);
   font-weight: 700;
-  font-size: 1.375rem;
-  letter-spacing: -0.02em;
+  font-size: 1.4rem;
   color: var(--color-text);
 }
 
@@ -1329,19 +1181,16 @@
 .shots-panel__replay,
 .shots-panel__delete {
   flex-shrink: 0;
-  height: 2.75rem;
-  padding: 7px 8px;
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius);
-  background: transparent;
-  color: var(--color-text-muted);
+  height: 44px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: var(--tile-radius);
+  background: var(--color-surface);
+  color: var(--color-text);
   font-family: inherit;
   font-weight: 600;
-  font-size: 0.5625rem;
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
+  font-size: 0.6667rem;
   cursor: pointer;
-  touch-action: none;
 }
 
 .shots-panel__replay {
@@ -1363,8 +1212,8 @@
   display: flex;
   flex-wrap: wrap;
   align-items: flex-end;
-  gap: var(--space-md);
-  padding: 0 26px 12px;
+  gap: var(--gap);
+  padding: var(--gap-in) 0;
 }
 
 .shots-panel__field {
@@ -1372,15 +1221,13 @@
   flex-direction: column;
   gap: 4px;
   font-weight: 600;
-  font-size: 0.5625rem;
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
-  color: var(--color-text-faint);
+  font-size: 0.6667rem;
+  color: var(--color-text-muted);
 }
 
 .shots-panel__field input,
 .shots-panel__field select {
-  height: 34px;
+  height: 44px;
   padding: 0 8px;
   border: 1px solid var(--color-border);
   border-radius: var(--radius);
@@ -1405,7 +1252,7 @@
 }
 
 .shots-panel__field--diff strong {
-  height: 34px;
+  height: 44px;
   display: flex;
   align-items: center;
   font-size: 1.0625rem;
@@ -1427,8 +1274,14 @@
   min-height: 0;
 }
 
-/* ------------------------------------------------------------ menu sheet -- */
+/* The QR screen is for the kiosk: no use once the app is on the phone itself. */
+@media (display-mode: standalone) {
+  .phone-link-button {
+    display: none;
+  }
+}
 
+/* Dims the screen behind a small menu, and closes it. */
 .panel-scrim {
   position: absolute;
   inset: 0;
@@ -1437,166 +1290,6 @@
   background: var(--color-scrim);
   cursor: pointer;
   z-index: 20;
-}
-
-.menu-sheet {
-  position: absolute;
-  left: 20px;
-  bottom: calc(2.75rem + 8px);
-  /* The footer grows by the phone's home-indicator inset; zero on the kiosk. */
-  margin-bottom: env(safe-area-inset-bottom, 0px);
-  width: 320px;
-  max-height: calc(100% - 2.75rem - 16px);
-  overflow-y: auto;
-  background: var(--color-surface);
-  border: 0px;
-  border-radius: var(--radius);
-  padding: 18px;
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-  z-index: 21;
-}
-
-.menu-sheet__section {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.menu-sheet__section-title {
-  font-weight: 700;
-  font-size: 0.59rem;
-  letter-spacing: 0.2em;
-  text-transform: uppercase;
-  color: var(--color-text-muted);
-}
-
-.menu-sheet__chips {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-
-.menu-sheet__chip-group {
-  display: inline-flex;
-  align-items: stretch;
-}
-
-.menu-sheet__chip {
-  min-height: 34px;
-  padding: 0 10px;
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius);
-  background: transparent;
-  color: var(--color-text);
-  font-family: inherit;
-  font-weight: 600;
-  font-size: 0.6875rem;
-  cursor: pointer;
-}
-
-.menu-sheet__chip--active {
-  background: var(--color-accent-block);
-  border-color: var(--color-accent-block);
-  color: var(--color-accent-fg);
-  font-weight: 700;
-}
-
-.menu-sheet__chip-remove {
-  width: 28px;
-  border: 1px solid var(--color-border);
-  border-left: none;
-  background: transparent;
-  color: var(--color-text-faint);
-  font-family: inherit;
-  font-size: 0.625rem;
-  cursor: pointer;
-}
-
-.menu-sheet__chip-remove:hover {
-  color: var(--color-danger);
-}
-
-.menu-sheet__add-row {
-  display: flex;
-  gap: 6px;
-}
-
-.menu-sheet__select,
-.menu-sheet__input {
-  flex: 1;
-  min-width: 0;
-  min-height: 34px;
-  padding: 0 10px;
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius);
-  background: transparent;
-  color: var(--color-text);
-  font-family: inherit;
-  font-size: 0.8125rem;
-}
-
-.menu-sheet__select {
-  width: 100%;
-  min-height: 2.75rem;
-  appearance: auto;
-}
-
-.menu-sheet__status-row {
-  display: flex;
-  align-items: center;
-  gap: var(--space-sm);
-  min-height: 30px;
-}
-
-/* label above, full-width pills below: a sim's name and state never run off the sheet */
-.menu-sheet__status-row--stacked {
-  flex-direction: column;
-  align-items: stretch;
-  gap: var(--space-xs);
-}
-
-.menu-sheet__status-label {
-  flex: 1;
-  font-weight: 500;
-  font-size: 0.6875rem;
-  color: var(--color-text-muted);
-}
-
-.menu-sheet__status-value {
-  font-weight: 600;
-  font-size: 0.6875rem;
-  color: var(--color-text);
-}
-
-.menu-sheet__phone-link,
-.menu-sheet__sound,
-.menu-sheet__shutdown {
-  min-height: 2.75rem;
-  border: 1px solid var(--color-danger-border);
-  border-radius: var(--radius);
-  background: transparent;
-  color: var(--color-danger);
-  font-family: inherit;
-  font-weight: 700;
-  font-size: 0.6875rem;
-  letter-spacing: 0.18em;
-  text-transform: uppercase;
-  cursor: pointer;
-}
-
-.menu-sheet__phone-link,
-.menu-sheet__sound {
-  border-color: var(--color-border);
-  color: var(--color-text);
-}
-
-/* The QR screen is for the kiosk: no use once the app is on the phone itself. */
-@media (display-mode: standalone) {
-  .menu-sheet__phone-link {
-    display: none;
-  }
 }
 
 /* -------------------------------------------------------- picker overlay -- */
@@ -1945,54 +1638,8 @@
     left: 18px;
   }
 
-  .panel-footer {
-    padding: 0 18px;
-    gap: 14px;
-  }
-
   .live-panel__empty {
     padding-inline: 18px;
-  }
-
-  .stats-panel__chips {
-    padding-inline: 18px;
-  }
-
-  .stats-panel__grid .metric-card {
-    padding-inline: 18px;
-  }
-
-  .stats-leaderboard__table th:first-child {
-    padding-left: 18px;
-  }
-
-  .stats-leaderboard__table th:last-child,
-  .stats-leaderboard__table td:last-child {
-    padding-right: 18px;
-  }
-
-  .shots-panel__columns,
-  .shots-panel__row,
-  .shots-panel__validation {
-    padding-inline: 18px;
-  }
-
-  .profiles-panel__grid {
-    padding-inline: 18px;
-    gap: 10px;
-  }
-
-  .profiles-panel__card {
-    min-height: 112px;
-    padding: 16px 96px 14px 16px;
-  }
-
-  .shots-panel__row-main {
-    height: 3.25rem;
-  }
-
-  .menu-sheet {
-    left: 12px;
   }
 
   .picker-overlay__header {
@@ -2049,41 +1696,23 @@
   }
 }
 
-/* Kiosks are too short for the menu in one column: settings, then sound, then system. */
-@media (max-height: 640px) and (orientation: landscape) {
-  .menu-sheet {
-    width: min(46rem, calc(100% - 24px));
-    display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    grid-template-rows: repeat(3, auto);
-    column-gap: 18px;
-  }
-
-  .menu-sheet__section {
-    grid-column: 1;
-  }
-
-  .menu-sheet__section--speech {
-    grid-column: 2;
-    grid-row: 1 / span 3;
-  }
-
-  .menu-sheet__section--system {
-    grid-column: 3;
-    grid-row: 1 / span 2;
-  }
-
-  .menu-sheet__shutdown {
-    grid-column: 3;
-    grid-row: 3;
-    align-self: end;
-  }
-}
-
 /* ------------------------------------------- phone held upright (390x844) -- */
 /* Landscape kiosks never match, so their layout is untouched. */
 
 @media (max-width: 640px) and (orientation: portrait) {
+  /* The sign above the word, so five tabs share a phone's width. */
+  .panel-footer__tabs .nav__button {
+    position: relative;
+    flex-direction: column;
+    gap: 0.1rem;
+    font-size: 0.65rem;
+  }
+
+  /* Session shows its own count. */
+  .panel-footer__tabs .nav__badge {
+    display: none;
+  }
+
   .panel-header {
     padding-inline: 10px;
     gap: 6px;
@@ -2095,10 +1724,6 @@
 
   .panel-header__actions .panel-action {
     padding: 0 10px;
-  }
-
-  .stats-panel__chips {
-    padding-inline: 16px;
   }
 
   .stats-leaderboard__table th,
@@ -2125,46 +1750,6 @@
 
   .stats-leaderboard__row .stats-leaderboard__num {
     font-size: 0.9375rem;
-  }
-
-  .panel-footer {
-    padding-inline: 0;
-    gap: 0;
-  }
-
-  /* Both are on More, under Units and language; the tabs need the room. */
-  .panel-footer__menu,
-  .panel-footer__power {
-    display: none;
-  }
-
-  /* Five tabs share the whole width; longer words scroll. */
-  .panel-footer__tabs {
-    flex: 1 1 auto;
-    max-width: 100%;
-    margin-inline: 0;
-  }
-
-  .panel-footer__tabs .panel-header__divider {
-    display: none;
-  }
-
-  .panel-footer__tabs .nav__button {
-    flex: 1 0 auto;
-    min-height: 3rem;
-    padding-inline: 0.3rem;
-    font-size: 0.875rem;
-    letter-spacing: 0.02em;
-  }
-
-  /* Session shows its own count; here it would push More off the edge. */
-  .panel-footer__tabs .nav__badge {
-    display: none;
-  }
-
-  /* The tabs need the room; Live tiles carry their own units. */
-  .panel-footer__units {
-    display: none;
   }
 
   .live-panel__empty {
@@ -2248,16 +1833,6 @@
   html,
   body {
     overscroll-behavior: none;
-  }
-
-  .menu-sheet {
-    left: 16px;
-    right: 16px;
-    width: auto;
-  }
-
-  .menu-sheet__phone-link {
-    display: none;
   }
 
   .shutdown-dialog,
