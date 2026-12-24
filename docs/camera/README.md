@@ -147,6 +147,12 @@ also grants members of the `video` group access to the live vertical sensor
 position control. Kernel upgrades require rebuilding the module for the new
 kernel before the custom modes are available again.
 
+Raspberry Pi's package archive lists only its newest kernel source. If the Pi runs
+an older kernel, the installer uses a pinned copy of that kernel's `ov9282.c` from
+`raspberrypi/linux`, checked by its SHA-256, for the kernels it knows (6.18.50).
+For any other kernel, update the kernel or set `OPENFLIGHT_KERNEL_SOURCE` to its
+stock `ov9282.c` or source tree.
+
 Restore the stock module with:
 
 ```bash
