@@ -100,6 +100,7 @@ def test_only_the_second_search_is_refused_up_the_shaft(monkeypatch, method, kep
     found = CameraLaunch(True, "ok", *SHAFT, 4.0, hits=10, moving_frames=11, method=method)
     monkeypatch.setattr(ff, "_finish_launch", lambda *_a: found)
     prepared = SimpleNamespace(
+        other_look=None,
         frames=with_shaft(drive(ball_from=99)),
         timestamps_ns=STAMPS,
         trigger_index=TRIGGER,

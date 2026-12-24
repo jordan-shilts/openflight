@@ -19,6 +19,8 @@ from pathlib import Path
 import numpy as np
 from scipy import ndimage
 
+from openflight.camera.clip_rate import look_count, look_start
+
 BEFORE_FRAMES = 20
 AFTER_START_FRAMES = 6
 AFTER_FRAMES = 14
@@ -360,6 +362,8 @@ def measure_ball_in_clip(clip_dir: Path | str) -> BallSize | None:
         with np.load(Path(clip_dir) / "frames.npz") as archive:
             frames = archive["frames"]
             trigger_frame_index = int(archive["pre_trigger_count"]) - 1
+            looks = look_count(archive.get("sensor_timestamp_ns"))
     except (OSError, KeyError, ValueError, EOFError):
         return None
-    return measure_ball_before_impact(frames, trigger_frame_index=trigger_frame_index)
+    frames = frames[look_start(trigger_frame_index, looks) :: looks]
+    return measure_ball_before_impact(frames, trigger_frame_index=trigger_frame_index // looks)
