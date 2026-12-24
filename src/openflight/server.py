@@ -84,6 +84,7 @@ from .phone_orientation import (
     load_phone_orientation_calibration,
     save_phone_orientation_calibration,
 )
+from .player_bag import apply_bags, club_in_bag
 from .power import SUPPORTED_BATTERY_PROVIDERS, PowerMonitor, PowerStatus
 from .practice_records import PracticeRecords, RecordRefused, practice_path
 from .profiles import ORIGIN_MONITOR, ProfileStore, clean_profile_name, looks_like_stand_in
@@ -2278,7 +2279,8 @@ def _shot_history() -> dict:
         outbox=cloud_shots.Outbox() if config is not None else None,
         copy=_cloud_copy,
     )
-    history["shots"] = _deleted_shots().mark(_shot_corrections().apply(history["shots"]))
+    shots = _deleted_shots().mark(_shot_corrections().apply(history["shots"]))
+    history["shots"] = apply_bags(shots, get_profile_store().snapshot()["profiles"])
     return history
 
 
@@ -3628,6 +3630,14 @@ def handle_rename_profile(data=None):
     _emit_profiles()
 
 
+@socketio.on("set_profile_bag")
+def handle_set_profile_bag(data=None):
+    """Change which clubs a player carries. Their shots stay as they were saved."""
+    payload = _payload_dict(data)
+    get_profile_store().set_bag(payload.get("profile_id"), payload.get("clubs"))
+    _emit_profiles()
+
+
 @socketio.on("remove_profile")
 def handle_remove_profile(data=None):
     """Delete a profile. Refused for the active, the last, or one with session rows."""
@@ -4214,17 +4224,19 @@ def _sim_on_inbound(target: str, event) -> None:
             # club; re-applying the sim's last one undid a pick made on the Pi.
             return
         # The monitor owns current-club state for shot tagging and carry/spin
-        # model selection; keep it in sync with the sim's canonical club.
+        # model selection; keep it in sync with the sim's canonical club, under
+        # the name it has in this player's bag.
+        club = club_in_bag(sim_player_state.club, get_profile_store().get_active().bag)
         with club_selection_lock:
             monitor_updated = True
             if monitor is not None:
                 try:
-                    monitor.set_club(sim_player_state.club)
+                    monitor.set_club(club)
                 except Exception:  # pylint: disable=broad-except
                     logger.exception("[sim] monitor.set_club failed")
                     monitor_updated = False
             if monitor_updated:
-                active_club = sim_player_state.club
+                active_club = club
                 _broadcast_club_selection(active_club)
     elif isinstance(event, SimError):
         logger.warning("[sim] ← %s error: %s", target, event.message)

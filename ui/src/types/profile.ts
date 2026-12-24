@@ -1,3 +1,5 @@
+import { ALL_CLUBS, inBagOrder } from '../data/clubs';
+
 /** One named context shots are attributed to: a person or a place. */
 export interface Profile {
   id: string;
@@ -5,6 +7,13 @@ export interface Profile {
   created_at: string;
   /** Open bag the server round-trips untouched; later features claim keys here. */
   settings: Record<string, unknown>;
+}
+
+/** The clubs this player carries, longest first, or null when they never said. */
+export function bagOf(profile: Pick<Profile, 'settings'> | null | undefined): string[] | null {
+  const bag = profile?.settings.bag;
+  const clubs = Array.isArray(bag) ? ALL_CLUBS.filter(({ id }) => bag.includes(id)).map(({ id }) => id) : [];
+  return clubs.length > 0 ? inBagOrder(clubs) : null;
 }
 
 /**

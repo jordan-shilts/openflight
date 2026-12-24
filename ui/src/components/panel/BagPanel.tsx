@@ -9,30 +9,46 @@ import { filterShotsByProfile } from '../../types/shot';
 import { usePhone } from '../../utils/phone';
 import type { UnitSystem } from '../../utils/units';
 import { formatDistance, formatSpeed, getDistanceUnit, getSpeedUnit } from '../../utils/units';
-import { bagGaps, bagScale, talliedRows, withoutChips, type BagRow, type ClubPair, type TalliedRow } from './bag';
+import { BagEditor } from './BagEditor';
+import {
+  bagGaps,
+  ESTIMATED,
+  bagScale,
+  talliedRows,
+  withoutChips,
+  type BagRow,
+  type ClubPair,
+  type TalliedRow,
+} from './bag';
 import { leftOutText, otherPlayers, tallyShots, type Tally } from './bagTally';
 import { ClubTiles, type ClubTile } from './ClubTiles';
 import { EmptyState } from './EmptyState';
+import { InfoButton } from './InfoButton';
 import { LandingPicture } from './LandingPicture';
-import { PanelAction } from './PanelAction';
+import { NO_VALUE } from './liveMetrics';
 import { PanelHeader } from './PanelHeader';
-import { Sheet } from './Sheet';
 import { landings, sortShots } from './shotPool';
 import { sideText } from './shotReadout';
 import { useShortScreen } from './usePages';
 import { MIN_USUAL_SHOTS } from './usualRange';
 import './BagPanel.css';
 
+const PUTTER = 'putter';
+
 interface BagPanelProps {
   shots: Shot[];
   profileId: string;
   profileName: string;
+  /** The clubs this player carries; null when they never said, which shows every club they hit. */
+  bag?: string[] | null;
+  /** Left out where the bag cannot be changed: a friend's phone, or the website. */
+  onSaveBag?: (clubs: string[]) => void;
   /** Shots stored in earlier sessions. */
   history: HistoryRow[];
   historyStatus: 'loading' | 'ready' | 'failed';
   practiceRecords: PracticeRecord[];
   onRetryHistory: () => void;
-  /** Open on the sheet that says what was counted; for tests, which cannot tap. */
+  /** Open on the page's notes; for tests, which cannot tap. */
   initialSheet?: boolean;
 }
 
@@ -52,60 +68,53 @@ function GapSentences({ rows, unitSystem }: { rows: BagRow[]; unitSystem: UnitSy
     shorter: getClubLabel(pair.shorter.club),
   });
   if (!widest && !overlap) {
-    return <p className="page__note">{t('bag.noGaps', { needed: MIN_USUAL_SHOTS })}</p>;
+    return <p>{t('bag.noGaps', { needed: MIN_USUAL_SHOTS })}</p>;
   }
   return (
     <>
-      {widest ? <p className="bag__gap-sentence">{t('bag.widestGap', words(widest))}</p> : null}
+      {widest ? <p>{t('bag.widestGap', words(widest))}</p> : null}
       {overlap ? (
-        <p className="page__note">
-          {t(Math.abs(shownGap(overlap, unitSystem)) < 5 ? 'bag.overlap' : 'bag.reversed', words(overlap))}
-        </p>
+        <p>{t(Math.abs(shownGap(overlap, unitSystem)) < 5 ? 'bag.overlap' : 'bag.reversed', words(overlap))}</p>
       ) : null}
     </>
   );
 }
 
-/** The picked club's distance, spread and side: the three numbers over its picture. */
+/** The picked club's distance, and where eight of ten land and the middle one finishes. */
 function ClubFacts({ row, unitSystem }: { row: TalliedRow; unitSystem: UnitSystem }) {
   const { t } = useI18n();
   const unit = getDistanceUnit(unitSystem);
+  const carry = row.carry?.median ?? row.estimatedCarry;
   return (
     <div className="picture-facts">
       <div>
         <h2 className="page__title">{getClubName(row.club)}</h2>
-        {row.carry ? (
+        {carry !== null ? (
           <span className="picture-facts__main">
-            <strong className="page__number">{formatDistance(row.carry.median, unitSystem)}</strong> {unit}
+            <strong className="page__number">
+              {row.carry ? '' : ESTIMATED}
+              {formatDistance(carry, unitSystem)}
+            </strong>{' '}
+            {unit}
           </span>
         ) : null}
       </div>
       {row.carry ? (
-        <dl>
-          <div>
-            <dt>{t('bag.eightOfTen')}</dt>
-            <dd>
-              {t('bag.range', {
-                low: formatDistance(row.carry.low, unitSystem),
-                high: formatDistance(row.carry.high, unitSystem),
-                unit,
-              })}
-            </dd>
-          </div>
-          {row.side !== null ? (
-            <div>
-              <dt>{t('bag.middleFinish')}</dt>
-              <dd>{sideText(row.side, unitSystem)}</dd>
-            </div>
-          ) : null}
-        </dl>
-      ) : (
+        <div className="bag__spread">
+          <span>
+            {t('bag.range', {
+              low: formatDistance(row.carry.low, unitSystem),
+              high: formatDistance(row.carry.high, unitSystem),
+              unit,
+            })}
+          </span>
+          {row.side !== null ? <span>{sideText(row.side, unitSystem)}</span> : null}
+        </div>
+      ) : carry === null ? (
         <p className="page__note">
-          {row.estimatedCarry === null
-            ? t('bag.tooFew', { needed: MIN_USUAL_SHOTS })
-            : t('bag.estimatedCarry', { distance: formatDistance(row.estimatedCarry, unitSystem), unit })}
+          {row.club === PUTTER ? t('bag.putter') : t('bag.soFar', { count: row.count, needed: MIN_USUAL_SHOTS })}
         </p>
-      )}
+      ) : null}
     </div>
   );
 }
@@ -117,70 +126,72 @@ function tallyLine(tally: Tally, t: ReturnType<typeof useI18n>['t']): string {
     : t('bag.tally', { hit: tally.hit, counted: tally.counted, out });
 }
 
-/** What the numbers are made of: for this club, for the bag, and what other players have. */
-function CountedSheet({
+/** What the page's "i" says: the gaps, and what the numbers are made of. */
+function BagNotes({
+  rows,
   row,
   tally,
   others,
   unitSystem,
-  onClose,
 }: {
+  rows: TalliedRow[];
   row: TalliedRow;
   tally: Tally;
   others: Array<{ name: string; count: number }>;
   unitSystem: UnitSystem;
-  onClose: () => void;
 }) {
   const { t } = useI18n();
   const spots = landings(row.shots).length;
   return (
-    <Sheet title={tallyLine(tally, t)} onClose={onClose}>
-      <div className="bag__counted">
-        {tally.hit > tally.counted ? <p>{t('bag.leftOut', { reasons: leftOutText(tally, t) })}</p> : null}
-        <h3 className="page__title">{getClubName(row.club)}</h3>
-        <p>
-          {t('bag.counted', { count: row.count })}
-          {row.tally.hit > row.tally.counted ? ` ${t('bag.leftOut', { reasons: leftOutText(row.tally, t) })}` : null}
-          {spots > 0 && spots < row.count ? ` ${t('bag.directionsRead', { count: spots })}` : null}
-        </p>
-        <dl className="page__facts">
-          {row.carry ? (
-            <>
-              <dt>{t('bag.medianCarry')}</dt>
-              <dd>
-                {formatDistance(row.carry.median, unitSystem)} {getDistanceUnit(unitSystem)}
-              </dd>
-            </>
-          ) : null}
-          {row.ballSpeed ? (
-            <>
-              <dt>{t('bag.medianSpeed')}</dt>
-              <dd>
-                {formatSpeed(row.ballSpeed.median, unitSystem, 0)} {getSpeedUnit(unitSystem)}
-              </dd>
-            </>
-          ) : null}
-        </dl>
-        {others.length > 0 ? (
-          <p>
-            {t('bag.otherPlayers', {
-              players: others.map(({ name, count }) => `${name || t('bag.nobody')} ${count}`).join(', '),
-            })}
-          </p>
+    <div className="bag__counted">
+      <GapSentences rows={rows} unitSystem={unitSystem} />
+      {rows.some(({ estimatedCarry }) => estimatedCarry !== null) ? <p>{t('bag.estimatedKey')}</p> : null}
+      <p>
+        {tallyLine(tally, t)}
+        {tally.hit > tally.counted ? ` ${t('bag.leftOut', { reasons: leftOutText(tally, t) })}` : null}
+      </p>
+      <h3 className="page__title">{getClubName(row.club)}</h3>
+      <p>
+        {t('bag.counted', { count: row.count })}
+        {row.tally.hit > row.tally.counted ? ` ${t('bag.leftOut', { reasons: leftOutText(row.tally, t) })}` : null}
+        {spots > 0 && spots < row.count ? ` ${t('bag.directionsRead', { count: spots })}` : null}
+      </p>
+      <dl className="page__facts">
+        {row.carry ? (
+          <>
+            <dt>{t('bag.medianCarry')}</dt>
+            <dd>
+              {formatDistance(row.carry.median, unitSystem)} {getDistanceUnit(unitSystem)}
+            </dd>
+          </>
         ) : null}
-      </div>
-      <div className="session-sheet__actions">
-        <PanelAction onClick={onClose}>{t('session.close')}</PanelAction>
-      </div>
-    </Sheet>
+        {row.ballSpeed ? (
+          <>
+            <dt>{t('bag.medianSpeed')}</dt>
+            <dd>
+              {formatSpeed(row.ballSpeed.median, unitSystem, 0)} {getSpeedUnit(unitSystem)}
+            </dd>
+          </>
+        ) : null}
+      </dl>
+      {others.length > 0 ? (
+        <p>
+          {t('bag.otherPlayers', {
+            players: others.map(({ name, count }) => `${name || t('bag.nobody')} ${count}`).join(', '),
+          })}
+        </p>
+      ) : null}
+    </div>
   );
 }
 
-/** How far each club goes, where the bag has holes, and each club's landing pattern. */
+/** How far each club in the player's bag goes, and where the picked one lands. */
 export function BagPanel({
   shots,
   profileId,
   profileName,
+  bag = null,
+  onSaveBag,
   history,
   historyStatus,
   practiceRecords,
@@ -193,7 +204,7 @@ export function BagPanel({
   const short = useShortScreen();
   const [lastOnly, setLastOnly] = useState(false);
   const [pickedClub, setPickedClub] = useState<string | null>(null);
-  const [sheetOpen, setSheetOpen] = useState(initialSheet);
+  const [editing, setEditing] = useState(false);
 
   const hits = useMemo(
     () =>
@@ -207,7 +218,7 @@ export function BagPanel({
       ),
     [shots, profileId, profileName, history, practiceRecords]
   );
-  const rows = useMemo(() => talliedRows(hits, lastOnly), [hits, lastOnly]);
+  const rows = useMemo(() => talliedRows(hits, lastOnly, bag), [hits, lastOnly, bag]);
   const at = bagScale(rows);
   const mostHit = rows.reduce<TalliedRow | undefined>(
     (best, row) => (best && best.count >= row.count ? best : row),
@@ -226,8 +237,29 @@ export function BagPanel({
       </button>
     </div>
   );
-  const tally = tallyShots(hits);
+  const tally = tallyShots(hits, bag);
   const others = otherPlayers({ id: profileId, name: profileName }, history);
+
+  const editButton = onSaveBag ? (
+    <button
+      type="button"
+      className="page__button"
+      aria-label={t('bag.editFor', { name: profileName })}
+      onClick={() => setEditing(true)}
+    >
+      {t('bag.edit')}
+    </button>
+  ) : null;
+  const editor =
+    editing && onSaveBag ? (
+      <BagEditor
+        playerName={profileName}
+        // Without a bag yet, the clubs already hit are the best guess.
+        clubs={bag ?? [...rows.map(({ club }) => club), PUTTER]}
+        onSave={onSaveBag}
+        onClose={() => setEditing(false)}
+      />
+    ) : null;
 
   if (!profileId || !selected) {
     const state = !profileId ? 'noPlayer' : historyStatus === 'loading' ? 'loading' : 'empty';
@@ -254,15 +286,16 @@ export function BagPanel({
                   })}
                 </p>
               ) : null}
+              {editButton}
             </>
           ) : null}
         </EmptyState>
+        {editor}
       </div>
     );
   }
 
-  const tile = (row: TalliedRow): ClubTile => {
-    const { club, carry, count, estimatedCarry, tally: clubTally } = row;
+  const tile = ({ club, carry, count, estimatedCarry, tally: clubTally }: TalliedRow): ClubTile => {
     const base = { id: club, name: getClubLabel(club) };
     const name = getClubName(club);
     if (carry) {
@@ -271,7 +304,8 @@ export function BagPanel({
         ...base,
         label: t('bag.rowLabel', { club: name, median, unit }),
         value: median,
-        bar: (
+        // Only the phone's long rows have room to compare the clubs on one scale.
+        bar: phone ? (
           <span className="club-tile__track">
             <span
               className="club-tile__band"
@@ -279,7 +313,7 @@ export function BagPanel({
             />
             <span className="club-tile__tick" style={{ left: `${at(carry.median)}%` }} />
           </span>
-        ),
+        ) : null,
       };
     }
     if (estimatedCarry !== null) {
@@ -287,17 +321,15 @@ export function BagPanel({
       return {
         ...base,
         label: `${name}. ${t('bag.aboutEstimated', { distance, unit, count: clubTally.hit })}`,
-        value: distance,
-        note: t('shot.estimated'),
+        value: `${ESTIMATED}${distance}`,
       };
     }
     const out = clubTally.hit - clubTally.counted;
     const soFar = t('bag.soFar', { count, needed: MIN_USUAL_SHOTS });
     return {
       ...base,
-      label: `${name}. ${out > 0 ? `${soFar}, ${t('bag.outCount', { count: out })}` : soFar}`,
-      value: null,
-      note: t('bag.fewShort', { count, needed: MIN_USUAL_SHOTS }),
+      label: `${name}. ${club === PUTTER ? t('bag.putter') : out > 0 ? `${soFar}, ${t('bag.outCount', { count: out })}` : soFar}`,
+      value: NO_VALUE,
     };
   };
 
@@ -317,28 +349,34 @@ export function BagPanel({
               ariaLabel={t('bag.patternLabel', { club: name, count: spots.length })}
             />
           ) : (
-            <p className="page__no-pattern">{t('bag.noDirections')}</p>
+            <p className="page__no-pattern">{selected.count > 0 ? t('bag.noDirections') : null}</p>
           )}
-          <div className="picture-page__foot">
-            <div className="picture-page__foot-text">
-              {historyStatus === 'failed' ? (
-                failed
-              ) : historyStatus === 'loading' ? (
-                <p className="page__note">{t('bag.loading')}</p>
-              ) : (
-                <GapSentences rows={rows} unitSystem={unitSystem} />
-              )}
+          {historyStatus === 'ready' ? null : (
+            <div className="picture-page__foot">
+              {historyStatus === 'failed' ? failed : <p className="page__note">{t('bag.loading')}</p>}
             </div>
-          </div>
+          )}
         </section>
         <section className="picture-page__side bag__side">
-          <div className="switch-row" role="group" aria-label={t('bag.whichShots')}>
-            <button type="button" className="page__button" aria-pressed={!lastOnly} onClick={() => setLastOnly(false)}>
-              {t('bag.allShots')}
-            </button>
-            <button type="button" className="page__button" aria-pressed={lastOnly} onClick={() => setLastOnly(true)}>
-              {t('bag.lastTen')}
-            </button>
+          <div className="bag__top">
+            {phone ? null : <h2 className="page__title bag__player">{profileName}</h2>}
+            <div className="segments" role="group" aria-label={t('bag.whichShots')}>
+              <button
+                type="button"
+                className="page__button"
+                aria-pressed={!lastOnly}
+                onClick={() => setLastOnly(false)}
+              >
+                {t('bag.allShots')}
+              </button>
+              <button type="button" className="page__button" aria-pressed={lastOnly} onClick={() => setLastOnly(true)}>
+                {t('bag.lastTen')}
+              </button>
+            </div>
+            {editButton}
+            <InfoButton title={t('nav.bag')} initialOpen={initialSheet}>
+              <BagNotes rows={rows} row={selected} tally={tally} others={others} unitSystem={unitSystem} />
+            </InfoButton>
           </div>
           <ClubTiles
             tiles={rows.map(tile)}
@@ -349,20 +387,9 @@ export function BagPanel({
             columns={phone ? 1 : short ? 4 : 3}
             maxRows={phone ? rows.length : short ? 4 : 5}
           />
-          <button type="button" className="page__button bag__tally" onClick={() => setSheetOpen(true)}>
-            {tallyLine(tally, t)}
-          </button>
         </section>
       </div>
-      {sheetOpen ? (
-        <CountedSheet
-          row={selected}
-          tally={tally}
-          others={others}
-          unitSystem={unitSystem}
-          onClose={() => setSheetOpen(false)}
-        />
-      ) : null}
+      {editor}
     </div>
   );
 }

@@ -19,6 +19,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   as unsure.
 
 ### Changed
+- **The Bag page is simpler.** Each club is one number, with a "~" when it is
+  estimated. The gaps, and what was counted, moved behind the "i". The bands are
+  on the phone only. See [Bag and Session](using/bag-session.md#bag).
+- **Session is one scrolling list, with a way back to all clubs.** On the
+  touchscreen, drag the shots up and down instead of turning pages. **Clubs** and
+  **Shots** are always in sight, a tapped club opens its shots, and
+  **‹ All clubs** goes back. Notes on what was measured moved behind the "i".
 - **The Picture is simpler, and shows how the ball curved.** On the monitor the
   numbers stand in one even stack without the lines of text, a small slider beside
   each shows your average and usual range with a dot for this shot, and the flight
@@ -46,6 +53,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   sending. On 27 recorded swings every fit is identical to the last bit.
 
 ### Added
+- **Each player has their own bag of clubs.** Tap **Edit** on the Bag page to
+  choose them. The Bag shows those clubs, hit or not, and the club picker offers
+  only them, plus the club in play. When the bag's only fairway wood is not a
+  3-wood, a "W3" from the simulator is taken as that one; stored shots do not
+  change. A player without a bag sees every club they hit and picks from all
+  clubs. The bag is saved with the player (`set_profile_bag`), and only the
+  touchscreen and your own phone can change it. See [Each player's own clubs](using/bag-session.md#each-players-own-clubs).
 - **Your past shots anywhere, on a private website.** The monitor can send its
   shot history to a site of your own that shows Session, Bag, Shots, Stats and
   Club with the monitor off, and opens with no signal. It is read-only, behind

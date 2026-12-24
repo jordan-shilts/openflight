@@ -30,6 +30,9 @@ scroll down as a normal page, never sideways.
 - **Long lists turn pages.** `useRowsThatFit` measures how many rows fit,
   `usePages` cuts the list, and `Pager` draws the buttons. `PagedList` does all
   three for plain rows. Show fewer rows on a small screen, not smaller text.
+- **One list scrolls:** the balls on Session (`SessionShots`), as its owner
+  asked. `useDragScroll` moves it by finger, also where a Pi display reports
+  the finger as a mouse. Don't add others.
 - **Many clubs or players** are tiles (`ClubTiles`, `PickerOverlay`).
 - **Something on top** of a screen is a `Sheet`. It has to fit too.
 - **Few words.** A label, number or picture first; longer notes go behind

@@ -9,6 +9,7 @@ import { ShotsPanel } from '../components/panel/ShotsPanel';
 import { StatsPanel, type StatsView } from '../components/panel/StatsPanel';
 import { AppAlert } from '../components/panel/AppAlert';
 import { allShots } from '../components/panel/allShots';
+import { bagOf } from '../types/profile';
 import { tabFor, type PanelView } from '../components/panel/views';
 import { PhoneBack } from '../components/phone/phoneBack';
 import { useI18n } from '../i18n/useI18n';
@@ -86,6 +87,7 @@ function Screens({ data, offline }: { data: SiteShots; offline: boolean }) {
             shots={everyShot}
             profileId={profileId}
             profileName={profileName}
+            bag={bagOf(player)}
             practiceRecords={practiceRecords}
             onDeleteShot={nothing}
             onReplay={nothing}
@@ -97,6 +99,7 @@ function Screens({ data, offline }: { data: SiteShots; offline: boolean }) {
             shots={NO_SHOTS}
             profileId={profileId}
             profileName={profileName}
+            bag={bagOf(player)}
             history={history}
             historyStatus="ready"
             practiceRecords={practiceRecords}

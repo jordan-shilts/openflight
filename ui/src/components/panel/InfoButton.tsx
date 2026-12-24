@@ -4,9 +4,18 @@ import { Sheet } from './Sheet';
 import './InfoButton.css';
 
 /** A small round "i": the detail a screen has no room for opens in a sheet. */
-export function InfoButton({ title, children }: { title: string; children: ReactNode }) {
+export function InfoButton({
+  title,
+  children,
+  initialOpen = false,
+}: {
+  title: string;
+  children: ReactNode;
+  /** For tests, which cannot tap. */
+  initialOpen?: boolean;
+}) {
   const { t } = useI18n();
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(initialOpen);
   const close = () => setOpen(false);
   return (
     <>

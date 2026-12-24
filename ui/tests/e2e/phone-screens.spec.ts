@@ -182,7 +182,7 @@ for (const [name, viewport] of Object.entries(PHONES)) {
       await expect(page.locator('.club-tile')).toHaveCount(BAG_CLUB_IDS.length);
       await page.getByRole('button', { name: 'Lob Wedge', exact: false }).tap();
       await expect(page.getByRole('region', { name: 'Lob Wedge' })).toBeVisible();
-      await page.locator('.bag__tally').tap();
+      await page.getByRole('button', { name: 'About Bag' }).tap();
       await expect(page.locator('.session-sheet__box').getByRole('button', { name: 'Close' })).toBeInViewport({
         ratio: 1,
       });

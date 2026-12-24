@@ -140,6 +140,17 @@ export async function textOnEveryPage(scope: Locator, items: Locator): Promise<s
   }
 }
 
+/** Scrolls the Session page's list to its end; how many balls it then holds. */
+export async function wholeList(page: Page): Promise<number> {
+  const list = page.locator('.session__list');
+  await expect(async () => {
+    await list.evaluate((element) => element.scrollTo(0, element.scrollHeight));
+    await expect(list.locator('.session__more')).toHaveCount(0, { timeout: 100 });
+    await expect(list.locator('.session__shot').last()).toBeInViewport({ ratio: 0.99, timeout: 100 });
+  }).toPass();
+  return list.locator('.session__shot').count();
+}
+
 /** Live opens on the Shot screen; the ten-tile table is one tap away. */
 export async function openDataView(page: Page) {
   await page.locator('.live-view-toggle').getByRole('button', { name: 'Data', exact: true }).click();
