@@ -690,6 +690,5 @@ export const pt: Messages = {
   'proving.past': 'Séries anteriores',
   'proving.unfinished': 'Incompleta',
   'proving.listVersion': 'Lista {version}',
-  'proving.rules':
-    'Tacadas incertas contam, salvas como incertas. As simuladas e as de outros não.',
+  'proving.rules': 'Tacadas incertas contam, salvas como incertas. As simuladas e as de outros não.',
 };

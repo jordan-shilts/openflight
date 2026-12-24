@@ -842,6 +842,18 @@
   background: var(--color-surface);
 }
 
+/* Name over number from the tile's left edge, in the middle of its height: no caption line here. */
+.stats-panel__grid .metric-card--label-above {
+  grid-template-rows: 1fr auto auto 1fr;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: stretch;
+  gap: 0.25rem;
+}
+
+.stats-panel__grid .metric-card__meta {
+  display: none;
+}
+
 .stats-panel__grid .metric-card__label {
   font-size: 0.75rem;
   letter-spacing: 0;
@@ -1771,6 +1783,17 @@
     font-size: 0.63em;
   }
 
+  /* Six profiles share a kiosk; stacked, each is as tall as its words need. */
+  .profiles-panel__grid {
+    grid-template-rows: none;
+    grid-auto-rows: 7rem;
+    align-content: start;
+  }
+
+  .profile-name-modal__key-row {
+    max-height: 3.5rem;
+  }
+
   /* A drag on a list must not pull the page into a browser refresh. */
   html,
   body {
@@ -1794,13 +1817,14 @@
     padding-inline: 0.75rem;
   }
 
-  .stats-panel__grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    grid-template-rows: repeat(3, 1fr);
+  .stats-panel {
+    grid-template-columns: minmax(0, 1fr);
+    align-content: start;
+    overflow-y: auto;
   }
 
-  .stats-panel__grid--of-4 {
-    grid-template-rows: repeat(2, 1fr);
+  .stats-panel__grid {
+    grid-auto-rows: 5.5rem;
   }
 
   .stats-panel__grid .metric-card {

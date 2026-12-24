@@ -337,3 +337,62 @@
   flex: 1 0 100%;
   border-radius: 0.6rem;
 }
+
+/* A kiosk page has one row to spare for the drill that runs on another screen. */
+@media (orientation: landscape) {
+  .practice__running,
+  .practice__running:has(.drill-banner--choices) {
+    flex-wrap: nowrap;
+  }
+
+  .practice__running > .page__button {
+    flex: none;
+  }
+
+  .practice__running .drill-banner {
+    flex: 1;
+    flex-wrap: nowrap;
+    gap: var(--gap-in);
+    min-width: 0;
+    padding: 0.3rem 0.3rem 0.3rem var(--gap);
+    border-radius: var(--tile-radius);
+  }
+
+  .practice__running .drill-banner .drill-banner__text {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .practice__running .drill-banner small {
+    font-size: 0.6667rem;
+    line-height: 1.2;
+  }
+
+  .practice__running .drill-banner :is(strong, .drill-banner__number) {
+    font-family: inherit;
+    font-size: 0.9167rem;
+    line-height: 1.15;
+  }
+
+  .panel-app .practice__running .drill-banner button {
+    flex: none;
+    height: var(--tile);
+    min-height: var(--tile);
+    margin-left: 0;
+    padding: 0 0.7rem;
+    font-size: 0.75rem;
+  }
+}
+
+/* 800x400: with that row above it, the page below keeps its words by losing some air. */
+@media (max-height: 440px) and (orientation: landscape) {
+  .practice__running ~ .page__columns .practice__side {
+    gap: 0.2rem;
+    padding-block: 0.4rem;
+  }
+
+  .practice__running ~ .page__columns .page__note {
+    font-size: 0.6875rem;
+    line-height: 1.2;
+  }
+}

@@ -41,7 +41,7 @@ describe('ProvingRunPage', () => {
     expect(html).toContain('3 balls and checks');
     expect(html).toContain('Hit a drive');
     expect(html).toContain('>Start<');
-    expect(html).toContain('Simulated shots and other players’ shots never count.');
+    expect(html).toContain('Simulated shots and other players’ shots do not.');
     expect(html).not.toContain('Earlier runs');
   });
 

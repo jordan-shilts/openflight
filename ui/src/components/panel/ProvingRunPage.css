@@ -65,7 +65,7 @@
 
 .proving__card strong {
   font-weight: 700;
-  font-size: 1.75rem;
+  font-size: clamp(1.15rem, 11cqh, 1.75rem);
   line-height: 1.1;
 }
 
@@ -214,6 +214,10 @@
   gap: var(--gap);
 }
 
+.proving__foot .page__note {
+  font-size: 0.6667rem;
+}
+
 .proving__foot .page__button {
   flex: none;
   max-width: 50%;
@@ -227,6 +231,10 @@
   .proving__card {
     flex: none;
     container-type: normal;
+  }
+
+  .proving__card strong {
+    font-size: 1.5rem;
   }
 
   .paged-list {

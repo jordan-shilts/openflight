@@ -694,6 +694,5 @@ export const es: Messages = {
   'proving.past': 'Series anteriores',
   'proving.unfinished': 'Sin terminar',
   'proving.listVersion': 'Lista {version}',
-  'proving.rules':
-    'Los golpes dudosos cuentan, guardados como dudosos. Los simulados y los de otros no.',
+  'proving.rules': 'Los golpes dudosos cuentan, guardados como dudosos. Los simulados y los de otros no.',
 };

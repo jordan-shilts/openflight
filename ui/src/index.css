@@ -61,8 +61,8 @@
  *
  * --color-accent is for text and icons; --color-accent-block is for solid
  * fills, always paired with --color-accent-fg. Dark mode uses #ffd400 for
- * both. Light mode uses a darker, more saturated gold for both: pale
- * #ffd400 washes out on cream, as text and as a chip fill.
+ * both. Light mode uses a more saturated gold for fills, and a brown gold
+ * for text and lines: no yellow can be read on cream.
  *
  * Kiosk contrast: muted/faint stay readable on black. Never park shot
  * numbers on --color-text-muted. Grid gaps stay grey (--color-border).
@@ -93,12 +93,14 @@
   color-scheme: light;
   --color-bg: #f4f6f1;
   --color-surface: #e1e9e3;
-  --color-accent: #ffbe1b;
+  --color-accent: #7a5400;
+  --color-success: #11692f;
+  --color-warning: #7a5400;
   --color-accent-block: #ffbe1b;
   --color-accent-fg: #14140f;
   --color-text: #14140f;
   --color-text-muted: rgba(20, 20, 15, 0.72);
-  --color-text-faint: rgba(20, 20, 15, 0.52);
+  --color-text-faint: rgba(20, 20, 15, 0.64);
   --color-border: rgba(20, 20, 15, 0.28);
   --color-border-soft: rgba(20, 20, 15, 0.16);
   --color-border-emphasis: var(--color-accent);

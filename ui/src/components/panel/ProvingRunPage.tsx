@@ -219,8 +219,10 @@ export function ProvingRunView({
       <>
         <small>{t('proving.progress', { number: inPlay.number, total: ballPlaces(run).length })}</small>
         <strong>{localText(step.do, locale)}</strong>
-        <p>{t('proving.lookFor', { check: localText(step.check, locale) })}</p>
-        {step.note ? <p>{localText(step.note, locale)}.</p> : null}
+        <p>
+          {t('proving.lookFor', { check: localText(step.check, locale) })}
+          {step.note ? ` ${localText(step.note, locale)}.` : null}
+        </p>
         <div className="page__row">
           <button
             type="button"

@@ -699,6 +699,5 @@ export const fr: Messages = {
   'proving.past': 'Séries précédentes',
   'proving.unfinished': 'Inachevée',
   'proving.listVersion': 'Liste {version}',
-  'proving.rules':
-    'Les coups incertains comptent, notés incertains. Les coups simulés ou d’autres joueurs non.',
+  'proving.rules': 'Les coups incertains comptent, notés incertains. Les coups simulés ou d’autres joueurs non.',
 };
