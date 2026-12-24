@@ -81,6 +81,10 @@ ACCESS: dict[str, Access] = {
     "POST /api/practice/<profile_id>": Access.FRIEND,
     # Makes a video to watch; changes nothing.
     "POST /api/camera/replays/<replay_id>/prepare": Access.FRIEND,
+    # Every browser and the Mac's watcher send their time as they connect. The clock
+    # service takes one only when the monitor has no internet time and the time fits.
+    "client_time": Access.FRIEND,
+    "POST /api/clock": Access.FRIEND,
     # Turns a pairing code into a trusted phone; the code is the check.
     "POST /api/my-phone": Access.FRIEND,
     # Removes or renames what is there

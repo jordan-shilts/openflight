@@ -33,8 +33,11 @@ from openflight.ops243_club_speed import (
     OPS243ClubSpeed,
     OPSCapture,
     club_type_of,
+    folding_speed_mph,
     judge_club_speed,
+    settings_from_split,
     split_ms,
+    unseen_ti_ball,
 )
 from openflight.rolling_buffer.processor import RollingBufferProcessor
 from openflight.rolling_buffer.types import IQCapture
@@ -477,6 +480,7 @@ def test_a_camera_trigger_dumps_the_ops_and_yields_its_club_speed(stop_workers, 
     assert saved["type"] == "rolling_buffer_capture"
     assert len(saved["i_samples"]) == 4096
     assert saved["club_speed_mph"] == pytest.approx(85.0, abs=0.2)
+    assert saved["sample_rate_hz"] == 30000  # replays read the dump at its own rate
 
 
 def test_a_ball_speed_mismatch_gives_no_club_speed(stop_workers):
@@ -964,12 +968,18 @@ def test_the_rolling_buffer_setup_takes_a_transmit_power():
     assert radar.rolling_buffer_armed
 
 
-def test_a_dump_at_the_wrong_sampling_rate_is_not_read_and_the_ops_is_set_up_again(stop_workers):
+def test_a_dump_at_the_wrong_sampling_rate_is_read_at_its_rate_and_the_ops_is_set_up_again(
+    stop_workers,
+):
     """Garage 2026-12-12 17:05-17:10: the board sampled at its 10 ksps default,
     so its trigger sat 205 ms into the buffer (16 segments of 12.8 ms), not 68.
     Read at 30 ksps that dump gave 25-65 mph "balls" and a 90 mph "club" that
-    sent a ~93 mph punch to the screen at 120 mph. Such a dump says nothing
-    about the swing; the board is configured again for the next one."""
+    sent a ~93 mph punch to the screen at 120 mph. 2026-12-23 lost a real chip
+    (seq 85, 33.2 mph) to such a dump left unread, so it is now read at the rate
+    its split names. At 10 ksps any speed above ~70 mph folds back into the
+    readings, so the read says so (``folds_above_mph``): it never overrules a
+    faster TI ball, and never gives a club speed against one. The board is
+    configured again for the next swing."""
     wrong = synthetic_dump(85.0, 120.0).replace('"10.068"', '"10.205"')
     radar = FakeRadar([wrong, synthetic_dump(85.0, 120.0)])
     worker, logs = started(radar)
@@ -980,8 +990,13 @@ def test_a_dump_at_the_wrong_sampling_rate_is_not_read_and_the_ops_is_set_up_aga
     verdict = worker.verdict_for(swing, 121.0, club="9-iron")
 
     assert verdict.club_speed_mph is None
-    assert verdict.capture["status"] == "wrong_rate"
-    assert worker.evidence_for(swing) is None
+    assert verdict.capture["status"] == "ok"
+    assert "read as S#16 at 10 ksps" in verdict.capture["detail"]
+    assert verdict.capture["folds_above_mph"] == pytest.approx(69.5, abs=0.5)
+    assert verdict.capture["sample_rate_hz"] == 10000
+    evidence = worker.evidence_for(swing)
+    assert evidence is not None and evidence.folds_above_mph == pytest.approx(69.5, abs=0.5)
+    assert unseen_ti_ball(worker.near(swing), 121.0) is None
     assert wait_until(lambda: sum(1 for c in radar.calls if c[0] == "configure") == 2)
     assert ("rearm", 16) not in radar.calls
     assert any("not sampling at 30 ksps" in line for line in logs)
@@ -992,6 +1007,52 @@ def test_a_dump_at_the_wrong_sampling_rate_is_not_read_and_the_ops_is_set_up_aga
     assert worker.verdict_for(later, 121.0, club="9-iron").club_speed_mph == pytest.approx(
         85.0, abs=0.2
     )
+
+
+@pytest.mark.parametrize(
+    ("offset_ms", "settings"),
+    [
+        (26.0, (30000, 6)),
+        (205.0, (10000, 16)),
+        (150.0, None),
+        # a 10 ksps dump at S#6 sits where 30 ksps S#18 would: never seen, so unread
+        (76.8, None),
+        (12.8, None),  # 10 ksps S#1 = 30 ksps S#3
+    ],
+)
+def test_the_boards_setting_is_read_from_where_its_trigger_sits(offset_ms, settings):
+    """2026-12-23: 26 ms is S#6 at 30 ksps (seq 12 read 127.4 against the TI's
+    129.5; Dec 11 #34 109.8 against 110.2); 205 ms is S#16 at 10 ksps. Only
+    those two fallbacks have been seen; any other split is left unread, since a
+    10 ksps dump at S#n looks like 30 ksps at S#3n and would read 3x too fast."""
+    assert settings_from_split(offset_ms, 4096) == settings
+
+
+@pytest.mark.parametrize(
+    ("dump_s", "settings"), [(1.89, (30000, 6)), (1.84, (30000, 6)), (2.16, None)]
+)
+def test_a_dump_slower_than_its_setting_allows_was_sampled_slower(dump_s, settings):
+    """25.6 ms is S#6 at 30 ksps (111 ms sampled after the trigger) and also S#2
+    at 10 ksps (384 ms). The saved S#6 dumps took 1.89 s for 41075 bytes at
+    230400 baud (1.78 s on the wire); one sampled at 10 ksps would take ~2.16 s."""
+    transfer = 41075 / 23040.0
+    assert settings_from_split(25.6, 4096, dump_s=dump_s, transfer_s=transfer) == settings
+
+
+def test_a_folded_dump_gives_no_club_speed():
+    """At 10 ksps a 9-iron's 80+ mph club folds to a slower reading: a chip's
+    ball can match the TI and still carry a wrong club."""
+    capture = OPSCapture(0.0, "ok", ball_speed_mph=33.0, club_speed_mph=24.0, folds_above_mph=69.5)
+
+    verdict = judge_club_speed(capture, 33.5)
+
+    assert verdict.club_speed_mph is None
+    assert "low rate" in verdict.reason
+
+
+def test_a_low_rate_dump_folds_fast_speeds():
+    assert folding_speed_mph(30000) > 200.0
+    assert folding_speed_mph(10000) == pytest.approx(69.5, abs=0.5)
 
 
 def test_the_rearm_after_each_dump_is_timed_and_saved(stop_workers, tmp_path):

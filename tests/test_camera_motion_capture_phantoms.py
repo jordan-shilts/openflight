@@ -157,3 +157,16 @@ def test_a_ragged_track_is_never_rescued(tmp_path, monkeypatch):
     )
 
     assert result == "no_ball" and posted == []
+
+
+def test_a_folded_speed_radar_read_does_not_confirm_a_weak_track(tmp_path, monkeypatch):
+    """Real 125, 163 and 116 mph shots thinned to 10 ksps read ~60 mph on the
+    OPS and "agreed" with a false 60 mph TI line. A read at a low rate confirms
+    nothing unless the camera timed the ball at its speed."""
+    folded = ClubSpeedVerdict(
+        None, "read at a low rate", ops_ball_mph=61.0, ti_ball_mph=63.0,
+        capture={"folds_above_mph": 69.5},
+    )
+    result, posted, _ = run_weak(tmp_path, monkeypatch, ops=FakeOps(folded))
+
+    assert result == "no_ball" and posted == []

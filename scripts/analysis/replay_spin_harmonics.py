@@ -77,6 +77,8 @@ def _unusable(capture: dict) -> Optional[str]:
     """Why a dump's samples cannot be measured, or None when they can."""
     if capture.get("status") == "wrong_rate":
         return "wrong_rate"  # the recorder saw it was not sampled at 30 ksps
+    if capture.get("sample_rate_hz") not in (None, SAMPLE_RATE_HZ):
+        return "wrong_rate"  # read at its own rate (a 10 ksps chip): 3x off at 30 ksps
     i_samples, q_samples = capture.get("i_samples"), capture.get("q_samples")
     if not i_samples or not q_samples or len(i_samples) != len(q_samples):
         return "bad_dump"

@@ -82,8 +82,10 @@ The app is entirely client-side. Everything flows through one socket connection.
   backend emits. **`mock-server/`** implements that contract in Node for
   `npm run dev:mock`.
 - **State** lives in `stores/` (Zustand: shots, system, camera, debug, profiles, …).
-- **Shutdown** posts to `/api/shutdown` to stop the connected backend (stubbed
-  as a no-op by the Node mock).
+- **Shutdown** reads `GET /api/shutdown` (`mode`: `system` powers the Pi off,
+  `app` closes the backend only) and posts to `/api/shutdown`; see
+  `docs/setup/power-off.md`. The Node mock answers like the Pi and powers
+  nothing off.
 
 ### Profiles socket contract
 

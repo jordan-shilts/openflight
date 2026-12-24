@@ -92,6 +92,9 @@ the ball:
 | Red, **Speed radar not ready** | The speed radar has not re-armed after the last swing: a swing now gets no club speed. Wait a moment for Ready |
 | Green, **Ready** and **Hit measured, but it did not reach the screen** | The recorder measured a hit, but no shot arrived here |
 | Red, **Radar not answering** | Press RESET on the red radar board |
+| Red, **TI radar restarting** | The monitor is bringing the red radar board up by itself. Swings still record with the camera and the speed radar |
+| Red, **Press RESET on the TI radar** | It could not start the board. Press its RESET and keep the case still. Swings still record meanwhile |
+| Red, **Radar starting** | The board answered and is being set up. Don't press RESET again |
 | Red, **Speed radar not answering** | Hits may be missed. Unplug the monitor for 10 seconds. A miss is still named here |
 | Red, **Not measuring** | The recorder stopped, or the screen lost the monitor |
 
@@ -117,9 +120,22 @@ the capture. The recorder takes `--iwr6843-config`:
 | Profile | Frames and samples | Wait |
 | --- | --- | --- |
 | `iwr6843_l3dump_ball_16f3ms_53bin_iq8.cfg` (default) | Flight frames only, 8-bit | about 2.4 s |
+| `iwr6843_l3dump_ball_16f3ms_trim_iq8.cfg` | The default without the range the ball search never reads | about 2.1 s |
 | `iwr6843_l3dump_ball_16f3ms_53bin_iq16.cfg` | Flight frames only, 16-bit | about 4.7 s |
 | `iwr6843_l3dump_wide_24f3ms_53bin_iq16.cfg` | Everything, 16-bit | about 7.0 s |
 
 The ball profiles drop the frames from before the camera trigger, which hold
 no flight the ball estimators keep. Use the 16-bit ball profile to check
-whether 8-bit samples cost any accuracy on your rig.
+whether 8-bit samples cost any accuracy on your rig. The trimmed profile gave
+the same balls, speeds and angles as the default when 367 recorded captures were
+cut down to it, but it has not been used on a live radar yet. A profile is only a
+start-up setting: leave the flag off and restart the recorder to go back.
+
+To turn it on for the swing recorder's service, add this to its command line and
+restart it (nobody hitting, and no RESET on the radar board):
+
+```bash
+--iwr6843-config config/iwr6843_l3dump_ball_16f3ms_trim_iq8.cfg
+```
+
+Use the file's full path if the service does not start in the recorder's folder.

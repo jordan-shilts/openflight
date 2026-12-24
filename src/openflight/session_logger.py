@@ -7,14 +7,17 @@ for analysis and debugging.
 
 import json
 import logging
+import os
+import shutil
 import threading
+import time
 import uuid
 from dataclasses import asdict, dataclass
 from datetime import datetime
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional
 
-from . import __version__
+from . import __version__, clock_sync
 from .durable import sync_soon
 from .launch_monitor import Shot
 
@@ -240,8 +243,11 @@ class SessionLogger:
 
     def end_session(self):
         """End the current logging session and write summary."""
-        if not self.enabled or not self._session_file:
+        if not self.enabled:
             return
+        with self._write_lock:  # restamp() closes the file for a moment; that is not an end
+            if not self._session_file:
+                return
 
         # Calculate session duration
         end_time = datetime.now()
@@ -272,33 +278,115 @@ class SessionLogger:
         print(f"[SESSION] Ended. Total shots: {self._stats['shots_detected']}")
         print(f"[SESSION] Logs saved to: {self._session_path}")
 
-    def _write_entry(self, entry_type: str, data: Dict[str, Any]):
+    def _write_entry(self, entry_type: str, data: Dict[str, Any], notify: bool = True):
         """Write a log entry to the session file.
 
         Serialized with ``_write_lock`` so concurrent log_* calls from
         different threads cannot interleave a partial line into the JSONL
-        stream or write to a file that end_session() is closing. The entry
-        is serialized outside the lock to keep the critical section to the
-        write+flush.
+        stream or write to a file that end_session() is closing. Whether a
+        session is open is decided only under the lock: restamp() holds it
+        while the file is closed and rewritten, and a shot logged meanwhile
+        must wait, not vanish. Listeners are told after the lock is released,
+        so one that logs itself cannot deadlock.
         """
-        if not self._session_file:
-            return
-
-        entry = {"ts": datetime.now().isoformat(), "type": entry_type, **data}
-        line = json.dumps(entry) + "\n"
-
         with self._write_lock:
             if not self._session_file:
                 return
-            self._session_file.write(line)
+            # ``mono`` (this boot's monotonic clock) tells, after the wall clock
+            # jumps, which entries were stamped with the old time (see restamp).
+            entry = {
+                "ts": datetime.now().isoformat(),
+                "type": entry_type,
+                **data,
+                "mono": round(time.monotonic(), 3),
+            }
+            self._session_file.write(json.dumps(entry) + "\n")
             self._session_file.flush()
-        if self._session_path is not None:
-            sync_soon(self._session_path)
+            path = self._session_path
+        if path is not None:
+            sync_soon(path)
+        if notify:
+            self._tell_listeners(entry)
+
+    def _tell_listeners(self, entry: Dict[str, Any]) -> None:
         for listener in list(self._listeners):
             try:
                 listener(entry)
             except Exception:  # pylint: disable=broad-exception-caught
                 logging.getLogger(__name__).warning("Session log listener failed", exc_info=True)
+
+    def restamp(self, jump: "clock_sync.Jump", source: str) -> Optional[Dict[str, Any]]:
+        """The wall clock jumped: re-date this session's entries stamped before it.
+
+        The session is renamed after its corrected start (the log and the raw
+        radar log), entries written before the jump get their times moved by
+        the jump with the originals kept as ``<key>_uncorrected``, the file as
+        it was stays beside it (``...jsonl.before-clock-fix``), and a
+        ``clock_jump`` entry records what changed. Listeners hear the
+        ``clock_jump`` entry with the corrected entries under ``corrected``
+        (not written), so cloud rows can follow. Returns that entry, or None.
+        """
+        if not self.enabled:
+            return None
+        with self._write_lock:
+            if not self._session_file or self._session_path is None:
+                return None
+            self._session_file.close()
+            self._session_file = None
+            old_path = self._session_path
+            new_path, new_id, corrected = old_path, self._session_id, []
+            try:
+                lines = old_path.read_text(encoding="utf-8", errors="replace").splitlines()
+                fixed, corrected = clock_sync.restamp_lines(lines, jump)
+                start = next((e for e in corrected if e.get("type") == "session_start"), None)
+                if start is not None:
+                    new_id = start["session_id"]
+                new_path = old_path
+                if new_id != self._session_id:
+                    new_path = clock_sync.free_path(
+                        self.log_dir / f"session_{new_id}_{self.location}.jsonl"
+                    )
+                if corrected:
+                    # Power-cut safe order: the backup is a copy, the corrected
+                    # file is written whole (tmp + fsync + rename), and only then
+                    # does the old name go. A cut at any point leaves the session
+                    # under its old or its new name (at worst both), never only
+                    # as the backup, which the session list does not show.
+                    backup = old_path.with_name(old_path.name + clock_sync.BACKUP_SUFFIX)
+                    shutil.copy2(old_path, clock_sync.free_path(backup))
+                    clock_sync.write_atomic(new_path, "".join(line + "\n" for line in fixed))
+                    if new_path != old_path:
+                        old_path.unlink()
+            finally:
+                # Whatever happened, keep logging (to the old file if the rename failed).
+                path = new_path if corrected and new_path.exists() else old_path
+                self._session_file = open(path, "a", encoding="utf-8")
+                self._session_path = path
+            renamed_from = None
+            if path != old_path:
+                renamed_from, self._session_id = self._session_id, new_id
+        if renamed_from is not None and self._raw_path is not None and self._raw_path.exists():
+            new_raw = clock_sync.free_path(self.log_dir / f"radar_raw_{self._session_id}.log")
+            os.replace(self._raw_path, new_raw)
+            self._raw_path = new_raw
+            self._setup_raw_logging()
+        data = {
+            "offset_s": round(jump.offset_s, 3),
+            "source": source,
+            "entries_shifted": len(corrected),
+            "shots_shifted": sum(e.get("type") == "shot_detected" for e in corrected),
+            "session_id": self._session_id,
+            "renamed_from": renamed_from,
+        }
+        self._write_entry("clock_jump", data, notify=False)
+        entry = {"type": "clock_jump", **data, "corrected": corrected}
+        self._tell_listeners(entry)
+        print(
+            f"[SESSION] Clock moved {jump.offset_s:+.0f} s (from {source}); "
+            f"re-dated {len(corrected)} entries"
+            + (f", now {self._session_path.name}" if renamed_from else "")
+        )
+        return entry
 
     def add_listener(self, listener: Callable[[Dict[str, Any]], None]) -> None:
         """Hear about every entry after it is written (never blocks the log on failure)."""

@@ -21,6 +21,8 @@ import threading
 import time
 from typing import Callable
 
+from .measure_reasons import STATUS_REASONS
+
 OFFLINE = "offline"
 READY = "ready"
 MEASURING = "measuring"
@@ -28,14 +30,29 @@ MEASURING = "measuring"
 # button after some power-ons); the screen asks for it.
 NO_RADAR = "no_radar"
 STATES = (OFFLINE, READY, MEASURING, NO_RADAR)
+# The TI's start, sent alongside ready/measuring by a recorder that records
+# camera + OPS243 swings while it brings the TI up: "restarting" while it
+# re-sends the config or power-cycles the TI, "needs_reset" once only the
+# RESET button is left, "starting" the moment the TI answers again and its
+# config goes out (the ask for RESET ends then). "ok" (or nothing) once the TI
+# is capturing.
+TI_RADAR_STATES = ("ok", "restarting", "needs_reset", "starting")
 # What the last wait ended with; sent once, alongside the "ready" that follows it.
 # "missed": a swing came while the radars were still reading out the one
-# before, and nothing could measure it; the recorder says why (``reason``).
+# before, and nothing could measure it; the recorder says why in its own words
+# (``reason``) besides the ``result_reason`` code any wait without a shot has.
 MISSED = "missed"
 RESULTS = ("shot", "no_ball", "failed", MISSED)
 MAX_REASON_CHARS = 200
 STALE_AFTER_S = 30.0
 MAX_EXPECTED_S = 60.0
+# A result follows its Ready within seconds. One that has not come by now never
+# will (the recorder was killed and restarted meanwhile), and must not hold up
+# what waits for the swing to be over (shut down, the clock).
+PENDING_MAX_S = 30.0
+# A setup problem the recorder found on its own (e.g. a Setup Net that cuts the
+# TI ball line); repeated on every report while it holds, absent once it is fixed.
+MAX_NOTICE_CHARS = 240
 
 
 def parse_report(payload) -> dict:
@@ -79,11 +96,26 @@ def parse_report(payload) -> dict:
         report[flag] = value
     if report.get("pending") and result is not None:
         raise ValueError("pending means the result is still to come")
+    # Why the wait gave no shot (a ``measure_reasons`` code). An unknown code is
+    # dropped, not refused: a newer recorder must not lose its ready report.
+    result_reason = payload.get("result_reason")
+    if result not in (None, "shot") and result_reason in STATUS_REASONS:
+        report["result_reason"] = result_reason
     speed_radar_ok = payload.get("speed_radar_ok")
     if speed_radar_ok is not None:
         if not isinstance(speed_radar_ok, bool):
             raise ValueError("speed_radar_ok must be true or false")
         report["speed_radar_ok"] = speed_radar_ok
+    radar_notice = payload.get("radar_notice")
+    if radar_notice is not None:
+        if not isinstance(radar_notice, str) or not radar_notice.strip():
+            raise ValueError("radar_notice must be text")
+        report["radar_notice"] = radar_notice.strip()[:MAX_NOTICE_CHARS]
+    ti_radar = payload.get("ti_radar")
+    if ti_radar is not None:
+        if ti_radar not in TI_RADAR_STATES:
+            raise ValueError(f"ti_radar must be one of: {', '.join(TI_RADAR_STATES)}")
+        report["ti_radar"] = ti_radar
     return report
 
 
@@ -106,10 +138,14 @@ class MeasuringStatus:
         self._state = OFFLINE
         # False once the recorder says the OPS243 does not answer.
         self._speed_radar_ok = True
+        self._radar_notice: str | None = None
+        # The TI's start state from a recorder that records without it meanwhile.
+        self._ti_radar = "ok"
         # False while the OPS243 is still re-arming after the last swing.
         self._speed_radar_ready = True
         # The last "ready" came before its swing's result.
         self._pending = False
+        self._pending_since = 0.0
         self._expected_s: float | None = None
         self._started: float | None = None
         self._timer: threading.Timer | None = None
@@ -126,9 +162,12 @@ class MeasuringStatus:
         expected_s: float | None = None,
         result: str | None = None,
         speed_radar_ok: bool = True,
+        radar_notice: str | None = None,
+        ti_radar: str = "ok",
         reason: str | None = None,
         pending: bool = False,
         speed_radar_ready: bool = True,
+        result_reason: str | None = None,
     ) -> dict:
         """Record what the recorder said; tell the screen only when it is news.
 
@@ -141,13 +180,18 @@ class MeasuringStatus:
                 moved
                 or speed_radar_ok != self._speed_radar_ok
                 or speed_radar_ready != self._speed_radar_ready
+                or radar_notice != self._radar_notice
+                or ti_radar != self._ti_radar
             )
             self._speed_radar_ok = speed_radar_ok
+            self._radar_notice = radar_notice
+            self._ti_radar = ti_radar
             self._speed_radar_ready = speed_radar_ready
             if moved:
                 self._state = state
                 # A heartbeat leaves it: only a new state or a result moves it on.
                 self._pending = pending and state == READY and result is None
+                self._pending_since = self._clock()
                 self._expected_s = expected_s if state == MEASURING else None
                 self._started = self._clock() if state == MEASURING else None
             self._restart_timer(state)
@@ -156,6 +200,9 @@ class MeasuringStatus:
             payload["result"] = result
             if reason:
                 payload["reason"] = reason
+            if result_reason in STATUS_REASONS:
+                payload["result_reason"] = result_reason
+                payload["result_reason_text"] = STATUS_REASONS[result_reason][0]
         if changed:
             self._on_change(payload)
         return payload
@@ -169,8 +216,12 @@ class MeasuringStatus:
         payload: dict = {"state": self._state}
         if not self._speed_radar_ok and self._state != OFFLINE:
             payload["speed_radar_ok"] = False
+        if self._radar_notice is not None and self._state != OFFLINE:
+            payload["radar_notice"] = self._radar_notice
+        if self._ti_radar != "ok" and self._state != OFFLINE:
+            payload["ti_radar"] = self._ti_radar
         if self._state == READY:
-            if self._pending:
+            if self._pending and self._clock() - self._pending_since < PENDING_MAX_S:
                 payload["pending"] = True
             if not self._speed_radar_ready:
                 payload["speed_radar_ready"] = False

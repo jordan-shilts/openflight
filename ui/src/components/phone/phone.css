@@ -528,6 +528,32 @@ html[data-phone='upright'] .shot-view .shot-view__replay {
   font-size: 0.8333rem;
 }
 
+/* A small phone, or a notice above: number, words and replay still each have their place. */
+@container (max-height: 17rem) {
+  html[data-phone='upright'] .shot-view .shot-view__hero {
+    padding-top: 3.5rem;
+  }
+
+  html[data-phone='upright'] .shot-view__big .shot-view__digits {
+    font-size: 4.6rem;
+  }
+
+  html[data-phone='upright'] .shot-view .shot-view__caption {
+    margin-top: 0.2rem;
+    font-size: 0.9444rem;
+  }
+
+  html[data-phone='upright'] .shot-view .shot-view__sentence {
+    margin-top: 0.3rem;
+    padding-block: 0.25em;
+    font-size: 0.8333rem;
+  }
+
+  html[data-phone='upright'] .shot-view .shot-view__replay {
+    bottom: 0.3rem;
+  }
+}
+
 /* Three over two, so five numbers end in a full row. */
 html[data-phone='upright'] .shot-view__strip {
   grid-template-columns: repeat(6, minmax(0, 1fr));
@@ -560,8 +586,14 @@ html[data-phone='upright'] .shot-view__unit {
 }
 
 /* Data: two tiles a row, the two leading ones larger. */
+html[data-phone='upright'] .live-panel__body:has(> .live-panel__grid) {
+  overflow-y: auto;
+}
+
 html[data-phone='upright'] .live-panel__grid {
-  height: 100%;
+  min-height: 100%;
+  height: auto;
+  grid-auto-rows: minmax(4.2rem, 1fr);
   padding: 0.2rem var(--gap) 0;
   gap: 0.4444rem;
 }
@@ -1254,6 +1286,10 @@ html[data-phone] .panel-app .setup-step__foot .page__button {
   font-size: 0.8889rem;
 }
 
+html[data-phone='upright'] .setup__room {
+  height: 15.5rem;
+}
+
 /* ---- the recap at the end ---- */
 html[data-phone='upright'] .session-recap__card {
   min-height: 6.5rem;
@@ -1489,6 +1525,36 @@ html[data-phone='sideways'] .stats-panel__grid {
   grid-auto-rows: minmax(5.4rem, 1fr);
 }
 
+/* Setup: the steps beside the page's name, so the picture gets the height. */
+html[data-phone='sideways'] .setup--steps:has(> .panel-header) {
+  display: grid;
+  grid-template: auto minmax(0, 1fr) / auto minmax(0, 1fr);
+  padding-top: var(--gap-in);
+}
+
+html[data-phone='sideways'] .setup--steps > .panel-header {
+  margin: 0 0 0 calc(-1 * var(--gap));
+  padding-block: 0;
+}
+
+html[data-phone='sideways'] .setup--steps > :not(.panel-header, .setup__tiles) {
+  grid-column: 1 / -1;
+}
+
+html[data-phone='sideways'] .setup__tiles .step-tile {
+  flex-direction: column;
+  justify-content: center;
+  gap: 0.2rem;
+  padding: 0.3rem 0.1rem;
+}
+
+html[data-phone='sideways'] .setup__tiles .step-tile__words {
+  flex: none;
+  max-width: 100%;
+  font-size: 0.6rem;
+  text-align: center;
+}
+
 html[data-phone='sideways'] .setup__tiles .step-tile__value {
   display: none;
 }
@@ -1527,10 +1593,6 @@ html[data-phone='sideways'] .live-panel__grid .metric-card__unit {
   font-size: 0.7222rem;
 }
 
-html[data-phone='sideways'] .setup-step--distances {
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1.35fr);
-}
-
 /* A small phone: the switch keeps its pictures, and a name goes under its number. */
 @media (max-width: 700px) {
   html[data-phone='sideways'] .panel-footer {
@@ -1551,24 +1613,6 @@ html[data-phone='sideways'] .setup-step--distances {
 
   html[data-phone='sideways'] .shot-view__value .shot-view__digits {
     font-size: 1.4rem;
-  }
-
-  html[data-phone='sideways'] .setup__tiles .step-tile {
-    flex-direction: column;
-    justify-content: center;
-    gap: 0.2rem;
-    padding: 0.3rem 0.1rem;
-  }
-
-  html[data-phone='sideways'] .setup__tiles .step-tile__words {
-    flex: none;
-    max-width: 100%;
-    font-size: 0.6rem;
-    text-align: center;
-  }
-
-  html[data-phone='sideways'] .setup-step--distances {
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1.9fr);
   }
 
   html[data-phone='sideways'] .targets__limit .stepper {

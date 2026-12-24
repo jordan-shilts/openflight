@@ -49,6 +49,9 @@ def camera_fit(**overrides):
         "aim_yaw_deg": 2.1,
         "bump_yaw_deg": 0.0,
         "aim_status": "set",
+        "aim_source": "scene",
+        "aim_confidence": "high",
+        "method": "standard",
         "hits": 12,
         "frames": 12,
         "t0_ms": 1.25,
@@ -858,6 +861,28 @@ class TestDiagnostics:
         assert shot.radar_launch == radar_reading()
         assert shot.to_dict()["camera_launch"] == camera_fit()
         assert shot.to_dict()["radar_launch"] == radar_reading()
+
+    HELD = {"aim_source": "ball_line_blind", "aim_confidence": "held", "method": "recovery_faded"}
+
+    def test_a_doubtful_direction_keeps_what_makes_it_doubtful(self, recorded):
+        """A held line and a faded recovery search reach the shot and its kiosk
+        data (they used to be dropped, so such a shot looked like any other)."""
+        post(camera_swing(camera_launch=camera_fit(**self.HELD)))
+
+        [shot] = recorded
+        for key, value in self.HELD.items():
+            assert shot.camera_launch[key] == value
+            assert shot.to_dict()["camera_launch"][key] == value
+
+    def test_a_doubtful_direction_reaches_the_session_log(self, kiosk):
+        kiosk.swing(camera_swing(camera_launch=camera_fit(**self.HELD)))
+
+        [entry] = kiosk.logged_shots()
+        assert {key: entry["camera_launch"][key] for key in self.HELD} == self.HELD
+
+    def test_an_unknown_aim_confidence_is_refused(self, recorded):  # pylint: disable=unused-argument
+        response = post(camera_swing(camera_launch=camera_fit(aim_confidence="maybe")))
+        assert response.status_code == 400
 
     def test_unknown_diagnostic_keys_are_dropped(self, recorded):
         post(camera_swing(camera_launch={**camera_fit(), "debug_blob": "x" * 100}))

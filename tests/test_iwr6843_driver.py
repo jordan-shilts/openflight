@@ -297,3 +297,65 @@ def test_the_silence_before_the_payload_is_waited_out(monkeypatch, silence_s):
     radar, _clock = scripted_radar([b"l3dump\r\n", silence_s, raw + b"Done\r\n"], monkeypatch)
 
     assert radar.read_dump() == raw
+
+
+def test_a_ti_that_sends_nothing_at_all_is_given_up_on_in_seconds(monkeypatch):
+    """No firmware running: the full 40 s kept the kiosk off Ready on each such swing."""
+    radar, clock = scripted_radar([], monkeypatch)
+    started = clock.now
+
+    assert radar.read_dump() == b""
+    assert 3.0 <= clock.now - started <= 4.0
+
+
+def test_an_echo_late_by_the_longest_rf_restart_seen_is_still_waited_for(monkeypatch):
+    raw = pack_dump(np.ones((2, 6, 4, 64), dtype=complex), n_tx=3, version=3)
+    radar, _clock = scripted_radar([1.5, b"l3dump\r\n", raw + b"Done\r\n"], monkeypatch)
+
+    assert radar.read_dump() == raw
+
+
+def test_reopen_takes_the_port_the_ti_came_back_on(monkeypatch):
+    from openflight.iwr6843 import driver
+
+    class DeadHandle:
+        def close(self):
+            raise OSError("device disconnected")
+
+    radar = driver.IWR6843Radar.__new__(driver.IWR6843Radar)
+    radar.port, radar.ser = "/dev/ttyUSB0", DeadHandle()
+    asked = []
+    back = [None, "/dev/ttyUSB2"]
+
+    def detect(_baud, *, window_s, prefer):
+        asked.append(prefer)
+        return back.pop(0)
+
+    monkeypatch.setattr(radar, "detect_port", detect)
+    monkeypatch.setattr(driver, "open_port", lambda port, _baud: f"handle on {port}")
+
+    assert radar.reopen() is False and radar.port == "/dev/ttyUSB0"
+    assert radar.reopen() is True
+    assert (radar.port, radar.ser) == ("/dev/ttyUSB2", "handle on /dev/ttyUSB2")
+    assert asked == ["/dev/ttyUSB0", "/dev/ttyUSB0"]  # the port it had is tried first
+
+
+def test_a_dropped_ports_errors_are_known_as_a_gone_port():
+    """A real tty whose other end went away: ``stats`` flushes the input first, and
+    that raises termios.error, not pyserial's exception."""
+    import os
+    import pty
+
+    from openflight.iwr6843 import driver
+
+    controller, device = pty.openpty()
+    radar = driver.IWR6843Radar.__new__(driver.IWR6843Radar)
+    radar.ser = driver.open_port(os.ttyname(device), 115200)
+    os.close(device)
+    os.close(controller)
+
+    try:
+        with pytest.raises(driver.PORT_GONE_ERRORS):
+            radar.stats()
+    finally:
+        radar.close()

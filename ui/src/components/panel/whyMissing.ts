@@ -1,12 +1,12 @@
 import { t } from '../../i18n';
-import type { MessageKey } from '../../i18n/en';
-import type { MissingField, Shot } from '../../types/shot';
+import { en, type MessageKey } from '../../i18n/en';
+import type { ReasonField, Shot } from '../../types/shot';
 import { hasMeasuredLaunch, isPuttShot, isSwingSpeedShot, startLineStatus } from '../../types/shot';
 import { selectAttackAngle, selectClubPath, type DeliveryAngle } from './clubDelivery';
 import { isSimulatedShot } from './usualRange';
 
 /** The recorder's name for a number, by the id the screens use. */
-const FIELDS: Record<string, MissingField> = {
+const FIELDS: Record<string, ReasonField> = {
   ball_speed: 'ball_speed',
   club_speed: 'club_speed',
   launch_v: 'launch',
@@ -60,21 +60,27 @@ function fallbackReason(id: string, shot: Shot): MessageKey | null {
   }
 }
 
+/** The recorder's words in this screen's language; its own text for a code this version doesn't know. */
+function told(kind: 'reason' | 'reasonDetail', code: string | null | undefined, text: string): string {
+  const key = `${kind}.${code}`;
+  return key in en ? t(key as MessageKey) : text;
+}
+
 /**
  * Why a number is missing or doubtful, in a few words; null when it was measured.
  * The recorder's own reason comes first, else one worked out from the shot.
  */
 export function whyMissing(id: string, shot: Shot): string | null {
   if (isSimulatedShot(shot) || isSwingSpeedShot(shot)) return null;
-  const told = shot.missing?.find((entry) => entry.field === FIELDS[id])?.text;
-  if (told) return told;
+  const entry = shot.missing?.find(({ field }) => field === FIELDS[id]);
+  if (entry) return told('reason', entry.code, entry.text);
   const key = fallbackReason(id, shot);
   return key === null ? null : t(key);
 }
 
 /** The one reason worth a line beside the whole shot, the most serious first; null when all was read. */
 export function whyDoubtful(shot: Shot): string | null {
-  if (shot.status_reason) return shot.status_reason;
+  if (shot.status_reason) return told('reasonDetail', shot.status_reason_code, shot.status_reason);
   for (const id of ['ball_speed', 'launch_v', 'launch_h', 'club_speed']) {
     if (isPuttShot(shot) && id !== 'ball_speed') return null;
     const why = whyMissing(id, shot);

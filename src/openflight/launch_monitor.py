@@ -227,6 +227,10 @@ class Shot:
             shot (angles, aim, hits/frames, t0, fit score), kept for analysis
         radar_launch: The radar's own launch reading on a recorder-posted
             swing whose camera reading replaced it, kept for analysis
+        status_reason_code, status_reason: Why a recorder-posted shot is unsure
+            or its ball speed estimated (openflight.measure_reasons)
+        missing, doubtful: [{"field", "code", "text"}] for each value left out
+            or estimated, or shown but to be read with care
     """
 
     ball_speed_mph: float
@@ -278,6 +282,9 @@ class Shot:
     profile_id: str = ""
     profile_name: str = ""
     readings_data: Optional[list] = None
+    # The first ``timestamp`` of a shot re-dated after a clock jump. Clients
+    # were told of the shot by it, so it stays the shot's identity.
+    timestamp_uncorrected: Optional[datetime] = None
     camera_replay: Optional[dict] = None
     angle_source: Optional[str] = None  # "radar", "camera", "estimated", or None
     club_angle_deg: Optional[float] = None  # Club angle of attack from K-LD7 (vertical)
@@ -330,6 +337,13 @@ class Shot:
     # Recorder diagnostics, both readings side by side (see /api/shots/measured).
     camera_launch: Optional[dict] = None
     radar_launch: Optional[dict] = None
+    # Why the shot is unsure or estimated, and why values are missing or
+    # doubtful (openflight.measure_reasons): a code, its sentence, and
+    # [{"field", "code", "text"}] with a few words for under each number.
+    status_reason_code: Optional[str] = None
+    status_reason: Optional[str] = None
+    missing: Optional[list] = None
+    doubtful: Optional[list] = None
     # UI side view only: kept out of to_dict(), so session logs and cloud uploads skip it.
     trajectory: Optional[dict] = field(default=None, repr=False)
 
@@ -434,6 +448,11 @@ class Shot:
             "profile_id": self.profile_id,
             "profile_name": self.profile_name,
             "timestamp": self.timestamp.isoformat(),
+            **(
+                {"timestamp_uncorrected": self.timestamp_uncorrected.isoformat()}
+                if self.timestamp_uncorrected is not None
+                else {}
+            ),
             "impact_timestamp": self.impact_timestamp,
             "peak_magnitude": self.peak_magnitude,
             "readings_count": len(self.readings),
@@ -484,6 +503,10 @@ class Shot:
             "air": dict(self.air) if self.air else None,
             "camera_launch": dict(self.camera_launch) if self.camera_launch else None,
             "radar_launch": dict(self.radar_launch) if self.radar_launch else None,
+            "status_reason_code": self.status_reason_code,
+            "status_reason": self.status_reason,
+            "missing": [dict(item) for item in self.missing] if self.missing else None,
+            "doubtful": [dict(item) for item in self.doubtful] if self.doubtful else None,
             "spin_rpm": self.spin_rpm,
             "spin_rpm_measured": self.spin_rpm_measured,
             "spin_source": self.spin_source,

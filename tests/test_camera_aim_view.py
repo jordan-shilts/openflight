@@ -90,3 +90,17 @@ def test_nothing_set_draws_only_the_picture(tmp_path):
 
 def test_no_geometry_no_view(tmp_path):
     assert aim_view(aim_at(tmp_path), None, None, SHAPE, None) is None
+
+
+def test_a_ball_put_down_beside_the_saved_spot_does_not_move_the_line(tmp_path):
+    """Shots are measured from the line a full swing took, so Setup draws that one."""
+    aim = aim_at(tmp_path, ball_line=True, target=0.0)
+    aim.method = "ball_line"
+    aim.ball_line_anchor = [0.0]
+    reading = AimReading(status="set", target_yaw_deg=0.0, source="ball_line")
+    assert aim.ball_line_anchored and reading.usable
+
+    view = aim_view(aim, reading, GEOMETRY, SHAPE, ball_at(360.0))
+
+    assert view["ball"]["x"] == 360.0
+    assert column_at(view["line"], 230.0) == pytest.approx(320.0, abs=0.5)

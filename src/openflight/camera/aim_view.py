@@ -5,7 +5,8 @@
 
 * ``guide``: where the line belongs. Ball line: the camera's straight-ahead.
   Otherwise where the straight line stood when it was set.
-* ``line``: where it is now. Ball line: through the ball. Otherwise the
+* ``line``: where it is now. Ball line: the one shots are measured from; through
+  the ball until a full swing has taken it. Otherwise the
   straight line, slid with the scene by the monitor's turn since.
 * ``ball``: the spot taken for the teed ball (ball line only), so a glint
   taken for the ball can be seen for what it is.
@@ -63,7 +64,11 @@ def aim_view(
         model = CameraModel(geometry, width, height, ball or stand_in)
         if aim.ball_line:
             guide = 0.0
-            now = None if ball is None else ball_bearing_deg(model)
+            if aim.ball_line_anchored:
+                # the line shots use: taken once, then followed by the scene
+                now = reading.target_yaw_deg if reading is not None and reading.usable else None
+            else:
+                now = None if ball is None else ball_bearing_deg(model)
         elif aim.target_yaw_deg is not None:
             guide = aim.target_yaw_deg
             if reading is not None and reading.measured:

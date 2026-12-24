@@ -143,9 +143,9 @@ const TAB_CHECKS: Record<string, (page: Page) => Promise<void>> = {
   },
   Setup: async (page) => {
     await page.locator('.step-tile', { hasText: 'Distances' }).tap();
-    const rows = page.locator('.distance-row');
-    await expect(rows).toHaveCount(3);
-    for (const row of await rows.all()) {
+    for (const part of ['Height', 'Ball', 'Net']) {
+      await page.locator('.room__tag', { hasText: part }).tap();
+      const row = page.locator('.distance-row');
       const label = row.locator('.distance-row__name');
       expect(await label.evaluate((node) => node.scrollWidth <= node.clientWidth)).toBe(true);
       for (const control of await row.locator('button').all()) {
@@ -207,7 +207,7 @@ test.describe('phone held upright (390×844)', () => {
     expect(await sidewaysOverflow(page)).toEqual([]);
     await page.locator('.panel').getByRole('button', { name: 'Shut down' }).tap();
 
-    await expect(page.getByRole('dialog', { name: 'Shut down OpenFlight?' })).toBeVisible();
+    await expect(page.getByRole('dialog', { name: 'Close OpenFlight?' })).toBeVisible();
     expect(await sidewaysOverflow(page)).toEqual([]);
     await expect(page.getByRole('button', { name: 'Cancel' })).toBeInViewport({ ratio: 1 });
   });

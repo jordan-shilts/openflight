@@ -93,6 +93,33 @@ class RollingBufferProcessor:
     CLUB_TERMINAL_END_MS = 1.0
     CLUB_MAX_PLAUSIBLE_SPEED_MPH = 150.0
     CLUB_SMOOTH_MERGE_TYPES = frozenset({ClubType.SW, ClubType.LW})
+    # The terminal pick above sits on the ball: every sand wedge of 2026-12-23
+    # posted smash 1.00-1.04 (#62: 84.0 mph "club" off an 86.7 mph ball, the
+    # OPS's own plateau 64.3). The club is the top of the branch just before the
+    # ball's line first shows (its earliest run, at any strength), kept when it
+    # gives a wedge's smash; else the terminal pick as before.
+    CLUB_EARLY_RUN_FRACTION = 0.03
+    CLUB_EARLY_RUN_WINDOWS = 5
+    CLUB_EARLY_RUN_MIN = 3
+    CLUB_EARLY_LOOKBACK_MS = 8.0
+    CLUB_EARLY_QUANTILE = 0.75
+    CLUB_EARLY_BELOW_BALL = 0.92
+    WEDGE_EARLY_SMASH = (1.05, 1.40)
+    # Woods: when the plateau pick gives a smash no wood reaches (2026-12-23:
+    # driver 165 mph off a "79 mph" club), the plateau sat on the mid-swing; the
+    # same early anchor is tried and kept inside a wood's smash.
+    CLUB_WOOD_TYPES = frozenset(
+        {
+            ClubType.DRIVER,
+            ClubType.WOOD_3,
+            ClubType.WOOD_5,
+            ClubType.WOOD_7,
+            ClubType.HYBRID_3,
+            ClubType.HYBRID_5,
+        }
+    )
+    WOOD_MAX_PLATEAU_SMASH = 1.58
+    WOOD_EARLY_SMASH = (1.30, 1.56)
     # The processor's ball timestamp can come 20-30 ms after the ball first
     # shows (garage 2026-11-29, 5-wood, OPS behind the ball). When no onset
     # is found near it, walk the ball's own run of readings back this far;
@@ -1547,6 +1574,11 @@ class RollingBufferProcessor:
             return legacy_speed, legacy_timestamp
 
         if club_type in self.CLUB_SMOOTH_MERGE_TYPES:
+            early = self._early_anchor_club(
+                timeline, ball_speed_mph, ball_timestamp_ms, self.WEDGE_EARLY_SMASH
+            )
+            if early is not None:
+                return early
             terminal = [
                 reading
                 for reading in upper_branch
@@ -1598,7 +1630,74 @@ class RollingBufferProcessor:
         if plateau_pick.speed_mph > ball_speed_mph * self.CLUB_BALL_CONTAMINATION_RATIO:
             return legacy_speed, legacy_timestamp
 
+        if (
+            club_type in self.CLUB_WOOD_TYPES
+            and plateau_pick.speed_mph > 0
+            and ball_speed_mph / plateau_pick.speed_mph > self.WOOD_MAX_PLATEAU_SMASH
+        ):
+            early = self._early_anchor_club(
+                timeline, ball_speed_mph, ball_timestamp_ms, self.WOOD_EARLY_SMASH
+            )
+            if early is not None:
+                return early
+
         return plateau_pick.speed_mph, plateau_pick.timestamp_ms
+
+    def _early_anchor_club(
+        self,
+        timeline: SpeedTimeline,
+        ball_speed_mph: float,
+        ball_timestamp_ms: float,
+        smash_range: Tuple[float, float],
+    ) -> Optional[Tuple[float, float]]:
+        """The club just before the ball's line first shows; None outside ``smash_range``.
+
+        The ball's earliest run: the first FFT step at or before the processor's
+        ball time from which the ball's speed (within CLUB_EARLY_RUN_FRACTION)
+        shows in CLUB_EARLY_RUN_MIN of CLUB_EARLY_RUN_WINDOWS steps, at any
+        magnitude. The club: the CLUB_EARLY_QUANTILE of the fastest outbound
+        reading per step (under CLUB_EARLY_BELOW_BALL of the ball) in the
+        CLUB_EARLY_LOOKBACK_MS before it.
+        """
+        if ball_speed_mph <= 0:
+            return None
+        tolerance = self.CLUB_EARLY_RUN_FRACTION * ball_speed_mph
+        steps = sorted({reading.timestamp_ms for reading in timeline.readings})
+        near_ball: set[float] = set()
+        upper: dict[float, SpeedReading] = {}
+        for reading in timeline.readings:
+            if not reading.is_outbound:
+                continue
+            if abs(reading.speed_mph - ball_speed_mph) <= tolerance:
+                near_ball.add(reading.timestamp_ms)
+            elif 0 < reading.speed_mph < self.CLUB_EARLY_BELOW_BALL * ball_speed_mph:
+                current = upper.get(reading.timestamp_ms)
+                if current is None or reading.speed_mph > current.speed_mph:
+                    upper[reading.timestamp_ms] = reading
+        onset = None
+        for index, step in enumerate(steps):
+            if step > ball_timestamp_ms:
+                break
+            if step < ball_timestamp_ms - self.CLUB_BALL_RUN_SEARCH_MS:
+                continue
+            ahead = steps[index : index + self.CLUB_EARLY_RUN_WINDOWS]
+            if step in near_ball and sum(t in near_ball for t in ahead) >= self.CLUB_EARLY_RUN_MIN:
+                onset = step
+                break
+        if onset is None:
+            return None
+        window = [
+            reading
+            for time_ms, reading in upper.items()
+            if onset - self.CLUB_EARLY_LOOKBACK_MS <= time_ms < onset
+        ]
+        pick = self._quantile_reading(window, self.CLUB_EARLY_QUANTILE)
+        if pick is None or pick.speed_mph <= 0:
+            return None
+        low, high = smash_range
+        if not low <= ball_speed_mph / pick.speed_mph <= high:
+            return None
+        return pick.speed_mph, pick.timestamp_ms
 
     def _ball_run_onset_ms(
         self,
