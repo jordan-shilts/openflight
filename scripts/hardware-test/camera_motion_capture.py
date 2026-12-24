@@ -643,7 +643,7 @@ def estimate_code(basis: str) -> str:
     return "estimated_typical"
 
 
-def phantom_reason(record: dict) -> str | None:
+def phantom_reason(record: dict, *, ops_counts: bool = True) -> str | None:
     """Why this swing's radar ball is no strike, from the camera and the OPS243; None to post it.
 
     The TI radar finds fast lines with no strike in them: on 2026-11-29 three
@@ -651,7 +651,9 @@ def phantom_reason(record: dict) -> str | None:
     still. The camera's fit then says the ball stayed, or that it saw no ball
     leave. Only a speed radar that read the same ball overrules it (a strike the
     camera missed). Without an OPS243 on the rig, only "stayed" holds a shot
-    back: "not seen" also covers a dark or hidden ball.
+    back: "not seen" also covers a dark or hidden ball. ``ops_counts`` is False for
+    a dump read at a low rate whose ball the camera did not time: a fast ball folds
+    onto any slow speed, so its agreement is no word (``ops_speed_counts``).
     """
     camera = record.get("camera_launch")
     status = camera.get("status") if isinstance(camera, dict) else None
@@ -667,7 +669,8 @@ def phantom_reason(record: dict) -> str | None:
         return camera_says if status == "ball_stayed" else None
     ops_ball, ti_ball = ops.get("ops_ball_mph"), ops.get("ti_ball_mph")
     if (
-        isinstance(ops_ball, (int, float))
+        ops_counts
+        and isinstance(ops_ball, (int, float))
         and isinstance(ti_ball, (int, float))
         and abs(ops_ball - ti_ball) <= ball_tolerance_mph(ti_ball)
     ):
@@ -2379,6 +2382,15 @@ class RadarWorker(threading.Thread):
             and abs(camera.camera_speed_mph - speed_mph) <= FOLDED_SPEED_TOLERANCE * speed_mph
         )
 
+    def ops_speed_counts(self, capture, speed_mph, record: dict, **rig) -> bool:
+        """Whether the OPS's speed for this swing can be used: always at the full
+        rate; read at a low rate, only when the camera timed the ball at it."""
+        near = getattr(getattr(self, "ops_club_speed", None), "near", None)
+        heard = near(capture.trigger_timestamp) if near is not None else None
+        if getattr(heard, "folds_above_mph", None) is None:
+            return True
+        return self.folded_speed_stands(capture, speed_mph, record, **rig)
+
     def unsure_hit(
         self, capture, measurement, club: str | None, record: dict, **rig
     ) -> dict | None:
@@ -2642,7 +2654,7 @@ class RadarWorker(threading.Thread):
         record["ti_ball_overruled"] = {"ti_ball_mph": ti_ball, "ops_ball_mph": round(ball, 2)}
         return {"ball_speed_mph": round(ball, 1), "ball_speed_source": "ops243"}
 
-    def pick_ball_speed(self, capture, measurement, payload, club, record: dict):
+    def pick_ball_speed(self, capture, measurement, payload, club, record: dict, **rig):
         """The OPS's ball in place of the TI's when the two disagree and only the
         OPS's is a strike, or the TI's low line reads under it (``pick_ball``).
 
@@ -2650,7 +2662,8 @@ class RadarWorker(threading.Thread):
         over the OPS's 114.2 (smash 1.38). On a disagreement the TI's angles came
         from the wrong line and go too, as in ``overrule_unseen_ti_ball``; on a
         low line of the same ball only its speed is replaced. Any failure keeps
-        the TI's shot.
+        the TI's shot, and so does an OPS ball read at a low rate that the camera
+        did not time (``ops_speed_counts``).
         """
         ops = getattr(self, "ops_club_speed", None)
         pick_for = getattr(ops, "ball_pick_for", None)
@@ -2681,6 +2694,20 @@ class RadarWorker(threading.Thread):
             return payload
         ball = round(pick.ball_mph, 1)
         record["ball_pick"] = pick.to_record()
+        if not self.ops_speed_counts(capture, pick.ops_ball_mph, record, **rig):
+            record["ball_pick"]["folded"] = True
+            print(
+                f"RADAR #{capture.sequence}: the speed radar's {ball:.1f} mph ball was read at a"
+                f" low rate and the camera did not time it: the TI's {ti_ball:.1f} mph is kept"
+            )
+            if pick.reason != "unsure":
+                return payload
+            record["unsure_hit"] = {
+                "ball_speed_mph": ti_ball,
+                "basis": "the TI radar's; the speed radar read another ball at a low rate",
+                "code": "unsure_low_rate",
+            }
+            return {**payload, "ball_speed_source": "unsure"}
         if pick.reason == "unsure":
             return self.unsettled_ball(capture, payload, ball, pick, record)
         if pick.reason == "low_quality":
@@ -3048,8 +3075,8 @@ class RadarWorker(threading.Thread):
         )
 
     def ops_ball_heard(self, capture, ti_ball: float | None) -> float | None:
-        """The OPS243's ball for this swing, a chip's included, or None; not a read
-        at a low rate under a TI ball fast enough for it to have folded."""
+        """The OPS243's ball for this swing, a chip's included, or None; not one read
+        at a low rate when the TI has a ball (it may have folded)."""
         ops = getattr(self, "ops_club_speed", None)
         evidence_for = getattr(ops, "evidence_for", None)
         evidence = None
@@ -3059,17 +3086,19 @@ class RadarWorker(threading.Thread):
             except Exception:  # pylint: disable=broad-exception-caught
                 evidence = None
         if evidence is not None:
-            fold = getattr(evidence, "folds_above_mph", None)
-            if fold is None or ti_ball is None or ti_ball < FOLDED_TI_SHARE * fold:
-                for speed in (
-                    getattr(evidence, "ball_mph", None),
-                    getattr(evidence, "chip_ball_mph", None),
-                    getattr(evidence, "short_ball_mph", None),
-                ):
-                    if speed is not None:
-                        return speed
+            if ti_ball is not None and getattr(evidence, "folds_above_mph", None) is not None:
+                return None
+            for speed in (
+                getattr(evidence, "ball_mph", None),
+                getattr(evidence, "chip_ball_mph", None),
+                getattr(evidence, "short_ball_mph", None),
+            ):
+                if speed is not None:
+                    return speed
         near = getattr(ops, "near", None)
         heard = near(capture.trigger_timestamp) if near is not None else None
+        if ti_ball is not None and getattr(heard, "folds_above_mph", None) is not None:
+            return None
         return getattr(heard, "ball_speed_mph", None)
 
     def clip_check_verdict(self, capture) -> str | None:
@@ -3604,7 +3633,12 @@ class RadarWorker(threading.Thread):
                     record["lcmf"] = launch.to_dict()
                 payload = shot_payload(measurement, launch=launch, horizontal_zeroed=zeroed)
                 payload = self.overrule_unseen_ti_ball(capture, payload, record)
-                payload = self.pick_ball_speed(capture, measurement, payload, club, record)
+                rig = {
+                    "geometry": geometry,
+                    "case_pitch_deg": case_pitch,
+                    "case_roll_deg": case_roll,
+                }
+                payload = self.pick_ball_speed(capture, measurement, payload, club, record, **rig)
                 stages.lap("launch")
                 if (
                     payload is not None
@@ -3634,7 +3668,11 @@ class RadarWorker(threading.Thread):
                 stages.lap("camera")
                 payload = self.add_club_speed(capture, measurement, payload, club, record)
                 stages.lap("club_speed")
-                held = phantom_reason(record) if payload is not None else None
+                held = None
+                if payload is not None and phantom_reason(record, ops_counts=False):
+                    ops_ball = (record.get("ops243") or {}).get("ops_ball_mph")
+                    counts = self.ops_speed_counts(capture, ops_ball, record, **rig)
+                    held = phantom_reason(record, ops_counts=counts)
                 held_payload = None
                 if held:
                     print(f"RADAR #{capture.sequence}: held back, {held}")

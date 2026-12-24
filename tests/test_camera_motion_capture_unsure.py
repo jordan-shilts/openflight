@@ -63,3 +63,90 @@ def test_a_ball_the_radars_could_not_settle_stays_unsure_when_rebuilt(
     if verdict == "left":
         assert record["status_reason_code"] == "unsure_radars_disagree"
         assert record["camera_strike"]["ball_speed_source"] == "unsure"
+
+
+# --- 2. an OPS speed read at a low rate counts only when the camera timed the ball ---
+
+
+class FoldedPickingOps(PickingOps):
+    """An OPS dump read at 10 ksps: speeds over 69.5 mph fold."""
+
+    def near(self, timestamp, tolerance_s=0.5):
+        return SimpleNamespace(ball_speed_mph=self.heard_ball, folds_above_mph=69.5)
+
+
+FOLDED_SWING = SwingEvidence(24, 48.0, 48.0, folds_above_mph=69.5)
+LOW_RATE = "read at a low rate: speeds over 70 mph fold"
+
+
+@pytest.mark.parametrize(
+    ("timed", "speed", "source"), [(None, 40.0, None), (90.0, 40.0, None), (47.0, 48.0, "ops243")]
+)
+def test_a_folded_ball_replaces_the_ti_ball_only_when_the_camera_timed_it(
+    tmp_path, monkeypatch, timed, speed, source
+):
+    pick = BallPick(48.0, "smash", 48.0, 40.0, 42.0, 1.14, 0.95)
+    refused = ClubSpeedVerdict(None, LOW_RATE, ops_ball_mph=48.0, ti_ball_mph=40.0)
+    ops = FoldedPickingOps(FOLDED_SWING, pick=pick, heard_ball=48.0, verdict=refused)
+    shot = measurement(corrected=40.0)
+    camera = BallNotSeen(timed, status="ok")
+    worker, posted = worker_for(tmp_path, monkeypatch, ops, shot=shot, camera=camera)
+    worker.ball_sizes = sizes_with("left", left=True)
+
+    assert measure(worker, monkeypatch, shot=shot) == "shot"
+
+    assert posted[0]["ball_speed_mph"] == speed
+    assert posted[0].get("ball_speed_source") == source
+    # timed once per swing, with Setup's geometry, as every later use of it needs
+    assert set(camera.rigs[0]) == {"geometry", "case_pitch_deg", "case_roll_deg"}
+
+
+def test_an_unsettled_pick_against_a_folded_ball_keeps_the_ti_ball_as_unsure(
+    tmp_path, monkeypatch
+):
+    pick = BallPick(48.0, "unsure", 48.0, 60.0, 20.0, 2.4, 3.0)
+    ops = FoldedPickingOps(FOLDED_SWING, pick=pick, heard_ball=48.0)
+    shot = measurement(corrected=60.0)
+    camera = BallNotSeen(status="ok")
+    worker, posted = worker_for(tmp_path, monkeypatch, ops, shot=shot, camera=camera)
+    worker.ball_sizes = sizes_with("left", left=True)
+
+    measure(worker, monkeypatch, shot=shot)
+
+    assert posted == [{"ball_speed_mph": 60.0, "ball_speed_source": "unsure"}]
+    assert logged(tmp_path)["status_reason_code"] == "unsure_low_rate"
+
+
+@pytest.mark.parametrize(("timed", "source"), [(None, "unsure"), (48.5, None)])
+def test_a_folded_ball_near_the_tis_does_not_overrule_the_camera(
+    tmp_path, monkeypatch, timed, source
+):
+    """The fit saw no ball leave; the OPS's 48 mph "agreed" with the TI's 50, but any
+    fast ball folds onto some slow speed. Kept as unsure, not posted as sure."""
+    agree = ClubSpeedVerdict(None, LOW_RATE, ops_ball_mph=48.0, ti_ball_mph=50.0)
+    ops = FoldedPickingOps(FOLDED_SWING, heard_ball=48.0, verdict=agree)
+    shot = measurement(corrected=50.0)
+    worker, posted = worker_for(tmp_path, monkeypatch, ops, shot=shot, camera=BallNotSeen(timed))
+    worker.ball_sizes = sizes_with(
+        "unknown", unclear=[[300, 234, "emptied slowly"]], found=[301.0, 236.0, 12.0]
+    )
+
+    assert measure(worker, monkeypatch, shot=shot) == "shot"
+
+    assert posted[0].get("ball_speed_source") == source
+    assert posted[0]["ball_speed_mph"] == 50.0  # the TI's: the folded read comes last
+
+
+def test_a_fast_ti_line_beside_a_folded_read_is_kept_when_the_check_could_not_tell(
+    tmp_path, monkeypatch
+):
+    """This swing raised a NameError in the radar worker and was never logged."""
+    ops = FoldedPickingOps(FOLDED_SWING, heard_ball=48.0)
+    shot = measurement(corrected=92.9, low=True, quality="reject")
+    shot.track.rms_bins = 0.31
+    worker, posted = worker_for(tmp_path, monkeypatch, ops, shot=shot, camera=BallNotSeen())
+    worker.ball_sizes = sizes_with("unknown")
+
+    assert measure(worker, monkeypatch, shot=shot) == "shot"
+
+    assert posted == [{"ball_speed_mph": 92.9, "ball_speed_source": "unsure"}]
