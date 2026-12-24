@@ -6,12 +6,14 @@ import json
 import threading
 import time
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from test_clock_sync import NOW, REAL, FakeClock, a_shot, jump_now
 
-from openflight import clock_sync
-from openflight.clock_sync import ClockGuard, ClockService, RecorderClockNotes
+from openflight import clock_sync, server
+from openflight.clock_sync import ClockGuard, ClockService, Jump, RecorderClockNotes
+from openflight.phone_catch_up import PhoneShotCache
 from openflight.session_logger import SessionLogger
 
 DAY = 86400.0
@@ -147,3 +149,54 @@ def test_the_recorder_takes_its_baseline_before_it_names_the_folder():
     named = source.index('session_dir = args.outdir / time.strftime("%Y%m%d_%H%M%S")')
     assert source.index("clock_guard = ClockGuard().prime()") < named
     assert "RecorderClockNotes(session_dir, guard=clock_guard).start()" in source[named:]
+
+
+# --- phones and the kiosk after the shots were re-dated ----------------------------------
+
+
+@pytest.fixture
+def played(monkeypatch, tmp_path):
+    """The server with two shots published to phones, then a 3-day clock jump."""
+    log = SessionLogger(log_dir=tmp_path, enabled=True)
+    log.start_session(mode="mock")
+    monitor = server.MockLaunchMonitor()
+    events = []
+    monkeypatch.setattr(server, "monitor", monitor)
+    monkeypatch.setattr(server, "phone_shot_cache", PhoneShotCache())
+    monkeypatch.setattr(server, "get_session_logger", lambda: log)
+    monkeypatch.setattr(server.socketio, "emit", lambda *a, **k: None)
+    monkeypatch.setattr(server, "_publish_phone_event", events.append)
+    for number in (1, 2):
+        shot = a_shot(number)
+        monitor._shots.append(shot)
+        log.log_shot(shot)
+        server._publish_phone_shot(server.shot_to_dict(shot), final=True, enrichment=None)
+    old = [shot.timestamp.isoformat() for shot in monitor._shots]
+    ids = [event_id for event_id, _ in server.phone_catch_up()]
+    server._on_clock_jump(jump_now(3 * DAY), "iPhone")
+    yield SimpleNamespace(monitor=monitor, events=events, old=old, ids=ids, log=log)
+    log.end_session()
+
+
+def test_a_reconnecting_phone_does_not_get_re_dated_shots_as_new(played):
+    assert played.monitor._shots[0].timestamp.isoformat() != played.old[0]
+    assert [event_id for event_id, _ in server.phone_catch_up()] == played.ids
+    assert [event_id for event_id, _ in server.phone_catch_up(played.ids[-1])] == played.ids[-1:]
+    # a second jump keeps the first identity too
+    first = played.monitor._shots[0].timestamp
+    delta = time.time() - time.monotonic() + 3 * DAY
+    server._on_clock_jump(Jump(-600.0, time.monotonic(), delta, delta - 600.0), "NTP")
+    assert (played.monitor._shots[0].timestamp - first).total_seconds() == pytest.approx(-600)
+    assert [event_id for event_id, _ in server.phone_catch_up()] == played.ids
+
+
+@pytest.mark.parametrize("holds", ["old", "corrected"])
+def test_a_delete_matches_a_client_holding_either_time(played, holds):
+    shot = played.monitor._shots[0]
+    times = {"old": played.old[0], "corrected": shot.timestamp.isoformat()}
+    assert server.apply_delete_shot({"timestamp": times[holds]})[1] == 200
+    assert [s.shot_number for s in played.monitor._shots] == [2]
+    # phones may hold either time as well, those away now included
+    assert {e["timestamp"] for e in played.events} == set(times.values())
+    away = {e["timestamp"] for e in server.phone_deletion_catch_up(played.ids[-1])}
+    assert away == set(times.values())

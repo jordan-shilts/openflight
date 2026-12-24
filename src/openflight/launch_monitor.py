@@ -282,6 +282,9 @@ class Shot:
     profile_id: str = ""
     profile_name: str = ""
     readings_data: Optional[list] = None
+    # The first ``timestamp`` of a shot re-dated after a clock jump. Clients
+    # were told of the shot by it, so it stays the shot's identity.
+    timestamp_uncorrected: Optional[datetime] = None
     camera_replay: Optional[dict] = None
     angle_source: Optional[str] = None  # "radar", "camera", "estimated", or None
     club_angle_deg: Optional[float] = None  # Club angle of attack from K-LD7 (vertical)
@@ -445,6 +448,11 @@ class Shot:
             "profile_id": self.profile_id,
             "profile_name": self.profile_name,
             "timestamp": self.timestamp.isoformat(),
+            **(
+                {"timestamp_uncorrected": self.timestamp_uncorrected.isoformat()}
+                if self.timestamp_uncorrected is not None
+                else {}
+            ),
             "impact_timestamp": self.impact_timestamp,
             "peak_magnitude": self.peak_magnitude,
             "readings_count": len(self.readings),

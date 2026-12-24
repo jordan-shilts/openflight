@@ -106,8 +106,10 @@ def stable_shot_event_id(shot_data: Mapping) -> str:
     ``timestamp`` is fixed at detection and ``shot_number`` at callback time,
     so both publications of the same shot hash to the same UUID while shots
     from different logging sessions (whose numbers restart at one) do not.
+    A shot re-dated after a clock jump keeps the id it was first sent with
+    (``timestamp_uncorrected``), or phones would add it again as a new shot.
     """
-    timestamp = shot_data["timestamp"]
+    timestamp = shot_data.get("timestamp_uncorrected") or shot_data["timestamp"]
     if not isinstance(timestamp, str) or not timestamp:
         raise ValueError("Shot timestamp must be a non-empty string")
     shot_number = shot_data.get("shot_number")

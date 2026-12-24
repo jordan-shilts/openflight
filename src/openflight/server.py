@@ -2578,6 +2578,8 @@ def _on_clock_jump(jump: pi_clock.Jump, source: str) -> None:
     if monitor is not None and corrected_shots:
         for shot in getattr(monitor, "_shots", []):
             if shot.shot_number in corrected_shots and isinstance(shot.timestamp, datetime):
+                if shot.timestamp_uncorrected is None:
+                    shot.timestamp_uncorrected = shot.timestamp
                 shot.timestamp = shot.timestamp + timedelta(seconds=jump.offset_s)
         socketio.emit("session_state", _session_state_payload())
     socketio.emit("clock_set", {"source": source, "offset_s": round(jump.offset_s, 1)})
@@ -3221,6 +3223,20 @@ def _unregister_camera_replay(shot: Shot) -> None:
         logger.warning("[CAMERA] Could not unregister replay %s: %s", replay_id, error)
 
 
+def _shot_timestamps(shot) -> list[str]:
+    """The times clients may know a shot by: its own, and the one before a clock jump."""
+    first = getattr(shot, "timestamp_uncorrected", None)
+    return [stamp.isoformat() for stamp in (shot.timestamp, first) if stamp is not None]
+
+
+def _known_timestamps(timestamp: str) -> list[str]:
+    """Every time the session shot with this timestamp is known by (at least the given one)."""
+    for shot in getattr(monitor, "_shots", None) or []:
+        if timestamp in (known := _shot_timestamps(shot)):
+            return known
+    return [timestamp]
+
+
 def _delete_session_row(timestamp: str) -> bool:
     """Delete one shot or swing-speed rep by UI timestamp."""
     from .swing_speed import SwingSpeedMonitor  # pylint: disable=import-outside-toplevel
@@ -3242,7 +3258,7 @@ def _delete_session_row(timestamp: str) -> bool:
     if shots is None:
         return False
     for index, shot in enumerate(shots):
-        if shot.timestamp.isoformat() == timestamp:
+        if timestamp in _shot_timestamps(shot):
             _unregister_camera_replay(shot)
             del shots[index]
             return True
@@ -3573,6 +3589,7 @@ def apply_delete_shot(payload):
     history marks them ``deleted``.
     """
     timestamp = payload.get("timestamp") if isinstance(payload, dict) else None
+    known_as = _known_timestamps(timestamp)
     deleted = _delete_session_row(timestamp)
 
     if not deleted:
@@ -3591,8 +3608,10 @@ def apply_delete_shot(payload):
     # When the mark could not be saved, the screen says that the shot still counts.
     socketio.emit("shot_deleted", {"timestamp": timestamp, "remembered": remembered})
     # Remembered so a phone that is away now hears of it when it reconnects.
-    phone_shot_cache.remember_deletion(timestamp)
-    _publish_phone_event(build_shot_deleted_event(timestamp))
+    # A phone may hold a re-dated shot under either of its times: name both.
+    for known in known_as:
+        phone_shot_cache.remember_deletion(known)
+        _publish_phone_event(build_shot_deleted_event(known))
     return {"status": "deleted", "timestamp": timestamp}, 200
 
 
