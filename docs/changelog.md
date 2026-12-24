@@ -60,6 +60,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   out behind it, and the line then rests more quietly. Heights are drawn to one
   scale from shot to shot, except that the camera steps in for a chip and a shot over
   130 ft is drawn to fit. Data shows its tiles over the same range.
+- **A tap on the flight turns it to the view from above**, with your last 20 shots with
+  that club as faint lines, and another tap turns it back.
 - **Data groups what no shot has had**, such as spin axis and club path, in one
   tile, which leaves more room for the numbers that were read.
 - **Every missing or doubtful number says why** in a few words.

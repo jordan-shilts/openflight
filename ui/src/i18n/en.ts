@@ -381,6 +381,7 @@ export const en = {
   'shot.directionNotRead': 'Direction was not read.',
   'shot.directionNotAimed': 'Left or right not known: camera not aimed.',
   'shot.usualRange': 'Your usual: {low} to {high}',
+  'shot.fromAbove': 'See the flight from above',
   'shot.replayFlight': 'Replay flight',
   'shot.showBig': 'Show {metric} full screen',
   'shot.closeBig': 'Close the full screen number',

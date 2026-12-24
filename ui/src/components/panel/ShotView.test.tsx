@@ -71,6 +71,7 @@ interface Options {
   drill?: Drill | null;
   status?: string;
   old?: boolean;
+  above?: boolean;
 }
 
 function render(
@@ -84,6 +85,7 @@ function render(
     status,
     old,
     animate = false,
+    above = false,
   }: Options = {}
 ) {
   return renderToString(
@@ -95,6 +97,7 @@ function render(
       unitSystem={units}
       selectedMetricId={pinned}
       bigNumber={big}
+      fromAbove={above}
       drill={drill}
       statusBanner={status}
       old={old}
@@ -197,6 +200,26 @@ describe('ShotView', () => {
     expect(html).toMatch(/class="flight-card".*Replay flight/s);
     expect(html.match(/Replay flight/g)).toHaveLength(1);
     expect(plain(render(makeShot({ angle_source: 'estimated' })))).toMatch(/Apex \d+ ft estimated/);
+  });
+
+  it('says from above how far off the line the ball came down, in place of its height', () => {
+    const html = render(makeShot(), { above: true });
+
+    expect(html).toMatch(/shot-view__apex--landing"[^>]*>(\d+ yds (left|right)|On the target line)</);
+    expect(plain(html)).not.toContain('Apex');
+    expect(html).toMatch(/aria-pressed="true"[^>]*>.*See the flight from above/s);
+    expect(render(makeShot(), { above: true, units: 'metric' })).toMatch(/--landing"[^>]*>(\d+ m |On the)/);
+    expect(render(makeShot())).toMatch(/aria-pressed="false"[^>]*>.*See the flight from above/s);
+  });
+
+  it('offers the view from above only when the direction was measured, or a spin axis curved the flight', () => {
+    const undirected = { angle_source: 'estimated', launch_angle_horizontal_source: 'estimated' } as const;
+
+    const html = render(makeShot(undirected), { above: true });
+    expect(html).not.toContain('See the flight from above');
+    expect(plain(html)).toContain('Apex');
+    expect(render(makeShot({ ...undirected, spin_axis_deg: 6 }))).toContain('See the flight from above');
+    expect(render(makeShot({ ball_speed_source: 'unsure' }), { above: true })).not.toContain('from above');
   });
 
   it('keeps the flight during a drill, and draws none for a shot without one', () => {

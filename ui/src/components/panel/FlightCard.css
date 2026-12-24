@@ -37,3 +37,21 @@
 .shot-view--old .flight-card dl {
   opacity: var(--old-shot-opacity);
 }
+
+/* A tap anywhere on the flight is a tap on this button; the numbers and a drill's banner lie over it. */
+.shot-view__turn::before {
+  content: '';
+  position: absolute;
+  right: calc(-1 * var(--gap));
+  bottom: 100%;
+  width: 58cqw;
+  height: 62cqh;
+}
+
+.shot-view .shot-view__turn {
+  margin-right: 0;
+}
+
+.shot-view__scene > .drill-banner {
+  z-index: 1;
+}

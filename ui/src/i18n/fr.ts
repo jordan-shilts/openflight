@@ -383,6 +383,7 @@ export const fr: Messages = {
   'shot.directionNotRead': 'La direction n’a pas été lue.',
   'shot.directionNotAimed': 'Côté inconnu : caméra non visée.',
   'shot.usualRange': 'D’habitude : {low} à {high}',
+  'shot.fromAbove': 'Voir le vol de dessus',
   'shot.replayFlight': 'Revoir le vol',
   'shot.showBig': 'Afficher {metric} en plein écran',
   'shot.closeBig': 'Fermer le nombre en plein écran',

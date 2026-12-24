@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { ShotTrajectory } from '../../types/shot';
 import {
+  aboveView,
   drawFlight,
   liftToScale,
   project,
@@ -120,6 +121,55 @@ describe('range scene', () => {
   });
 });
 
+describe('the range from above', () => {
+  const shots = (...sides: number[]) => sides.map((side) => toRangePoints(flight(150, 90, side)));
+
+  it('has up as away, left as left, and no height', () => {
+    const view = aboveView(KIOSK, shots(-6));
+    const tee = project(view, 0, 0, 0);
+    expect(project(view, 150, 0, 0)).toEqual({ x: tee.x, y: expect.any(Number) });
+    expect(project(view, 150, 0, 0).y).toBeLessThan(tee.y);
+    expect(project(view, 150, 0, -6).x).toBeLessThan(tee.x);
+    expect(project(view, 150, 0, 6).x).toBeGreaterThan(tee.x);
+    expect(project(view, 80, 30, 0)).toEqual(project(view, 80, 0, 0));
+  });
+
+  it.each([
+    ['a chip', 8, 1],
+    ['a 7 iron', 145, -8],
+    ['a sliced drive', 250, 70],
+    ['a wild one', 120, -100],
+  ])('keeps all of %s beside the numbers and under the header on every screen', (_name, carry, side) => {
+    for (const size of SCREENS) {
+      const points = toRangePoints(flight(carry, 80, side));
+      const view = aboveView(size, [points]);
+      for (const point of points) {
+        const at = project(view, point.distance, point.height, point.lateral);
+        expect(at.y).toBeGreaterThan(size.height * 0.2);
+        expect(at.y).toBeLessThan(size.height);
+        expect(at.x).toBeGreaterThan(size.width * (view.portrait ? 0.05 : 0.42));
+        expect(at.x).toBeLessThan(size.width * 0.96);
+      }
+    }
+  });
+
+  it('makes room for the widest and longest of the earlier shots', () => {
+    const alone = aboveView(KIOSK, shots(0)).above!;
+    const together = aboveView(KIOSK, [...shots(0, 60), toRangePoints(flight(250, 90))]).above!;
+    expect(together.along).toBeLessThan(alone.along);
+    expect(together.across).toBeLessThan(alone.across);
+  });
+
+  it('is halfway between the two views halfway through the turn', () => {
+    const from = rangeView(KIOSK);
+    const to = aboveView(KIOSK, shots(0));
+    const at = (view: Parameters<typeof project>[0]) => project(view, 100, 10, 5);
+    const middle = at({ ...to, from, share: 0.5 });
+    expect(middle.x).toBeCloseTo((at(from).x + at(to).x) / 2);
+    expect(middle.y).toBeCloseTo((at(from).y + at(to).y) / 2);
+  });
+});
+
 describe('the flight on the range', () => {
   /** A canvas that only remembers what was asked of it. */
   const recorder = () => {
@@ -143,7 +193,15 @@ describe('the flight on the range', () => {
   const draw = (changes: Partial<FlightDrawing> = {}) => {
     const { ctx, calls, stops } = recorder();
     const flown = smoothFlight(toRangePoints(flight(145, 84)));
-    drawFlight(ctx, rangeView(KIOSK), { flown, settled: 0, broken: false, earlier: [], opacity: 1, ...changes });
+    drawFlight(ctx, rangeView(KIOSK), {
+      flown,
+      settled: 0,
+      broken: false,
+      earlier: [],
+      overhead: 0,
+      opacity: 1,
+      ...changes,
+    });
     return { names: calls.map(([name]) => name), stops };
   };
   const strengths = (stops: string[]) =>
@@ -157,6 +215,17 @@ describe('the flight on the range', () => {
     expect(restHead).toBeLessThan(head);
     expect(restTail).toBeGreaterThan(tail);
     expect(restTail).toBeGreaterThan(0.2);
+  });
+
+  it('leaves only dots of the earlier shots from behind the ball, and draws their latest lines from above', () => {
+    const earlier = Array.from({ length: 30 }, (_, index) => toRangePoints(flight(140, 80, index - 15)));
+    const count = (names: string[], name: string) => names.filter((other) => other === name).length;
+    const behind = draw({ earlier }).names;
+    expect(count(behind, 'stroke')).toBe(0);
+    expect(count(behind, 'ellipse')).toBe(count(draw().names, 'ellipse') + 30);
+    const above = draw({ earlier, overhead: 1 }).names;
+    expect(count(above, 'stroke')).toBe(20);
+    expect(count(above, 'ellipse')).toBe(count(behind, 'ellipse'));
   });
 
   it('breaks the line of a guess, and draws none before there is a flight', () => {

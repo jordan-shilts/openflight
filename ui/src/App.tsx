@@ -156,6 +156,7 @@ function AppContent() {
   const [statsView, setStatsView] = useState<StatsView>('me');
   const [liveView, setLiveView] = useState<LiveView>('shot');
   const [bigNumber, setBigNumber] = useState(false);
+  const [fromAbove, setFromAbove] = useState(false);
   const shotHistory = useShotHistoryStore((state) => state.rows);
   const loadShotHistory = useShotHistoryStore((state) => state.load);
   const deletionNotSaved = useSystemStore((state) => state.deletionNotSaved);
@@ -484,6 +485,8 @@ function AppContent() {
                 history={shotHistory}
                 bigNumber={bigNumber}
                 onBigNumberChange={setBigNumber}
+                fromAbove={fromAbove}
+                onFromAboveChange={setFromAbove}
               />
             </ShotProcessingArea>
             {debugMode && <SimShotBadges latestSimShots={latestSimShots} />}
