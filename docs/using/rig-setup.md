@@ -120,9 +120,22 @@ the capture. The recorder takes `--iwr6843-config`:
 | Profile | Frames and samples | Wait |
 | --- | --- | --- |
 | `iwr6843_l3dump_ball_16f3ms_53bin_iq8.cfg` (default) | Flight frames only, 8-bit | about 2.4 s |
+| `iwr6843_l3dump_ball_16f3ms_trim_iq8.cfg` | The default without the range the ball search never reads | about 2.1 s |
 | `iwr6843_l3dump_ball_16f3ms_53bin_iq16.cfg` | Flight frames only, 16-bit | about 4.7 s |
 | `iwr6843_l3dump_wide_24f3ms_53bin_iq16.cfg` | Everything, 16-bit | about 7.0 s |
 
 The ball profiles drop the frames from before the camera trigger, which hold
 no flight the ball estimators keep. Use the 16-bit ball profile to check
-whether 8-bit samples cost any accuracy on your rig.
+whether 8-bit samples cost any accuracy on your rig. The trimmed profile gave
+the same balls, speeds and angles as the default when 367 recorded captures were
+cut down to it, but it has not been used on a live radar yet. A profile is only a
+start-up setting: leave the flag off and restart the recorder to go back.
+
+To turn it on for the swing recorder's service, add this to its command line and
+restart it (nobody hitting, and no RESET on the radar board):
+
+```bash
+--iwr6843-config config/iwr6843_l3dump_ball_16f3ms_trim_iq8.cfg
+```
+
+Use the file's full path if the service does not start in the recorder's folder.
