@@ -2953,6 +2953,31 @@ class RadarWorker(threading.Thread):
             speed_mph=speed,
         )
 
+    @staticmethod
+    def keep_unsure(capture, payload: dict | None, held: dict | None, record: dict) -> dict | None:
+        """A strike ``camera_strike`` rebuilt from a swing already unsure stays unsure.
+
+        TI 140 and OPS 95 mph off a 55 mph club: neither is a strike
+        (``unsettled_ball``), and with the fit seeing no ball leave the rebuilt
+        shot went up at 95 as the speed radar's measured ball. Neither speed
+        is changed.
+        """
+        unsettled = (record.get("ball_pick") or {}).get("reason") == "unsure"
+        doubted = held is not None and held.get("ball_speed_source") == "unsure"
+        if payload is None or payload.get("ball_speed_source") == "unsure":
+            return payload
+        if not (unsettled or doubted):
+            return payload
+        strike = record.setdefault("camera_strike", {})
+        record["unsure_hit"] = {
+            "ball_speed_mph": payload["ball_speed_mph"],
+            "basis": f"{strike.get('basis', 'the kept strike')}; the radars' balls were unsettled",
+            "code": (record.get("unsure_hit") or {}).get("code", "unsure_radars_disagree"),
+        }
+        strike["ball_speed_source"] = "unsure"
+        print(f"RADAR #{capture.sequence}: kept as unsure, the radars' balls were unsettled")
+        return {**payload, "ball_speed_source": "unsure"}
+
     def unsure_unless_seen(
         self, capture, measurement, payload: dict | None, record: dict, **rig
     ) -> dict | None:
@@ -3627,6 +3652,7 @@ class RadarWorker(threading.Thread):
                         case_pitch_deg=case_pitch,
                         case_roll_deg=case_roll,
                     )
+                    payload = self.keep_unsure(capture, payload, held_payload, record)
                     if payload is None:
                         payload = self.unsure_hit(
                             capture,
