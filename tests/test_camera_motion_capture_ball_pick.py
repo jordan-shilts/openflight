@@ -146,3 +146,42 @@ def test_a_failing_pick_keeps_the_shot(tmp_path, monkeypatch, capsys):
     assert "ball pick failed" in capsys.readouterr().out
 
 
+
+
+def test_an_unsettled_pick_goes_up_unsure_at_the_reading_the_camera_followed():
+    pick = BallPick(200.0, "unsure", 200.0, 230.0, 90.0, 200.0 / 90.0, 230.0 / 90.0)
+    worker = SimpleNamespace(
+        camera_followed=lambda _c, speed, _r, **_k: object() if speed == 200.0 else None
+    )
+    record = {}
+    capture = SimpleNamespace(sequence=1, trigger_timestamp=0.0)
+
+    payload = {"ball_speed_mph": 230.0, "launch_angle_vertical": 9.0}
+
+    out = recorder.RadarWorker.unsettled_ball(worker, capture, payload, 200.0, pick, record)
+
+    assert out == {"ball_speed_mph": 200.0, "ball_speed_source": "unsure"}
+    assert record["unsure_hit"]["ball_speed_mph"] == 200.0
+    assert record["ti_ball_overruled"]["reason"] == "unsure"
+
+
+def test_an_unsettled_pick_the_camera_did_not_follow_keeps_the_ti_reading_unsure():
+    pick = BallPick(200.0, "unsure", 200.0, 230.0, 90.0, 200.0 / 90.0, 230.0 / 90.0)
+    worker = SimpleNamespace(camera_followed=lambda *_a, **_k: None)
+    record = {}
+
+    out = recorder.RadarWorker.unsettled_ball(
+        worker,
+        SimpleNamespace(sequence=1, trigger_timestamp=0.0),
+        {"ball_speed_mph": 230.0, "launch_angle_vertical": 9.0},
+        200.0,
+        pick,
+        record,
+    )
+
+    assert out == {
+        "ball_speed_mph": 230.0,
+        "launch_angle_vertical": 9.0,
+        "ball_speed_source": "unsure",
+    }
+    assert "ti_ball_overruled" not in record

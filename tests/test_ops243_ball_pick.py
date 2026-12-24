@@ -108,3 +108,46 @@ def test_a_wedge_without_a_clean_early_ball_line_keeps_the_terminal_pick():
 
     assert proc._early_anchor_club(timeline, 87.0, 103.0, proc.WEDGE_EARLY_SMASH) is None
     assert speed is not None
+
+
+# -- 2026-12-23 #64 and 2026-12-19 #88: both radars measured, the club decides -------
+
+
+def test_the_driver_ti_ball_slower_than_its_club_gives_way(monkeypatch):
+    """12-23 12:00:06: TI 74.3 mph off a 109.1 mph club (smash 0.68), OPS 159.8 (1.46)."""
+    pick = pick_ball(ops_capture(monkeypatch, 159.76, 109.06), 74.3, club="driver")
+
+    assert pick is not None and pick.reason == "smash"
+    assert pick.ball_mph == pytest.approx(159.76)
+
+
+def chip_capture(monkeypatch, ball, club, *, folds=None):
+    """A chip's dump: no full swing, the chip's ball; ``club`` is the wedge's own pick."""
+    capture = OPSCapture(0.0, "ok", ball_speed_mph=ball, club_speed_mph=club, folds_above_mph=folds)
+    evidence = SwingEvidence(0, None, None, chip_ball_mph=ball)
+    monkeypatch.setattr(ocs, "swing_evidence", lambda _c: evidence)
+    return capture
+
+
+def test_a_chip_ti_ball_twice_its_club_gives_way_to_the_chips_ball(monkeypatch):
+    """12-19 17:49:45, lob wedge: TI 63.5 mph (smash 2.07 off 30.6), OPS 34.6 (1.13)."""
+    pick = pick_ball(chip_capture(monkeypatch, 34.62, 30.65), 63.5, club="lw")
+
+    assert pick is not None and pick.reason == "smash"
+    assert pick.ball_mph == pytest.approx(34.62)
+    assert pick.ti_smash == pytest.approx(63.5 / 30.65)
+
+
+def test_a_folded_dump_never_overrules_a_ti_ball_past_its_fold(monkeypatch):
+    """12-12 14:11, read at 10 ksps (folds above 69.5 mph): 9-irons at 108-129 mph
+    off the TI looked like 17-20 mph chips on the OPS."""
+    folded = chip_capture(monkeypatch, 17.9, 13.7, folds=69.5)
+
+    assert pick_ball(folded, 108.9, club="9-iron") is None
+
+
+def test_radars_the_club_cannot_settle_make_the_hit_unsure(monkeypatch):
+    # neither 230 nor 200 mph is a 7-iron strike off a 90 mph club
+    pick = pick_ball(ops_capture(monkeypatch, 200.0, 90.0), 230.0, club="7-iron")
+
+    assert pick is not None and pick.reason == "unsure"

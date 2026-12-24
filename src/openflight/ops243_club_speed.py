@@ -598,6 +598,9 @@ SMASH_HIGH_MAX = 1.6
 # 2026-12-19 the capped low TI read 3-5 mph under an OPS that the uncapped TI
 # agreed with to ~1 mph.
 LOW_TI_UNDER_MPH = 2.0
+# A dump read at a low rate folds speeds above ``folds_above_mph``: a TI ball
+# at this share of that or more may have folded, so the OPS can't overrule it.
+FOLDED_TI_SHARE = 0.9
 
 
 def physical_smash(club: Optional[str]) -> tuple[float, float]:
@@ -637,6 +640,7 @@ def pick_ball(  # pylint: disable=too-many-return-statements
     club: Optional[str] = None,
     ti_quality: Optional[str] = None,
     ti_capped: bool = False,
+    processor: Optional[RollingBufferProcessor] = None,
 ) -> Optional[BallPick]:
     """The OPS's ball when it, not the TI's, is the strike's; None keeps the TI's.
 
@@ -647,19 +651,37 @@ def pick_ball(  # pylint: disable=too-many-return-statements
     * the two disagree (``ball_tolerance_mph``): the OPS's wins when its ball is
       physical against the OPS's club (``physical_smash``) and the TI's is not,
       or the TI's line ended at the Net cap (``ti_capped``: it was cut there);
+    * they disagree and neither ball is physical against the club: it can't be
+      settled, and the pick's reason is "unsure" (the hit is kept as unsure,
+      never sent to a simulator, not posted at either number);
     * they agree, but the TI's line is of quality "low" and LOW_TI_UNDER_MPH or
       more under the OPS's: the OPS's wins.
 
     The club is the OPS's own pick for no club in particular (its plateau before
-    the ball), not the wedges' terminal pick, which sits at the ball.
+    the ball), not the wedges' terminal pick, which sits at the ball. A chip's
+    ball (``SwingEvidence.chip``) counts too, against the club's own pick
+    (``club_speed_for``: a wedge's is read before the ball's line appears):
+    2026-12-19 17:49:45, a lob wedge chip, the TI read 63.5 mph (smash 2.07 off
+    the 30.6 mph club) and the OPS 34.6 (1.13), and the 63.5 went up.
     """
     if capture is None or capture.status != "ok" or ti_ball_mph is None or ti_ball_mph <= 0:
         return None
-    evidence = swing_evidence(capture)
-    if evidence is None or evidence.ball_mph is None:
+    folds = capture.folds_above_mph
+    if folds is not None and ti_ball_mph >= FOLDED_TI_SHARE * folds:
+        # read at a low rate (2026-12-12 14:11, 10 ksps): a TI ball that fast
+        # folded back into the OPS's readings, which can't overrule it
         return None
-    ops_ball = evidence.ball_mph
-    club_mph = capture.club_speed_mph
+    evidence = swing_evidence(capture)
+    if evidence is None:
+        return None
+    if evidence.ball_mph is not None:
+        ops_ball = evidence.ball_mph
+        club_mph = capture.club_speed_mph
+    elif evidence.chip:
+        ops_ball = evidence.chip_ball_mph
+        club_mph = capture.club_speed_for(club, processor)
+    else:
+        return None
     has_club = club_mph is not None and club_mph > 0
     ops_smash = ops_ball / club_mph if has_club else None
     ti_smash = ti_ball_mph / club_mph if has_club else None
@@ -680,6 +702,8 @@ def pick_ball(  # pylint: disable=too-many-return-statements
         return pick("smash")
     if ops_physical and ti_capped:
         return pick("capped")
+    if not ops_physical and not ti_physical:
+        return pick("unsure")
     return None
 
 
@@ -869,6 +893,7 @@ class OPS243ClubSpeed(threading.Thread):
             club=club,
             ti_quality=ti_quality,
             ti_capped=ti_capped,
+            processor=self.processor,
         )
 
     def evidence_for(

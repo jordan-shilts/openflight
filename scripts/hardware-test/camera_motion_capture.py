@@ -2408,6 +2408,8 @@ class RadarWorker(threading.Thread):
             return payload
         ball = round(pick.ball_mph, 1)
         record["ball_pick"] = pick.to_record()
+        if pick.reason == "unsure":
+            return self.unsettled_ball(capture, payload, ball, pick, record)
         if pick.reason == "low_quality":
             print(
                 f"RADAR #{capture.sequence}: the TI's low line read {ti_ball:.1f} mph, under"
@@ -2432,6 +2434,35 @@ class RadarWorker(threading.Thread):
             "reason": pick.reason,
         }
         return {"ball_speed_mph": ball, "ball_speed_source": "ops243"}
+
+    def unsettled_ball(self, capture, payload: dict, ops_ball: float, pick, record: dict) -> dict:
+        """A hit whose radars disagree with neither ball a strike off the club.
+
+        It can't be settled, so it goes up as unsure: shown, never sent to a
+        simulator, and never posted as a measured shot at either number. It is
+        shown at the reading the camera followed, else the TI's (with its
+        angles). Neither speed is changed.
+        """
+        ti_ball = payload["ball_speed_mph"]
+        speed, basis = ti_ball, "the TI radar's; the radars disagree and neither fits the club"
+        if self.camera_followed(capture, ti_ball, record) is None and (
+            self.camera_followed(capture, ops_ball, record) is not None
+        ):
+            speed, basis = ops_ball, "the speed radar's, the camera followed the ball"
+            record["ti_ball_overruled"] = {
+                "ti_ball_mph": ti_ball,
+                "ops_ball_mph": round(pick.ops_ball_mph, 2),
+                "reason": "unsure",
+            }
+        print(
+            f"RADAR #{capture.sequence}: the TI's {ti_ball:.1f} mph and the speed radar's"
+            f" {ops_ball:.1f} mph disagree, neither a strike off a {pick.club_mph:.1f} mph"
+            f" club: hit kept, speed unsure: {speed:.1f} mph"
+        )
+        record["unsure_hit"] = {"ball_speed_mph": speed, "basis": basis}
+        out = dict(payload) if speed == ti_ball else {"ball_speed_mph": speed}
+        out["ball_speed_source"] = "unsure"
+        return out
 
     def add_club_speed(self, capture, measurement, payload, club, record: dict):
         """The payload with the OPS243's club speed when its gates pass, else unchanged.
@@ -3203,6 +3234,7 @@ class RadarWorker(threading.Thread):
                         speed_mph=(
                             payload["ball_speed_mph"]
                             if payload.get("ball_speed_source") == "ops243"
+                            or "ti_ball_overruled" in record
                             else None
                         ),
                     )
