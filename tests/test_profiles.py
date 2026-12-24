@@ -425,3 +425,37 @@ class TestEnvDoesNotTouchUserConfig:
         assert user_roster.read_text(encoding="utf-8") == "do-not-touch"
         assert isolated.exists()
         assert isolated != user_roster
+
+
+class TestBag:
+    """Each player's own clubs."""
+
+    def test_no_bag_until_one_is_set(self, store_path):
+        assert ProfileStore(store_path).get_active().bag is None
+
+    def test_a_bag_belongs_to_one_player_and_survives_a_restart(self, store_path):
+        store = ProfileStore(store_path)
+        morgan = store.get_active()
+        taylor = store.add("Taylor")
+
+        assert store.set_bag(morgan.id, ["putter", "7-iron", "driver", "7-iron", "spoon", None])
+
+        reloaded = {p.id: p.bag for p in ProfileStore(store_path).list()}
+        assert reloaded == {morgan.id: ["driver", "7-iron", "putter"], taylor.id: None}
+
+    def test_other_settings_are_kept(self, store_path):
+        store = ProfileStore(store_path)
+        player = store.add("Taylor", origin="monitor")
+        store.set_bag(player.id, ["driver"])
+        assert store.get_active().settings == {"origin": "monitor", "bag": ["driver"]}
+
+    @pytest.mark.parametrize("clubs", [None, [], "driver", ["unknown"], ["spoon"], {"driver": 1}])
+    def test_an_empty_or_unreadable_bag_changes_nothing(self, store_path, clubs):
+        store = ProfileStore(store_path)
+        player = store.get_active()
+        store.set_bag(player.id, ["driver"])
+        assert not store.set_bag(player.id, clubs)
+        assert store.get_active().bag == ["driver"]
+
+    def test_unknown_player_is_refused(self, store_path):
+        assert not ProfileStore(store_path).set_bag("ghost", ["driver"])

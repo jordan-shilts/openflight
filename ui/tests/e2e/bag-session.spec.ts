@@ -10,6 +10,7 @@ import {
   withControlSocket,
   openView,
   textOnEveryPage,
+  waitForEvent,
 } from './helpers';
 
 /** Eight stored shots with each of ten clubs for the seeded profile, plus two with the lob wedge. */
@@ -65,7 +66,6 @@ for (const viewport of KIOSK_VIEWPORTS) {
 
     test('bag shows the gap and every club, opens a tapped club and says what counted', async ({ page }) => {
       await open(page, 'Bag');
-      await expect(page.getByText('Widest gap: 7i to 8i, 26 yds.')).toBeVisible();
       const tiles = page.locator('.club-tile');
       await expect(tiles).toHaveCount(11);
       for (const tile of await tiles.all()) {
@@ -75,16 +75,18 @@ for (const viewport of KIOSK_VIEWPORTS) {
       expect(await fitsSideways(page)).toBe(true);
 
       await page.getByRole('button', { name: 'Pitching Wedge', exact: false }).tap();
-      await expect(page.getByRole('region', { name: 'Pitching Wedge' })).toContainText('8 of 10 land');
-      await page.getByRole('button', { name: '82 shots saved, all counted.' }).tap();
-      const counted = page.getByRole('dialog', { name: '82 shots saved, all counted.' });
+      await expect(page.getByRole('region', { name: 'Pitching Wedge' })).toContainText(/\d+–\d+ yds/);
+      await page.getByRole('button', { name: 'About Bag' }).tap();
+      const counted = page.getByRole('dialog', { name: 'Bag' });
       await expect(counted).toBeInViewport({ ratio: 1 });
+      await expect(counted).toContainText('Widest gap: 7i to 8i, 26 yds.');
+      await expect(counted).toContainText('82 shots saved, all counted.');
       await expect(counted).toContainText('Shots counted: 8.');
       await counted.getByRole('button', { name: 'Close' }).tap();
       await expect(counted).toBeHidden();
 
       await page.getByRole('button', { name: 'Lob Wedge', exact: false }).tap();
-      await expect(page.getByRole('region', { name: 'Lob Wedge' })).toContainText('5 full shots give a usual distance');
+      await expect(page.getByRole('region', { name: 'Lob Wedge' })).toContainText('2 of 5 shots');
     });
 
     test('bag reaches every club of a full bag with the page buttons, without picking one', async ({ page }) => {
@@ -107,6 +109,42 @@ for (const viewport of KIOSK_VIEWPORTS) {
 
       await tiles.getByRole('button', { name: 'Lob Wedge', exact: false }).tap();
       await expect(page.getByRole('region', { name: 'Lob Wedge' })).toBeVisible();
+    });
+
+    test('a player’s own bag is picked by touch, and Change club offers the same clubs', async ({ page }) => {
+      // A player of its own: the next test's reset takes the bag away with them.
+      await withControlSocket(async (socket) => {
+        const added = waitForEvent(socket, 'profiles');
+        socket.emit('add_profile', { name: 'Morgan' });
+        await added;
+      });
+      await open(
+        page,
+        'Bag',
+        STORED_SHOTS.map((shot) => ({ ...shot, profile_name: 'Morgan' }))
+      );
+      await page.getByRole('button', { name: 'Edit Morgan’s bag' }).tap();
+      const editor = page.getByRole('dialog', { name: 'Morgan’s bag' });
+      await expect(editor).toBeInViewport({ ratio: 1 });
+      for (const club of await editor.locator('.bag-editor button').all()) {
+        await expect(club).toBeInViewport({ ratio: 0.99 });
+        expect((await club.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+      }
+      // The clubs already hit start switched on.
+      await editor.getByRole('button', { name: '3 Wood' }).tap();
+      await editor.getByRole('button', { name: '5 Wood' }).tap();
+      await editor.getByRole('button', { name: 'Save' }).tap();
+      await expect(editor).toBeHidden();
+
+      const mine = ['DR', '5W', '5H', '5i', '6i', '7i', '8i', '9i', 'PW', '52°', '60°', 'PT'];
+      await expect(page.locator('.club-tile__name')).toHaveText(mine);
+      expect(await fitsSideways(page)).toBe(true);
+
+      await openView(page, 'Live');
+      await page.getByRole('button', { name: /^Change club/ }).tap();
+      const picks = page.locator('.picker-overlay__option');
+      await expect(picks).toHaveText(mine);
+      for (const pick of await picks.all()) await expect(pick).toBeInViewport({ ratio: 0.99 });
     });
 
     test('session, shots and stats all show every saved shot', async ({ page }) => {
@@ -134,6 +172,24 @@ for (const viewport of KIOSK_VIEWPORTS) {
       expect(numbers).toEqual(Array.from({ length: total }, (_, index) => String(total - index)));
       await openView(page, 'Stats');
       await expect(page.getByRole('button', { name: `All (${total})` })).toBeVisible();
+    });
+
+    test('session goes back from one club’s balls to all clubs with one tap', async ({ page }) => {
+      await open(page, 'Session');
+      await page.getByRole('button', { name: 'All clubs', exact: true }).tap();
+      await page
+        .getByRole('group', { name: 'Filter by club' })
+        .getByRole('button', { name: /^6 Iron/ })
+        .tap();
+      await expect(page.getByRole('region', { name: '6 Iron' })).toBeVisible();
+
+      const back = page.locator('.session__back');
+      await expect(back).toHaveText('‹ All clubs');
+      await expect(back).toBeInViewport({ ratio: 1 });
+      expect((await back.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+      await back.tap();
+      await expect(page.getByRole('region', { name: 'All clubs' })).toBeVisible();
+      await expect(back).toBeHidden();
     });
 
     test('session opens a ball, deletes it only after a second tap, and recaps without clearing', async ({ page }) => {

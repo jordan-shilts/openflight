@@ -514,6 +514,18 @@ export function SessionPanel({
             />
           ) : (
             <>
+              {listClub === null ? null : (
+                <button
+                  type="button"
+                  className="page__button session__back"
+                  onClick={() => {
+                    setPickedClub(null);
+                    pages.go(0);
+                  }}
+                >
+                  <span aria-hidden="true">‹</span> {t('session.allClubs')}
+                </button>
+              )}
               <div className="session__headings" aria-hidden="true">
                 <span>{t('shots.colClub')}</span>
                 <span>

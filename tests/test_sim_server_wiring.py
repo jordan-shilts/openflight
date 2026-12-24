@@ -10,6 +10,7 @@ import pytest
 
 from openflight.clubs import ClubType
 from openflight.launch_monitor import Shot
+from openflight.profiles import ProfileStore
 from openflight.sim.types import ConnectionState, PlayerUpdate, ShotAck, SimError
 
 
@@ -274,6 +275,24 @@ def test_club_from_a_simulator_is_shared_back_with_simulators(server, monkeypatc
     server._sim_on_inbound("gspro", PlayerUpdate(handed="RH"))
 
     assert listener.shared == [ClubType.IRON_8]
+
+
+def test_a_game_naming_the_only_fairway_wood_wrong_plays_the_players_own(
+    server, monkeypatch, tmp_path
+):
+    store = ProfileStore(tmp_path / "profiles.json")
+    store.set_bag(store.get_active().id, ["driver", "5-wood", "putter"])
+    monkeypatch.setattr(server, "profile_store", store)
+    picked = []
+    fake_monitor = type("M", (), {"set_club": lambda self, c: picked.append(c)})()
+    monkeypatch.setattr(server, "monitor", fake_monitor)
+
+    server._sim_on_inbound("gspro", PlayerUpdate(club=ClubType.WOOD_3))
+    server._sim_on_inbound("gspro", PlayerUpdate(club=ClubType.IRON_4))
+
+    # A club that is not in the bag is still followed.
+    assert picked == [ClubType.WOOD_5, ClubType.IRON_4]
+    assert server.active_club is ClubType.IRON_4
 
 
 def test_inbound_error_emits_status(server):

@@ -120,6 +120,12 @@
   padding: 0 0.4rem;
 }
 
+/* From one club's balls to every club's. */
+.panel-app .session__back {
+  flex: none;
+  text-align: left;
+}
+
 /* ---- the balls ---- */
 .session__headings,
 .panel-app .session__shot {

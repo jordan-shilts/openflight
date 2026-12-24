@@ -1,26 +1,45 @@
 /* The Bag page's own parts; its picture and tiles are in picture.css. */
 
-.bag__gap-sentence {
-  margin: 0;
-  font-weight: 600;
-  font-size: 0.75rem;
-  line-height: 1.3;
+.bag__top {
+  display: flex;
+  align-items: center;
+  gap: var(--gap-in);
 }
 
-.panel-app .bag__tally {
-  width: 100%;
+.bag__player {
+  flex: 1;
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.bag__counted {
-  font-size: 0.8125rem;
-  line-height: 1.4;
+.bag__spread {
+  display: grid;
+  gap: 0.35rem;
+  font-weight: 700;
+  font-size: 0.875rem;
+  line-height: 1.2;
+}
+
+/* Every club as a switch, the same size on every screen. */
+.bag-editor {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(4.2rem, 1fr));
+  gap: var(--gap-in);
+}
+
+.panel-app .bag-editor .page__button {
+  font-size: 1rem;
+}
+
+.panel-app .bag-editor .page__button:not([aria-pressed='true']) {
+  background: var(--color-bg);
+  color: var(--color-text-muted);
 }
 
 .bag__counted > * {
-  margin: 0 0 0.6rem;
+  margin: 0 0 0.5rem;
 }
 
 .bag__counted .page__title {

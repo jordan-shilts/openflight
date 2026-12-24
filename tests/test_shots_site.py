@@ -18,7 +18,14 @@ from openflight.shot_corrections import ShotCorrections, shot_corrections_path
 TOKEN = "t" * 43
 CONFIG = shots_site.SiteConfig("https://shots.example", TOKEN)
 ROSTER = {
-    "profiles": [{"id": "p1", "name": "Morgan", "created_at": "2026-12-01", "settings": {"x": 1}}],
+    "profiles": [
+        {
+            "id": "p1",
+            "name": "Morgan",
+            "created_at": "2026-12-01",
+            "settings": {"x": 1, "bag": ["driver"]},
+        }
+    ],
     "active_profile_id": "p1",
 }
 
@@ -100,7 +107,12 @@ class TestContent:
         assert made["practice"] == practice
         assert made["active_profile_id"] == "p1"
         assert made["profiles"] == [
-            {"id": "p1", "name": "Morgan", "created_at": "2026-12-01", "settings": {}}
+            {
+                "id": "p1",
+                "name": "Morgan",
+                "created_at": "2026-12-01",
+                "settings": {"bag": ["driver"]},
+            }
         ]
         assert "sessions" not in made
 

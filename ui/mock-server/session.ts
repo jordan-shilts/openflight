@@ -104,6 +104,12 @@ export class MockSession {
     profile.name = name;
   }
 
+  setProfileBag(profileId: unknown, clubs: unknown): void {
+    const profile = this.profiles.find((entry) => entry.id === profileId);
+    if (!profile || !Array.isArray(clubs) || clubs.length === 0) return;
+    profile.settings = { ...profile.settings, bag: clubs };
+  }
+
   removeProfile(profileId: unknown): void {
     // Same refusals as the real store: never the active one, never the last,
     // never one that still has session rows (those would be orphaned).

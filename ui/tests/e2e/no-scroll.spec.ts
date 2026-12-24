@@ -176,14 +176,28 @@ const SCREENS: Record<string, (page: Page) => Promise<void>> = {
   Bag: (page) => openView(page, 'Bag'),
   'Bag, what counted': async (page) => {
     await openView(page, 'Bag');
-    await page.locator('.bag__tally').click();
-    await expect(page.getByRole('dialog', { name: /shots saved/ })).toBeVisible();
+    await page.getByRole('button', { name: 'About Bag' }).click();
+    await expect(page.getByRole('dialog', { name: 'Bag' })).toBeVisible();
   },
   Session: (page) => openView(page, 'Session'),
+  'Bag, picking the clubs': async (page) => {
+    await openView(page, 'Bag');
+    await page.getByRole('button', { name: /^Edit .* bag$/ }).click();
+    await expect(page.locator('.bag-editor')).toBeVisible();
+  },
   'Session clubs': async (page) => {
     await openView(page, 'Session');
     await page.getByRole('button', { name: 'All clubs' }).click();
     await expect(page.getByRole('group', { name: 'Filter by club' })).toBeVisible();
+  },
+  'Session, one club': async (page) => {
+    await openView(page, 'Session');
+    await page.getByRole('button', { name: 'All clubs' }).click();
+    await page
+      .getByRole('group', { name: 'Filter by club' })
+      .getByRole('button', { name: /^Driver/ })
+      .click();
+    await expect(page.locator('.session__back')).toBeVisible();
   },
   'Session ball': async (page) => {
     await openView(page, 'Session');

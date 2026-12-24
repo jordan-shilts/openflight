@@ -2552,6 +2552,15 @@ class TestProfileSocketHandlers:
 
         assert self._last_snapshot(emitted)["profiles"][-1]["name"] == "Range"
 
+    def test_set_profile_bag_broadcasts_the_players_clubs(self, store, emitted):
+        added = store.add("Taylor")
+
+        server_module.handle_set_profile_bag({"profile_id": added.id, "clubs": ["pw", "driver"]})
+        assert self._last_snapshot(emitted)["profiles"][-1]["settings"]["bag"] == ["driver", "pw"]
+
+        server_module.handle_set_profile_bag(None)
+        assert self._last_snapshot(emitted)["profiles"][-1]["settings"]["bag"] == ["driver", "pw"]
+
     def test_remove_profile_deletes_inactive(self, store, emitted):
         doomed = store.add("Doomed")
         store.add("Keeper")

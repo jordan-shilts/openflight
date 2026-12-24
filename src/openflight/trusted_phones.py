@@ -92,6 +92,7 @@ ACCESS: dict[str, Access] = {
     "delete_shot": Access.OWNER,
     "remove_profile": Access.OWNER,
     "rename_profile": Access.OWNER,
+    "set_profile_bag": Access.OWNER,
     # Settings, and what a session is made of
     "reinitialize_radar": Access.OWNER,
     "set_camera_capture_settings": Access.OWNER,

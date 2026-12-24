@@ -38,6 +38,7 @@ from typing import Callable
 from urllib.parse import urlsplit
 
 from .cloud_shots import token_sha256
+from .player_bag import BAG_KEY
 
 logger = logging.getLogger(__name__)
 
@@ -110,7 +111,13 @@ def site_content(history: dict, roster: dict, practice: Callable[[str], list]) -
             if shot.get("source") != "simulated" and not shot.get("deleted")
         ],
         "profiles": [
-            {"id": p["id"], "name": p["name"], "created_at": p["created_at"], "settings": {}}
+            {
+                "id": p["id"],
+                "name": p["name"],
+                "created_at": p["created_at"],
+                # The Bag shows these clubs; nothing else in the settings is for the website.
+                "settings": {key: p["settings"][key] for key in (BAG_KEY,) if key in p["settings"]},
+            }
             for p in roster["profiles"]
         ],
         "active_profile_id": roster["active_profile_id"],

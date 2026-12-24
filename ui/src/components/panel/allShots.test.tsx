@@ -109,6 +109,7 @@ describe('all shots', () => {
           historyStatus="ready"
           practiceRecords={[]}
           onRetryHistory={() => {}}
+          initialSheet
         />
       )
     ).toContain(`${SAVED} shots saved:`);
