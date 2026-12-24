@@ -32,6 +32,8 @@ the page. The Wi-Fi password is inside the first code. Only the monitor's own
 touchscreen is ever given it; a phone or laptop that opens the same screen gets
 the address alone.
 
+![Two QR codes side by side: Join the Wi-Fi, and Open the page](images/phone-join-the-monitors-wifi.png)
+
 ## When the phone sleeps or walks away
 
 - A phone that wakes, or comes back to the page, reconnects at once and picks
