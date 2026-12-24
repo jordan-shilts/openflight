@@ -182,6 +182,14 @@ describe('ShotView', () => {
     expect(sentence(html)).toContain('Direction was not read.');
   });
 
+  it('keeps a direction the recorder has doubts about, with the reason under its name', () => {
+    const doubtful = [{ field: 'direction' as const, code: 'aim_held', text: 'x' }];
+    const direction = plain(stat(render(makeShot({ doubtful })), 'Direction'));
+
+    expect(direction).toMatch(/\d/);
+    expect(direction).toContain('Aim line carried over');
+  });
+
   it('shows an unsure hit as unsure: kept, no carry headline, no comparison, no flight', () => {
     const html = render(makeShot({ ball_speed_source: 'unsure' }));
 

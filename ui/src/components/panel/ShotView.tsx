@@ -15,7 +15,7 @@ import { finishSentence, heroStatId, isLoose, shotSentence, shotStats, usualValu
 import { partSwings } from './shotPool';
 import { SWAP_PAUSE_MS, useStatOrder, withHero } from './statOrder';
 import { rangeBar, usualRanges, type UsualMetricId, type UsualRange } from './usualRange';
-import { whyMissing } from './whyMissing';
+import { whyCareful, whyMissing } from './whyMissing';
 import './ShotView.css';
 
 interface ShotViewProps {
@@ -259,8 +259,8 @@ export function ShotView({
             {strip.map((stat) => {
               const id = stat.id as UsualMetricId;
               const range = ranges[id];
-              const why =
-                stat.value === null || isLoose(stat.provenance) ? (whyMissing(stat.id, shot) ?? stat.note) : null;
+              const loose = stat.value === null || isLoose(stat.provenance);
+              const why = loose ? (whyMissing(stat.id, shot) ?? stat.note) : whyCareful(stat.id, shot);
               const value = range && !unsure && !isLoose(stat.provenance) ? usualValue(id, shot) : null;
               return (
                 <button

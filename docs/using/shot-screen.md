@@ -71,6 +71,7 @@ Picture and Data follow the same rules.
 | Solid digits | A sensor read it, or it was worked out from numbers sensors read. Carry says **calculated**, never measured. |
 | Outlined digits | **Estimated**: no sensor read it, or carry rests on an estimated launch angle. |
 | A few words in place of a number, such as **Club not seen** | Nothing measured it, and that is why. |
+| Solid digits with a few words, such as **Aim line carried over** | It was measured, but the monitor has a doubt about it: read it with care. |
 | **Unsure read** | Something was hit, but its speed is not certain. It is saved and was not sent to the game. No flight is drawn for it. |
 | **Not aimed** on the start direction | The camera had no target line, so left or right is not known. It never joins your usual. |
 | A dotted flight line | Nobody read the direction, so the line goes straight ahead; or the flight rests on an estimate, and its height, landing angle and hang time say so. |

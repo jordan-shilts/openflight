@@ -36,6 +36,22 @@ describe('useMeasuringStore', () => {
     expect(state.waitId).toBe(before + 1);
   });
 
+  it("keeps the recorder's reason with the miss, until the next swing", () => {
+    ingest({ state: 'measuring' });
+    ingest({
+      state: 'ready',
+      result: 'no_ball',
+      result_reason: 'no_ball_weak_reading',
+      result_reason_text: 'Radar reading too weak',
+    });
+    expect(store().noticeReason).toEqual({ code: 'no_ball_weak_reading', text: 'Radar reading too weak' });
+
+    ingest({ state: 'measuring' });
+    expect(store().noticeReason).toBeNull();
+    ingest({ state: 'ready', result: 'failed' });
+    expect(store()).toMatchObject({ notice: 'failed', noticeReason: null });
+  });
+
   it('joins a wait part-way through', () => {
     useMeasuringStore.getState().ingest({ state: 'measuring', expected_s: 7.3, elapsed_s: 2.5 });
 

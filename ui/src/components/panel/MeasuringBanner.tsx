@@ -4,10 +4,12 @@ import {
   useMeasuringStore,
   type MeasuringNotice,
   type MeasuringState,
+  type NoticeReason,
   type TiRadarState,
 } from '../../stores/useMeasuringStore';
 import { useSystemStore } from '../../stores/useSystemStore';
 import { simsReceiving } from '../../utils/simTarget';
+import { recorderWords } from './whyMissing';
 import './MeasuringBanner.css';
 
 /** Used when the recorder did not say how long the radar read takes. */
@@ -23,6 +25,8 @@ export interface MeasuringBannerViewProps {
   elapsedS: number;
   waitId: number;
   notice: MeasuringNotice | null;
+  /** The recorder's reason for that miss. */
+  noticeReason?: NoticeReason | null;
   /** Where shots are going ("Mac", "Mac + Pi"); '' with a simulator set up but none connected; null with none set up. */
   game?: string | null;
   /** The OPS243 speed radar does not answer. */
@@ -86,6 +90,7 @@ export function MeasuringBannerView({
   elapsedS,
   waitId,
   notice,
+  noticeReason = null,
   game,
   speedRadarOff = false,
   radarNotice = null,
@@ -130,8 +135,10 @@ export function MeasuringBannerView({
     );
   }
 
+  const missed = notice && t(NOTICE_KEYS[notice]);
+  const because = noticeReason && recorderWords('reason', noticeReason.code, noticeReason.text);
   const noticeTag = notice ? (
-    <span className={`measuring-banner__notice measuring-banner__notice--${notice}`}>{t(NOTICE_KEYS[notice])}</span>
+    <span className={`measuring-banner__notice measuring-banner__notice--${notice}`}>{missed}</span>
   ) : null;
 
   // Takes the place of Ready: swings still go in, from the camera and the speed radar.
@@ -180,11 +187,13 @@ export function MeasuringBannerView({
     );
   }
 
+  // The radar's own notice may say that swings are not being measured, so nothing takes its place.
+  const detail = radarNotice || (missed && because !== missed ? because : null);
   return (
     <div className="measuring-banner measuring-banner--ready" role="status" aria-live="polite">
       <span className="measuring-banner__label">{t('live.ready')}</span>
       {noticeTag}
-      {radarNotice ? <span className="measuring-banner__detail">{radarNotice}</span> : null}
+      {detail ? <span className="measuring-banner__detail">{detail}</span> : null}
       {gameTag}
     </div>
   );
@@ -197,6 +206,7 @@ export function MeasuringBanner() {
   const elapsedS = useMeasuringStore((store) => store.elapsedS);
   const waitId = useMeasuringStore((store) => store.waitId);
   const notice = useMeasuringStore((store) => store.notice);
+  const noticeReason = useMeasuringStore((store) => store.noticeReason);
   const speedRadarOff = useMeasuringStore((store) => store.speedRadarOff);
   const radarNotice = useMeasuringStore((store) => store.radarNotice);
   const tiRadar = useMeasuringStore((store) => store.tiRadar);
@@ -214,6 +224,7 @@ export function MeasuringBanner() {
       elapsedS={elapsedS}
       waitId={waitId}
       notice={notice}
+      noticeReason={noticeReason}
       game={game}
       speedRadarOff={speedRadarOff}
       radarNotice={radarNotice}

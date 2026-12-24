@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import type { Shot } from '../../types/shot';
-import { whyDoubtful, whyMissing } from './whyMissing';
+import type { Shot, SwingSpeedStats } from '../../types/shot';
+import { buildLiveMetrics } from './liveMetrics';
+import { shotDetail } from './sessionShots';
+import { shotCell } from './shotTable';
+import { whyCareful, whyDoubtful, whyMissing } from './whyMissing';
 
 const measured = {
   club: '7-iron',
@@ -46,6 +49,25 @@ describe('whyMissing', () => {
     });
     expect(whyMissing('club_speed', told)).toBe('Radar still reading');
     expect(whyDoubtful(told)).toBe('The radar heard two speeds.');
+  });
+
+  it('marks a measured number the recorder has doubts about, and only that one', () => {
+    const held = shot({
+      estimated_carry_yards: 150,
+      smash_factor: 1.3,
+      spin_rpm: 6900,
+      doubtful: [{ field: 'direction', code: 'aim_held', text: 'x' }],
+    });
+    expect(whyCareful('launch_h', held)).toBe('Aim line carried over');
+    expect(whyCareful('launch_v', held)).toBeNull();
+    expect(whyCareful('launch_h', measured)).toBeNull();
+    // Still a measured direction: it keeps its place in the landing picture.
+    expect(whyMissing('launch_h', held)).toBeNull();
+    expect(shotCell('launch_h', held, 'imperial').note).toBe('Aim line carried over');
+    const metrics = buildLiveMetrics(held, 'imperial', {} as SwingSpeedStats);
+    expect(metrics.find(({ id }) => id === 'launch_h')).toMatchObject({ reason: 'Aim line carried over' });
+    expect(metrics.find(({ id }) => id === 'launch_h')?.loose).toBeUndefined();
+    expect(shotDetail(held, 'imperial').find(({ id }) => id === 'launch_h')?.why).toBe('Aim line carried over');
   });
 
   it('names the most serious cause of a doubtful shot', () => {
