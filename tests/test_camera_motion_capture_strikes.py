@@ -929,3 +929,49 @@ def test_an_unreadable_clip_with_no_radar_ball_posts_nothing(tmp_path, monkeypat
 
     assert measure(worker, monkeypatch, shot=shot) == "no_ball"
     assert posted == []
+
+
+SHOE_UNCLEAR = [[266, 233, "nothing ball-shaped left it"]]
+
+
+def covered_sizes(*, found=None):
+    """A clip check that saw the resting ball's spot go dark under a foot."""
+    sizes = sizes_with("unknown", unclear=SHOE_UNCLEAR, found=found)
+    sizes.clip_near(0.0).check["covered"] = True
+    return sizes
+
+
+def test_a_ti_ball_under_a_shoe_over_the_resting_ball_goes_up_unsure(tmp_path, monkeypatch):
+    """2026-12-19 16:52 (20261219_164356 #4): people walked at the mat and a shoe
+    slid over the resting ball while the TI read 101.7 mph. The clip check now says
+    the ball was covered, not hit: the reading is kept as unsure, never sent."""
+    shot = measurement(corrected=101.7)
+    worker, posted = worker_for(tmp_path, monkeypatch, FakeSwingOps(NO_SWING), shot=shot)
+    worker.ball_sizes = covered_sizes()
+
+    assert measure(worker, monkeypatch, shot=shot) == "shot"
+    assert posted == [{"ball_speed_mph": 101.7, "ball_speed_source": "unsure"}]
+    assert logged(tmp_path)["unsure_hit"]["code"] == "unsure_ball_covered"
+    assert logged(tmp_path)["status_reason_code"] == "unsure_ball_covered"
+
+
+def test_a_covered_ball_with_a_change_seen_elsewhere_is_still_unsure(tmp_path, monkeypatch):
+    """Feet walking past (Dec 19 #7, #8, #12): the departure search took a change
+    far from the ball, which alone kept the TI's ball and posted it. A covered spot
+    makes it unsure whatever kept it."""
+    shot = measurement(corrected=95.0)
+    worker, posted = worker_for(tmp_path, monkeypatch, FakeSwingOps(NO_SWING), shot=shot)
+    worker.ball_sizes = covered_sizes(found=[113.0, 221.0, 9.0])
+
+    assert measure(worker, monkeypatch, shot=shot) == "shot"
+    assert [shot["ball_speed_source"] for shot in posted] == ["unsure"]
+    assert logged(tmp_path)["unsure_hit"]["code"] == "unsure_ball_covered"
+
+
+def test_a_covered_ball_with_no_radar_ball_posts_nothing(tmp_path, monkeypatch):
+    shot = measurement(found=False)
+    worker, posted = worker_for(tmp_path, monkeypatch, FakeSwingOps(NO_SWING), shot=shot)
+    worker.ball_sizes = covered_sizes()
+
+    assert measure(worker, monkeypatch, shot=shot) == "no_ball"
+    assert posted == []

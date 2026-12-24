@@ -56,6 +56,11 @@ STATUS_REASONS: dict[str, tuple[str, str]] = {
         "Strike not confirmed",
         "Shot unsure: the camera could not tell whether the ball left; only a radar read it",
     ),
+    "unsure_ball_covered": (
+        "Ball covered, not hit",
+        "Shot unsure: a foot or something large covered the ball or pushed it, so the"
+        " camera could not confirm a strike",
+    ),
     "unsure_low_rate": (
         "Speed radar folded",
         "Speed unsure: the speed radar read this swing at a low rate, and the camera could"

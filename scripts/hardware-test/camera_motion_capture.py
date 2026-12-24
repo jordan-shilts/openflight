@@ -2793,6 +2793,24 @@ class RadarWorker(threading.Thread):
             return payload
         check = getattr(self.ball_sizes.clip_near(capture.trigger_timestamp), "check", None) or {}
         no_ball = not check.get("unclear")
+        covered = bool(check.get("covered"))
+        if payload is not None and covered:
+            # the resting ball's spot went dark under a foot or a shoe, not a club
+            # (20261219_164356 #4): whatever kept a ball goes up unsure, never sent
+            if payload.get("ball_speed_source") == "unsure":
+                return payload
+            out = dict(payload)
+            out["ball_speed_source"] = "unsure"
+            record["unsure_hit"] = {
+                "ball_speed_mph": out.get("ball_speed_mph"),
+                "basis": "the clip check saw the resting ball covered, not hit",
+                "code": "unsure_ball_covered",
+            }
+            print(
+                f"RADAR #{capture.sequence}: shot kept as unsure, the resting ball was"
+                f" covered, not hit ({check.get('note', 'unknown')})"
+            )
+            return out
         if payload is not None:
             if not no_ball or payload.get("ball_speed_source") == "unsure":
                 return payload
@@ -2825,7 +2843,7 @@ class RadarWorker(threading.Thread):
         record["unsure_hit"] = {
             "ball_speed_mph": speed,
             "basis": basis,
-            "code": "unsure_strike_unclear",
+            "code": "unsure_ball_covered" if covered else "unsure_strike_unclear",
         }
         print(f"RADAR #{capture.sequence}: hit kept, speed unsure: {speed:.1f} mph ({basis})")
         out = {"ball_speed_mph": speed, "ball_speed_source": "unsure"}
