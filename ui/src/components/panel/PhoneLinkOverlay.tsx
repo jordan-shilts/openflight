@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useI18n } from '../../i18n/useI18n';
 import { fetchPhoneLink } from '../../services/phoneLink';
-import { choosePhoneLink, type PhoneLink, type PhoneLinkChoice } from '../../utils/phoneLink';
+import { choosePhoneLink, wifiQrText, type PhoneLink, type PhoneLinkChoice } from '../../utils/phoneLink';
 import { QrCode } from '../ui/QrCode';
 import { EmptyState } from './EmptyState';
 import { PanelAction } from './PanelAction';
@@ -39,7 +39,7 @@ interface PhoneLinkViewProps extends PhoneLinkOverlayProps {
   onRetry: () => void;
 }
 
-/** The QR code for the kiosk's address, the address as text, and three steps. */
+/** The QR code for the kiosk's address, the address as text, and three steps; or two codes on the Pi's own Wi-Fi. */
 export function PhoneLinkView({ lookup, onRetry, onClose }: PhoneLinkViewProps) {
   const { t } = useI18n();
   const title = t('menu.openOnPhone');
@@ -52,6 +52,23 @@ export function PhoneLinkView({ lookup, onRetry, onClose }: PhoneLinkViewProps) 
       <EmptyState icon="phone" title={t('phone.unavailable')} detail={t('phone.unavailableDetail')}>
         <PanelAction onClick={onRetry}>{t('phone.retry')}</PanelAction>
       </EmptyState>
+    );
+  } else if (lookup.wifi) {
+    // No home Wi-Fi: the phone joins the monitor's own first, then opens the page.
+    const { primary, wifi } = lookup;
+    body = (
+      <ol className="phone-link__codes">
+        <li>
+          <p className="phone-link__step">{t('phone.joinWifi')}</p>
+          <QrCode value={wifiQrText(wifi)} label={t('phone.wifiQrLabel', { ssid: wifi.ssid })} />
+          <p className="phone-link__url">{wifi.ssid}</p>
+        </li>
+        <li>
+          <p className="phone-link__step">{t('phone.openPage')}</p>
+          <QrCode value={primary.url} label={t('phone.qrLabel', { url: primary.url })} />
+          <p className="phone-link__url">{primary.url}</p>
+        </li>
+      </ol>
     );
   } else {
     const { primary, alternates } = lookup;

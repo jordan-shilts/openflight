@@ -16,6 +16,24 @@ for (const viewport of KIOSK_VIEWPORTS) {
   test.describe(`live metrics at ${viewport.width}×${viewport.height}`, () => {
     test.use({ hasTouch: true, viewport });
 
+    test('keeps the view switch in one spot, with the view on screen filled in', async ({ page }) => {
+      await withControlSocket(async (socket) => {
+        await simulateShot(socket);
+      });
+      await gotoApp(page);
+
+      const views = page.getByRole('group', { name: 'View' });
+      const spots = [];
+      for (const name of ['Picture', 'Data', 'Flight', 'Picture']) {
+        const view = views.getByRole('button', { name, exact: true });
+        await view.click();
+        await expect(view).toHaveAttribute('aria-pressed', 'true');
+        await expect(views.locator('[aria-pressed="true"]')).toHaveCount(1);
+        spots.push(await views.boundingBox());
+      }
+      for (const spot of spots) expect(spot).toEqual(spots[0]);
+    });
+
     test('keeps metric value text inside each live tile', async ({ page }) => {
       await withControlSocket(async (socket) => {
         await simulateShot(socket);

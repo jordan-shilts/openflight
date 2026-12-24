@@ -110,7 +110,7 @@ describe('the wedge chart', () => {
     expect(html).toContain('aria-label="56° half, 55 yds, 52–59"');
     expect(html).toContain('aria-label="60° full, 70 yds, 1 of 3 balls"');
     expect(html).toContain('aria-label="PW half, 0 of 3 balls"');
-    expect(html).toContain('yds middle carry<small>52–59, 3 balls');
+    expect(html).toContain('yds usual carry<small>52–59, 3 balls');
     // Three dots for each square still to fill, one of them hit.
     expect(html.match(/class="wedge__dots"/g)).toHaveLength(11);
     expect(html.match(/wedge__dot--hit/g)).toHaveLength(1);
@@ -125,7 +125,7 @@ describe('the wedge chart', () => {
   });
 
   it('speaks metres to a metric player', () => {
-    expect(chart(filled('sw', 'half', 100), { unitSystem: 'metric' })).toContain('91</span><span>m middle carry');
+    expect(chart(filled('sw', 'half', 100), { unitSystem: 'metric' })).toContain('91</span><span>m usual carry');
   });
 
   it('asks before taking anything out', () => {

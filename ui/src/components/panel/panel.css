@@ -499,7 +499,7 @@
   font-weight: 700;
   font-size: clamp(1.5rem, 7vh, 2.5rem);
   line-height: 1.1;
-  text-shadow: 0 1px 0.5rem rgba(11, 32, 39, 0.75);
+  text-shadow: 0 1px 0.5rem rgba(17, 26, 21, 0.75);
 }
 
 .live-panel__body {
@@ -593,6 +593,30 @@
 /* Swing-speed sessions produce five tiles, not ten. */
 .live-panel__grid--of-5 {
   grid-template-rows: 1fr;
+}
+
+/* Seven numbers and one tile naming what this monitor has no sensor for. */
+.live-panel__grid--of-8 {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+.live-panel__unread {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 0.15rem;
+  min-width: 0;
+  padding: 0.3rem 0.6rem;
+  border: 2px solid var(--color-surface);
+  border-radius: var(--tile-radius);
+  color: var(--color-text-muted);
+  font-size: 0.75rem;
+  line-height: 1.2;
+}
+
+.live-panel__unread strong {
+  font-weight: 600;
+  color: var(--color-text);
 }
 
 .live-panel__grid .metric-card {
@@ -1091,10 +1115,25 @@
 .profiles-panel__facts {
   display: flex;
   flex-wrap: wrap;
+  align-items: baseline;
   gap: 0.1rem 0.9rem;
   font-weight: 600;
   font-size: 0.75rem;
-  line-height: 1.3;
+  line-height: 1.1;
+}
+
+/* How much they have hit comes first, and largest. */
+.profiles-panel__fact:first-child {
+  flex-basis: 100%;
+  font-size: 0.8333rem;
+}
+
+.profiles-panel__fact .page__number {
+  font-size: 1.4167rem;
+}
+
+.profiles-panel__fact:first-child .page__number {
+  font-size: clamp(2rem, 9vh, 3.2rem);
 }
 
 .profiles-panel__actions {
@@ -1614,6 +1653,11 @@
     grid-template-rows: 1.4fr repeat(2, 1fr);
   }
 
+  .live-panel__grid--of-8 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-rows: 1.4fr repeat(3, 1fr);
+  }
+
   /* Room for the Flight toggle without truncating the club; the lit tab below already says Live. */
   .panel-header:has(.live-view-toggle) .panel-header__identity {
     gap: 6px;
@@ -1628,8 +1672,14 @@
     flex-shrink: 0;
   }
 
+  .panel-app .panel-header__actions .live-view-toggle .page__button:not(.live-view-toggle__next) {
+    display: none;
+  }
+
   .panel-app .panel-header__actions .switch-player,
-  .panel-app .panel-header__actions .live-view-toggle {
+  .panel-app .panel-header__actions .live-view-toggle .page__button {
+    display: flex;
+    align-items: center;
     justify-content: center;
     width: var(--tile);
     padding: 0;
@@ -1758,9 +1808,15 @@
 
 .club-panel__body {
   display: grid;
+  grid-template-rows: minmax(0, 2.5fr) minmax(0, 1fr);
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: var(--gap);
   padding: 0 var(--gap) var(--gap);
+}
+
+.club-panel__body--angles {
+  grid-template-rows: minmax(0, 1fr);
+  grid-template-columns: repeat(2, minmax(0, 1fr));
 }
 
 .club-panel__card {
@@ -1889,9 +1945,10 @@
   fill: var(--color-accent);
 }
 
+/* White in both themes, as a ball is. */
 .club-panel__ball {
-  fill: var(--color-text);
-  stroke: var(--color-border);
+  fill: #fdfbf4;
+  stroke: rgba(20, 20, 15, 0.45);
   stroke-width: 1;
 }
 
@@ -1919,6 +1976,7 @@
 
   /* Each card keeps its full height and the body scrolls, instead of squeezing three into the screen. */
   .club-panel__body {
+    grid-template-rows: none;
     grid-template-columns: minmax(0, 1fr);
     grid-auto-rows: max-content;
   }

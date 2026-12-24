@@ -31,6 +31,11 @@ After a restart or a cleared session the monitor's list starts empty. Balls stor
 earlier today still count here, in the pattern and in the recap, and the page says
 how many there are, but they can no longer be opened.
 
+- **Pick a club** with the button under the list. Each club shows its usual
+  carry, by the same rules as the Bag and marked "estimated" when too few
+  launches were read, and how many balls were hit with it.
+- **Hollow dots** in the strip on the right are balls whose side was not read, at
+  the distance they went. Fainter ones are estimates.
 - **Tap a ball** for all its values and how each was obtained: measured,
   calculated or estimated.
 - **Delete** asks once more, then takes the ball off today's list. The stored

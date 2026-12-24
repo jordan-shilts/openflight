@@ -11,6 +11,13 @@ export interface PhoneLink {
   available: boolean;
   port: number | null;
   urls: PhoneLinkUrl[];
+  /** The Pi's own Wi-Fi, while it is on it; told only to the monitor's own screen. */
+  wifi?: PhoneWifi | null;
+}
+
+export interface PhoneWifi {
+  ssid: string;
+  password: string;
 }
 
 export interface PhoneLinkChoice {
@@ -18,6 +25,8 @@ export interface PhoneLinkChoice {
   primary: PhoneLinkUrl;
   /** Other ways in, shown as text in case the first does not load. */
   alternates: PhoneLinkUrl[];
+  /** The network a phone has to join first, when this screen may tell. */
+  wifi: PhoneWifi | null;
 }
 
 export const MAX_PHONE_LINK_ALTERNATES = 2;
@@ -40,5 +49,11 @@ export function choosePhoneLink(link: PhoneLink | null): PhoneLinkChoice | null 
     ...others.filter((entry) => entry.kind === 'mdns'),
     ...others.filter((entry) => entry.kind !== 'mdns'),
   ].slice(0, MAX_PHONE_LINK_ALTERNATES);
-  return { primary, alternates };
+  return { primary, alternates, wifi: link.wifi ?? null };
+}
+
+/** What a phone camera reads as "join this Wi-Fi" (WPA2). */
+export function wifiQrText({ ssid, password }: PhoneWifi): string {
+  const escape = (text: string) => text.replace(/([\\;,:"])/g, '\\$1');
+  return `WIFI:T:WPA;S:${escape(ssid)};P:${escape(password)};;`;
 }
