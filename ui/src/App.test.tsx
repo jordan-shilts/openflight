@@ -60,14 +60,12 @@ describe('App shell', () => {
     expect(html.match(/class="nav__button[ "]/g)).toHaveLength(MAIN_VIEWS.length);
   });
 
-  it('opens on the club picker so the club is confirmed before the first shot', () => {
+  it('opens on Live, with no club picker over it', () => {
+    // The kiosk keeps the last club and follows the simulator's, so a restart asks nothing.
     const html = renderToString(<App />);
 
-    expect(html).toContain('aria-label="Select club"');
-    // Driver is the default and is pre-selected.
-    expect(html).toMatch(/picker-overlay__option--selected[^>]*aria-pressed="true"[^>]*>DR</);
-    // ...and it is dismissible, so skipping keeps the default.
-    expect(html).toContain('aria-label="Close Select club"');
+    expect(html).not.toContain('picker-overlay');
+    expect(html).toContain('Change club');
   });
 
   it('offers the club change action in the Live header', () => {

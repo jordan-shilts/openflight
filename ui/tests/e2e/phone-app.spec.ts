@@ -15,10 +15,6 @@ const PHONE = { width: 390, height: 844 };
 const SAFE_AREA = { top: 47, bottom: 34, left: 0, right: 0 };
 const PHONE_URL = 'http://192.168.1.23:8080';
 
-async function dismissPicker(page: Page) {
-  await page.getByRole('button', { name: 'Close Select club' }).click();
-}
-
 function footerTab(page: Page, label: string): Locator {
   return page.locator('.panel-footer__tabs').getByRole('button', { name: new RegExp(`^${label}`) });
 }
@@ -181,7 +177,6 @@ test.describe('phone held upright (390×844)', () => {
   for (const [label, checkTab] of Object.entries(TAB_CHECKS)) {
     test(`${label} fits the screen and leaves the tab bar in reach`, async ({ page }) => {
       await gotoApp(page);
-      await dismissPicker(page);
       await openTab(page, label);
 
       await checkTab(page);
@@ -198,11 +193,12 @@ test.describe('phone held upright (390×844)', () => {
 
   test('keeps the club picker, Settings and shutdown dialog inside the screen', async ({ page }) => {
     await gotoApp(page);
+    await page.getByRole('button', { name: 'Change club' }).tap();
     await expect(page.getByRole('dialog', { name: 'Select club' })).toBeVisible();
     expect(await sidewaysOverflow(page)).toEqual([]);
     await page.getByRole('button', { name: 'Irons' }).tap();
     await expect(page.getByRole('button', { name: '60°', exact: true })).toBeInViewport({ ratio: 1 });
-    await dismissPicker(page);
+    await page.getByRole('button', { name: 'Close Select club' }).click();
 
     await openTab(page, 'Settings');
     expect(await sidewaysOverflow(page)).toEqual([]);
@@ -215,7 +211,6 @@ test.describe('phone held upright (390×844)', () => {
 
   test('does not offer "Open on your phone" once it is the app on the phone', async ({ page }) => {
     await gotoApp(page);
-    await dismissPicker(page);
     // The browser cannot pretend to be the installed app, so that app's own rules are switched on.
     const switchedOn = await page.evaluate(() => {
       const rules = [...document.styleSheets].flatMap((sheet) => [...sheet.cssRules]);
@@ -240,9 +235,10 @@ test.describe('phone held upright (390×844)', () => {
     await devtools.send('Emulation.setSafeAreaInsetsOverride', { insets: SAFE_AREA });
     await gotoApp(page);
 
+    await page.getByRole('button', { name: 'Change club' }).click();
     const closePicker = await page.getByRole('button', { name: 'Close Select club' }).boundingBox();
     expect(closePicker!.y).toBeGreaterThanOrEqual(SAFE_AREA.top);
-    await dismissPicker(page);
+    await page.getByRole('button', { name: 'Close Select club' }).click();
 
     const header = await page.locator('.panel-header').boundingBox();
     expect(header!.y).toBe(SAFE_AREA.top);
@@ -277,7 +273,6 @@ for (const viewport of KIOSK_VIEWPORTS) {
         })
       );
       await gotoApp(page);
-      await dismissPicker(page);
 
       await openView(page, 'Settings');
       await expect(page.getByRole('button', { name: 'Shut down' })).toBeInViewport({ ratio: 1 });
@@ -308,7 +303,6 @@ for (const viewport of KIOSK_VIEWPORTS) {
 test('says so, and retries, when no phone can reach the server', async ({ page }) => {
   // The E2E backend listens on loopback only, which is exactly that case.
   await gotoApp(page);
-  await dismissPicker(page);
   await openView(page, 'Settings');
   await page.getByRole('button', { name: 'Open on your phone' }).click();
 

@@ -14,11 +14,6 @@ import {
   textOnEveryPage,
 } from './helpers';
 
-/** Dismiss the club picker that opens on every load, keeping the default club. */
-async function dismissPicker(page: import('@playwright/test').Page) {
-  await page.getByRole('button', { name: 'Close Select club' }).click();
-}
-
 test.beforeEach(async () => {
   await withControlSocket(async (socket) => {
     await resetSession(socket);
@@ -29,11 +24,9 @@ test.beforeEach(async () => {
 test('stays usable when websocket upgrade fails and socket.io falls back to polling', async ({ page }) => {
   await gotoApp(page);
 
-  // The club picker is the first thing shown, and it only renders once mounted.
-  await expect(page.getByRole('dialog', { name: 'Select club' })).toBeVisible();
-
-  await dismissPicker(page);
+  // Nothing covers Live when the page opens.
   await expect(page.getByLabel('Server connected')).toBeVisible();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
 
   await page.getByLabel('Server connected').click();
   const statusMenu = page.getByRole('dialog', { name: 'System status' });
@@ -53,6 +46,11 @@ test('stays usable when websocket upgrade fails and socket.io falls back to poll
 test('supports club selection choose and dismiss flows against mock backend', async ({ page }) => {
   await gotoApp(page);
 
+  await page.getByRole('button', { name: 'Change club' }).click();
+  await page.getByRole('button', { name: 'Close Select club' }).click();
+  await expect(page.locator('.panel-header__club', { hasText: 'Driver' })).toBeVisible();
+
+  await page.getByRole('button', { name: 'Change club' }).click();
   await page.getByRole('button', { name: 'Irons' }).click();
   await page.getByRole('button', { name: '7i', exact: true }).click();
   await expect(page.getByRole('dialog', { name: 'Select club' })).toBeHidden();
@@ -68,16 +66,13 @@ test('supports club selection choose and dismiss flows against mock backend', as
   await expect(page.locator('.shots-panel__cell--club')).toContainText(['7i']);
 
   await page.reload();
-  await expect(page.getByRole('dialog', { name: 'Select club' })).toBeVisible();
-  await dismissPicker(page);
-  // Dismissing keeps whatever the server last reported, not a reset to driver.
+  // A reload keeps whatever the server last reported, not a reset to driver.
   await expect(page.locator('.panel-header').getByRole('button', { name: 'Change club' })).toBeVisible();
   await expect(page.locator('.panel-header__club', { hasText: '7 Iron' })).toBeVisible();
 });
 
 test('renders live shot data and mock-mode simulate flow', async ({ page }) => {
   await gotoApp(page);
-  await dismissPicker(page);
   await openDataView(page);
 
   await expect(page.getByRole('button', { name: 'Simulate shot' })).toBeVisible();
@@ -92,7 +87,6 @@ test('renders live shot data and mock-mode simulate flow', async ({ page }) => {
 
 test('keeps shutdown on the Settings page and asks for confirmation', async ({ page }) => {
   await gotoApp(page);
-  await dismissPicker(page);
 
   await openView(page, 'Settings');
   const shutDown = page.getByRole('button', { name: 'Shut down' });
@@ -110,7 +104,6 @@ test('does not keep the previous metric title yellow after selecting a new hero'
   });
 
   await gotoApp(page);
-  await dismissPicker(page);
   await openDataView(page);
 
   await page.locator('.metric-card--interactive').filter({ hasText: 'Club speed' }).click();
@@ -128,7 +121,6 @@ test('pins a tapped metric top-left and remembers it', async ({ page }) => {
   });
 
   await gotoApp(page);
-  await dismissPicker(page);
   await openDataView(page);
 
   await expect(page.locator('.metric-card--selected')).toContainText('Ball speed');
@@ -142,7 +134,6 @@ test('pins a tapped metric top-left and remembers it', async ({ page }) => {
   await expect(page.locator('.live-panel__grid')).toContainText('Ball speed');
 
   await page.reload();
-  await dismissPicker(page);
   await openDataView(page);
   await expect(page.locator('.metric-card--selected')).toContainText('Club speed');
   await expect(page.locator('.live-panel__grid .metric-card').first()).toContainText('Club speed');
@@ -156,7 +147,6 @@ test('switches between primary navigation views', async ({ page }) => {
   });
 
   await gotoApp(page);
-  await dismissPicker(page);
 
   const tabs = page.locator('.panel-footer__tabs').getByRole('button');
   await expect(tabs).toHaveText([/^Live$/, /^Practice$/, /^Bag$/, /^Session2$/, /^More$/]);
@@ -205,7 +195,6 @@ test('switches between primary navigation views', async ({ page }) => {
 
 test('selecting a profile opens Live and does not offer delete on the active profile', async ({ page }) => {
   await gotoApp(page);
-  await dismissPicker(page);
 
   await openView(page, 'Players');
   await page.getByRole('button', { name: 'Add player' }).click();
@@ -222,7 +211,6 @@ test('selecting a profile opens Live and does not offer delete on the active pro
 
 test('does not allow deleting a profile that still has shots', async ({ page }) => {
   await gotoApp(page);
-  await dismissPicker(page);
 
   await openView(page, 'Players');
   await page.getByRole('button', { name: 'Add player' }).click();
@@ -264,7 +252,6 @@ test('confirms before clearing and only removes that profile, then returns to Li
   });
 
   await gotoApp(page);
-  await dismissPicker(page);
 
   await openView(page, 'Players');
   await page.getByRole('button', { name: 'Add player' }).click();
@@ -311,7 +298,6 @@ test('clear-session confirmation is a centered overlay at 800×480', async ({ pa
   });
 
   await gotoApp(page);
-  await dismissPicker(page);
 
   await openView(page, 'Stats');
   await page.locator('.panel-header').getByRole('button', { name: 'Clear session' }).click();
@@ -364,7 +350,6 @@ test('clear-session confirmation is a centered overlay at 800×480', async ({ pa
 
 test('clicking the rename control opens the rename dialog and renames the profile', async ({ page }) => {
   await gotoApp(page);
-  await dismissPicker(page);
 
   await openView(page, 'Players');
   await page.getByRole('button', { name: 'Add player' }).click();
@@ -387,7 +372,6 @@ test('clicking the rename control opens the rename dialog and renames the profil
 test('types a new profile name with the on-screen keyboard', async ({ page }) => {
   await page.setViewportSize({ width: 800, height: 400 });
   await gotoApp(page);
-  await dismissPicker(page);
 
   await openView(page, 'Players');
   await page.getByRole('button', { name: 'Add player' }).click();
@@ -408,7 +392,6 @@ test('types a new profile name with the on-screen keyboard', async ({ page }) =>
 
 test('pressing Enter in the name dialog confirms the rename', async ({ page }) => {
   await gotoApp(page);
-  await dismissPicker(page);
 
   await openView(page, 'Players');
   await page.getByRole('button', { name: 'Add player' }).click();
@@ -425,7 +408,6 @@ test('pressing Enter in the name dialog confirms the rename', async ({ page }) =
 
 test('renaming a profile keeps its shots', async ({ page }) => {
   await gotoApp(page);
-  await dismissPicker(page);
 
   await openView(page, 'Players');
   await page.getByRole('button', { name: 'Add player' }).click();
@@ -463,7 +445,6 @@ test('reaches every shot in the list with the page buttons', async ({ page }) =>
   });
 
   await gotoApp(page);
-  await dismissPicker(page);
   await openView(page, 'Shots');
 
   const list = page.getByRole('table', { name: 'Recorded shots' });
@@ -488,7 +469,6 @@ test('reaches every stats club with the page buttons without changing the filter
   });
 
   await gotoApp(page);
-  await dismissPicker(page);
   await openView(page, 'Stats');
 
   const tiles = page.getByRole('group', { name: 'Filter by club' });
@@ -509,7 +489,6 @@ test('compares a shot with another monitor from its sheet', async ({ page }) => 
   });
 
   await gotoApp(page);
-  await dismissPicker(page);
   await openView(page, 'Shots');
 
   await page.locator('.shots-panel__row-main').first().click();
@@ -530,7 +509,6 @@ test.describe('shots list on a touchscreen', () => {
     });
 
     await gotoApp(page);
-    await dismissPicker(page);
     await openView(page, 'Shots');
 
     // Anywhere on the row, not only its number.
@@ -551,7 +529,6 @@ test.describe('shots list on a touchscreen', () => {
       }
     });
     await gotoApp(page);
-    await dismissPicker(page);
     await openView(page, 'Shots');
 
     const clubs = page.locator('.shots-panel__row .shots-panel__cell--club');
@@ -588,7 +565,6 @@ test.describe('stats club tiles on a touchscreen', () => {
     });
 
     await gotoApp(page);
-    await dismissPicker(page);
     await openView(page, 'Stats');
 
     await expect(page.getByRole('button', { name: '7 Iron, 1' })).toHaveAttribute('aria-pressed', 'true');
@@ -672,7 +648,6 @@ test('unit switch on the Settings page updates displayed units', async ({ page }
   });
 
   await gotoApp(page);
-  await dismissPicker(page);
   await openDataView(page);
 
   await expect(page.locator('.metric-card--selected .metric-card__unit')).toHaveText('mph');
@@ -693,7 +668,6 @@ test('unit switch on the Settings page updates displayed units', async ({ page }
 
 test('tabbing to a Settings switch shows a real keyboard focus ring, not a tap ring', async ({ page }) => {
   await gotoApp(page);
-  await dismissPicker(page);
   await page.setViewportSize(KIOSK_VIEWPORTS[0]); // 800x400 — the tightest kiosk height
 
   await openView(page, 'Settings');
