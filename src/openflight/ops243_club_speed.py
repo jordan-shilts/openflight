@@ -111,6 +111,8 @@ from dataclasses import asdict, dataclass, field, replace
 from pathlib import Path
 from typing import Callable, Optional
 
+import numpy as np
+
 from .clubs import ClubType
 from .clubs.physics import get_club_physics
 from .durable import sync_soon
@@ -806,6 +808,55 @@ STRAY_WINDOW_S = 1.0
 # radar deaf for ~2.5 s, which would cost more hits than it catches.
 SELF_FALSE_LIMIT = 6
 SELF_FALSE_WINDOW_S = 60.0
+# A lamp in view starts it each time it is armed, and says so itself: this many are enough.
+SELF_LAMP_LIMIT = 2
+# Turned off, it is tried again after this long: the lamp may be off, or the rig moved.
+SELF_PAUSE_S = 600.0
+
+# Anything lit or run by the mains in the radar's view (a tube's gas, a lamp's supply)
+# echoes twice a cycle, 120 times a second, as if it moved both ways at 13 to 60 mph.
+# On 2026-12-24 one started the radar (at level 25) 9 times in 21 s, and three were read as a ball at
+# 17 to 20 mph. Its echo over one 1/120 s, the median of all of them, peaks at 7 to 14
+# times its own middle; in 382 dumps from the mat never above 3.0. Nothing else moved
+# when no moment stands above that peak: 1.3 times it at most in the nine, 1.6 or more
+# with any saved ball of 20 mph and up laid over them.
+MAINS_PULSE_HZ = 120
+MAINS_PULSE_MIN_PEAK = 5.0
+MAINS_PULSE_MAX_OTHER = 1.5
+MAINS_PULSE_MIN_COUNT = 5
+MAINS_PULSE_MPH = (25.0, 60.0)
+MAINS_OTHER_MIN_MPH = 15.0
+MAINS_DETAIL = "only something pulsing with the mains, 120 times a second: a lamp in view?"
+
+
+def only_mains_pulse(capture: IQCapture, sample_rate: int = SAMPLE_RATE_KSPS * 1000) -> bool:
+    """Whether a dump shows a lamp's 120 Hz pulse and nothing else that moves."""
+    signal = np.asarray(capture.i_samples, float) + 1j * np.asarray(capture.q_samples, float)
+    sampled = np.flatnonzero(signal)
+    if not sampled.size:
+        return False
+    period = sample_rate // MAINS_PULSE_HZ
+    # A dump started just after PA begins with zeros, then steps up to the board's level.
+    started_late = sampled[0] > 0
+    signal = signal[sampled[0] :]
+    if len(signal) < (MAINS_PULSE_MIN_COUNT + 3) * period:
+        return False
+    spectrum = np.fft.fft(signal - signal.mean())
+    # the fastest speed this rate can show is half of it
+    mph = np.abs(np.fft.fftfreq(len(signal))) * 2 * folding_speed_mph(sample_rate)
+
+    def by_pulse(band) -> np.ndarray:
+        level = np.abs(np.fft.ifft(spectrum * band))[period if started_late else 0 :]
+        count = len(level) // period
+        # the filter smears the dump's two ends into each other
+        return level[: count * period].reshape(count, period)[1:-1]
+
+    low, high = MAINS_PULSE_MPH
+    pulse = np.median(by_pulse((mph >= low) & (mph <= high)), axis=0)
+    if pulse.max() < MAINS_PULSE_MIN_PEAK * np.median(pulse):
+        return False
+    moving = by_pulse(mph >= MAINS_OTHER_MIN_MPH)
+    return bool(moving.max() <= MAINS_PULSE_MAX_OTHER * np.median(moving, axis=0).max())
 
 
 def _default_radar(port: str):
@@ -897,7 +948,9 @@ class OPS243ClubSpeed(threading.Thread):
         self.self_trigger_on = False
         self.self_starts = 0
         self._strays: deque[float] = deque(maxlen=STRAY_LIMIT)
-        self._false_starts: deque[float] = deque(maxlen=SELF_FALSE_LIMIT)
+        # when each was, and whether it was a lamp's
+        self._false_starts: deque[tuple[float, bool]] = deque()
+        self._self_paused_until: Optional[float] = None
         self.radar = None
         self.enabled = True
         self.off_reason: Optional[str] = None
@@ -1133,7 +1186,7 @@ class OPS243ClubSpeed(threading.Thread):
         without it: the camera's trigger works as before.
         """
         self.self_trigger_on = False
-        if self.self_trigger_mph is not None:
+        if self.self_trigger_mph is not None and self._self_paused_until is None:
             try:
                 arm_self_trigger(
                     radar,
@@ -1143,6 +1196,10 @@ class OPS243ClubSpeed(threading.Thread):
                     transmit_power=self.transmit_power,
                 )
                 self.self_trigger_on = True
+                self.log(
+                    f"OPS243 starts recordings itself at {self.self_trigger_mph:g} mph,"
+                    f" level {self.self_trigger_magnitude}"
+                )
                 return
             except (RuntimeError, ValueError) as error:
                 self.self_trigger_mph = None
@@ -1186,6 +1243,9 @@ class OPS243ClubSpeed(threading.Thread):
             return
         serial_port = getattr(self.radar, "serial", None)
         if serial_port is None or not serial_port.in_waiting:
+            paused_until = self._self_paused_until
+            if paused_until is not None and self.clock() >= paused_until:
+                self._resume_self_trigger()
             return
         with self._condition:
             if self._in_flight is not None:
@@ -1338,8 +1398,7 @@ class OPS243ClubSpeed(threading.Thread):
             result = OPSCapture(
                 kept_as["timestamp"], "no_dump", detail=f"{type(error).__name__}: {error}"
             )
-        self._finish_take(kept_as["timestamp"], result)
-        self._note_false_start(result)
+        self._finish_take(kept_as["timestamp"], result, false_start=self._false_start(result))
 
     def _note_stray(self, now: float) -> None:
         """Bytes that were no dump: carry on, or re-arm after the end of a lost one."""
@@ -1352,25 +1411,45 @@ class OPS243ClubSpeed(threading.Thread):
         with self._condition:
             self._armed = True
 
-    def _note_false_start(self, result: OPSCapture) -> None:
-        """Turn the board's own trigger off when it keeps firing on nothing."""
-        if result.status != "no_ball" or not self.enabled:
-            return
+    def _false_start(self, result: OPSCapture) -> Optional[str]:
+        """Why the board's own trigger should stop for now, when it keeps firing on nothing."""
+        if result.status != "no_ball":
+            return None
         now = self.clock()
-        self._false_starts.append(now)
-        if len(self._false_starts) < SELF_FALSE_LIMIT:
-            return
-        if not 0 <= now - self._false_starts[0] <= SELF_FALSE_WINDOW_S:
-            return
-        self._false_starts.clear()
-        self.self_trigger_mph = None
-        self._configure_again(
-            f"its own trigger fired {SELF_FALSE_LIMIT} times in"
-            f" {SELF_FALSE_WINDOW_S:.0f} s with no ball, so it is off until a restart"
-        )
+        self._false_starts.append((now, result.detail == MAINS_DETAIL))
+        while now - self._false_starts[0][0] > SELF_FALSE_WINDOW_S:
+            self._false_starts.popleft()
+        lamps = sum(lamp for _at, lamp in self._false_starts)
+        if lamps >= SELF_LAMP_LIMIT:
+            return f"its own trigger fired {lamps} times on {MAINS_DETAIL}"
+        if len(self._false_starts) >= SELF_FALSE_LIMIT:
+            return (
+                f"its own trigger fired {SELF_FALSE_LIMIT} times in"
+                f" {SELF_FALSE_WINDOW_S:.0f} s with no ball"
+            )
+        return None
 
-    def _finish_take(self, timestamp: float, result: OPSCapture) -> None:
-        """Keep a dump's result and re-arm the board, or set it up again."""
+    def _pause_self_trigger(self, why: str) -> None:
+        """The board's own trigger off for ``SELF_PAUSE_S``; the camera's goes on."""
+        self._false_starts.clear()
+        self._self_paused_until = self.clock() + SELF_PAUSE_S
+        self._configure_again(f"{why}; off for {SELF_PAUSE_S / 60:.0f} minutes")
+
+    def _resume_self_trigger(self) -> None:
+        with self._condition:
+            if self._in_flight is not None:
+                return  # a trigger just arrived; this waits
+            self._armed = False
+        self._self_paused_until = None
+        self._configure_again("trying its own trigger again")
+
+    def _finish_take(
+        self, timestamp: float, result: OPSCapture, *, false_start: Optional[str] = None
+    ) -> None:
+        """Keep a dump's result and re-arm the board, or set it up again.
+
+        ``false_start`` turns its own trigger off instead of re-arming it: armed first,
+        it fired again in the middle of the new settings (2026-12-24)."""
         self._keep(result, rearmed=False)
         if result.status in ("no_dump", "unparseable"):
             self._failures += 1
@@ -1384,6 +1463,9 @@ class OPS243ClubSpeed(threading.Thread):
         # a dump read at the board's fallen-back setting still means it must be set up again
         if result.status == "wrong_rate" or "read as S#" in result.detail:
             self._configure_again(result.detail)
+            return
+        if false_start:
+            self._pause_self_trigger(false_start)
             return
         self._rearm()
         self._note_rearm(timestamp, result)
@@ -1538,8 +1620,12 @@ class OPS243ClubSpeed(threading.Thread):
             response_bytes=len(response),
             trigger_offset_ms=capture.trigger_offset_ms,
         )
-        processed = self.processor.process_capture(capture)
         result.sample_rate_hz = SAMPLE_RATE_KSPS * 1000
+        processed = None
+        if self_started and only_mains_pulse(capture):
+            result.detail = MAINS_DETAIL
+        else:
+            processed = self.processor.process_capture(capture)
         if processed is not None:
             result.status = "ok"
             result.processed = processed

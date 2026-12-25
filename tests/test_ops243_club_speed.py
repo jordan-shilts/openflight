@@ -35,6 +35,7 @@ from openflight.ops243_club_speed import (
     club_type_of,
     folding_speed_mph,
     judge_club_speed,
+    only_mains_pulse,
     settings_from_split,
     split_ms,
     unseen_ti_ball,
@@ -1320,30 +1321,121 @@ def test_a_stray_reply_starts_nothing_and_the_board_stays_armed():
             worker.stop()
 
 
+def noise_dump() -> str:
+    rng = np.random.default_rng(1)
+    return dump_text(*(np.round(2048 + rng.normal(0, 2, 4096)) for _ in range(2)))
+
+
+def lamp_iq(*, zeros: int = 0, flash: float = 230.0, rate: int = 120):
+    """A lamp's echo: a burst twice a mains cycle, going both ways, as the board sends it.
+
+    ``zeros`` samples at the start were not taken yet: the board had just been re-armed."""
+    rng = np.random.default_rng(2)
+    t = np.arange(4096) / 30000.0
+    phase = (t * rate) % 1.0
+    burst = np.where(phase < 0.12, np.sin(2 * np.pi * phase / 0.12) * flash, 0.0)
+    i_samples = np.round(2048 + burst + rng.normal(0, 3, 4096))
+    q_samples = np.round(2048 + 0.4 * burst + rng.normal(0, 3, 4096))
+    i_samples[:zeros] = q_samples[:zeros] = 0
+    return i_samples, q_samples
+
+
+def iq(i_samples, q_samples) -> IQCapture:
+    return IQCapture(10.0, 10.068, list(i_samples), list(q_samples))
+
+
+@pytest.mark.parametrize("zeros", [0, 250, 1790, 2050])
+def test_a_lamps_pulse_is_known_for_what_it_is(zeros):
+    """2026-12-24, a dark room: 120 pulses a second, and nothing else moving."""
+    assert only_mains_pulse(iq(*lamp_iq(zeros=zeros)))
+
+
+def test_what_is_not_a_lamp_is_never_called_one():
+    parser = RollingBufferProcessor()
+    for text in (noise_dump(), recorded_dump(10), synthetic_dump(30.0, 38.0)):
+        assert not only_mains_pulse(parser.parse_capture(text))
+    assert not only_mains_pulse(iq(*lamp_iq(rate=97)))  # some other beat
+    assert not only_mains_pulse(iq(np.zeros(4096), np.zeros(4096)))
+    assert not only_mains_pulse(iq(*lamp_iq(zeros=3000)))  # too little to tell
+
+
+@pytest.mark.parametrize(("club", "ball"), [(30.0, 38.0), (85.0, 118.0)])
+def test_a_hit_in_front_of_a_lamp_is_still_a_hit(club, ball):
+    shot = RollingBufferProcessor().parse_capture(synthetic_dump(club, ball))
+    flash_i, flash_q = lamp_iq()
+
+    both = iq(np.add(shot.i_samples, flash_i - 2048), np.add(shot.q_samples, flash_q - 2048))
+
+    assert not only_mains_pulse(both)
+
+
+def run_starts(worker, opened, factory, count):
+    """The worker after ``count`` dumps its board started; its time is ``clock``'s."""
+    with patch("openflight.ops243.serial.Serial", side_effect=factory):
+        worker.start()
+        assert wait_until(lambda: worker.armed, timeout_s=8.0)
+        for number in range(1, count + 1):
+            opened[-1]._pending += opened[-1].dump
+            assert wait_until(lambda n=number: worker.self_starts == n, timeout_s=3.0)
+            assert wait_until(lambda: worker.armed, timeout_s=8.0)
+
+
+def test_a_lamp_in_view_is_no_ball_and_turns_the_boards_trigger_off_sooner(tmp_path):
+    worker, opened, factory, logs = self_starting(tmp_path, dump=dump_text(*lamp_iq()))
+    try:
+        run_starts(worker, opened, factory, 1)
+        assert worker.self_trigger_on  # once may be chance
+        opened[-1]._pending += opened[-1].dump
+        assert wait_until(lambda: not worker.self_trigger_on and worker.armed, timeout_s=8.0)
+    finally:
+        worker.stop()
+
+    saved = [json.loads(line) for line in (tmp_path / "ops243.jsonl").read_text().splitlines()]
+    assert [row["status"] for row in saved] == ["no_ball", "no_ball"]
+    assert all("120 times a second" in row["detail"] and row["i_samples"] for row in saved)
+    assert any("a lamp in view" in line and "off for 10 minutes" in line for line in logs)
+
+
 def test_a_board_that_keeps_firing_on_nothing_loses_its_own_trigger():
     """Each empty dump leaves the radar deaf for 2.5 s: that would cost hits."""
-    rng = np.random.default_rng(1)
-    noise = [np.round(2048 + rng.normal(0, 2, 4096)) for _ in range(2)]
-    worker, opened, factory, logs = self_starting(dump=dump_text(*noise))
-    with (
-        patch("openflight.ops243.serial.Serial", side_effect=factory),
-        patch("openflight.ops243_club_speed.SELF_FALSE_LIMIT", 2),
-    ):
-        worker._false_starts = type(worker._false_starts)(maxlen=2)
-        worker.start()
+    worker, opened, factory, logs = self_starting(dump=noise_dump())
+    with patch("openflight.ops243_club_speed.SELF_FALSE_LIMIT", 2):
         try:
-            assert wait_until(lambda: worker.armed, timeout_s=8.0), logs
-            for count in (1, 2):
-                opened[-1]._pending += opened[-1].dump
-                assert wait_until(lambda n=count: worker.self_starts == n, timeout_s=3.0)
-                assert wait_until(lambda: worker.armed, timeout_s=8.0)
+            run_starts(worker, opened, factory, 2)
             assert not worker.self_trigger_on
-            assert any("its own trigger fired" in line for line in logs)
+            assert any("its own trigger fired 2 times" in line for line in logs)
+            # Not armed once more first: it fired again into the new settings, and the
+            # board neither said its rate nor stayed armed (2026-12-24).
+            setup, _mark, since = b"".join(opened[-1].writes).rpartition(b"ST-25\rPA")
+            assert setup and since.split(b"US")[0].count(b"PA") == 1  # after the first only
             swing = time.time()
             assert worker.trigger(swing)
             assert worker.wait_near(swing, timeout_s=3.0) is not None
         finally:
             worker.stop()
+
+
+def test_the_boards_own_trigger_is_tried_again_later():
+    worker, opened, factory, logs = self_starting(dump=dump_text(*lamp_iq()))
+    with patch("openflight.ops243_club_speed.SELF_PAUSE_S", 1.0):
+        try:
+            run_starts(worker, opened, factory, 2)
+            assert wait_until(lambda: worker.self_trigger_on and worker.armed, timeout_s=8.0)
+        finally:
+            worker.stop()
+
+    assert any("trying its own trigger again" in line for line in logs)
+
+
+def test_false_starts_far_apart_do_not_add_up():
+    now = [1000.0]
+    worker = OPS243ClubSpeed("/dev/null", self_trigger_mph=25.0, clock=lambda: now[0])
+    empty = OPSCapture(0.0, "no_ball")
+
+    for _swing in range(20):  # practice swings, one every 15 s
+        assert worker._false_start(empty) is None
+        now[0] += 15.0
+    assert worker._false_start(OPSCapture(0.0, "ok")) is None
 
 
 def test_older_firmware_keeps_the_cameras_trigger_and_says_so():
