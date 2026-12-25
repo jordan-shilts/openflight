@@ -59,7 +59,6 @@ neither radar read, 13.7 mph. A full shot's track is too short to time.
 
 from __future__ import annotations
 
-import functools
 import json
 import math
 import threading
@@ -246,8 +245,6 @@ FADE_MIN_CENTRES = 4
 FADE_MAX_SHIFT_DEG = 1.5
 FADE_GAP_FRAMES = 2
 RECOVERABLE = ("edge_of_search", "ball_not_seen", "ball_stayed")
-# Two looks that came to one of these are not overruled by every frame as one.
-NOT_SETTLED_BY_WHOLE = ("looks_disagree", "one_look_only", "ball_stayed", "no_speed")
 # The last try: the standard search without downward paths. On 2026-12-19, once
 # the ball had moved on the mat, fast shots locked onto something bright at -3
 # deg vertical, seen in 0-3 frames. A ball on the ground cannot launch down.
@@ -268,7 +265,7 @@ DEPARTURE_SHIFT_FRAMES = 3
 # Two readings of one ball this far apart are not both of the ball.
 LOOKS_AGREE_DEG = 3.0
 LOOKS_AGREE_SPEED = 0.10
-# Every frame of that clip is also fitted as one, when only one look or neither reads
+# Every frame of that clip is also fitted as one, when the looks do not both read
 # (``_whole_launch``). It holds twice the frames, so it asks for more of them. Round of
 # 2026-12-24 redrawn at 460, swing 61: one look followed the lamp's glint up the shaft
 # to 25 deg left and 36 deg too high, where neither the other look nor all the frames did.
@@ -1369,47 +1366,19 @@ def _both_looks(prepared: PreparedClip, fit, whole=None) -> CameraLaunch | None:
     )
 
 
-def _denied_by_a_look(prepared: PreparedClip, every: CameraLaunch, fit) -> bool:
-    """Whether ``fit`` reads another flight in one of the looks than ``every``, the one
-    through every frame. Which of them is the ball's is then not known."""
-    reads = (fit(look) for look in (prepared, prepared.other_look))
-    return any(
-        read is not None and read.accepted and _apart_deg(read, every) > LOOKS_AGREE_DEG
-        for read in reads
-    )
-
-
 def finish_launch(
     prepared: PreparedClip, ball_speed_mps: float, geometry: CameraGeometry
 ) -> CameraLaunch:
     """The flight search on a prepared clip, once the radar has the ball speed
-    (``_finish_look``); on a faster camera's clip, on both looks at it, and on every
-    frame as one when the looks do not settle it.
-
-    When neither look reads, a flight through every frame is taken, but not one followed
-    spot by spot (``follow_unread_launch``), nor over looks that both saw the ball stay, nor
-    when the spots followed in one look say otherwise."""
+    (``_finish_look``); on a faster camera's clip, on both looks at it. One look's answer
+    alone needs every frame's (``_whole_launch``) to agree."""
 
     def fit(look: PreparedClip) -> CameraLaunch:
         return _finish_look(look, ball_speed_mps, geometry)
 
     if prepared.whole is None:
         return _both_looks(prepared, fit)
-
-    def whole() -> CameraLaunch | None:
-        return _whole_launch(prepared, ball_speed_mps, geometry)
-
-    launch = _both_looks(prepared, fit, whole)
-    if launch.accepted or launch.status in NOT_SETTLED_BY_WHOLE:
-        return launch
-    every = whole()
-    if every is None or every.method == "spots":
-        return launch
-    if _denied_by_a_look(
-        prepared, every, lambda look: _follow_look(look, ball_speed_mps, geometry)
-    ):
-        return launch
-    return every
+    return _both_looks(prepared, fit, lambda: _whole_launch(prepared, ball_speed_mps, geometry))
 
 
 def _finish_look(
@@ -1486,20 +1455,26 @@ def follow_unread_launch(
     if prepared.whole is None:
         return fit(prepared)
 
-    def every_frame() -> CameraLaunch | None:
-        """The flight through every frame, unless a look's own search read another."""
-        every = _whole_launch(prepared, ball_speed_mps, geometry)
-        if every is None or _denied_by_a_look(
-            prepared, every, lambda look: _finish_look(look, ball_speed_mps, geometry)
-        ):
-            return None
-        return every
+    spots = _both_looks(prepared, fit, lambda: _whole_launch(prepared, ball_speed_mps, geometry))
+    if spots is None:  # neither look has them
+        spots = _whole_spots(prepared, ball_speed_mps, geometry)
+    return spots if spots is not None and spots.accepted else None
 
-    whole = functools.cache(every_frame)
-    spots = _both_looks(prepared, fit, whole)
-    if spots is None:  # neither look has one
-        return whole()
-    return spots if spots.accepted else None
+
+def _whole_spots(
+    prepared: PreparedClip, ball_speed_mps: float, geometry: CameraGeometry
+) -> CameraLaunch | None:
+    """The ball followed spot by spot through every frame of a faster camera's clip, for a
+    ball lit too briefly for either look; None when a look's own search read another flight.
+    Its frames are counted as at the usual rate, which is what callers weigh them by."""
+    every = _whole_launch(prepared, ball_speed_mps, geometry)
+    if every is None or every.method != "spots":
+        return None
+    for look in (prepared, prepared.other_look):
+        read = _finish_look(look, ball_speed_mps, geometry)
+        if read.accepted and _apart_deg(read, every) > LOOKS_AGREE_DEG:
+            return None
+    return replace(every, hits=every.hits // 2, moving_frames=every.moving_frames // 2)
 
 
 def _follow_look(

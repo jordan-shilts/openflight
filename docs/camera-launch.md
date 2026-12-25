@@ -116,9 +116,9 @@ direction's error (0.11 to 0.06 deg) and doubles the search's time.
 
 One answer alone is used only when a third fit, through every frame at once, lands within
 3 deg of it (else `one_look_only`). That fit must see the ball in 12 frames, not 7, and
-must not run up the club's shaft. When neither reading gives an answer, the third fit's is
-used, so a ball lit too briefly for the usual rate can still be read. It is not used when
-both readings saw the ball stay, or when following the ball's spots (below) says otherwise. The third fit is made only when it is needed.
+must not run up the club's shaft. A ball lit too briefly for either reading can still be
+followed spot by spot (below) through every frame. That gives a known hit its direction
+and is no proof of a hit. The third fit is made only when it is needed.
 
 ## When the searches lose a full shot
 
