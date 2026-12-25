@@ -153,6 +153,13 @@ radar started shows nothing when the camera saw no ball go. Measured this way, t
 real strikes saved on 2026-12-23 and 24 all showed (68 sure, 9 unsure) and none of 39
 other triggers did; one of the sure ones had a wrong speed (73 mph for 95).
 
+With the picture too dark to see a ball, such a recording shows (as unsure) only when the
+radar read both a club and its ball. A lamp or anything else on mains power in the
+radar's view pulses 120 times a second and can start recordings by itself. The recorder
+knows that pulse, shows nothing for it, and after two of them (or six empty starts in a
+minute) turns the radar's own start off for 10 minutes; the camera's start is untouched.
+The log says "a lamp in view?".
+
 Before turning the radar's start on, run `test_ops243_self_trigger.py` (in
 `scripts/hardware-test/`): first alone, then with `--quiet` (30 minutes with nobody
 there), then with `--wave 60`. Its top says what each part checks.

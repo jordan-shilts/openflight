@@ -120,6 +120,8 @@ from openflight.clock_sync import ClockGuard, RecorderClockNotes, mono_at  # noq
 from openflight.clubs.physics import get_club_physics  # noqa: E402
 from openflight.durable import sync_soon, wait_for_sync  # noqa: E402
 from openflight.ops243_club_speed import (  # noqa: E402
+    SELF_TRIGGER_MAGNITUDE,
+    SELF_TRIGGER_MPH,
     ball_tolerance_mph,
     club_type_of,
     physical_smash,
@@ -405,12 +407,15 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         "swings the camera misses (firmware 1.3.2+; run test_ops243_self_trigger.py first)",
     )
     ops.add_argument(
-        "--ops243-self-trigger-mph", type=float, default=25.0, help="Club speed that starts one"
+        "--ops243-self-trigger-mph",
+        type=float,
+        default=SELF_TRIGGER_MPH,
+        help="Club speed that starts one",
     )
     ops.add_argument(
         "--ops243-self-trigger-magnitude",
         type=int,
-        default=25,
+        default=SELF_TRIGGER_MAGNITUDE,
         help="How strong its echo must be (the board's SM setting)",
     )
     args = parser.parse_args(argv)
@@ -4094,7 +4099,7 @@ class RadarWorker(threading.Thread):
     def radar_start_counts(self, capture, payload: dict, record: dict) -> bool:
         """Whether a swing the speed radar started goes on the screen: the camera saw
         the ball go or be covered by the mat (unsure), or had no view of it and the
-        speed radar read a ball (unsure).
+        speed radar read a club and its ball (unsure).
 
         A practice swing shows the radar a whole swing too, so the club alone, or a
         camera that watched and saw no ball go, is not a shot. It stays in the log.
@@ -4106,17 +4111,20 @@ class RadarWorker(threading.Thread):
         check = self.clip_check(capture) or {}
         if check.get("watched") or clip_verdict(check) == "stayed":
             return False
-        return self.ops_heard_a_ball(capture)
+        return self.ops_heard_a_hit(capture)
 
-    def ops_heard_a_ball(self, capture) -> bool:
-        """Whether the speed radar's dump of this swing read a ball of any speed."""
+    def ops_heard_a_hit(self, capture) -> bool:
+        """Whether the speed radar's dump of this swing read a ball and the club before it.
+
+        A slow ball with no such club is not enough here: in a dark room on 2026-12-24
+        a lamp's pulse was read as one at 17, 18 and 20 mph, and each went on the screen.
+        """
         evidence_for = getattr(getattr(self, "ops_club_speed", None), "evidence_for", None)
         evidence = None
         if evidence_for is not None:
             evidence = evidence_for(capture.trigger_timestamp, wait_s=OPS_RESULT_WAIT_S)
         return any(
-            getattr(evidence, name, None) is not None
-            for name in ("ball_mph", "chip_ball_mph", "short_ball_mph")
+            getattr(evidence, name, None) is not None for name in ("ball_mph", "chip_ball_mph")
         )
 
     def missed_reason(self, capture) -> str:

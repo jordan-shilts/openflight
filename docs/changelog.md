@@ -125,6 +125,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   its bench test passes, firmware 1.3.2 or later): a second way in for swings the camera
   misses. A practice swing starts one as well, and shows nothing: the camera must see
   the ball go. See `docs/camera-launch.md`.
+- **A lamp no longer passes for a swing.** Anything on mains power in the speed radar's
+  view pulses 120 times a second; with the radar's own start on it set off recordings,
+  some read as a slow ball, because the recorder still used the level (25) that the
+  bench test had found too low. It uses 100 now. That pulse is now known for what it is, and the radar's own
+  start pauses for 10 minutes instead of staying off until a restart.
 - **What the camera nearly recorded is logged.** `near_misses.jsonl` in the session
   folder has the time, size and reason of every movement held back, with a small
   picture, and the picture's grain once a minute.
