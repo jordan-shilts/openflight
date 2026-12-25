@@ -16,7 +16,7 @@ import pytest
 
 from openflight.camera.ball_leaves_trigger import HELD_MOVING, NearMiss
 from openflight.iwr6843.readout_queue import RADAR_START_ERROR
-from openflight.ops243_club_speed import OPSCapture, SwingEvidence
+from openflight.ops243_club_speed import SELF_TRIGGER_MAGNITUDE, OPSCapture, SwingEvidence
 from tests.test_camera_motion_capture_ops243 import logged, recorder, swing_capture
 from tests.test_camera_motion_capture_strikes import (
     FULL_SWING_NO_BALL,
@@ -158,10 +158,13 @@ def test_a_practice_swing_shows_nothing(tmp_path, monkeypatch, verdict, evidence
     [
         (FULL_SWING_WITH_BALL, True),
         (FULL_SWING_NO_BALL, False),
+        (SwingEvidence(0, None, None, chip_ball_mph=31.0), True),
+        # a dark room on 2026-12-24: a lamp's pulse, read as a slow ball with no club
+        (SwingEvidence(0, None, None, short_ball_mph=18.2), False),
         (SwingEvidence(0, None, None), False),
     ],
 )
-def test_with_no_view_of_the_ball_only_a_ball_the_radar_read_shows(
+def test_with_no_view_of_the_ball_only_a_club_and_its_ball_show(
     tmp_path, monkeypatch, evidence, shown
 ):
     worker, posted = worker_for(tmp_path, monkeypatch, FakeSwingOps(evidence), camera=BallNotSeen())
@@ -278,5 +281,7 @@ def test_a_near_miss_is_logged_with_its_picture(tmp_path, monkeypatch, capsys):
 def test_the_speed_radar_starts_nothing_unless_asked():
     args = recorder.parse_args(["--iwr6843", "--ops243-club-speed"])
     assert args.ops243_self_trigger is False and args.ops243_self_trigger_mph == 25.0
+    # the level found quiet on the bench: it still said 25 here on 2026-12-24
+    assert args.ops243_self_trigger_magnitude == SELF_TRIGGER_MAGNITUDE == 100
     with pytest.raises(SystemExit):
         recorder.parse_args(["--iwr6843", "--ops243-self-trigger"])  # needs the speed radar
