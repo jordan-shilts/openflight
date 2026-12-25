@@ -59,6 +59,7 @@ neither radar read, 13.7 mph. A full shot's track is too short to time.
 
 from __future__ import annotations
 
+import functools
 import json
 import math
 import threading
@@ -245,6 +246,8 @@ FADE_MIN_CENTRES = 4
 FADE_MAX_SHIFT_DEG = 1.5
 FADE_GAP_FRAMES = 2
 RECOVERABLE = ("edge_of_search", "ball_not_seen", "ball_stayed")
+# Two looks that came to one of these are not overruled by every frame as one.
+NOT_SETTLED_BY_WHOLE = ("looks_disagree", "one_look_only", "ball_stayed", "no_speed")
 # The last try: the standard search without downward paths. On 2026-12-19, once
 # the ball had moved on the mat, fast shots locked onto something bright at -3
 # deg vertical, seen in 0-3 frames. A ball on the ground cannot launch down.
@@ -265,6 +268,11 @@ DEPARTURE_SHIFT_FRAMES = 3
 # Two readings of one ball this far apart are not both of the ball.
 LOOKS_AGREE_DEG = 3.0
 LOOKS_AGREE_SPEED = 0.10
+# Every frame of that clip is also fitted as one, when only one look or neither reads
+# (``_whole_launch``). It holds twice the frames, so it asks for more of them. Round of
+# 2026-12-24 redrawn at 460, swing 61: one look followed the lamp's glint up the shaft
+# to 25 deg left and 36 deg too high, where neither the other look nor all the frames did.
+WHOLE_CLIP_MIN_HITS = 12
 
 
 @dataclass(frozen=True)
@@ -389,6 +397,28 @@ class PreparedClip:
     # the same swing in the frames between this clip's, from a faster camera
     # (``clip_rate``): fitted on its own, and the two compared (``_both_looks``)
     other_look: PreparedClip | None = None
+    # every frame of that faster clip, prepared only when the looks need it
+    whole: WholeClip | None = field(default=None, repr=False)
+    # how many frames the ball must be seen in
+    min_hits: int = MIN_HITS
+
+
+class WholeClip:  # pylint: disable=too-few-public-methods
+    """A faster camera's clip as one, prepared the first time it is asked for.
+
+    ``launches`` keeps what ``_whole_launch`` found, by speed and geometry: a shot that
+    ``finish_launch`` could not read is asked again by ``follow_unread_launch``."""
+
+    def __init__(self, prepare):
+        self._prepare = prepare
+        self._prepared: PreparedClip | None = None
+        self.launches: dict[tuple[float, CameraGeometry], CameraLaunch | None] = {}
+
+    def prepared(self) -> PreparedClip:
+        """The clip with all its frames, asking for WHOLE_CLIP_MIN_HITS of them."""
+        if self._prepared is None:
+            self._prepared = self._prepare()
+        return self._prepared
 
 
 class CameraModel:
@@ -1091,15 +1121,39 @@ def prepare_launch(
             departure,
         )
         prepared = one if prepared is None else replace(one, other_look=prepared)
-    return prepared
+    if looks == 1:
+        return prepared
+
+    def every_frame() -> PreparedClip:
+        return _prepare_look(
+            frames,
+            timestamps_ns,
+            trigger_index,
+            focal_px,
+            ball_hint,
+            previous_ball,
+            departure_index,
+            min_hits=WHOLE_CLIP_MIN_HITS,
+        )
+
+    return replace(prepared, whole=WholeClip(every_frame))
 
 
 def _prepare_look(  # pylint: disable=too-many-arguments
-    frames, timestamps_ns, trigger_index, focal_px, ball_hint, previous_ball, departure_index
+    frames,
+    timestamps_ns,
+    trigger_index,
+    focal_px,
+    ball_hint,
+    previous_ball,
+    departure_index,
+    *,
+    min_hits: int = MIN_HITS,
 ) -> PreparedClip:
-    """``prepare_launch`` on a clip at the usual rate."""
-    prepared = _prepare_launch(
-        frames, timestamps_ns, trigger_index, focal_px, ball_hint, previous_ball
+    """``prepare_launch`` on one run of frames, as it is."""
+    prepared = replace(
+        _prepare_launch(frames, timestamps_ns, trigger_index, focal_px, ball_hint, previous_ball),
+        min_hits=min_hits,
     )
     if (
         departure_index is None
@@ -1112,7 +1166,8 @@ def _prepare_look(  # pylint: disable=too-many-arguments
     shifted = _prepare_launch(
         frames, timestamps_ns, trigger_index + shift, focal_px, ball_hint, previous_ball
     )
-    return replace(prepared, shifted=replace(shifted, trigger_shift_frames=shift))
+    shifted = replace(shifted, trigger_shift_frames=shift, min_hits=min_hits)
+    return replace(prepared, shifted=shifted)
 
 
 def _prepare_launch(  # pylint: disable=too-many-arguments
@@ -1199,7 +1254,7 @@ def _verdict(prepared: PreparedClip, on_edge: bool, hits: int, moving_frames: in
         return "too_few_frames"
     if not prepared.ball_left:
         return "ball_stayed"
-    if hits < MIN_HITS:
+    if hits < prepared.min_hits:
         return "ball_not_seen"
     return "ok"
 
@@ -1244,28 +1299,61 @@ def _search_launch(
     return launch, (hla, vla, impact)
 
 
-def _both_looks(prepared: PreparedClip, fit) -> CameraLaunch | None:
+def _apart_deg(one: CameraLaunch, other: CameraLaunch) -> float:
+    """How far apart two launches are, in direction or height, whichever is more."""
+    return max(abs(one.hla_axis_deg - other.hla_axis_deg), abs(one.vla_deg - other.vla_deg))
+
+
+def _whole_launch(
+    prepared: PreparedClip, ball_speed_mps: float, geometry: CameraGeometry
+) -> CameraLaunch | None:
+    """The flight through every frame of a faster camera's clip, found as a look's is and
+    never the club's shaft, whichever search found it; None when there is none."""
+    found = prepared.whole.launches
+    key = (ball_speed_mps, geometry)
+    if key not in found:
+        whole = prepared.whole.prepared()
+        launch = _finish_look(whole, ball_speed_mps, geometry, any_shaft=True)
+        if not launch.accepted:
+            chip = ball_speed_mps <= SLOW_BALL_MAX_MPH * MPH
+            launch = None if chip else _follow_look(whole, ball_speed_mps, geometry)
+        found[key] = launch
+    return found[key]
+
+
+def _both_looks(prepared: PreparedClip, fit, whole=None) -> CameraLaunch | None:
     """``fit`` (a prepared clip to its launch) on both looks at a faster camera's clip.
 
     Both read: their mean, or neither when they differ by more than LOOKS_AGREE_DEG
-    or LOOKS_AGREE_SPEED ("looks_disagree"). One read: that one, which is what the
-    usual rate would have had. Impact stays timed from the clip's own trigger."""
+    or LOOKS_AGREE_SPEED ("looks_disagree"). One read: that one, but with ``whole`` (gives
+    the launch through every frame, or None) only when the two agree, else
+    "one_look_only". Impact stays timed from the clip's own trigger."""
+
+    def alone(launch: CameraLaunch) -> CameraLaunch:
+        if whole is None:
+            return launch
+        every = whole()
+        if every is not None and _apart_deg(launch, every) <= LOOKS_AGREE_DEG:
+            return launch
+        return replace(launch, accepted=False, status="one_look_only")
+
     one = fit(prepared)
     if prepared.other_look is None:
         return one
     other = fit(prepared.other_look)
     if other is None or not other.accepted:
-        if one is None or one.accepted or other is None:
+        if one is not None and one.accepted:
+            return alone(one)
+        if one is None or other is None:
             return one or other
         # "the ball stayed" doubts the strike itself: only when both looks say it
         return other if one.status == "ball_stayed" else one
     other = _retimed(prepared, prepared.other_look, other)
     if one is None or not one.accepted:
-        return other
-    apart = max(abs(one.hla_axis_deg - other.hla_axis_deg), abs(one.vla_deg - other.vla_deg))
+        return alone(other)
     speeds = [x.camera_speed_mph for x in (one, other) if x.camera_speed_mph is not None]
     differ = len(speeds) == 2 and max(speeds) > (1.0 + LOOKS_AGREE_SPEED) * min(speeds)
-    if apart > LOOKS_AGREE_DEG or (differ and one.method == "camera_speed"):
+    if _apart_deg(one, other) > LOOKS_AGREE_DEG or (differ and one.method == "camera_speed"):
         return replace(one, accepted=False, status="looks_disagree")
     return replace(
         one,
@@ -1281,38 +1369,80 @@ def _both_looks(prepared: PreparedClip, fit) -> CameraLaunch | None:
     )
 
 
+def _denied_by_a_look(prepared: PreparedClip, every: CameraLaunch, fit) -> bool:
+    """Whether ``fit`` reads another flight in one of the looks than ``every``, the one
+    through every frame. Which of them is the ball's is then not known."""
+    reads = (fit(look) for look in (prepared, prepared.other_look))
+    return any(
+        read is not None and read.accepted and _apart_deg(read, every) > LOOKS_AGREE_DEG
+        for read in reads
+    )
+
+
 def finish_launch(
     prepared: PreparedClip, ball_speed_mps: float, geometry: CameraGeometry
 ) -> CameraLaunch:
     """The flight search on a prepared clip, once the radar has the ball speed
-    (``_finish_look``); on a faster camera's clip, on both looks at it."""
-    return _both_looks(prepared, lambda look: _finish_look(look, ball_speed_mps, geometry))
+    (``_finish_look``); on a faster camera's clip, on both looks at it, and on every
+    frame as one when the looks do not settle it.
+
+    When neither look reads, a flight through every frame is taken, but not one followed
+    spot by spot (``follow_unread_launch``), nor over looks that both saw the ball stay, nor
+    when the spots followed in one look say otherwise."""
+
+    def fit(look: PreparedClip) -> CameraLaunch:
+        return _finish_look(look, ball_speed_mps, geometry)
+
+    if prepared.whole is None:
+        return _both_looks(prepared, fit)
+
+    def whole() -> CameraLaunch | None:
+        return _whole_launch(prepared, ball_speed_mps, geometry)
+
+    launch = _both_looks(prepared, fit, whole)
+    if launch.accepted or launch.status in NOT_SETTLED_BY_WHOLE:
+        return launch
+    every = whole()
+    if every is None or every.method == "spots":
+        return launch
+    if _denied_by_a_look(
+        prepared, every, lambda look: _follow_look(look, ball_speed_mps, geometry)
+    ):
+        return launch
+    return every
 
 
 def _finish_look(
-    prepared: PreparedClip, ball_speed_mps: float, geometry: CameraGeometry
+    prepared: PreparedClip,
+    ball_speed_mps: float,
+    geometry: CameraGeometry,
+    *,
+    any_shaft: bool = False,
 ) -> CameraLaunch:
     """The flight search on a prepared clip, once the radar has the ball speed
     (``_finish_launch``); when it is not accepted and the clip was also prepared
     around the ball's departure (``PreparedClip.shifted``), the search there.
     Impact times stay from the clip's own trigger."""
-    launch = _unless_the_shaft(prepared, ball_speed_mps, geometry)
+    launch = _unless_the_shaft(prepared, ball_speed_mps, geometry, any_shaft=any_shaft)
     if launch.accepted or prepared.shifted is None:
         return launch
-    shifted = _unless_the_shaft(prepared.shifted, ball_speed_mps, geometry)
+    shifted = _unless_the_shaft(prepared.shifted, ball_speed_mps, geometry, any_shaft=any_shaft)
     return _from_own_trigger(prepared, shifted) if shifted.accepted else launch
 
 
 def _unless_the_shaft(
-    prepared: PreparedClip, speed_mps: float, geometry: CameraGeometry
+    prepared: PreparedClip, speed_mps: float, geometry: CameraGeometry, *, any_shaft: bool = False
 ) -> CameraLaunch:
     """``_finish_launch``, refused ("follows_the_shaft") when the flight the wider second
     search found runs up the club's shaft (``shaft_line``). That search takes weaker
     evidence. The standard one is left alone: it has never followed a shaft, and a ball it
     read right can fly in front of one (2026-12-11 #24). So is a chip's own: its
-    club is slow and stays behind the ball."""
+    club is slow and stays behind the ball. ``any_shaft`` refuses it from every search:
+    on a faster clip's every frame the standard one has followed a shaft."""
     launch = _finish_launch(prepared, speed_mps, geometry)
-    if not launch.accepted or launch.method not in ("recovery", "recovery_faded"):
+    if not launch.accepted:
+        return launch
+    if not any_shaft and launch.method not in ("recovery", "recovery_faded"):
         return launch
     flight = (
         math.radians(launch.hla_axis_deg),
@@ -1349,8 +1479,27 @@ def follow_unread_launch(
     not let it replace or retime anything already measured."""
     if not (math.isfinite(ball_speed_mps) and ball_speed_mps > SLOW_BALL_MAX_MPH * MPH):
         return None
-    spots = _both_looks(prepared, lambda look: _follow_look(look, ball_speed_mps, geometry))
-    return spots if spots is not None and spots.accepted else None
+
+    def fit(look: PreparedClip) -> CameraLaunch | None:
+        return _follow_look(look, ball_speed_mps, geometry)
+
+    if prepared.whole is None:
+        return fit(prepared)
+
+    def every_frame() -> CameraLaunch | None:
+        """The flight through every frame, unless a look's own search read another."""
+        every = _whole_launch(prepared, ball_speed_mps, geometry)
+        if every is None or _denied_by_a_look(
+            prepared, every, lambda look: _finish_look(look, ball_speed_mps, geometry)
+        ):
+            return None
+        return every
+
+    whole = functools.cache(every_frame)
+    spots = _both_looks(prepared, fit, whole)
+    if spots is None:  # neither look has one
+        return whole()
+    return spots if spots.accepted else None
 
 
 def _follow_look(
@@ -1511,7 +1660,7 @@ def _recover_launch(
     hits, moving_frames = _count_hits(prepared, flight, track)
     u, v, travel = track
     in_view = (travel > MIN_TRAVEL_M) & (u >= 0) & (u < width - 1) & (v >= 0) & (v < bottom - 1)
-    if on_edge or hits < MIN_HITS or moving_frames < MIN_MOVING_FRAMES:
+    if on_edge or hits < prepared.min_hits or moving_frames < MIN_MOVING_FRAMES:
         return None
     method, rms = "recovery", None
     if hits < RECOVERY_MIN_SEEN * int(in_view.sum()):
