@@ -5604,6 +5604,7 @@ def main(argv: list[str] | None = None) -> int:
     print(f"{saved} clip(s), {worker.triggers} trigger(s), {worker.dropped} frame(s) dropped")
     if ops_club_speed is not None and ops_club_speed.rearm_times:
         print(ops_club_speed.rearm_summary())
+        print(ops_club_speed.overload_summary())
     if worker.radar_starts:
         print(f"{worker.radar_starts} recording(s) started by the speed radar alone")
     if worker.near_misses:

@@ -1269,6 +1269,28 @@ class TestRollingBufferSampleRate:
 
         assert radar.read_sample_rate() == 10000
 
+    def test_the_whole_answer_is_read_so_none_of_it_looks_like_a_stray_dump(self, monkeypatch):
+        """The answer trickles in: whatever is left after the rate would be taken
+        for a dump nobody asked for, and the radar re-armed over and over."""
+        board = _SampleRateSerial(rate=30000)
+        radar = self._radar(board, monkeypatch)
+        clock = [0.0]
+        monkeypatch.setattr(time, "monotonic", lambda: clock[0])
+        answer = b'{"SamplingRate":30000}\r\n{"SampleSize":128}\r\n'
+        late: list[bytes] = []
+
+        def pass_time(seconds):
+            clock[0] += seconds
+            if late:
+                board._pending.extend(late.pop(0))
+
+        monkeypatch.setattr(time, "sleep", pass_time)
+        board.write = lambda data: late.extend(answer[n : n + 8] for n in range(0, len(answer), 8))
+
+        assert radar.read_sample_rate() == 30000
+        assert not late and board.in_waiting == 0
+        assert clock[0] < 0.1
+
     def test_a_rate_the_board_dropped_is_set_again(self, monkeypatch):
         board = _SampleRateSerial(rate=10000, lost_sets=1)
         radar = self._radar(board, monkeypatch)

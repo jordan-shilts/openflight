@@ -2080,17 +2080,35 @@ class OPS243Radar:
     # (P3 is "deferred until BGT is turned on", and the PA that turns it on
     # seems to bring the default back). The rate is checked, not assumed.
     SAMPLE_RATE_SETS = 3
+    # A gap this long after the rate means the board has finished its answer.
+    RATE_REPLY_QUIET_S = 0.04
 
     def read_sample_rate(self, wait_s: float = 0.3) -> Optional[int]:
-        """The board's own sampling rate from ``S?``; None when it says nothing."""
+        """The board's own sampling rate from ``S?``; None when it says nothing.
+
+        Returns once the answer is in and the line has gone quiet: asking after
+        every re-arm then keeps the radar from the next swing for milliseconds,
+        not for ``wait_s``, and no rest of the answer is left to be taken for a
+        dump nobody asked for.
+        """
         self.serial.reset_input_buffer()
         self.serial.write(b"S?")
         self.serial.flush()
-        time.sleep(wait_s)
-        waiting = self.serial.in_waiting
-        reply = self.serial.read(waiting) if waiting else b""
-        match = re.search(rb'"SamplingRate"\s*:\s*(\d+)', reply)
-        return int(match.group(1)) if match else None
+        reply = b""
+        rate = None
+        deadline = time.monotonic() + wait_s
+        quiet_from = time.monotonic()
+        while time.monotonic() < deadline:
+            waiting = self.serial.in_waiting
+            if waiting:
+                reply += self.serial.read(waiting)
+                quiet_from = time.monotonic()
+                match = re.search(rb'"SamplingRate"\s*:\s*(\d+)\D', reply)
+                rate = int(match.group(1)) if match else None
+            elif rate is not None and time.monotonic() - quiet_from >= self.RATE_REPLY_QUIET_S:
+                break
+            time.sleep(0.005)
+        return rate
 
     def _confirm_sample_rate(self, pre_trigger_segments: int, sample_rate_ksps: int) -> None:
         """Set the rolling buffer up again until the board samples at the rate asked for."""
